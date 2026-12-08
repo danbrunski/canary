@@ -2354,7 +2354,7 @@
     }
   },
   "set_bus_budget": {
-    "description": "Raise (or clear) the OBD request-rate budget for a bounded capture.\n\n    The scheduler paces at ``BUS_BUDGET_MULTIPLIER x poll_rate_hz`` \u2014 8\n    requests/second on the dev vehicle \u2014 against a measured capability of\n    **667 single-PID reads/s**. That conservatism is why a WOT pull yields\n    ~23 usable samples where UpRev's K-line logger gets 537, and why AFR and\n    Load Point Scaler work has repeatedly had to borrow that external tool.\n\n    Raise it for the pull, drop it after. Pass ``requests_per_second=None``\n    to clear and return to the configured default.\n\n    Pairs with ``set_tuning_mode``: narrowing the channel set concentrates\n    the budget, raising the budget enlarges it. For WOT work you generally\n    want both \u2014 but note tuning mode also suspends the Mode-22 DID windows,\n    so leave it off if you need DIDs (e.g. ``DID_1208`` injector pulse width)\n    during the same drive.\n\n    ``ttl_seconds`` **defaults to 600** rather than to off, unlike\n    ``set_passive_mode``. A forgotten passive mode is loud \u2014 nothing gets\n    logged. A forgotten rate override is quiet: it just keeps hammering the\n    bus and burning Pi CPU at up to 25x the intended rate indefinitely. Pass\n    ``None`` only if you deliberately want it to persist.\n\n    Ceiling is 200 req/s, well under the measured 667: that figure came from\n    a probe with the bus effectively to itself, whereas in service it also\n    carries ~29 broadcast IDs on 9-18 ms cadences. Raising the budget also\n    stops helping once responses can't keep up \u2014 watch ``response_rate`` in\n    ``get_status``, and if it drops, the extra requests are just bus noise.\n    ``get_status`` reports ``bus_budget`` (override, source, TTL remaining)\n    so an unexpectedly high achieved rate is distinguishable from a fault.\n    ",
+    "description": "Raise (or clear) the OBD request-rate budget for a bounded capture.\n\n    The scheduler paces at ``BUS_BUDGET_MULTIPLIER x poll_rate_hz`` \u2014 8\n    requests/second on the dev vehicle \u2014 against a measured capability of\n    **667 single-PID reads/s**. That conservatism is why a WOT pull yields\n    ~23 usable samples where UpRev's K-line logger gets 537, and why AFR and\n    Load Point Scaler work has repeatedly had to borrow that external tool.\n\n    Raise it for the pull, drop it after. Pass ``requests_per_second=None``\n    to clear and return to the configured default.\n\n    Pairs with a capture profile (``arm_tuning_capture`` can set the override\n    itself): narrowing the channel set concentrates the budget, raising the\n    budget enlarges it. For WOT work you generally want both \u2014 but a profile\n    that leaves Mode 22 off suspends the DID windows, so pick one that lists\n    the DIDs you need (e.g. ``DID_1208`` injector pulse width) for the same\n    drive.\n\n    ``ttl_seconds`` **defaults to 600** rather than to off, unlike\n    ``set_passive_mode``. A forgotten passive mode is loud \u2014 nothing gets\n    logged. A forgotten rate override is quiet: it just keeps hammering the\n    bus and burning Pi CPU at up to 25x the intended rate indefinitely. Pass\n    ``None`` only if you deliberately want it to persist.\n\n    Ceiling is 200 req/s, well under the measured 667: that figure came from\n    a probe with the bus effectively to itself, whereas in service it also\n    carries ~29 broadcast IDs on 9-18 ms cadences. Raising the budget also\n    stops helping once responses can't keep up \u2014 watch ``response_rate`` in\n    ``get_status``, and if it drops, the extra requests are just bus noise.\n    ``get_status`` reports ``bus_budget`` (override, source, TTL remaining)\n    so an unexpectedly high achieved rate is distinguishable from a fault.\n    ",
     "inputSchema": {
       "properties": {
         "requests_per_second": {
@@ -2498,43 +2498,6 @@
     "outputSchema": {
       "additionalProperties": true,
       "title": "set_tuningDictOutput",
-      "type": "object"
-    }
-  },
-  "set_tuning_mode": {
-    "description": "Arm/disarm the focused high-rate tuning poll profile.\n\n    While armed the Mode 01 rotation is restricted to a small tuning set\n    (RPM, load, MAF, timing, TPS, IAT, lambda B1/B2, STFT/LTFT B1/B2,\n    commanded equivalence ratio) and the Mode-22 DID windows are suspended,\n    so each channel gets a far larger slice of the same bus budget.\n\n    Use for a tuning capture where you need enough samples in a single\n    rpm x load cell to draw a conclusion. Normal polling lands each channel\n    at 0.06-0.5 Hz, which yields roughly 10 samples per cell over a whole\n    drive -- not enough to say anything.\n\n    Everything outside the tuning set stops updating while armed. That is\n    expected, not a fault; `get_status` reports `tuning_mode.active`.\n    Disarm when the capture is done -- disabling also restores the default\n    channel set, so a narrow one-off cannot persist into the next capture.\n    ",
-    "inputSchema": {
-      "properties": {
-        "channels": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Channels"
-        },
-        "enabled": {
-          "title": "Enabled",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "enabled"
-      ],
-      "title": "set_tuning_modeArguments",
-      "type": "object"
-    },
-    "name": "set_tuning_mode",
-    "outputSchema": {
-      "additionalProperties": true,
-      "title": "set_tuning_modeDictOutput",
       "type": "object"
     }
   },

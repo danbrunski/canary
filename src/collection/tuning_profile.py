@@ -27,9 +27,9 @@ if TYPE_CHECKING:
     from src.collection.obd_scheduler import PollRequest
 
 log = logging.getLogger(__name__)
-#: Mode 01 channels the legacy boolean ``POST /control/tuning-mode`` polls when
-#: the caller names none. An API default for that endpoint only; capture
-#: profiles proper are data (``data/capture_profiles.yaml``), not code.
+#: Mode 01 channels the built-in start-up ``default`` profile polls, before the
+#: daemon's ``configure_default`` installs the catalog one. Capture profiles
+#: proper are data (``data/capture_profiles.yaml``), not code.
 DEFAULT_TUNING_CHANNELS: frozenset[str] = frozenset(
     {
         "RPM",
@@ -375,45 +375,6 @@ def mode01_batch_compatible(first: str, second: str) -> bool:
     return False
 
 
-def set_active(
-    enabled: bool,
-    *,
-    channel_names: frozenset[str] | None = None,
-    rate_hz: float | None = None,
-    source: str = "control",
-) -> bool:
-    """Compatibility shim for the old boolean tuning-mode endpoint.
-
-    ``rate_hz`` pins every selected channel to that absolute rate. Without it
-    the profile keeps the relative model, which caps each channel at
-    ``poll_rate_hz`` — 1 Hz as configured, regardless of bus budget.
-    """
-    previous = is_active()
-    if enabled:
-        activate(
-            CaptureProfile(
-                name="fuel-map",
-                description="Legacy tuning-mode activation",
-                mode01={name: 1.0 for name in (channel_names or DEFAULT_TUNING_CHANNELS)},
-                target_rate_hz=rate_hz,
-                corpus_eligible=False,
-                storage_prefix="_capture-fuel-map",
-            ),
-            source=source,
-        )
-    else:
-        activate(
-            CaptureProfile(
-                name="default",
-                description="Normal collection",
-                mode01={name: 1.0 for name in DEFAULT_TUNING_CHANNELS},
-                corpus_eligible=True,
-            ),
-            source=source,
-        )
-    return previous
-
-
 def view() -> ProfileView:
     """The active profile's policy as a :class:`ProfileView`, under one lock.
 
@@ -612,7 +573,6 @@ __all__ = [
     "request_verdict",
     "selection_exclusion",
     "required_tuple",
-    "set_active",
     "set_session_dir",
     "snapshot",
     "view",

@@ -1284,22 +1284,6 @@
     },
     {
       "auth": "control",
-      "body": false,
-      "method": "GET",
-      "path": "/control/tuning-mode",
-      "query": [],
-      "status_code": null
-    },
-    {
-      "auth": "control",
-      "body": true,
-      "method": "POST",
-      "path": "/control/tuning-mode",
-      "query": [],
-      "status_code": null
-    },
-    {
-      "auth": "control",
       "body": true,
       "method": "POST",
       "path": "/control/tuning/estimate",

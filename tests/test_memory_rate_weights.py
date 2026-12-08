@@ -51,6 +51,7 @@ from src.collection.profile_view import ProfileView
 from src.config import CanaryConfig, CanBusConfig
 from src.decode.dids import MEMORY_SOURCE, memory_channels, select_memory_channels
 from src.yaml_load import load_yaml
+from tests.capture_builders import activate_default_profile
 from tests.capture_round_fakes import FakeClock, ScriptedEcu, install_clock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -239,7 +240,7 @@ def runtime_reset() -> object:
     tuning_profile.set_paused(False)
     tuning_profile.configure_did_aliases({})
     tx_gate.set_passive(False, source="test")
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
 
 
 def _run(

@@ -27,7 +27,14 @@ from src.collection.memory_burst import (
     MemoryBurstPlanner,
 )
 from src.collection.obd_scheduler.requests import PollRequest
-from tests.capture_builders import DIDS, LATENCY, SLOT, window_profile, window_spec
+from tests.capture_builders import (
+    DIDS,
+    LATENCY,
+    SLOT,
+    activate_default_profile,
+    window_profile,
+    window_spec,
+)
 from tests.capture_round_fakes import FakeClock, ScriptedEcu, install_clock
 
 COLLECTION = Path(__file__).resolve().parents[1] / "src" / "collection"
@@ -182,7 +189,7 @@ def test_the_loop_entrypoints_are_unchanged() -> None:
 def clean_profile() -> object:
     yield None
     tuning_profile.configure_did_aliases({})
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
 
 
 def _memory_gaps(monkeypatch: pytest.MonkeyPatch, *, paced: bool) -> list[float]:
@@ -215,7 +222,7 @@ def test_the_paced_reference_patch_still_turns_the_burst_off(clean_profile: obje
     still bite: paced reads one slot apart, against back to back without it."""
     with pytest.MonkeyPatch.context() as patch:
         paced = _memory_gaps(patch, paced=True)
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
     with pytest.MonkeyPatch.context() as patch:
         burst = _memory_gaps(patch, paced=False)
     assert min(paced) >= SLOT - 1e-9

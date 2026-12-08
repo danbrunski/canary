@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from src.collection import tx_gate
 from src.config import CanaryConfig
 from src.dashboard.api import create_app
+from tests.capture_builders import activate_focused_profile
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
@@ -115,121 +116,27 @@ def test_status_names_a_foreign_tester_heard_on_k_line(tmp_path: Path) -> None:
     assert compact["foreign_tester"]["tester_address"] == "FC"
 
 
-def test_tuning_mode_routes_require_auth(tmp_path: Path) -> None:
+def test_the_retired_tuning_mode_route_is_gone(tmp_path: Path) -> None:
+    """R29.17 (2026-12-08): ``/control/capture`` is the one capture lifecycle."""
     client = _api(tmp_path)
-    assert client.get("/control/tuning-mode").status_code == 401
-    assert client.post("/control/tuning-mode", json={"enabled": True}).status_code == 401
+    assert client.get("/control/tuning-mode", headers=_auth()).status_code == 404
+    # The dashboard's catch-all page route answers the path to a POST with 405.
+    body = {"enabled": True}
+    assert client.post("/control/tuning-mode", json=body, headers=_auth()).status_code in {404, 405}
 
 
-def test_tuning_mode_arms_and_disarms(tmp_path: Path) -> None:
-    from src.collection import tuning_profile
-
+def test_status_reports_the_active_capture_under_both_keys(tmp_path: Path) -> None:
+    """``tuning_mode`` is the older name for ``capture_profile`` and stays, since a
+    narrowed rotation looks exactly like a collection fault from every other panel."""
     client = _api(tmp_path)
-    try:
-        armed = client.post("/control/tuning-mode", json={"enabled": True}, headers=_auth()).json()
-        assert armed["tuning_mode"]["active"] is True
-        assert "RPM" in armed["tuning_mode"]["channels"]
-        assert tuning_profile.is_active() is True
+    assert client.get("/status").json()["tuning_mode"]["active"] is False
 
-        # Status must surface it — a narrowed rotation looks exactly like a
-        # collection fault from every other panel.
-        assert client.get("/status").json()["tuning_mode"]["active"] is True
+    activate_focused_profile(frozenset({"RPM", "MAF"}))
+    status = client.get("/status").json()
 
-        off = client.post("/control/tuning-mode", json={"enabled": False}, headers=_auth()).json()
-        assert off["tuning_mode"]["active"] is False
-        assert off["previous_active"] is True
-    finally:
-        tuning_profile.set_active(False, source="test")
-
-
-def test_tuning_mode_accepts_a_channel_override(tmp_path: Path) -> None:
-    from src.collection import tuning_profile
-
-    client = _api(tmp_path)
-    try:
-        body = {"enabled": True, "channels": ["RPM", "MAF"]}
-        got = client.post("/control/tuning-mode", json=body, headers=_auth()).json()
-        assert got["tuning_mode"]["channels"] == ["MAF", "RPM"]
-    finally:
-        tuning_profile.set_active(False, source="test")
-
-
-def test_tuning_mode_redirects_storage_to_a_quarantined_session(tmp_path: Path) -> None:
-    """Arming tuning mode over the API must isolate the capture (1.2).
-
-    The `_tuning-*` convention was recognised by the catalog and the parquet
-    query layer, but nothing ever wrote such a directory — so a tuning drive
-    landed in a plain session that training discovery would happily pick up.
-    """
-    from datetime import UTC, datetime
-
-    from src.collection import tuning_profile
-    from src.storage.async_writer import AsyncParquetTelemetryWriter
-    from src.storage.parquet_writer import ParquetTelemetryWriter
-
-    storage = tmp_path / "sessions"
-    writer = AsyncParquetTelemetryWriter(
-        ParquetTelemetryWriter(
-            storage,
-            session_started_at=datetime(2026, 7, 27, 12, 0, tzinfo=UTC),
-        )
-    )
-    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
-    app = create_app(
-        config,
-        anomalies_dir=tmp_path / "anomalies",
-        control_token="secret",
-        storage_writer=writer,
-    )
-    client = TestClient(app)
-    try:
-        assert writer.paths.root.name == "2026-07-27T120000"
-
-        armed = client.post("/control/tuning-mode", json={"enabled": True}, headers=_auth())
-        assert armed.status_code == 200
-        assert writer.paths.root.name.startswith("_tuning-")
-        assert armed.json()["output_session_dir"] == str(writer.paths.root)
-
-        off = client.post("/control/tuning-mode", json={"enabled": False}, headers=_auth())
-        assert off.status_code == 200
-        assert not writer.paths.root.name.startswith("_")
-    finally:
-        tuning_profile.set_active(False, source="test")
-
-
-def test_rearming_tuning_mode_does_not_split_the_session(tmp_path: Path) -> None:
-    """Only a real transition rolls storage — a repeated arm is a no-op.
-
-    Otherwise re-sending `enabled: true` mid-drive would fragment the capture
-    into a new `_tuning-*` directory each time.
-    """
-    from datetime import UTC, datetime
-
-    from src.collection import tuning_profile
-    from src.storage.async_writer import AsyncParquetTelemetryWriter
-    from src.storage.parquet_writer import ParquetTelemetryWriter
-
-    writer = AsyncParquetTelemetryWriter(
-        ParquetTelemetryWriter(
-            tmp_path / "sessions",
-            session_started_at=datetime(2026, 7, 27, 12, 0, tzinfo=UTC),
-        )
-    )
-    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
-    app = create_app(
-        config,
-        anomalies_dir=tmp_path / "anomalies",
-        control_token="secret",
-        storage_writer=writer,
-    )
-    client = TestClient(app)
-    try:
-        client.post("/control/tuning-mode", json={"enabled": True}, headers=_auth())
-        first = writer.paths.root
-        client.post("/control/tuning-mode", json={"enabled": True}, headers=_auth())
-        assert writer.paths.root == first
-    finally:
-        tuning_profile.set_active(False, source="test")
+    assert status["tuning_mode"]["active"] is True
+    assert sorted(status["tuning_mode"]["channels"]) == ["MAF", "RPM"]
+    assert status["capture_profile"]["name"] == status["tuning_mode"]["name"]
 
 
 def test_bus_budget_routes_require_auth(tmp_path: Path) -> None:

@@ -20,6 +20,7 @@ from src.collection.isotp import (
     build_batched_request_payload,
     split_batched_response,
 )
+from tests.capture_builders import activate_default_profile
 from tests.fakes import CannedResponseBus
 
 # Widths for the PIDs used below, matching the SAE J1979 payload sizes.
@@ -373,7 +374,7 @@ def test_active_profile_batch_groups_partition_companions() -> None:
             widths=None,
         )
     finally:
-        tuning_profile.set_active(False, source="test")
+        activate_default_profile()
 
     # 0x44 is medium-tier, so the ordinary tier guard keeps it single even
     # though its explicit partition also contains fast context PIDs.
@@ -591,7 +592,7 @@ def test_a_capture_round_puts_every_channel_on_one_row(clock: FakeClock) -> None
             deadline_monotonic=clock.monotonic() + 0.5,
         )
     finally:
-        tuning_profile.set_active(False, source="test")
+        activate_default_profile()
 
     by_stamp: dict[float, set[str]] = {}
     for reading in readings:
@@ -822,7 +823,7 @@ def test_a_capture_round_with_baro_walks_every_member(
             deadline_monotonic=clock.monotonic() + 0.5,
         )
     finally:
-        tuning_profile.set_active(False, source="test")
+        activate_default_profile()
 
     assert _batch_orders(bus), "the round never batched — the regression is not exercised"
     assert _batch_orders(bus)[0] == expected_order, _batch_orders(bus)[0]
@@ -882,7 +883,7 @@ def _run_capture(bus: ScriptedEcu, channels: tuple[str, ...], seconds: float):  
             deadline_monotonic=bus.clock.monotonic() + seconds,
         )
     finally:
-        tuning_profile.set_active(False, source="test")
+        activate_default_profile()
     return spec, stats, readings
 
 

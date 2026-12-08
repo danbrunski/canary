@@ -34,6 +34,7 @@ from src.dashboard.status import build_status
 from src.models.manager import LoadedModel
 from src.models.manifest import ModelManifestCommon
 from src.telemetry import TelemetryRecord
+from tests.capture_builders import activate_default_profile
 from tests.waits import settle, wait_until
 
 #: The Xterra ``tuning`` shape that exposed the bug: Mode 01 RPM polled, not
@@ -55,9 +56,9 @@ def config(daemon_config: CanaryConfig) -> CanaryConfig:
 @pytest.fixture(autouse=True)
 def _default_profile() -> Iterator[None]:
     """The active profile is process state; never leak it between tests."""
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
     yield
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
 
 
 class _AlwaysFiresIF:
@@ -181,7 +182,7 @@ async def test_scoring_resumes_on_return_to_default(config: CanaryConfig) -> Non
             what="a tick withheld on the capture profile",
         )
         assert sub.queue.empty()
-        tuning_profile.set_active(False, source="test")
+        activate_default_profile()
         msg = await settle(sub.get())
     finally:
         stop.set()

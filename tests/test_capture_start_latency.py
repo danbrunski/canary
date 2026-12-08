@@ -33,6 +33,7 @@ from src.collection.obd_scheduler import (
     ObdSchedulerMetrics,
 )
 from src.config import CanBusConfig
+from tests.capture_builders import activate_default_profile
 from tests.capture_round_fakes import DEFAULT_VALUES, FakeClock, ScriptedEcu, install_clock
 
 SESSION = 0xC0
@@ -177,7 +178,7 @@ def runtime_reset() -> object:
     yield None
     tuning_profile.set_paused(False)
     tx_gate.set_passive(False, source="test")
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
 
 
 #: Offsets of the switch from `default`'s second DID window, which opens at

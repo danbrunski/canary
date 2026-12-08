@@ -61,7 +61,7 @@ from src.config import CanaryConfig, CanBusConfig, CollectionConfig
 from src.decode.dids import DidMap, MemoryChannel, load_did_map
 from src.paths import DIDS_YAML
 from src.yaml_load import load_yaml
-from tests.capture_builders import LIVE_READ_METHODS
+from tests.capture_builders import LIVE_READ_METHODS, activate_default_profile
 from tests.capture_round_fakes import FakeClock, ScriptedEcu, install_clock
 
 REPO = Path(__file__).resolve().parents[1]
@@ -636,7 +636,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeClock]:
     install_clock(monkeypatch, fake)
     yield fake
     bus_budget.reset()
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
 
 
 def simulate(

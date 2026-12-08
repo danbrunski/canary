@@ -448,7 +448,7 @@ class ParquetTelemetryWriter:
         from training discovery (:mod:`src.preprocessing.loader`), from the
         ``GET /control/sessions`` listing (timestamp-only regex), and from the
         byte-bounded retention sweep (timestamp parse fails) — see the
-        ``_replay-*`` / ``_tuning-*`` isolation note in ``docs/mcp-server.md``.
+        ``_replay-*`` / ``_capture-*`` isolation note in ``docs/mcp-server.md``.
 
         Refuses (:class:`IsolatedSessionExistsError`, nothing flushed, nothing
         moved) when ``dir_name`` already holds anything: the chunk index
@@ -477,7 +477,7 @@ class ParquetTelemetryWriter:
     def _exit_isolated_dir(self, started_at: datetime | None = None) -> Path | None:
         """Flush the isolated buffer and roll back to a fresh live session dir.
 
-        After a short replay or tuning window the resuming timestamp can match
+        After a short replay or capture window the resuming timestamp can match
         the session from before it; :func:`make_unique_session_dir` bumps
         forward a second until the name is free.
         """
@@ -505,18 +505,6 @@ class ParquetTelemetryWriter:
     def exit_replay_mode(self, *, started_at: datetime | None = None) -> Path | None:
         """Flush the replay buffer and roll back to a fresh live session dir."""
         return self._exit_isolated_dir(started_at)
-
-    def enter_tuning_mode(self, tuning_id: str) -> Path | None:
-        """Flush + redirect writes to ``<out_root>/_tuning-<tuning_id>/``.
-
-        ``engine-tuning-support.md`` 1.2. Tuning captures are deliberately
-        abnormal — flat-AFR-target test maps force open loop and produce
-        fuelling the behavior models have never seen — so they must never be
-        discoverable by training, "even transiently". That rules out
-        post-hoc archiving and requires the quarantine to start the moment
-        tuning mode is armed, which is what this does.
-        """
-        return self._enter_isolated_dir(f"_tuning-{tuning_id}")
 
     def enter_capture_mode(
         self,
@@ -553,10 +541,6 @@ class ParquetTelemetryWriter:
         return flushed
 
     def exit_capture_mode(self, *, started_at: datetime | None = None) -> Path | None:
-        return self._exit_isolated_dir(started_at)
-
-    def exit_tuning_mode(self, *, started_at: datetime | None = None) -> Path | None:
-        """Flush the tuning buffer and roll back to a fresh live session dir."""
         return self._exit_isolated_dir(started_at)
 
     def _rotate_if_engine_run_time_reset(self, record: TelemetryRecord) -> None:

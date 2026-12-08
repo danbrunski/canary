@@ -29,6 +29,7 @@ import yaml
 
 from src.telemetry import TelemetryRecord
 from src.yaml_load import load_yaml
+from tests.capture_builders import activate_default_profile
 from tests.configs import example_config
 
 REPO = Path(__file__).resolve().parents[1]
@@ -155,7 +156,7 @@ async def test_the_daemon_stores_no_decoded_row_whatever_config_or_profile_say(
         stop.set()
         await asyncio.wait_for(drain, timeout=10)
     finally:
-        tuning_profile.set_active(False, source="test")
+        activate_default_profile()
 
     sessions = sorted({path.parent for path in (tmp_path / "storage").rglob("*.parquet")})
     assert len(sessions) == 1

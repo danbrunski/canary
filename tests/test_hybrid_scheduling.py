@@ -38,6 +38,7 @@ from src.collection.obd_scheduler import (
     resolve_did_session_spec,
 )
 from src.config import CanBusConfig, CollectionConfig
+from tests.capture_builders import activate_default_profile
 from tests.capture_round_fakes import FakeClock, ScriptedEcu, install_clock
 
 SESSION = 0xC0
@@ -261,7 +262,7 @@ def runtime_reset() -> object:
     yield None
     tuning_profile.set_paused(False)
     tx_gate.set_passive(False, source="test")
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
 
 
 # ---------------------------------------------------------------------------
@@ -926,7 +927,7 @@ def test_switching_out_of_continuous_mode_completes_the_session_exit(
         source="test",
     )
     bus = ScriptedEcu(clock, session_gated=True)
-    switched = _switch_after_dids(bus, 10, lambda: tuning_profile.set_active(False, source="test"))
+    switched = _switch_after_dids(bus, 10, activate_default_profile)
     readings, _stats, _ = _run(clock, bus, _spec(capture_profiles_enabled=True), seconds=3.0)
     assert switched
     at = switched[0]

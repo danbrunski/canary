@@ -76,8 +76,9 @@ class SessionKind(StrEnum):
 
     - ``live``: a plain session the writer rotates into (``2026-08-05T142720``).
     - ``capture``: a profile-owned capture (``_capture-<slug>-<stamp>``).
-    - ``tuning``: legacy tuning mode (``_tuning-<stamp>``,
-      ``ParquetTelemetryWriter.enter_tuning_mode``).
+    - ``tuning``: legacy tuning mode (``_tuning-<stamp>``). Nothing writes one
+      since ``POST /control/tuning-mode`` was retired (R29.17, 2026-12-08);
+      the recordings it left are still read.
     - ``replay``: runtime replay output (``_replay-<stamp>``). Re-emitted rows,
       never this vehicle's own recording.
     """

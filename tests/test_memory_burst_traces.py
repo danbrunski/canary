@@ -50,7 +50,13 @@ from src.collection.calibration_id import CalibrationIdSpec
 from src.collection.can_obd_loop import run_can_obd_loop
 from src.collection.obd_reading import ObdReading
 from src.collection.obd_scheduler import did_alias_table
-from tests.capture_builders import DIDS, LATENCY, window_profile, window_spec
+from tests.capture_builders import (
+    DIDS,
+    LATENCY,
+    activate_default_profile,
+    window_profile,
+    window_spec,
+)
 from tests.capture_round_fakes import FakeClock, ScriptedEcu, install_clock
 
 GOLDEN = Path(__file__).resolve().parent / "fixtures" / "memory_burst_traces.json"
@@ -326,7 +332,7 @@ def _runtime() -> Iterator[None]:
         tuning_profile.set_paused(False)
         tuning_profile.configure_did_aliases({})
         tx_gate.set_passive(False, source="test")
-        tuning_profile.set_active(False, source="test")
+        activate_default_profile()
         bus_budget.reset()
 
 

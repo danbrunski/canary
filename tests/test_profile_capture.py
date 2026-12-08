@@ -36,6 +36,7 @@ from src.daemon.health import HealthMonitor
 from src.storage.async_writer import AsyncParquetTelemetryWriter
 from src.storage.capture_manifest import read_capture_manifest
 from src.storage.parquet_writer import ParquetTelemetryWriter
+from tests.capture_builders import activate_default_profile
 
 EXAMPLE_YAML = Path(__file__).resolve().parents[1] / "canary.example.yaml"
 
@@ -45,10 +46,10 @@ def _process_state(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Profile and bus budget are process state; the finalizer's child is a
     thread here (its spawn path has its own tests)."""
     monkeypatch.setattr(child_pool, "spawn_pool", lambda: ThreadPoolExecutor(1))
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
     bus_budget.restore({"override_requests_per_second": None})
     yield
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
     bus_budget.restore({"override_requests_per_second": None})
 
 

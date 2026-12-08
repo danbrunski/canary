@@ -353,23 +353,6 @@ class BusBudgetRequest(_ControlRequest):
     ttl_seconds: float | None = Field(default=600.0, gt=0.0, le=21600.0)
 
 
-class TuningModeRequest(_ControlRequest):
-    """Arm/disarm the focused high-rate tuning poll profile.
-
-    Narrows the Mode 01 rotation to a small tuning set and suspends the
-    Mode-22 DID windows, so each channel gets a far larger slice of the same
-    bus budget. See src/collection/tuning_profile.py."""
-
-    enabled: bool
-    channels: list[str] | None = None
-    #: Poll every selected channel at exactly this rate. Without it the
-    #: relative rate model applies, which caps each channel at ``poll_rate_hz``
-    #: (1 Hz) no matter how much bus budget is free — so a capture could not
-    #: previously be asked for a rate at all. Raise the bus budget to match:
-    #: this sets demand, the budget still gates issuance.
-    rate_hz: float | None = Field(default=None, gt=0, le=MAX_TARGET_RATE_HZ)
-
-
 class CustomPidCreateRequest(_ControlRequest):
     """Define one new custom PID (Task 2.8c) — same fields as
     :class:`src.collection.custom_pids.CustomPid`; validated (read-only mode,
@@ -442,7 +425,6 @@ __all__ = [
     "ReplayStartRequest",
     "SessionMetadataRequest",
     "SessionPinRequest",
-    "TuningModeRequest",
     "TuningRevertRequest",
     "TuningUpdateRequest",
     "UpsKeepaliveRequest",

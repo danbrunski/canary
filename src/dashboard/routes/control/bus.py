@@ -1,5 +1,4 @@
-"""The OBD/CAN bus: forced polls, ad-hoc requests, discovery, passive mode, the request budget and
-tuning mode.
+"""The OBD/CAN bus: forced polls, ad-hoc requests, discovery, passive mode and the request budget.
 
 Part of ``/control/*``; every route here requires the control token
 (router-level, R03.6).
@@ -12,11 +11,10 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from src.collection import bus_budget, tuning_profile, tx_gate
+from src.collection import bus_budget, tx_gate
 from src.collection.discovery import registry_snapshot, reset_discovery
 from src.control.can_activity import CanActivityBusError, capture_can_activity
 from src.control.obd_request import AdHocRequestBusError, execute_ad_hoc_request
-from src.control.tuning_mode import set_tuning_mode
 from src.dashboard.app_context import AppContext
 from src.dashboard.schemas import (
     BusBudgetRequest,
@@ -24,7 +22,6 @@ from src.dashboard.schemas import (
     ObdRequestRequest,
     PassiveModeRequest,
     TriggerPollRequest,
-    TuningModeRequest,
 )
 
 
@@ -33,7 +30,6 @@ def build_router(ctx: AppContext) -> APIRouter:
     config = ctx.config
     force_poll_trigger = ctx.force_poll_trigger
     publish_control_event = ctx.publish_control_event
-    storage_writer = ctx.storage_writer
 
     @router.post("/control/trigger_poll")
     def post_control_trigger_poll(
@@ -141,23 +137,6 @@ def build_router(ctx: AppContext) -> APIRouter:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         payload = {"bus_budget": bus_budget.snapshot(), "previous_requests_per_second": previous}
         publish_control_event("bus_budget", "ok", payload)
-        return payload
-
-    @router.get("/control/tuning-mode")
-    def get_control_tuning_mode() -> dict[str, Any]:
-        return {"tuning_mode": tuning_profile.snapshot()}
-
-    @router.post("/control/tuning-mode")
-    async def post_control_tuning_mode(
-        request: TuningModeRequest,
-    ) -> dict[str, Any]:
-        payload = await set_tuning_mode(
-            storage_writer,
-            enabled=request.enabled,
-            channels=request.channels,
-            rate_hz=request.rate_hz,
-        )
-        publish_control_event("tuning_mode", "ok", payload)
         return payload
 
     return router

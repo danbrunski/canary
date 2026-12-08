@@ -29,6 +29,7 @@ from src.collection.obd_scheduler import (
 from src.collection.obd_scheduler import cadence as scheduler_cadence
 from src.config import CanBusConfig
 from src.decode.dids import MemoryChannel
+from tests.capture_builders import activate_default_profile
 
 _TARGET = MemoryChannel(
     name="ECM_TARGET_EQUIV_RATIO",
@@ -70,7 +71,7 @@ def memory_profile() -> Iterator[CaptureProfile]:
     try:
         yield profile
     finally:
-        tuning_profile.set_active(False, source="test")
+        activate_default_profile()
 
 
 def _memory_index(requests: list[_PollRequest]) -> int:

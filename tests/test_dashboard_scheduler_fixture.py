@@ -36,6 +36,7 @@ from src.collection.obd_scheduler import (
 )
 from src.collection.obd_scheduler.cadence import _request_rate_hz
 from src.config import CanaryConfig, CollectionConfig
+from tests.capture_builders import activate_default_profile
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = REPO_ROOT / "src/dashboard/static/src/test/fixtures/windowedDidScheduler.json"
@@ -133,7 +134,7 @@ def build_fixture() -> dict[str, Any]:
     finally:
         bus_budget.reset()
         tuning_profile.configure_did_aliases({})
-        tuning_profile.set_active(False, source="test")
+        activate_default_profile()
 
 
 @pytest.fixture
@@ -141,7 +142,7 @@ def restore_runtime() -> Iterator[None]:
     yield
     bus_budget.reset()
     tuning_profile.configure_did_aliases({})
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
 
 
 def test_dashboard_fixture_matches_the_live_policy(restore_runtime: None) -> None:

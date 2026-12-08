@@ -38,7 +38,6 @@ from src.mcp_server.write_tools import (
     sessions,
     trigger_poll,
     tuning,
-    tuning_mode,
     vehicle_ledger,
 )
 
@@ -152,11 +151,6 @@ CASES: list[tuple[str, Any, type]] = [
         "trigger_poll",
         lambda c, a: trigger_poll.trigger_poll(c, a, channels=["RPM", "DTC_STORED"]),
         schemas.TriggerPollRequest,
-    ),
-    (
-        "set_tuning_mode",
-        lambda c, a: tuning_mode.set_tuning_mode(c, a, enabled=True, channels=["RPM", "MAF"]),
-        schemas.TuningModeRequest,
     ),
     (
         "set_tuning",

@@ -46,6 +46,7 @@ from tests.capture_builders import (
     SLOT,
     XTERRA_CATALOG,
     XTERRA_MODE06,
+    activate_default_profile,
     window_profile,
     window_run,
 )
@@ -69,7 +70,7 @@ def runtime_reset() -> Iterable[None]:
     tuning_profile.set_paused(False)
     tuning_profile.configure_did_aliases({})
     tx_gate.set_passive(False, source="test")
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
 
 
 def _nearest(times: list[float], anchor: float) -> float:
@@ -195,7 +196,7 @@ def test_a_keepalive_due_inside_the_burst_waits_for_it(clock: FakeClock) -> None
     window, _after = _windows(requests)[0]
     entry = window[0][0]
     first_read = min(at for at, d in window if _service(d) == 0x23)
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
 
     # The same run again, on a fresh clock, with the keep-alive due 5 ms
     # after the first window's first memory read.
@@ -252,7 +253,7 @@ def test_a_keepalive_in_the_wait_is_charged_once(clock: FakeClock) -> None:
     became 3.145 s and 294 windows 210 in 900 s)."""
     requests, _readings = window_run(clock, window_profile(), seconds=30.0)
     reference = _windows(requests)
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
     with pytest.MonkeyPatch.context() as patch:
         fresh = FakeClock(monotonic=1000.0)
         install_clock(patch, fresh)
@@ -369,7 +370,7 @@ def _tuning_counts(monkeypatch: pytest.MonkeyPatch, seconds: float, *, paced: bo
         )
     finally:
         bus_budget.reset()
-        tuning_profile.set_active(False, source="test")
+        activate_default_profile()
     return Counter(r.pid for r in readings)
 
 
@@ -526,7 +527,7 @@ def _switch_rates(
             )
         finally:
             bus_budget.reset()
-            tuning_profile.set_active(False, source="test")
+            activate_default_profile()
     lo = armed[0] + 2.0
     stamps: dict[str, list[float]] = {}
     for reading in readings:

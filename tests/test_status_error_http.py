@@ -425,8 +425,6 @@ RAISERS = (
     "BrainJobStore",
     "ProfileCaptureSession",
     "ProfileCaptureError",
-    "set_tuning_mode",
-    "TuningStorageSwitchError",
 )
 
 

@@ -53,6 +53,44 @@ MODE01 = ("RPM", "ENGINE_LOAD", "TIMING_ADVANCE")
 CYCLE_S = 4.0
 
 
+def default_profile() -> CaptureProfile:
+    """Normal collection on the start-up channel set, as the module comes up before
+    ``configure_default`` installs the catalog's ``default``."""
+    return CaptureProfile(
+        name="default",
+        description="Normal collection",
+        mode01=dict.fromkeys(tuning_profile.DEFAULT_TUNING_CHANNELS, 1.0),
+        corpus_eligible=True,
+    )
+
+
+def activate_default_profile() -> None:
+    """Back to normal collection, mid-test. An activation like any other: it starts a
+    new capture generation."""
+    tuning_profile.activate(default_profile(), source="test")
+
+
+def activate_focused_profile(
+    channel_names: frozenset[str] | None = None,
+    *,
+    rate_hz: float | None = None,
+    source: str = "test",
+) -> None:
+    """A focused Mode 01 profile: only ``channel_names`` (the start-up set by default),
+    at ``rate_hz`` for each when given, else the relative rate model."""
+    tuning_profile.activate(
+        CaptureProfile(
+            name="focused",
+            description="A focused Mode 01 selection, for the profile-gate tests",
+            mode01=dict.fromkeys(channel_names or tuning_profile.DEFAULT_TUNING_CHANNELS, 1.0),
+            target_rate_hz=rate_hz,
+            corpus_eligible=False,
+            storage_prefix="_capture-focused",
+        ),
+        source=source,
+    )
+
+
 def window_profile(**update: object) -> CaptureProfile:
     fields: dict[str, object] = {
         "name": "burst",

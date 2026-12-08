@@ -47,6 +47,7 @@ from src.collection.request_eligibility import (
 )
 from src.config import CanaryConfig, CanBusConfig
 from src.dashboard.api import create_app
+from tests.capture_builders import activate_default_profile
 from tests.capture_round_fakes import (
     SUPPORT_GROUPS,
     FakeClock,
@@ -86,7 +87,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
 def runtime_reset() -> object:
     yield None
     tuning_profile.set_paused(False)
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
 
 
 def _spec(**overrides: object) -> CanObdSpec:

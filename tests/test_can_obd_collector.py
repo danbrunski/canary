@@ -46,6 +46,7 @@ from src.collection.obd_scheduler import (
 from src.collection.reconnect import ReconnectPolicy
 from src.config import CanBusConfig
 from src.session import make_session_dir
+from tests.capture_builders import activate_default_profile
 from tests.capture_round_fakes import FakeClock, ScriptedEcu, install_clock
 from tests.waits import StopWhen
 
@@ -440,7 +441,7 @@ def test_active_profile_reassigns_the_priority_lane_used_for_selection() -> None
         assert selected is not None
         assert selected[1].channel == "COOLANT_TEMP"
     finally:
-        tuning_profile.set_active(False, source="test")
+        activate_default_profile()
 
 
 def test_priority_request_wins_a_contended_slot_over_a_more_overdue_one() -> None:
@@ -1854,7 +1855,7 @@ def test_capture_profile_sets_the_did_window_cadence() -> None:
         assert controller.phase == "mode01"
         assert controller.session_control_due(states, now=100.7) is True
     finally:
-        tuning_profile.set_active(False, source="test")
+        activate_default_profile()
 
 
 def test_single_pid_readings_still_stamp_themselves() -> None:

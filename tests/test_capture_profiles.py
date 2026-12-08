@@ -37,6 +37,7 @@ from src.storage.parquet_writer import ParquetTelemetryWriter
 from src.storage.sessions import list_sessions
 from src.telemetry import TelemetryRecord
 from src.yaml_load import load_yaml
+from tests.capture_builders import activate_default_profile
 
 if TYPE_CHECKING:
     from src.daemon.health import HealthMonitor
@@ -51,7 +52,7 @@ def _reset_runtime() -> Iterator[None]:
     capture_lifetime._reset_for_tests()
     yield
     bus_budget.reset()
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
     capture_lifetime._reset_for_tests()
 
 

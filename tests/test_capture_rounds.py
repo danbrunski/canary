@@ -50,6 +50,7 @@ from src.preprocessing.resampler import ResampleConfig, resample_wide
 from src.signals.pairing import ComparisonRefusedError, PairingPolicy
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
+from tests.capture_builders import activate_default_profile
 from tests.capture_round_fakes import (
     FakeClock,
     ScriptedEcu,
@@ -114,7 +115,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
 @pytest.fixture
 def profile_reset() -> object:
     yield None
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
 
 
 def _by_round(readings: list[ObdReading]) -> dict[tuple[int, int], list[ObdReading]]:

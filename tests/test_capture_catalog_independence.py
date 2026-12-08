@@ -53,7 +53,7 @@ from src.decode.dids import (
     select_memory_channels,
 )
 from src.yaml_load import load_yaml
-from tests.capture_builders import XTERRA_MODE06
+from tests.capture_builders import XTERRA_MODE06, activate_default_profile
 from tests.capture_round_fakes import FakeClock, ScriptedEcu, install_clock
 
 CATALOG_PATH = (
@@ -198,7 +198,7 @@ def _run(
                 )
         finally:
             bus_budget.reset()
-            tuning_profile.set_active(False, source="test")
+            activate_default_profile()
             tuning_profile.configure_did_aliases({})
     assert metrics
     last = metrics[-1]

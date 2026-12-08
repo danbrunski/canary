@@ -42,6 +42,7 @@ from src.decode.dids import (
     select_memory_channels,
 )
 from src.signals.afr import AfrCalibration
+from tests.capture_builders import activate_default_profile
 
 _TARGET = MemoryChannel(
     name="ECM_TARGET_EQUIV_RATIO",
@@ -447,7 +448,7 @@ def test_a_windowed_request_is_admitted_by_its_members(monkeypatch: pytest.Monke
         )
         assert tuning_profile.request_verdict(request).eligible is True
     finally:
-        tuning_profile.set_active(False)
+        activate_default_profile()
 
 
 def test_a_windowed_request_with_no_selected_member_is_refused(
@@ -477,7 +478,7 @@ def test_a_windowed_request_with_no_selected_member_is_refused(
         assert verdict.eligible is False
         assert verdict.reason == "not_selected"
     finally:
-        tuning_profile.set_active(False)
+        activate_default_profile()
 
 
 def test_a_capture_payload_reports_the_running_revision_without_gating() -> None:
@@ -499,7 +500,7 @@ def test_a_capture_payload_reports_the_running_revision_without_gating() -> None
         assert "memory_withheld" not in payload
         assert payload["memory"] == ["ECM_TARGET_EQUIV_RATIO", "ECM_ENGINE_PERIOD"]
     finally:
-        tuning_profile.set_active(False)
+        activate_default_profile()
         tuning_profile.configure_running_tune_revision(None)
 
 

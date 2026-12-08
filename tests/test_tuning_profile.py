@@ -26,15 +26,20 @@ from src.collection.obd_scheduler import (
     _PollRequest,
 )
 from src.config import CanBusConfig
+from tests.capture_builders import (
+    activate_default_profile,
+    activate_focused_profile,
+    default_profile,
+)
 
 
 @pytest.fixture(autouse=True)
 def _reset() -> Iterator[None]:
     """Process-wide state; never leak between tests."""
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
     tx_gate.set_passive(False, source="test")
     yield
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
     tx_gate.set_passive(False, source="test")
 
 
@@ -80,24 +85,27 @@ def test_default_state_is_inactive() -> None:
     assert "RPM" in snap["channels"]
 
 
-def test_set_active_returns_previous_state() -> None:
-    assert tuning_profile.set_active(True, source="test") is False
-    assert tuning_profile.set_active(True, source="test") is True
-    assert tuning_profile.set_active(False, source="test") is True
+def test_activate_returns_the_previous_profile() -> None:
+    first = tuning_profile.activate(default_profile(), source="test")
+    assert first.name == "default"
+    activate_focused_profile()
+    assert tuning_profile.is_active() is True
+    assert tuning_profile.activate(default_profile(), source="test").name == "focused"
+    assert tuning_profile.is_active() is False
 
 
-def test_disabling_restores_the_default_channel_set() -> None:
+def test_returning_to_default_restores_the_default_channel_set() -> None:
     """A narrow one-off must not silently persist into the next capture."""
-    tuning_profile.set_active(True, channel_names=frozenset({"RPM"}), source="test")
+    activate_focused_profile(frozenset({"RPM"}))
     assert tuning_profile.channels() == frozenset({"RPM"})
 
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
 
     assert tuning_profile.channels() == tuning_profile.DEFAULT_TUNING_CHANNELS
 
 
 def test_request_eligible_restricts_to_the_tuning_set() -> None:
-    tuning_profile.set_active(True, source="test")
+    activate_focused_profile()
 
     class R:
         def __init__(self, channel: str) -> None:
@@ -113,7 +121,7 @@ def test_poll_loop_only_requests_tuning_channels_when_active() -> None:
     """The whole point: the bus rotation narrows to the tuning set."""
     bus = _FakeBus()
     stop = threading.Event()
-    tuning_profile.set_active(True, source="test")
+    activate_focused_profile()
 
     run_can_obd_loop(
         bus,  # type: ignore[arg-type]
@@ -156,7 +164,7 @@ def test_tuning_mode_does_not_defeat_passive_mode() -> None:
     bus = _FakeBus()
     stop = threading.Event()
     tx_gate.set_passive(True, source="test")
-    tuning_profile.set_active(True, source="test")
+    activate_focused_profile()
 
     run_can_obd_loop(
         bus,  # type: ignore[arg-type]
@@ -172,7 +180,7 @@ def test_tuning_mode_does_not_defeat_passive_mode() -> None:
 
 def test_snapshot_carries_achieved_rate_when_supplied() -> None:
     """Phase 1.1 asks for the achieved per-channel Hz to be recorded."""
-    tuning_profile.set_active(True, source="control")
+    activate_focused_profile(source="control")
 
     snap = tuning_profile.snapshot(achieved_hz={"RPM": 4.2})
 
@@ -245,7 +253,7 @@ def test_dtc_reads_survive_tuning_mode() -> None:
     where the whole question was whether a fresh calibration set a code and
     `get_dtc` reported `stale: true` for the entire drive.
     """
-    tuning_profile.set_active(True, source="test")
+    activate_focused_profile()
 
     class R:
         def __init__(self, channel: str, kind: str) -> None:
@@ -306,13 +314,11 @@ def test_target_rate_hz_overrides_the_relative_rate_model() -> None:
     )
 
     # Relative model: medium tier is a third of a 1 Hz base.
-    tuning_profile.set_active(True, channel_names=frozenset({"TIMING_ADVANCE"}), source="test")
+    activate_focused_profile(frozenset({"TIMING_ADVANCE"}))
     assert _request_rate_hz(request, spec) == pytest.approx(1.0 / 3.0)
 
     # Absolute rate ignores both the tier factor and the base rate.
-    tuning_profile.set_active(
-        True, channel_names=frozenset({"TIMING_ADVANCE"}), rate_hz=20.0, source="test"
-    )
+    activate_focused_profile(frozenset({"TIMING_ADVANCE"}), rate_hz=20.0)
     assert _request_rate_hz(request, spec) == pytest.approx(20.0)
     assert tuning_profile.snapshot()["target_rate_hz"] == pytest.approx(20.0)
 
@@ -327,9 +333,7 @@ def test_target_rate_applies_only_to_selected_channels() -> None:
     from src.collection.obd_scheduler import _PollRequest, _request_rate_hz
 
     spec = _spec(poll_rate_hz=1.0)
-    tuning_profile.set_active(
-        True, channel_names=frozenset({"TIMING_ADVANCE"}), rate_hz=20.0, source="test"
-    )
+    activate_focused_profile(frozenset({"TIMING_ADVANCE"}), rate_hz=20.0)
     other = _PollRequest(
         kind="pid",
         service=0x01,

@@ -154,9 +154,6 @@ from src.mcp_server.write_tools import (
     tuning_capture as tuning_capture_write_tool,
 )
 from src.mcp_server.write_tools import (
-    tuning_mode as tuning_mode_write_tool,
-)
-from src.mcp_server.write_tools import (
     vehicle_ledger as vehicle_ledger_write_tool,
 )
 from src.storage.catalog import SessionCatalog
@@ -246,7 +243,6 @@ WRITE_DELEGATIONS: tuple[Delegation, ...] = (
     Delegation(trigger_poll_write_tool.trigger_poll, needs_audit=True),
     Delegation(passive_write_tool.set_passive_mode, needs_audit=True),
     Delegation(bus_budget_write_tool.set_bus_budget, needs_audit=True),
-    Delegation(tuning_mode_write_tool.set_tuning_mode, needs_audit=True),
     Delegation(tuning_capture_write_tool.arm_tuning_capture, needs_audit=True),
     Delegation(tuning_capture_write_tool.get_capture_quality),
     Delegation(tuning_capture_write_tool.disarm_tuning_capture, needs_audit=True),

@@ -33,7 +33,7 @@ means *measure → decide the change → the operator flashes it → measure aga
 
 | Tool | What it tunes |
 |---|---|
-| `get_tuning` / `set_tuning` / `estimate_tuning` / `set_tuning_mode` / `revert_tuning` | **Anomaly-detector thresholds.** Nothing to do with the engine. `estimate_tuning` = "how many false positives would this detector change cost me." |
+| `get_tuning` / `set_tuning` / `estimate_tuning` / `revert_tuning` | **Anomaly-detector thresholds.** Nothing to do with the engine. `estimate_tuning` = "how many false positives would this detector change cost me." |
 | `arm_tuning_capture` / `get_delivery_error` / `compare_tuning_sessions` / `get_current_capture` | **Engine calibration work**: capturing and analyzing fuelling and timing across a flash. |
 
 Reading `set_tuning` as an engine change is the mistake to avoid. If a request
@@ -92,7 +92,7 @@ retracted findings.
 | Fit an expected-behavior surface over rpm × load | `src.analysis.surface_2d.fit_grid_binned_mean`: per-cell mean/std/**count**. Empty cells stay empty instead of getting a made-up value. |
 | Derived physics channels (fuel rate, air mass/cycle, bank balances) | `src.signals.derived`: `compute_derived_channels`, `compute_anomaly_signals` |
 | Measured/target AFR reconstruction | `src.signals.afr`: `append_afr_channels` |
-| Closed-loop total trim (STFT + LTFT) per bank over rpm × airflow, per session beside pooled | `src.analysis.workbench.trim_surface` (the surface the dashboard draws). `afr_error_surface` in `src.signals.afr` has no caller outside its own tests; don't cite it. |
+| Closed-loop total trim (STFT + LTFT) per bank over rpm × airflow, per session beside pooled | `src.analysis.workbench.trim_surface` (the surface the dashboard draws). |
 
 Before trusting a new analysis chain, run it where the answer is already known.
 `tests/test_analysis_ground_truth.py` runs the real chain over a committed slice

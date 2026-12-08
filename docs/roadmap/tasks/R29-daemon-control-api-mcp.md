@@ -535,7 +535,7 @@ it; go after that work lands.
     `create_app`'s tick hardcoded to `lambda: 2.0` it fails
     `assert 2.0 == 0.02` (it passed before).
 
-- [~] **R29.7 Route modules hold domain logic in closures.**
+- [x] **R29.7 Route modules hold domain logic in closures.**
   `register_public_routes` is one 383-line function with 17 closures covering
   status, telemetry reads, catalog reads, OBD coverage, binned analysis, LLM
   cards and trip summary. Logic that cannot be tested without building an app:
@@ -619,10 +619,13 @@ it; go after that work lands.
     and `tests/test_status_error_http.py` (besides the repoint above, `RAISERS`
     gains `set_tuning_mode` / `TuningStorageSwitchError`, so the
     handler-installed scan sees `routes/control/bus.py` as a raiser).
-  - [ ] Operator question: `/control/tuning-mode` and `/control/capture` look
+  - [x] Operator question: `/control/tuning-mode` and `/control/capture` look
     like two lifecycles for one thing. Does the dashboard still use the
     former?
-    Left open for the operator. Finding: no. `src/dashboard/static/src` has no
+    **Answered 2026-12-08: retire the route and the `set_tuning_mode` MCP tool;
+    `/control/capture` is the one lifecycle.** Done in R29.17 (deleted, tests and
+    docs with it), which makes R29.17's wrong-restore bug moot. Finding at the
+    time of the question: no. `src/dashboard/static/src` has no
     reference to `/control/tuning-mode`, `tuningMode` or `tuning_mode`. The
     remaining callers are the MCP write tool `set_tuning_mode`
     (`src/mcp_server/write_tools/tuning_mode.py`, in `mcp_tool_snapshot.json`),
@@ -1354,37 +1357,88 @@ it; go after that work lands.
     table row is now under 900 characters (was 6,496). No test reads the
     file; `test_mcp_tool_snapshot.py` pins `server.py`, green.
 
-- [ ] **R29.17 The legacy `/control/tuning-mode` shim restores the wrong
-  profile.** Pre-existing. Found while moving it to
+- [x] **R29.17 The legacy `/control/tuning-mode` shim restores the wrong
+  profile.** Retired, not fixed (operator decision 2026-12-08, the answer to
+  R29.7's open question). Pre-existing. Found while moving it to
   `src/control/tuning_mode.set_tuning_mode` in R29.7 (the move kept the
-  behavior).
-  - **Disarm.** `tuning_profile.set_active(False)` installs a synthesized
+  behavior). With the route gone there is no legacy disarm or rollback to get
+  wrong, and `/control/capture` + `/control/captures`
+  (`ProfileCaptureController`, `control/profile_capture.py`) is the one
+  lifecycle, unchanged. The two defects as found, for the record:
+  - **Disarm.** `tuning_profile.set_active(False)` installed a synthesized
     `default` (the 18 `DEFAULT_TUNING_CHANNELS`, no DIDs), not the catalog
     `default` that `collectors.py` passes to `configure_default` and that
-    `ProfileCaptureController.stop` restores (`control/profile_capture.py`,
-    `profile_store.load().by_name("default")`). After a legacy disarm the
-    daemon therefore polls the shim's default until restart. On the truck,
-    unmeasured: how far the catalog `default` differs from the synthesized one.
-  - **Rollback.** `set_active` returns `is_active()`, which is `True` for
-    *any* non-default profile. Two failures follow:
-    - Arming over a running `/control/captures` capture replaces it with the
-      `fuel-map` shim profile, and storage does not move because
-      `previous == enabled`.
-    - When the writer fails, the rollback calls `set_active(previous)`
-      without the channel set or rate. A failed disarm therefore re-arms the
-      18-channel default set at no fixed rate, not the operator's set. A
-      failed arm during a real capture "restores" a synthesized `fuel-map`
-      profile.
-  - **Fix shape.**
-    - Snapshot `active_profile()` and the session dir before the change.
-    - Restore that exact profile on failure, and pass the catalog `default`
-      on disarm.
-    - `activate()` bumps the capture generation and restarts
-      `capture_lifetime`, so a faithful restore needs an `activate(...,
-      resume=True)` path, or a refusal to arm over a non-shim capture
-      (`409`, naming it) instead.
-  - Moot if the operator retires the route (R29.7's open question: only the
-    MCP tool `set_tuning_mode`, tests and docs use it; the dashboard does not).
+    `ProfileCaptureController.stop` restores. After a legacy disarm the daemon
+    polled the shim's default until restart.
+  - **Rollback.** `set_active` returned `is_active()`, which is `True` for any
+    non-default profile: arming over a running `/control/captures` capture
+    replaced it with the `fuel-map` shim profile with storage unmoved, and a
+    failed disarm re-armed the 18-channel set at no fixed rate.
+  - [x] **What was deleted** (nothing else used any of it). The route
+    `GET`/`POST /control/tuning-mode` (`routes/control/bus.py`) and its request
+    model `schemas.TuningModeRequest`; the MCP write tool `set_tuning_mode`
+    (`mcp_server/write_tools/tuning_mode.py` and its `Delegation` in
+    `server.py`); `src/control/tuning_mode.py` (`set_tuning_mode`,
+    `TuningStorageSwitchError`); `tuning_profile.set_active` (the synthesized
+    `fuel-map` profile, and the synthesized `default` it installed on disarm);
+    `ParquetTelemetryWriter` / `AsyncParquetTelemetryWriter`
+    `enter_tuning_mode` / `exit_tuning_mode` (their only caller was the shim;
+    captures use `enter_capture_mode` / `exit_capture_mode` over the same
+    `_enter_isolated_dir`). Tests that only exercised the shim:
+    `tests/test_tuning_mode_transaction.py` (12), the five `tuning-mode` route
+    tests in `tests/test_control_passive.py`, and the `set_tuning_mode` rows in
+    `tests/test_write_tool_schema_contract.py`, `tests/test_exceptions_pickle.py`
+    and `tests/test_status_error_http.py` (`RAISERS`). Docs:
+    `docs/mcp-server.md`, `docs/headless-api.md`,
+    `.claude/skills/engine-management/references/canary-workflow.md`; the
+    `set_bus_budget` tool description no longer says it "pairs with
+    `set_tuning_mode`" (it now names capture profiles / `arm_tuning_capture`).
+    `route_table_snapshot.json` (-2 rows) and `mcp_tool_snapshot.json`
+    (-`set_tuning_mode`, the `set_bus_budget` description) regenerated.
+  - [x] **What was kept, and why.**
+    - `/status.tuning_mode` (`dashboard/status.py`, typed in
+      `static/src/types/live.ts`, pinned by `test_dashboard_ts_contracts.py`):
+      a read-side alias of `capture_profile`, not part of the shim, and an
+      external client may read it. New pin
+      `test_control_passive.py::test_status_reports_the_active_capture_under_both_keys`.
+      Retiring the alias is a separate decision.
+    - `tuning_profile.DEFAULT_TUNING_CHANNELS` and `_startup_profile()`: the
+      module's import-time `default` (what `_reset_for_tests` installs and
+      what tests that never call `configure_default` see); its comment no
+      longer says it is the shim's default.
+    - `SessionKind.TUNING` and every `_tuning-*` reader (`storage/sessions.py`,
+      `corpus_eligibility.py`, `catalog.py`, `telemetry_query.py`,
+      `retention.py`): recordings the shim already wrote are on disk and still
+      read as evidence. Only the writer of new ones is gone (`session.py`
+      docstring says so).
+    - `ParquetTelemetryWriter._enter_isolated_dir` / `_exit_isolated_dir`,
+      `issue_isolated_id`: shared with captures and replays.
+  - [x] **Shared-machinery tests adapted, not deleted.** ~31 test files called
+    `tuning_profile.set_active(False)` as a "back to default" reset and
+    `test_tuning_profile.py` used `set_active(True)` to build a focused
+    profile. They now call `tests/capture_builders.py`
+    `activate_default_profile()` / `activate_focused_profile(...)` (the same
+    two `CaptureProfile`s, built by `tuning_profile.activate`, so the
+    activation, generation bump and lifetime ledger are as before; the focused
+    one is named `focused`, not `fuel-map`). `test_parquet_writer.py`'s two
+    tuning-mode quarantine tests now drive `enter_capture_mode` /
+    `exit_capture_mode`.
+  - **Evidence.** `pytest -n 4 -m ""` over the 26 test files this touched (the
+    scheduler, capture, profile, memory-window, writer and control files):
+    966 passed, 1 failed on the first run (the new retired-route test asserted
+    404 where the dashboard's catch-all page route answers a POST with 405;
+    fixed, `test_control_passive.py` 12 passed). Separately
+    `test_layering.py`, `test_source_rules.py`, `test_route_table_snapshot.py`,
+    `test_mcp_tool_snapshot.py`, `test_dashboard_ts_contracts.py`,
+    `test_ecu_calibration_id.py`, `test_session.py`: 142 passed.
+    `ruff check .`, `ruff format --check .` clean; `mypy src` clean, and `mypy`
+    over the 32 touched test files clean. No frontend change, so no `pnpm`
+    run. `rg` for `set_tuning_mode`, `/control/tuning-mode`,
+    `TuningModeRequest`, `TuningStorageSwitchError`, `enter_tuning_mode`,
+    `exit_tuning_mode`, `tuning_profile.set_active` outside
+    `docs/roadmap/archive/`, `tasks/archive/` and this checklist's own history:
+    only the `session.py` docstring, the retired-route test, `R22`'s answered
+    question (the orchestrator's) and past-gate prose in `R26`/`D03`.
 
 The path-keyed lock registry and locked JSONL append found here
 (`brain_jobs`, `evidence/ledger`, `vehicle_ledger`) are R24.9.

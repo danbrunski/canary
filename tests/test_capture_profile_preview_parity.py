@@ -38,6 +38,7 @@ from src.collection.obd_scheduler import (
     profile_did_union,
 )
 from src.config import CanaryConfig, CollectionConfig
+from tests.capture_builders import activate_default_profile
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = CanaryConfig.from_yaml(REPO_ROOT / "canary.example.yaml").collection
@@ -124,7 +125,7 @@ def restore_runtime() -> Iterator[None]:
     yield
     bus_budget.reset()
     tuning_profile.configure_did_aliases({})
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
 
 
 def _live_plan(collection: CollectionConfig, profile: CaptureProfile) -> dict[str, Any]:

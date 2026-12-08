@@ -27,11 +27,12 @@ async def set_bus_budget(
     Raise it for the pull, drop it after. Pass ``requests_per_second=None``
     to clear and return to the configured default.
 
-    Pairs with ``set_tuning_mode``: narrowing the channel set concentrates
-    the budget, raising the budget enlarges it. For WOT work you generally
-    want both — but note tuning mode also suspends the Mode-22 DID windows,
-    so leave it off if you need DIDs (e.g. ``DID_1208`` injector pulse width)
-    during the same drive.
+    Pairs with a capture profile (``arm_tuning_capture`` can set the override
+    itself): narrowing the channel set concentrates the budget, raising the
+    budget enlarges it. For WOT work you generally want both — but a profile
+    that leaves Mode 22 off suspends the DID windows, so pick one that lists
+    the DIDs you need (e.g. ``DID_1208`` injector pulse width) for the same
+    drive.
 
     ``ttl_seconds`` **defaults to 600** rather than to off, unlike
     ``set_passive_mode``. A forgotten passive mode is loud — nothing gets

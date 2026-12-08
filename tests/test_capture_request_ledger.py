@@ -80,6 +80,7 @@ from tests.capture_builders import (
     TUPLE,
     XTERRA_CATALOG,
     XTERRA_MODE06,
+    activate_default_profile,
     quality_scheduler,
     quality_tuples,
     verified_losses,
@@ -107,7 +108,7 @@ def runtime_reset() -> Iterable[None]:
     tuning_profile.set_paused(False)
     tuning_profile.configure_did_aliases({})
     tx_gate.set_passive(False, source="test")
-    tuning_profile.set_active(False, source="test")
+    activate_default_profile()
     bus_budget.reset()
 
 
