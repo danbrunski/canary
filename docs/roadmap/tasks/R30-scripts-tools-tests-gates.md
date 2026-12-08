@@ -475,7 +475,7 @@ they started.
       No touched path is in `scripts/ml_paths.txt`.
   - Must not change: the CLI's JSON output. After R30.2.
 
-- [ ] **R30.6 mypy never loads 31 of the 113 `scripts/` and `tools/`
+- [x] **R30.6 mypy never loads 31 of the 113 `scripts/` and `tools/`
   modules.** `[tool.mypy] files = ["src", "tests"]`, on the theory that
   scripts are checked through the tests that import them. Thirty-one are
   imported by no test, including `scripts/check_dev_env.py`, which gates every
