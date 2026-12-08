@@ -1,8 +1,9 @@
 """Test-side helpers for driving ``run_can_obd_loop`` on a fake clock (C02).
 
-The scripted ECU and the clock live in :mod:`src.validation.scripted_ecu`
-(R07.1: ``src`` never imports ``tests``); they are re-exported here so the
-collector tests keep one import. What stays is pytest-dependent:
+The scripted ECU lives in :mod:`src.validation.scripted_ecu` (R07.1: ``src``
+never imports ``tests``) and is re-exported here, with ``tests.fakes.FakeClock``
+(that module's clock plus the shapes unit tests inject), so the collector tests
+keep one import. What stays is pytest-dependent:
 :func:`install_clock` binds the fake clock as the ``time`` module of every
 collection module the loop reads, so request timeouts, budget pacing, round
 deadlines and presentation stamps all run on simulated time.
@@ -29,7 +30,6 @@ from src.validation.scripted_ecu import (
     ENGINE_ECU,
     NRC_SERVICE_NOT_SUPPORTED_IN_SESSION,
     SUPPORT_GROUPS,
-    FakeClock,
     ScriptedEcu,
     SessionReply,
     broadcast_sequence,
@@ -37,6 +37,7 @@ from src.validation.scripted_ecu import (
     single_frame_reply,
     support_bits,
 )
+from tests.fakes import FakeClock
 
 __all__ = [
     "BATCH_REFUSAL_WINDOW_SECONDS",

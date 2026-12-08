@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 import scripts.ups_shutdown_watch as ups
+from tests.fakes import FakeClock
 
 
 def test_no_shutdown_while_power_good() -> None:
@@ -389,25 +390,19 @@ def test_record_conditions_never_contradict_for_any_combination() -> None:
                                 assert input_lost
 
 
-class _FakeClock:
+class _EndingClock(FakeClock):
     """A ``time`` stand-in: ``sleep`` advances both clocks and ends the run."""
 
     def __init__(self, seconds: float) -> None:
-        self.now = 1000.0
+        super().__init__(monotonic=1000.0, wall=1000.0)
         self.end = 1000.0 + seconds
         self.stop: dict[str, bool] = {"stop": False}  # replaced by main()'s own dict
 
     def attach(self, main_stop: dict[str, bool]) -> None:
         self.stop = main_stop
 
-    def monotonic(self) -> float:
-        return self.now
-
-    def time(self) -> float:
-        return self.now
-
-    def sleep(self, dt: float) -> None:
-        self.now += dt
+    def sleep(self, seconds: float) -> None:
+        super().sleep(seconds)
         if self.now >= self.end:
             self.stop["stop"] = True
 
@@ -429,7 +424,7 @@ def _run_loop(
     status = tmp_path / "status"
     if hold_minutes > 0:
         keepalive.write_text(str(1000.0 + hold_minutes * 60.0))
-    clock = _FakeClock(seconds)
+    clock = _EndingClock(seconds)
     poweroffs: list[bool] = []
 
     class _Lgpio:

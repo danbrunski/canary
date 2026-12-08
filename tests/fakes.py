@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -21,14 +21,17 @@ import can
 import httpx
 import pandas as pd
 
+from src.analysis.did_scan import BatchRead
 from src.analysis.digest import SessionDigest
 from src.collection import ads1015
 from src.collection import lsm6dsox as lsm
+from src.collection.isotp import split_batched_did_response
 from src.config import CanaryConfig
 from src.mcp_server.client import DaemonClient
 from src.models.inference import SequenceInferenceResult
 from src.models.manager import LoadedModel, SwapAttempt
 from src.models.manifest import ModelManifestCommon
+from src.validation.scripted_ecu import FakeClock as ValidationClock
 
 # ---------------------------------------------------------------------------
 # detectors
@@ -174,17 +177,8 @@ def completed_process(
 
 
 async def daemon_client_with_handler(handler: Any) -> DaemonClient:
-    """A ``DaemonClient`` whose HTTP calls go to ``handler`` (an ``httpx.MockTransport``).
-
-    Still swaps the private ``_client``; a ``transport=`` constructor kwarg on
-    ``DaemonClient`` would remove that (R07.5 remainder, ``src/mcp_server``).
-    """
-    client = DaemonClient("http://daemon")
-    await client._client.aclose()
-    client._client = httpx.AsyncClient(
-        base_url="http://daemon", transport=httpx.MockTransport(handler)
-    )
-    return client
+    """A ``DaemonClient`` whose HTTP calls go to ``handler`` (an ``httpx.MockTransport``)."""
+    return DaemonClient("http://daemon", transport=httpx.MockTransport(handler))
 
 
 def slow_digest(seconds: float, calls: list[bool]) -> Callable[..., SessionDigest]:
@@ -308,3 +302,157 @@ class FakeAdc:
 
     def close(self) -> None:
         self.closed = True
+
+
+# ---------------------------------------------------------------------------
+# clocks (R30.9)
+# ---------------------------------------------------------------------------
+
+
+class FakeClock(ValidationClock):
+    """:class:`src.validation.scripted_ecu.FakeClock` plus the shapes a unit test
+    injects. Monotonic and wall clocks that move only when told to.
+
+    * ``clock()`` is the monotonic reading, for a ``clock=`` / ``time_fn=``
+      parameter that takes a callable.
+    * ``now`` reads and sets the monotonic clock (``clock.now += 2.5``); the
+      wall clock does not follow a direct assignment, ``advance`` moves both.
+    * ``perf_counter()`` equals ``monotonic()``, so an instance can stand in
+      for a module that reads ``time.perf_counter`` too.
+    * ``asleep(seconds)`` is the coroutine twin of ``sleep`` for a scheduler
+      that awaits one. ``oversleep`` extra seconds pass on each call: a loop
+      that wakes late.
+    """
+
+    def __init__(
+        self,
+        *,
+        monotonic: float = 1000.0,
+        wall: float = 1_700_000_000.0,
+        oversleep: float = 0.0,
+    ) -> None:
+        super().__init__(monotonic=monotonic, wall=wall)
+        self.oversleep = oversleep
+
+    def __call__(self) -> float:
+        return self.monotonic()
+
+    @property
+    def now(self) -> float:
+        return self._monotonic
+
+    @now.setter
+    def now(self, value: float) -> None:
+        self._monotonic = value
+
+    def perf_counter(self) -> float:
+        return self.monotonic()
+
+    async def asleep(self, seconds: float) -> None:
+        self.advance(seconds + self.oversleep)
+        await asyncio.sleep(0)
+
+
+class SteppingClock(FakeClock):
+    """A clock that moves ``step`` seconds on every ``monotonic()`` read, so a
+    loop bounded by a duration ends without sleeping and without depending on
+    how fast the machine runs it. The wall clock is ``wall`` plus the elapsed
+    monotonic time, so the two never drift apart."""
+
+    def __init__(self, step: float = 0.1, *, wall: float = 1_800_000_000.0) -> None:
+        super().__init__(monotonic=0.0, wall=wall)
+        self.step = step
+        self._wall0 = wall
+
+    def monotonic(self) -> float:
+        self._monotonic += self.step
+        return self._monotonic
+
+    def time(self) -> float:
+        return self._wall0 + self._monotonic
+
+
+# ---------------------------------------------------------------------------
+# Mode 22 transports (R30.9)
+# ---------------------------------------------------------------------------
+
+
+class FakeSingleReadTransport:
+    """A bare ``Mode22Transport``: ``read_did`` and nothing else, as on the
+    ELM327 path. The sweep reads ``getattr(transport, "read_dids", None)``, so
+    a transport with no batching must not *have* ``read_dids`` at all;
+    :class:`FakeMode22Transport` is the one that does.
+
+    Answers from ``values``; a DID not in it does not answer (``None``).
+    ``single_calls`` lists every DID read, in order.
+    """
+
+    def __init__(self, values: dict[int, bytes]) -> None:
+        self.values = values
+        self.single_calls: list[int] = []
+
+    def read_did(self, did: int) -> bytes | None:
+        self.single_calls.append(did)
+        return self.values.get(did)
+
+
+class FakeMode22Transport(FakeSingleReadTransport):
+    """A ``BatchedMode22Transport`` that models a partial batch response
+    explicitly, because "a gap in a batched response is re-read, never
+    inferred" is only tested if the fake can leave one.
+
+    * A DID not in ``values`` is absent from a batched answer (and from a
+      single read).
+    * ``drop_from_batch`` DIDs are in ``values`` and answer individually but
+      never appear in a batched reading: the gap a sweep must re-read, and the
+      value it can only get by re-reading. A test that asserts the sweep ended
+      up with that value fails if the sweep inferred or skipped it.
+    * ``reject_batches`` models the 2008 Nissan ECM: every multi-DID request is
+      refused with ``7F 22 <reject_nrc>`` (``None``: silence) while each DID
+      answers on its own. ``reject_after`` starts refusing after that many
+      batches (a session that lapsed mid-drive).
+
+    The batched answer is a real concatenated ``<DID><data>`` payload walked by
+    the production splitter, so a width the caller got wrong desyncs here as it
+    does on the bus. ``batch_calls`` lists every group requested.
+    """
+
+    def __init__(
+        self,
+        values: dict[int, bytes],
+        *,
+        drop_from_batch: set[int] | None = None,
+        reject_batches: bool = False,
+        reject_after: int | None = None,
+        reject_nrc: int | None = 0x12,
+    ) -> None:
+        super().__init__(values)
+        self.drop_from_batch = drop_from_batch or set()
+        self.reject_batches = reject_batches
+        self.reject_after = reject_after
+        self.reject_nrc = reject_nrc
+        self.batch_calls: list[list[int]] = []
+
+    def read_dids(
+        self, dids: Sequence[int], byte_length_for: Callable[[int], int | None]
+    ) -> BatchRead:
+        self.batch_calls.append(list(dids))
+        refusing = self.reject_batches or (
+            self.reject_after is not None and len(self.batch_calls) > self.reject_after
+        )
+        if refusing:
+            return BatchRead(
+                readings={},
+                clean=False,
+                rejected=True,
+                negative_response_code=self.reject_nrc,
+            )
+        payload = b""
+        for did in dids:
+            if did in self.drop_from_batch or did not in self.values:
+                continue
+            payload += bytes([(did >> 8) & 0xFF, did & 0xFF]) + self.values[did]
+        if not payload:
+            return BatchRead(readings={}, clean=False)
+        readings, clean = split_batched_did_response(payload, byte_length_for)
+        return BatchRead(readings=readings, clean=clean)

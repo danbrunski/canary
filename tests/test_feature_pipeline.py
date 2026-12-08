@@ -44,6 +44,7 @@ from src.preprocessing import session_decode
 from src.preprocessing.decode import decode_can_rows
 from src.preprocessing.drives import DRIVE_COLUMN
 from src.preprocessing.features import FeatureConfig
+from tests.builders import write_obd_session
 from tests.configs import example_config
 
 _ROLL_SUFFIXES = ("__mean", "__std", "__roc")
@@ -351,26 +352,6 @@ def test_align_features_to_schema_is_noop_when_complete() -> None:
     assert align_features_to_schema(frame, ["a", "b"]) is frame
 
 
-def _write_session(root: Path, name: str, *, rows: int, start_epoch: float) -> Path:
-    """Tiny OBD-only session for the parallel-feature-build regression test."""
-    from src.storage.parquet_writer import write_records_to_parquet
-    from src.telemetry import TelemetryRecord
-
-    session = root / name
-    records = []
-    for i in range(rows):
-        t = start_epoch + i
-        records.extend(
-            [
-                TelemetryRecord.obd(t, "RPM", 780.0 + (i % 4), "rpm"),
-                TelemetryRecord.obd(t, "SPEED", float(i % 5), "km/h"),
-                TelemetryRecord.obd(t, "THROTTLE_POS", 6.0 + (i % 3), "%"),
-            ]
-        )
-    write_records_to_parquet(records, session, max_rows=10_000)
-    return session
-
-
 def test_build_feature_frame_parallel_matches_serial(tmp_path: Path) -> None:
     """The ProcessPool-parallel per-session feature build must produce a frame
     byte-equal to the serial path — same rows in the same order, identical
@@ -382,7 +363,7 @@ def test_build_feature_frame_parallel_matches_serial(tmp_path: Path) -> None:
     # the pool path. Each session is distinct (different start epochs) so we
     # also indirectly check ordering is preserved.
     sessions = [
-        _write_session(tmp_path, f"s{i}", rows=60, start_epoch=1_780_000_000.0 + i * 1000.0)
+        write_obd_session(tmp_path, f"s{i}", rows=60, start_epoch=1_780_000_000.0 + i * 1000.0)
         for i in range(3)
     ]
 
@@ -400,7 +381,7 @@ def test_build_feature_frame_skips_parallel_under_threshold(tmp_path: Path) -> N
 
     config = example_config()
     sessions = [
-        _write_session(tmp_path, f"s{i}", rows=60, start_epoch=1_780_000_000.0 + i * 1000.0)
+        write_obd_session(tmp_path, f"s{i}", rows=60, start_epoch=1_780_000_000.0 + i * 1000.0)
         for i in range(2)
     ]
 
@@ -452,7 +433,7 @@ def test_build_feature_frame_tail_matches_standalone_featurize_wide_frame(
     from src.preprocessing.resampler import ResampleConfig
 
     config = example_config()
-    session = _write_session(tmp_path, "s0", rows=60, start_epoch=1_780_000_000.0)
+    session = write_obd_session(tmp_path, "s0", rows=60, start_epoch=1_780_000_000.0)
 
     resample_config = ResampleConfig(
         hz=config.preprocessing.resample_hz,

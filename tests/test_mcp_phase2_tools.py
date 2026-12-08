@@ -36,15 +36,7 @@ async def _fake_daemon(routes: dict[str, Any], *, token: str | None = None) -> D
             return body
         return httpx.Response(200, json=body)
 
-    client = DaemonClient("http://daemon", token)
-    await client._client.aclose()
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
-    client._client = httpx.AsyncClient(
-        base_url="http://daemon",
-        headers=headers,
-        transport=httpx.MockTransport(handler),
-    )
-    return client
+    return DaemonClient("http://daemon", token, transport=httpx.MockTransport(handler))
 
 
 # ---------------------------------------------------------------------------

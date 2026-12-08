@@ -27,13 +27,7 @@ async def _fake_daemon(routes: dict[str, Any]) -> DaemonClient:
             return httpx.Response(404, json={"detail": f"no fixture for {key}"})
         return httpx.Response(200, json=routes[key])
 
-    client = DaemonClient("http://daemon")
-    await client._client.aclose()
-    client._client = httpx.AsyncClient(
-        base_url="http://daemon",
-        transport=httpx.MockTransport(handler),
-    )
-    return client
+    return DaemonClient("http://daemon", transport=httpx.MockTransport(handler))
 
 
 async def test_config_resource_returns_pretty_json() -> None:

@@ -17,13 +17,12 @@ keep that impossible.
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Sequence
 from typing import Any
 
 import can
 import pytest
 
-from src.analysis.did_scan import BatchRead, sweep_dids_batched
+from src.analysis.did_scan import sweep_dids_batched
 from src.collection.can_obd_loop import run_can_obd_loop
 from src.collection.isotp import (
     MAX_BATCHED_DIDS,
@@ -32,7 +31,8 @@ from src.collection.isotp import (
 )
 from src.collection.obd_scheduler import CanObdSpec
 from src.config import CanBusConfig
-from tests.capture_round_fakes import FakeClock, install_clock
+from tests.capture_round_fakes import install_clock
+from tests.fakes import FakeClock, FakeMode22Transport, FakeSingleReadTransport
 
 # Widths as MEASURED payload lengths, which is what the splitter needs.
 WIDTHS = {0x1101: 1, 0x1219: 2, 0x1208: 2, 0x1100: 4, 0x1103: 1}
@@ -140,76 +140,54 @@ def test_split_keys_off_the_response_not_the_request() -> None:
 # ---------------------------------------------------------------------------
 
 
-class _FakeTransport:
-    """Records how each DID was actually read: batched or individually."""
-
-    def __init__(self, values: dict[int, bytes]) -> None:
-        self._values = values
-        self.batched_groups: list[list[int]] = []
-        self.single_reads: list[int] = []
-
-    def read_did(self, did: int) -> bytes | None:
-        self.single_reads.append(did)
-        return self._values.get(did)
-
-    def read_dids(
-        self, dids: Sequence[int], byte_length_for: Callable[[int], int | None]
-    ) -> BatchRead:
-        self.batched_groups.append(list(dids))
-        payload = b"".join(
-            bytes([d >> 8, d & 0xFF]) + self._values[d] for d in dids if d in self._values
-        )
-        readings, clean = split_batched_did_response(payload, byte_length_for)
-        return BatchRead(readings=readings, clean=clean)
-
-
 def test_sweep_batches_known_widths_and_falls_back_for_unknown() -> None:
     """A mixed list must still be correct: unknown-width DIDs lose the
     same-instant guarantee but must not desync the ones that have it."""
     values = {0x1101: b"\x8e", 0x1219: b"\x02\xee", 0x1208: b"\x16\xac", 0x1999: b"\x01"}
-    transport = _FakeTransport(values)
+    transport = FakeMode22Transport(values)
     snapshot = sweep_dids_batched(
         transport, [0x1101, 0x1219, 0x1208, 0x1999], width_for, batch_size=3
     )
     assert snapshot.values == values
-    assert transport.batched_groups == [[0x1101, 0x1219, 0x1208]]
-    assert transport.single_reads == [0x1999]  # unknown width -> individual
+    assert transport.batch_calls == [[0x1101, 0x1219, 0x1208]]
+    assert transport.single_calls == [0x1999]  # unknown width -> individual
 
 
 def test_sweep_rereads_individually_when_the_ecu_omits_a_did() -> None:
     """A gap in a batched response must be re-read, never inferred."""
     values = {0x1101: b"\x8e", 0x1208: b"\x16\xac"}
-    transport = _FakeTransport(values)
+    transport = FakeMode22Transport(values)
     snapshot = sweep_dids_batched(transport, [0x1101, 0x1219, 0x1208], width_for, batch_size=3)
     assert snapshot.values == values
-    assert 0x1219 in transport.single_reads
+    assert 0x1219 in transport.single_calls
 
 
-class _SingleOnlyTransport:
-    """A bare Mode22Transport — no ``read_dids``, e.g. the ELM327 path."""
-
-    def __init__(self, values: dict[int, bytes]) -> None:
-        self._values = values
-        self.single_reads: list[int] = []
-
-    def read_did(self, did: int) -> bytes | None:
-        self.single_reads.append(did)
-        return self._values.get(did)
+def test_sweep_rereads_a_did_the_batch_dropped_and_gets_its_value() -> None:
+    """The gap the ECU *can* fill: 0x1219 answers on its own but is missing from
+    the batched reading. Re-read, the sweep has its value; inferred or skipped,
+    it would be missing or wrong."""
+    values = {0x1101: b"\x8e", 0x1219: b"\x02\xee", 0x1208: b"\x16\xac"}
+    transport = FakeMode22Transport(values, drop_from_batch={0x1219})
+    snapshot = sweep_dids_batched(transport, [0x1101, 0x1219, 0x1208], width_for, batch_size=3)
+    assert snapshot.values == values
+    assert transport.batch_calls == [[0x1101, 0x1219, 0x1208]]
+    assert transport.single_calls == [0x1219]  # only the gap is re-read
+    assert snapshot.batched_reads == 2  # the other two share a sample instant
 
 
 def test_sweep_degrades_to_single_reads_without_batch_support() -> None:
     values = {0x1101: b"\x8e", 0x1219: b"\x02\xee"}
-    transport = _SingleOnlyTransport(values)
+    transport = FakeSingleReadTransport(values)
     snapshot = sweep_dids_batched(transport, [0x1101, 0x1219], width_for, batch_size=3)
     assert snapshot.values == values
-    assert transport.single_reads == [0x1101, 0x1219]
+    assert transport.single_calls == [0x1101, 0x1219]
 
 
 def test_sweep_batch_size_is_capped_at_the_frame_ceiling() -> None:
     values = {0x1101: b"\x8e", 0x1219: b"\x02\xee", 0x1208: b"\x16\xac", 0x1103: b"\xa5"}
-    transport = _FakeTransport(values)
+    transport = FakeMode22Transport(values)
     sweep_dids_batched(transport, list(values), width_for, batch_size=99)
-    assert all(len(g) <= MAX_BATCHED_DIDS for g in transport.batched_groups)
+    assert all(len(g) <= MAX_BATCHED_DIDS for g in transport.batch_calls)
 
 
 def _frames(body: bytes) -> list[bytes]:

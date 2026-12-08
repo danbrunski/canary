@@ -30,6 +30,7 @@ from src.control.nonvolatile_write import (
 from src.dashboard.status import VehicleState, VehicleStateName
 from src.operating import ENGINE_RUNNING_MIN_RPM
 from src.vehicle_state import FRESHNESS_THRESHOLD_SECONDS, derive_from_inputs
+from tests.fakes import FakeClock
 
 IMAGE = sha256_image(b"candidate calibration")
 OTHER_IMAGE = sha256_image(b"different calibration")
@@ -45,14 +46,6 @@ ALL_STATES: tuple[VehicleStateName, ...] = (
     "passive",
     "unknown",
 )
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = 100.0
-
-    def __call__(self) -> float:
-        return self.now
 
 
 def signals(
@@ -87,8 +80,8 @@ def signals(
 
 
 @pytest.fixture
-def clock() -> Clock:
-    return Clock()
+def clock() -> FakeClock:
+    return FakeClock(monotonic=100.0)
 
 
 @pytest.fixture
@@ -109,7 +102,7 @@ def request(
     )
 
 
-def guard(audit: ControlAuditLogger, clock: Clock) -> NonvolatileWriteGuard:
+def guard(audit: ControlAuditLogger, clock: FakeClock) -> NonvolatileWriteGuard:
     return NonvolatileWriteGuard(policy=NonvolatileWriteConfig(), audit=audit, monotonic=clock)
 
 
@@ -119,7 +112,7 @@ def test_state_and_freshness_table_is_exhaustive(
     state: VehicleStateName,
     fresh: bool,
     audit: ControlAuditLogger,
-    clock: Clock,
+    clock: FakeClock,
 ) -> None:
     write_guard = guard(audit, clock)
     should_pass = state == "ignition_only" and fresh
@@ -153,14 +146,16 @@ def test_motion_and_supply_refusals_name_their_cause(
     reader: Callable[[], NonvolatileWriteSignals],
     code: str,
     audit: ControlAuditLogger,
-    clock: Clock,
+    clock: FakeClock,
 ) -> None:
     with pytest.raises(AuthorizationRefusedError) as caught:
         guard(audit, clock).authorize(request(reader))
     assert caught.value.code == code
 
 
-def test_running_and_unknown_are_distinct_refusals(audit: ControlAuditLogger, clock: Clock) -> None:
+def test_running_and_unknown_are_distinct_refusals(
+    audit: ControlAuditLogger, clock: FakeClock
+) -> None:
     write_guard = guard(audit, clock)
     with pytest.raises(AuthorizationRefusedError) as running:
         write_guard.authorize(request(lambda: signals("engine_running", rpm=800.0)))
@@ -194,7 +189,7 @@ def _derived_signals(
 
 
 def test_a_fresh_broadcast_rpm_refuses_while_the_last_obd_zero_is_still_fresh(
-    audit: ControlAuditLogger, clock: Clock
+    audit: ControlAuditLogger, clock: FakeClock
 ) -> None:
     """R29.14: the engine starts, the broadcast reads 800, and the last OBD
     ``0`` is still inside both the classifier's 10 s window and the guard's
@@ -223,7 +218,7 @@ def test_a_fresh_broadcast_rpm_refuses_while_the_last_obd_zero_is_still_fresh(
 
 
 def test_a_broadcast_start_between_blocks_aborts_before_the_next_write(
-    audit: ControlAuditLogger, clock: Clock
+    audit: ControlAuditLogger, clock: FakeClock
 ) -> None:
     readings: Iterator[NonvolatileWriteSignals] = iter(
         [
@@ -258,7 +253,7 @@ def test_a_broadcast_rpm_authorizes_only_at_exactly_zero_or_without_fresh_eviden
     broadcast_rpm: float | None,
     can_age: float,
     audit: ControlAuditLogger,
-    clock: Clock,
+    clock: FakeClock,
 ) -> None:
     reading = _derived_signals(
         obd_rpm=0.0, obd_age=1.0, broadcast_rpm=broadcast_rpm, can_age=can_age
@@ -269,7 +264,7 @@ def test_a_broadcast_rpm_authorizes_only_at_exactly_zero_or_without_fresh_eviden
 
 @pytest.mark.parametrize("broadcast_rpm", [1.0, 56.25, ENGINE_RUNNING_MIN_RPM - 1.0])
 def test_a_cranking_broadcast_rpm_below_the_running_threshold_refuses(
-    broadcast_rpm: float, audit: ControlAuditLogger, clock: Clock
+    broadcast_rpm: float, audit: ControlAuditLogger, clock: FakeClock
 ) -> None:
     """The guard is stricter than ``engine_running_evidence``: a fresh broadcast
     between 0 and the running threshold is a crank, not key-on/engine-off."""
@@ -293,7 +288,7 @@ def test_permission_must_name_exact_image_and_ecu(
     confirmed_ecu: str,
     code: str,
     audit: ControlAuditLogger,
-    clock: Clock,
+    clock: FakeClock,
 ) -> None:
     candidate = request()
     candidate = replace(
@@ -307,7 +302,7 @@ def test_permission_must_name_exact_image_and_ecu(
 
 
 def test_permission_is_single_use_and_bound_to_image_and_ecu(
-    audit: ControlAuditLogger, clock: Clock
+    audit: ControlAuditLogger, clock: FakeClock
 ) -> None:
     write_guard = guard(audit, clock)
 
@@ -352,7 +347,7 @@ def test_permission_is_single_use_and_bound_to_image_and_ecu(
         )
 
 
-def test_expired_permission_refuses(audit: ControlAuditLogger, clock: Clock) -> None:
+def test_expired_permission_refuses(audit: ControlAuditLogger, clock: FakeClock) -> None:
     authorization = guard(audit, clock).authorize(request())
     clock.now += 121.0
     with pytest.raises(AuthorizationRefusedError, match="expired"):
@@ -366,7 +361,7 @@ def test_expired_permission_refuses(audit: ControlAuditLogger, clock: Clock) -> 
 
 
 def test_rpm_rising_between_blocks_aborts_before_next_write_and_audits(
-    audit: ControlAuditLogger, clock: Clock
+    audit: ControlAuditLogger, clock: FakeClock
 ) -> None:
     readings: Iterator[NonvolatileWriteSignals] = iter(
         [signals(), signals(), signals("engine_running", rpm=750.0)]
@@ -389,7 +384,9 @@ def test_rpm_rising_between_blocks_aborts_before_next_write_and_audits(
     assert entries[-1]["payload"]["signals"]["vehicle_state"]["rpm"] == 750.0
 
 
-def test_every_authorization_request_is_audited(audit: ControlAuditLogger, clock: Clock) -> None:
+def test_every_authorization_request_is_audited(
+    audit: ControlAuditLogger, clock: FakeClock
+) -> None:
     write_guard = guard(audit, clock)
     write_guard.authorize(request())
     with pytest.raises(AuthorizationRefusedError):
@@ -554,7 +551,7 @@ def _signals_with(reading: SupplyVoltageReading) -> NonvolatileWriteSignals:
     ],
 )
 def test_the_guard_refuses_an_unknown_or_low_supply_with_the_readers_reason(
-    rows: tuple[dict[str, Any], ...], code: str, audit: ControlAuditLogger, clock: Clock
+    rows: tuple[dict[str, Any], ...], code: str, audit: ControlAuditLogger, clock: FakeClock
 ) -> None:
     reading = _read(*rows)
     with pytest.raises(AuthorizationRefusedError) as caught:
@@ -567,7 +564,7 @@ def test_the_guard_refuses_an_unknown_or_low_supply_with_the_readers_reason(
 
 
 def test_the_guard_passes_a_fresh_sensor_or_ecm_voltage(
-    audit: ControlAuditLogger, clock: Clock
+    audit: ControlAuditLogger, clock: FakeClock
 ) -> None:
     write_guard = guard(audit, clock)
     for rows in ((_row(SENSOR, 12.6, 0.5),), (_row(SENSOR, 12.6, 60.0), _row(OBD, 12.4, 0.5))):
@@ -593,7 +590,7 @@ def _forged(volts: Any, source: Any, age: Any, reason: Any = None) -> SupplyVolt
 
 @pytest.mark.parametrize("age", [None, 20.0, -1.0, float("nan"), float("inf"), float("-inf")])
 def test_the_guard_rechecks_age_rather_than_trusting_the_reader(
-    age: float | None, audit: ControlAuditLogger, clock: Clock
+    age: float | None, audit: ControlAuditLogger, clock: FakeClock
 ) -> None:
     """A reading with a value but no fresh age still refuses — NaN included,
     which passes any pair of ``<``/``>`` tests (2026-09-26 verification)."""
@@ -605,7 +602,7 @@ def test_the_guard_rechecks_age_rather_than_trusting_the_reader(
 
 @pytest.mark.parametrize("volts", [float("nan"), float("inf")])
 def test_the_guard_rechecks_a_non_finite_voltage(
-    volts: float, audit: ControlAuditLogger, clock: Clock
+    volts: float, audit: ControlAuditLogger, clock: FakeClock
 ) -> None:
     forged = _forged(volts, "sensor:SUPPLY_VOLTAGE", 0.1)
     with pytest.raises(AuthorizationRefusedError) as caught:

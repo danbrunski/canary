@@ -56,6 +56,7 @@ from src.models.manager import LoadedModel
 from src.models.manifest import ModelManifestCommon
 from src.telemetry import TelemetryRecord
 from tests.configs import isolated_config
+from tests.fakes import FakeClock
 from tests.waits import settle, wait_until
 
 # ---------------------------------------------------------------------------
@@ -82,21 +83,6 @@ def config(tmp_path: Path) -> CanaryConfig:
     )
 
 
-class FakeClock:
-    """Monotonic clock + sleep that only move when told to."""
-
-    def __init__(self) -> None:
-        self.now = 0.0
-        self.oversleep = 0.0
-
-    def monotonic(self) -> float:
-        return self.now
-
-    async def sleep(self, seconds: float) -> None:
-        self.now += seconds + self.oversleep
-        await asyncio.sleep(0)
-
-
 async def _drive(
     clock: FakeClock,
     interval: float,
@@ -107,7 +93,7 @@ async def _drive(
     tick's processing takes on the fake clock."""
     stop = asyncio.Event()
     slots: list[TickSlot] = []
-    scheduler = TickScheduler(interval, monotonic=clock.monotonic, sleep=clock.sleep)
+    scheduler = TickScheduler(interval, monotonic=clock.monotonic, sleep=clock.asleep)
 
     async def run_tick(slot: TickSlot) -> None:
         slots.append(slot)
@@ -125,7 +111,7 @@ async def _drive(
 
 
 async def test_deadlines_stay_on_grid_despite_processing_time() -> None:
-    clock = FakeClock()
+    clock = FakeClock(monotonic=0.0)
     slots, recorder = await _drive(clock, 1.0, lambda _slot: 0.3, ticks=20)
     assert [s.index for s in slots] == list(range(20))
     assert [s.deadline for s in slots] == [float(k) for k in range(20)]
@@ -142,15 +128,15 @@ async def test_processing_time_does_not_accumulate_as_drift() -> None:
     one drifted by ``ticks * processing``."""
     interval, processing, ticks = 1.0, 0.04, 100
 
-    old_clock = FakeClock()
+    old_clock = FakeClock(monotonic=0.0)
     old_starts: list[float] = []
     for _ in range(ticks):
         old_starts.append(old_clock.now)
         old_clock.now += processing  # synchronous processing on the loop
-        await old_clock.sleep(interval)  # then a full interval of waiting
+        await old_clock.asleep(interval)  # then a full interval of waiting
     old_drift = old_starts[-1] - (ticks - 1) * interval
 
-    new_clock = FakeClock()
+    new_clock = FakeClock(monotonic=0.0)
     slots, recorder = await _drive(new_clock, interval, lambda _s: processing, ticks=ticks)
     new_drift = slots[-1].started - (ticks - 1) * interval
 
@@ -162,7 +148,7 @@ async def test_processing_time_does_not_accumulate_as_drift() -> None:
 async def test_overrun_skips_to_next_future_deadline_without_catchup() -> None:
     """A 3.5-period stall in tick 0: deadlines 1, 2, 3 are missed, exactly
     one tick runs next — at deadline 4 — and nothing runs in (3.5, 4)."""
-    clock = FakeClock()
+    clock = FakeClock(monotonic=0.0)
 
     def work(slot: TickSlot) -> float:
         return 3.5 if slot.index == 0 else 0.1
@@ -181,7 +167,7 @@ async def test_overrun_skips_to_next_future_deadline_without_catchup() -> None:
 
 
 async def test_one_period_overrun_misses_exactly_one_deadline() -> None:
-    clock = FakeClock()
+    clock = FakeClock(monotonic=0.0)
 
     def work(slot: TickSlot) -> float:
         return 1.2 if slot.index == 0 else 0.0
@@ -193,7 +179,7 @@ async def test_one_period_overrun_misses_exactly_one_deadline() -> None:
 
 
 async def test_exact_period_processing_is_on_time_not_missed() -> None:
-    clock = FakeClock()
+    clock = FakeClock(monotonic=0.0)
     slots, recorder = await _drive(clock, 1.0, lambda _s: 1.0, ticks=5)
     assert [s.index for s in slots] == [0, 1, 2, 3, 4]
     assert all(s.lateness_seconds == 0.0 for s in slots)
@@ -203,7 +189,7 @@ async def test_exact_period_processing_is_on_time_not_missed() -> None:
 async def test_late_wakeup_is_recorded_but_does_not_shift_the_grid() -> None:
     """Loop scheduling delay (a late wake-up) shows as lateness against an
     unchanged deadline — it is measured, not folded into the next period."""
-    clock = FakeClock()
+    clock = FakeClock(monotonic=0.0)
     clock.oversleep = 0.05
     slots, recorder = await _drive(clock, 1.0, lambda _s: 0.2, ticks=10)
     assert [s.deadline for s in slots] == [float(k) for k in range(10)]
@@ -235,7 +221,7 @@ async def test_stop_returns_promptly_while_waiting_for_a_far_deadline() -> None:
 
 
 async def test_stop_set_during_a_tick_ends_the_loop_without_another_tick() -> None:
-    clock = FakeClock()
+    clock = FakeClock(monotonic=0.0)
     slots, _ = await _drive(clock, 1.0, lambda _s: 0.1, ticks=1)
     assert len(slots) == 1
 
@@ -243,10 +229,10 @@ async def test_stop_set_during_a_tick_ends_the_loop_without_another_tick() -> No
 async def test_run_tick_exception_is_logged_and_the_loop_continues(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    clock = FakeClock()
+    clock = FakeClock(monotonic=0.0)
     stop = asyncio.Event()
     seen: list[int] = []
-    scheduler = TickScheduler(1.0, monotonic=clock.monotonic, sleep=clock.sleep)
+    scheduler = TickScheduler(1.0, monotonic=clock.monotonic, sleep=clock.asleep)
 
     async def run_tick(slot: TickSlot) -> None:
         seen.append(slot.index)

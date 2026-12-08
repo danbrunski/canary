@@ -17,7 +17,7 @@ from typing import cast
 
 import pytest
 
-from src.analysis.did_scan import DidSnapshot, Mode22Transport, sweep_dids, sweep_dids_batched
+from src.analysis.did_scan import DidSnapshot, sweep_dids, sweep_dids_batched
 from src.collection.capture_profiles import (
     CaptureProfile,
     CaptureProfileSources,
@@ -36,6 +36,7 @@ from src.decode.dids import (
     side_effect_dids,
 )
 from tests.configs import EXAMPLE_YAML
+from tests.fakes import FakeSingleReadTransport
 from tools import did_log
 from tools.did_log import LogTransport
 
@@ -115,24 +116,22 @@ def test_the_profile_store_refuses_to_save_it(tmp_path: Path, config: CanaryConf
     assert store.load().by_name("dtc-watch") is None
 
 
-class _Transport(Mode22Transport):
-    def __init__(self) -> None:
-        self.reads: list[int] = []
-
-    def read_did(self, did: int) -> bytes | None:
-        self.reads.append(did)
-        return b"\x00\x00"
+def _transport() -> FakeSingleReadTransport:
+    """Every DID the tests below touch answers, the flagged one included: it is
+    absent from the reads because the sweep skipped it, not because it was mute."""
+    dids = (0x1201, *range(0x1208, 0x120E))
+    return FakeSingleReadTransport({did: b"\x00\x00" for did in dids})
 
 
 @pytest.mark.parametrize("batched", [False, True])
 def test_sweeps_skip_it_and_say_so(batched: bool) -> None:
-    transport = _Transport()
+    transport = _transport()
     span = range(0x1208, 0x120E)
     if batched:
         snap = sweep_dids_batched(transport, span, lambda _did: 2)
     else:
         snap = sweep_dids(transport, span)
-    assert FIRST_FLAGGED not in transport.reads
+    assert FIRST_FLAGGED not in transport.single_calls
     assert FIRST_FLAGGED not in snap.values
     assert "ECM_FIRST_FLAGGED_DTC" in snap.skipped[FIRST_FLAGGED]
     restored = DidSnapshot.from_dict(json.loads(json.dumps(snap.to_dict())))
@@ -145,7 +144,7 @@ def test_a_snapshot_written_before_skipped_existed_loads_with_none() -> None:
 
 
 def test_did_log_never_logs_it_even_from_supplied_widths() -> None:
-    transport = _Transport()
+    transport = _transport()
     buf = io.StringIO()
     ticks = iter(range(10_000))
     did_log.run(
@@ -157,8 +156,8 @@ def test_did_log_never_logs_it_even_from_supplied_widths() -> None:
         monotonic=lambda: next(ticks) * 0.1,
         wall_clock=lambda: 1_800_000_000.0,
     )
-    assert FIRST_FLAGGED not in transport.reads
-    assert 0x1201 in transport.reads
+    assert FIRST_FLAGGED not in transport.single_calls
+    assert 0x1201 in transport.single_calls
     header = json.loads(buf.getvalue().splitlines()[0])
     assert "0x120B" in header["skipped"]
     assert "0x120B" not in header["widths"]

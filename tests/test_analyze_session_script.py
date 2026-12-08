@@ -9,8 +9,7 @@ import pytest
 import yaml
 
 from scripts.analyze_session import main
-from src.storage.parquet_writer import write_records_to_parquet
-from src.telemetry import TelemetryRecord
+from tests.builders import ChannelTable, write_session
 
 
 def _cfg_yaml(storage: Path) -> str:
@@ -64,19 +63,13 @@ def _behavior_models_yaml() -> dict[str, Any]:
     }
 
 
-def _write_session(slug_dir: Path, session_id: str, *, timing_advance: float) -> None:
-    session_dir = slug_dir / session_id
-    records = []
-    for i in range(10):
-        t = 1_780_000_000.0 + i
-        records.extend(
-            [
-                TelemetryRecord.obd(t, "RPM", 500.0, "rpm"),
-                TelemetryRecord.obd(t, "ENGINE_LOAD", 25.0, "%"),
-                TelemetryRecord.obd(t, "TIMING_ADVANCE", timing_advance, "degBTDC"),
-            ]
-        )
-    write_records_to_parquet(records, session_dir, max_rows=10_000)
+def _timing_session(slug_dir: Path, session_id: str, *, timing_advance: float) -> Path:
+    channels: ChannelTable = {
+        "RPM": (500.0, "rpm"),
+        "ENGINE_LOAD": (25.0, "%"),
+        "TIMING_ADVANCE": (timing_advance, "degBTDC"),
+    }
+    return write_session(slug_dir, session_id, channels, n=10, start=1_780_000_000.0)
 
 
 @pytest.fixture
@@ -86,7 +79,7 @@ def env(tmp_path: Path) -> dict[str, Any]:
     storage = tmp_path / "data"
     slug_dir = storage / "nissan-xterra-2008"
     session_id = "2026-07-19T000000"
-    _write_session(slug_dir, session_id, timing_advance=15.0)  # expected 10 -> Δ=+5
+    _timing_session(slug_dir, session_id, timing_advance=15.0)  # expected 10 -> Δ=+5
 
     cfg_path = tmp_path / "canary.yaml"
     cfg_path.write_text(_cfg_yaml(storage))
@@ -163,7 +156,7 @@ def test_cli_against_flag_prints_ab_comparison(
     env: dict[str, Any], capsys: pytest.CaptureFixture[str]
 ) -> None:
     against_id = "2026-07-20T000000"
-    _write_session(env["slug_dir"], against_id, timing_advance=20.0)  # expected 10 -> Δ=+10
+    _timing_session(env["slug_dir"], against_id, timing_advance=20.0)  # expected 10 -> Δ=+10
 
     exit_code = main(
         [

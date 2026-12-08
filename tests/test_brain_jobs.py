@@ -33,7 +33,14 @@ from src.control.brain_jobs import (
 )
 from src.evidence import memory_ledger_for
 from src.evidence.records import Evidence
-from tests.builders import SESSION, in_thread, scheduler, scoped_config, submit_twin, write_session
+from tests.builders import (
+    SESSION,
+    in_thread,
+    scheduler,
+    scoped_config,
+    submit_twin,
+    write_slice_session,
+)
 from tests.target_phi_builders import EXPECT
 
 
@@ -48,7 +55,7 @@ def config(tmp_path: Path) -> Iterator[CanaryConfig]:
 
 
 def test_a_twin_job_completes_on_the_pi_without_a_remote_host(config: CanaryConfig) -> None:
-    write_session(config)
+    write_slice_session(config)
     job_id = submit_twin(config)
     ran = asyncio.run(scheduler(config).step())
     assert ran is not None and ran.state == "completed", ran
@@ -81,7 +88,7 @@ def test_a_twin_job_completes_on_the_pi_without_a_remote_host(config: CanaryConf
 
 
 def test_collection_defers_and_a_resumed_capture_preempts(config: CanaryConfig) -> None:
-    write_session(config)
+    write_slice_session(config)
     job_id = submit_twin(config)
     state: dict[str, str | None] = {"activity": "collecting:engine_off"}
     release = threading.Event()
@@ -131,7 +138,7 @@ def test_collection_defers_and_a_resumed_capture_preempts(config: CanaryConfig) 
 
 
 def test_a_restart_neither_loses_the_job_nor_duplicates_evidence(config: CanaryConfig) -> None:
-    write_session(config)
+    write_slice_session(config)
     job_id = submit_twin(config)
     store = BrainJobStore.for_config(config)
     # The daemon died after the child minted evidence but before it finished:
@@ -163,7 +170,7 @@ def test_a_restart_neither_loses_the_job_nor_duplicates_evidence(config: CanaryC
 
 
 def test_an_open_session_stays_pending_until_it_is_finished(config: CanaryConfig) -> None:
-    session = write_session(config, finished=False)
+    session = write_slice_session(config, finished=False)
     job_id = submit_twin(config)
     sched = scheduler(config)
     assert asyncio.run(sched.step()) is None
@@ -180,7 +187,7 @@ def test_an_open_session_stays_pending_until_it_is_finished(config: CanaryConfig
 def test_digest_and_workbench_children_are_shared_not_doubled(
     config: CanaryConfig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    write_session(config)
+    write_slice_session(config)
     job_id = submit_twin(config)
     monkeypatch.setattr(brain_jobs_scheduler, "any_digest_in_flight", lambda: True)
     assert asyncio.run(scheduler(config).step()) is None
@@ -192,7 +199,7 @@ def test_digest_and_workbench_children_are_shared_not_doubled(
 
 
 def test_submission_is_identified_validated_and_rerunnable(config: CanaryConfig) -> None:
-    write_session(config)
+    write_slice_session(config)
     store = BrainJobStore.for_config(config)
     with pytest.raises(BrainJobRefusedError) as missing:
         canonical_params(config, "twin_session_evaluation", {"session": "2020-01-01T000000"})
@@ -210,7 +217,7 @@ def test_submission_is_identified_validated_and_rerunnable(config: CanaryConfig)
 
 
 def test_memory_consolidation_summarises_without_appending(config: CanaryConfig) -> None:
-    write_session(config)
+    write_slice_session(config)
     submit_twin(config)
     asyncio.run(scheduler(config).step())
     before = len(memory_ledger_for(config).entries())
@@ -313,7 +320,7 @@ def test_step_keeps_the_loop_responsive_under_a_slow_precheck(
     """The precheck lists sessions and reads Parquet footers (0.4-1.6 s on the
     laptop); with it, the job log, identity and transitions all off the loop,
     a heartbeat on the loop keeps ticking while step() waits."""
-    write_session(config)
+    write_slice_session(config)
     submit_twin(config)
 
     def slow_precheck(cfg: CanaryConfig, job: Any) -> Any:
@@ -416,7 +423,7 @@ def test_twin_evaluation_is_queued_after_a_digest_only_for_sessions_with_its_com
     from src.daemon import runtime
     from src.storage.capture_manifest import CAPTURE_MANIFEST_FILENAME
 
-    session = write_session(config)
+    session = write_slice_session(config)
 
     async def digest(*_args: Any, **_kw: Any) -> None:
         return None

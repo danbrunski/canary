@@ -7,94 +7,20 @@ import json
 import threading
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from src.analysis.did_scan import BatchRead, load_widths
-from src.collection.isotp import split_batched_did_response
+from src.analysis.did_scan import load_widths
 from src.control.passive_client import PassiveStatus, http_passive_checker
+from tests.fakes import FakeMode22Transport, SteppingClock
 from tools import _bus_tool, did_log
 
 ARMED = PassiveStatus(True, None, "armed")
 DISARMED = PassiveStatus(False, None, "passive mode is off")
-
-
-class FakeTransport:
-    """Answers from a fixed DID table; ``drop_from_batch`` DIDs never appear in a
-    batched reading (but do answer individually).
-
-    ``reject_batches`` models the 2008 Nissan ECM: every multi-DID request is
-    refused with ``7F 22 12`` while each DID answers on its own. Set
-    ``reject_after`` to start refusing partway through a run (a session that
-    lapsed mid-drive).
-    """
-
-    def __init__(
-        self,
-        values: dict[int, bytes],
-        *,
-        drop_from_batch: set[int] | None = None,
-        reject_batches: bool = False,
-        reject_after: int | None = None,
-        reject_nrc: int | None = 0x12,
-    ):
-        self.values = values
-        self.drop_from_batch = drop_from_batch or set()
-        self.reject_batches = reject_batches
-        self.reject_after = reject_after
-        self.reject_nrc = reject_nrc
-        self.single_calls: list[int] = []
-        self.batch_calls: list[list[int]] = []
-
-    def read_did(self, did: int) -> bytes | None:
-        self.single_calls.append(did)
-        return self.values.get(did)
-
-    def read_dids(
-        self, dids: Sequence[int], byte_length_for: Callable[[int], int | None]
-    ) -> BatchRead:
-        self.batch_calls.append(list(dids))
-        refusing = self.reject_batches or (
-            self.reject_after is not None and len(self.batch_calls) > self.reject_after
-        )
-        if refusing:
-            return BatchRead(
-                readings={},
-                clean=False,
-                rejected=True,
-                negative_response_code=self.reject_nrc,
-            )
-        # Build a real concatenated response and walk it with the production
-        # splitter, so a width mismatch would actually desync like on the bus.
-        payload = b""
-        for did in dids:
-            if did in self.drop_from_batch or did not in self.values:
-                continue
-            payload += bytes([(did >> 8) & 0xFF, did & 0xFF]) + self.values[did]
-        if not payload:
-            return BatchRead(readings={}, clean=False)
-        readings, clean = split_batched_did_response(payload, byte_length_for)
-        return BatchRead(readings=readings, clean=clean)
-
-
-class FakeClock:
-    """Monotonic + wall clock that advance a fixed step per call."""
-
-    def __init__(self, step: float = 0.1, wall0: float = 1_800_000_000.0) -> None:
-        self.step = step
-        self.t = 0.0
-        self.wall0 = wall0
-
-    def monotonic(self) -> float:
-        self.t += self.step
-        return self.t
-
-    def wall(self) -> float:
-        return self.wall0 + self.t
 
 
 def _lines(buf: io.StringIO) -> list[dict[str, Any]]:
@@ -115,8 +41,8 @@ VALUES = {
 
 
 def test_run_writes_wellformed_header_read_pass_summary() -> None:
-    transport = FakeTransport(VALUES)
-    clock = FakeClock(step=0.1)
+    transport = FakeMode22Transport(VALUES)
+    clock = SteppingClock(step=0.1)
     buf = io.StringIO()
     widths = {d: len(v) for d, v in VALUES.items()}
     summary = did_log.run(
@@ -128,7 +54,7 @@ def test_run_writes_wellformed_header_read_pass_summary() -> None:
         session=0xC0,
         label="drive",
         monotonic=clock.monotonic,
-        wall_clock=clock.wall,
+        wall_clock=clock.time,
     )
     lines = _lines(buf)
     header = lines[0]
@@ -172,8 +98,8 @@ def test_run_writes_wellformed_header_read_pass_summary() -> None:
 
 
 def test_run_rereads_a_did_missing_from_a_batch_individually() -> None:
-    transport = FakeTransport(VALUES, drop_from_batch={0x1201})
-    clock = FakeClock(step=0.1)
+    transport = FakeMode22Transport(VALUES, drop_from_batch={0x1201})
+    clock = SteppingClock(step=0.1)
     buf = io.StringIO()
     widths = {d: len(v) for d, v in VALUES.items()}
     # Short duration: the first pass is 2 batch groups + 1 individual re-read.
@@ -184,7 +110,7 @@ def test_run_rereads_a_did_missing_from_a_batch_individually() -> None:
         duration_seconds=0.35,
         batch=3,
         monotonic=clock.monotonic,
-        wall_clock=clock.wall,
+        wall_clock=clock.time,
     )
     reads = [line for line in _lines(buf) if line["kind"] == "read"]
     first_batch = reads[0]
@@ -201,8 +127,8 @@ def test_run_rereads_a_did_missing_from_a_batch_individually() -> None:
 
 
 def test_run_records_a_dead_did_as_missing_without_crashing() -> None:
-    transport = FakeTransport({0x1101: bytes([0x01])})
-    clock = FakeClock(step=0.1)
+    transport = FakeMode22Transport({0x1101: bytes([0x01])})
+    clock = SteppingClock(step=0.1)
     buf = io.StringIO()
     summary = did_log.run(
         transport,
@@ -211,7 +137,7 @@ def test_run_records_a_dead_did_as_missing_without_crashing() -> None:
         duration_seconds=0.5,
         batch=2,
         monotonic=clock.monotonic,
-        wall_clock=clock.wall,
+        wall_clock=clock.time,
     )
     reads = [line for line in _lines(buf) if line["kind"] == "read"]
     singles = [r for r in reads if not r["batch"]]
@@ -220,8 +146,8 @@ def test_run_records_a_dead_did_as_missing_without_crashing() -> None:
 
 
 def test_run_stops_with_passive_disarmed_when_checker_flips() -> None:
-    transport = FakeTransport(VALUES)
-    clock = FakeClock(step=1.0)
+    transport = FakeMode22Transport(VALUES)
+    clock = SteppingClock(step=1.0)
     buf = io.StringIO()
     calls = {"n": 0}
 
@@ -238,7 +164,7 @@ def test_run_stops_with_passive_disarmed_when_checker_flips() -> None:
         passive_checker=checker,
         passive_check_seconds=5.0,
         monotonic=clock.monotonic,
-        wall_clock=clock.wall,
+        wall_clock=clock.time,
     )
     assert summary["reason"] == "passive_disarmed"
     assert "passive mode is off" in summary["detail"]
@@ -247,17 +173,17 @@ def test_run_stops_with_passive_disarmed_when_checker_flips() -> None:
 
 
 def test_run_stops_when_passive_ttl_is_below_check_interval() -> None:
-    clock = FakeClock(step=1.0)
+    clock = SteppingClock(step=1.0)
     buf = io.StringIO()
     summary = did_log.run(
-        FakeTransport(VALUES),
+        FakeMode22Transport(VALUES),
         {d: len(v) for d, v in VALUES.items()},
         buf,
         duration_seconds=10_000.0,
         passive_checker=lambda: PassiveStatus(True, 3.0, "armed"),
         passive_check_seconds=5.0,
         monotonic=clock.monotonic,
-        wall_clock=clock.wall,
+        wall_clock=clock.time,
     )
     assert summary["reason"] == "passive_disarmed"
     assert "TTL" in summary["detail"]
@@ -267,22 +193,22 @@ def test_run_stops_when_passive_ttl_is_below_check_interval() -> None:
 def test_run_stops_on_signal_event() -> None:
     stop = threading.Event()
     stop.set()
-    clock = FakeClock()
+    clock = SteppingClock()
     buf = io.StringIO()
     summary = did_log.run(
-        FakeTransport(VALUES),
+        FakeMode22Transport(VALUES),
         {d: len(v) for d, v in VALUES.items()},
         buf,
         duration_seconds=10_000.0,
         stop_event=stop,
         monotonic=clock.monotonic,
-        wall_clock=clock.wall,
+        wall_clock=clock.time,
     )
     assert summary["reason"] == "signal"
 
 
 def test_discovery_widths_feed_batching() -> None:
-    transport = FakeTransport(VALUES)
+    transport = FakeMode22Transport(VALUES)
     widths = did_log.discover_widths(transport, 0x1100, 0x12FF)
     assert widths == {0x1101: 1, 0x1201: 2, 0x1202: 1, 0x1207: 2}
     # Discovery is unbatched.
@@ -292,7 +218,7 @@ def test_discovery_widths_feed_batching() -> None:
     assert 0x120B not in transport.single_calls
 
     transport.single_calls.clear()
-    clock = FakeClock(step=0.1)
+    clock = SteppingClock(step=0.1)
     did_log.run(
         transport,
         widths,
@@ -300,7 +226,7 @@ def test_discovery_widths_feed_batching() -> None:
         duration_seconds=0.35,
         batch=3,
         monotonic=clock.monotonic,
-        wall_clock=clock.wall,
+        wall_clock=clock.time,
     )
     assert transport.batch_calls[:2] == [[0x1101, 0x1201, 0x1202], [0x1207]]
     assert transport.single_calls == []
@@ -324,14 +250,14 @@ def test_load_widths_from_did_sweep_snapshot(tmp_path: Path) -> None:
 
 def test_load_widths_from_previous_did_log_header(tmp_path: Path) -> None:
     buf = io.StringIO()
-    clock = FakeClock()
+    clock = SteppingClock()
     did_log.run(
-        FakeTransport(VALUES),
+        FakeMode22Transport(VALUES),
         {d: len(v) for d, v in VALUES.items()},
         buf,
         duration_seconds=0.5,
         monotonic=clock.monotonic,
-        wall_clock=clock.wall,
+        wall_clock=clock.time,
     )
     prior = tmp_path / "prior.jsonl"
     prior.write_text(buf.getvalue())
@@ -351,12 +277,12 @@ def test_load_widths_rejects_unrelated_json(tmp_path: Path) -> None:
 
 
 @pytest.fixture
-def fake_bus(monkeypatch: pytest.MonkeyPatch) -> FakeTransport:
-    transport = FakeTransport(VALUES)
+def fake_bus(monkeypatch: pytest.MonkeyPatch) -> FakeMode22Transport:
+    transport = FakeMode22Transport(VALUES)
     opened: list[dict[str, Any]] = []
 
     @contextmanager
-    def _open(args: Any, passive: Any, **kwargs: Any) -> Iterator[FakeTransport]:
+    def _open(args: Any, passive: Any, **kwargs: Any) -> Iterator[FakeMode22Transport]:
         opened.append(kwargs)
         yield transport
 
@@ -381,7 +307,7 @@ def _main_args(tmp_path: Path, *extra: str) -> list[str]:
 
 def test_main_refuses_when_passive_not_armed(
     tmp_path: Path,
-    fake_bus: FakeTransport,
+    fake_bus: FakeMode22Transport,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -406,7 +332,7 @@ def test_main_refuses_when_passive_not_armed(
 
 
 def test_main_no_daemon_skips_the_passive_check(
-    tmp_path: Path, fake_bus: FakeTransport, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, fake_bus: FakeMode22Transport, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def _boom(*_: Any, **__: Any) -> Callable[[], PassiveStatus]:
         raise AssertionError("passive check must not run with --no-daemon")
@@ -422,7 +348,7 @@ def test_main_no_daemon_skips_the_passive_check(
 
 
 def test_main_armed_runs_and_uses_widths_from_snapshot(
-    tmp_path: Path, fake_bus: FakeTransport, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, fake_bus: FakeMode22Transport, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(_bus_tool, "http_passive_checker", lambda *a, **k: lambda: ARMED)
     snap = tmp_path / "snap.json"
@@ -439,7 +365,7 @@ def test_main_armed_runs_and_uses_widths_from_snapshot(
     assert lines[-1]["reason"] == "duration"
 
 
-def test_main_rejects_batch_above_max(tmp_path: Path, fake_bus: FakeTransport) -> None:
+def test_main_rejects_batch_above_max(tmp_path: Path, fake_bus: FakeMode22Transport) -> None:
     rc = did_log.main(_main_args(tmp_path, "--no-daemon", "--batch", "99"))
     assert rc == 1
 
@@ -507,7 +433,7 @@ def test_batch_default_is_one_did_per_request() -> None:
 
 
 def test_probe_batching_flags_an_ecu_that_refuses_batches() -> None:
-    transport = FakeTransport(VALUES, reject_batches=True)
+    transport = FakeMode22Transport(VALUES, reject_batches=True)
     probe = did_log.probe_batching(transport, {d: len(v) for d, v in VALUES.items()}, 3)
     assert probe is not None
     assert probe.unsupported is True
@@ -520,7 +446,7 @@ def test_probe_batching_flags_an_ecu_that_refuses_batches() -> None:
 
 
 def test_probe_batching_passes_an_ecu_that_batches() -> None:
-    transport = FakeTransport(VALUES)
+    transport = FakeMode22Transport(VALUES)
     probe = did_log.probe_batching(transport, {d: len(v) for d, v in VALUES.items()}, 3)
     assert probe is not None
     assert probe.rejected is False
@@ -530,7 +456,7 @@ def test_probe_batching_passes_an_ecu_that_batches() -> None:
 
 def test_probe_batching_does_not_condemn_when_singles_fail_too() -> None:
     """A refused batch whose DIDs also stay silent says nothing about batching."""
-    transport = FakeTransport({}, reject_batches=True)
+    transport = FakeMode22Transport({}, reject_batches=True)
     probe = did_log.probe_batching(transport, {d: len(v) for d, v in VALUES.items()}, 3)
     assert probe is not None
     assert probe.rejected is True
@@ -539,7 +465,7 @@ def test_probe_batching_does_not_condemn_when_singles_fail_too() -> None:
 
 
 def test_probe_batching_skips_a_group_that_is_not_a_multi_did_request() -> None:
-    transport = FakeTransport(VALUES)
+    transport = FakeMode22Transport(VALUES)
     assert did_log.probe_batching(transport, {0x1101: 1}, 3) is None
     assert did_log.probe_batching(transport, {d: len(v) for d, v in VALUES.items()}, 1) is None
     assert transport.batch_calls == []
@@ -549,8 +475,8 @@ def test_run_switches_to_single_reads_when_the_ecu_starts_refusing() -> None:
     # Six DIDs, batch 3 → two genuine multi-DID groups per pass; the ECU
     # accepts the first and refuses the second (a session that lapsed).
     values = dict(VALUES) | {0x1208: bytes([0x02]), 0x1209: bytes([0x03])}
-    transport = FakeTransport(values, reject_after=1)
-    clock = FakeClock(step=0.05)
+    transport = FakeMode22Transport(values, reject_after=1)
+    clock = SteppingClock(step=0.05)
     buf = io.StringIO()
     summary = did_log.run(
         transport,
@@ -559,7 +485,7 @@ def test_run_switches_to_single_reads_when_the_ecu_starts_refusing() -> None:
         duration_seconds=2.0,
         batch=3,
         monotonic=clock.monotonic,
-        wall_clock=clock.wall,
+        wall_clock=clock.time,
     )
     lines = _lines(buf)
     rejected_reads = [line for line in lines if line["kind"] == "read" and line.get("rejected")]
@@ -586,8 +512,8 @@ def test_run_switches_to_single_reads_when_the_ecu_starts_refusing() -> None:
 
 def test_run_keeps_batching_when_a_refusal_is_not_batch_specific() -> None:
     """Refused batch + silent singles = busy/lapsed session, not "no batching"."""
-    transport = FakeTransport({}, reject_batches=True)
-    clock = FakeClock(step=0.05)
+    transport = FakeMode22Transport({}, reject_batches=True)
+    clock = SteppingClock(step=0.05)
     buf = io.StringIO()
     summary = did_log.run(
         transport,
@@ -596,7 +522,7 @@ def test_run_keeps_batching_when_a_refusal_is_not_batch_specific() -> None:
         duration_seconds=0.5,
         batch=3,
         monotonic=clock.monotonic,
-        wall_clock=clock.wall,
+        wall_clock=clock.time,
     )
     assert [line for line in _lines(buf) if line["kind"] == "batch_rejected"] == []
     assert summary["batch_effective"] == 3
@@ -606,10 +532,10 @@ def test_run_keeps_batching_when_a_refusal_is_not_batch_specific() -> None:
 def test_main_refuses_a_batched_run_on_an_ecu_that_rejects_batches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    transport = FakeTransport(VALUES, reject_batches=True)
+    transport = FakeMode22Transport(VALUES, reject_batches=True)
 
     @contextmanager
-    def _open(args: Any, passive: Any, **kwargs: Any) -> Iterator[FakeTransport]:
+    def _open(args: Any, passive: Any, **kwargs: Any) -> Iterator[FakeMode22Transport]:
         yield transport
 
     monkeypatch.setattr(did_log, "_open_transport", _open)
@@ -626,7 +552,7 @@ def test_main_refuses_a_batched_run_on_an_ecu_that_rejects_batches(
 
 
 def test_main_runs_batched_when_the_ecu_accepts_the_probe(
-    tmp_path: Path, fake_bus: FakeTransport, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, fake_bus: FakeMode22Transport, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rc = did_log.main(
         _main_args(tmp_path, "--no-daemon", "--batch", "3", "--start", "0x1200", "--end", "0x1210")

@@ -41,16 +41,8 @@ async def _fake_daemon(routes: dict[str, Any]) -> DaemonClient:
             return body
         return httpx.Response(200, json=body)
 
-    client = DaemonClient("http://daemon")
-    # Replace the internal AsyncClient with a MockTransport-backed one so we
-    # don't need a live server. ``await aclose()`` because we're already in
-    # an event loop (pytest-asyncio).
-    await client._client.aclose()
-    client._client = httpx.AsyncClient(
-        base_url="http://daemon",
-        transport=httpx.MockTransport(handler),
-    )
-    return client
+    # A MockTransport-backed client, so we don't need a live server.
+    return DaemonClient("http://daemon", transport=httpx.MockTransport(handler))
 
 
 # ---------------------------------------------------------------------------

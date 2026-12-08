@@ -29,7 +29,7 @@ from tests.builders import (
     brain_mcp_client,
     scheduler,
     scoped_config,
-    write_session,
+    write_slice_session,
 )
 from tests.evidence_builders import cards_investigation, memory_evidence, memory_vehicle
 
@@ -39,7 +39,7 @@ def populated(tmp_path: Path) -> tuple[CanaryConfig, dict[str, str]]:
     """A finished twin job, an engine-response finding and an investigation
     citing both."""
     config = scoped_config(tmp_path)
-    write_session(config)
+    write_slice_session(config)
     client = TestClient(create_app(config, anomalies_dir=tmp_path / "an", control_token=TOKEN))
     queued = client.post(
         "/control/brain/jobs",

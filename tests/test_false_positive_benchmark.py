@@ -30,8 +30,7 @@ from src.models.sequence_training import (
     ReconstructionErrorDistribution,
     SequenceThresholdCalibration,
 )
-from src.storage.parquet_writer import write_records_to_parquet
-from src.telemetry import TelemetryRecord
+from tests.builders import write_obd_session
 from tests.configs import EXAMPLE_YAML, example_config
 
 # Torch training: not a commit gate (see the pyproject test tiers).
@@ -260,32 +259,11 @@ def test_benchmark_rejects_negative_k() -> None:
         benchmark_false_positives(trained, held_out, k_grid=[-1.0])
 
 
-def _write_obd_session(root: Path, name: str, *, rows: int, start_epoch: float) -> Path:
-    session = root / name
-    records: list[TelemetryRecord] = []
-    for i in range(rows):
-        t = start_epoch + i
-        rpm = 780.0 + (i % 4)
-        speed = float(i % 5)
-        throttle = 6.0 + (i % 3)
-        records.extend(
-            [
-                TelemetryRecord.obd(t, "RPM", rpm, "rpm"),
-                TelemetryRecord.obd(t, "SPEED", speed, "km/h"),
-                TelemetryRecord.obd(t, "THROTTLE_POS", throttle, "%"),
-            ]
-        )
-    write_records_to_parquet(records, session, max_rows=10_000)
-    return session
-
-
 def test_run_false_positive_benchmark_end_to_end(tmp_path: Path) -> None:
     _torch()
     config = example_config()
-    train_session = _write_obd_session(tmp_path, "train", rows=120, start_epoch=1_778_500_000.0)
-    held_out_session = _write_obd_session(
-        tmp_path, "holdout", rows=120, start_epoch=1_778_600_000.0
-    )
+    train_session = write_obd_session(tmp_path, "train", rows=120, start_epoch=1_778_500_000.0)
+    held_out_session = write_obd_session(tmp_path, "holdout", rows=120, start_epoch=1_778_600_000.0)
 
     train_dataset = SequenceWindowDataset.from_sessions(
         [train_session],
@@ -315,10 +293,8 @@ def test_cli_main_prints_json_report(tmp_path: Path, capsys: pytest.CaptureFixtu
     config_path = tmp_path / "canary.yaml"
     config_path.write_text(EXAMPLE_YAML.read_text())
     config = example_config(config_path)
-    train_session = _write_obd_session(tmp_path, "train", rows=120, start_epoch=1_778_500_000.0)
-    held_out_session = _write_obd_session(
-        tmp_path, "holdout", rows=120, start_epoch=1_778_600_000.0
-    )
+    train_session = write_obd_session(tmp_path, "train", rows=120, start_epoch=1_778_500_000.0)
+    held_out_session = write_obd_session(tmp_path, "holdout", rows=120, start_epoch=1_778_600_000.0)
 
     train_dataset = SequenceWindowDataset.from_sessions([train_session], config, sequence_length=8)
     trained = train_lstm_autoencoder(

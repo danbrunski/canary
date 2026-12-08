@@ -26,23 +26,11 @@ from src.collection.queueing import (
     threadsafe_enqueue,
 )
 from src.telemetry import TelemetryRecord
+from tests.fakes import FakeClock
 
 
 def _record() -> TelemetryRecord:
     return TelemetryRecord.obd(1_778_000_000.0, "RPM", 700.0, "rpm")
-
-
-class _FakeClock:
-    """Injected monotonic clock: the rate limiters are never tested with sleep."""
-
-    def __init__(self, now: float = 0.0) -> None:
-        self.now = now
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += seconds
 
 
 def _lines(caplog: pytest.LogCaptureFixture, message: str) -> list[Any]:
@@ -307,7 +295,7 @@ def test_drop_log_first_line_is_immediate_then_one_per_interval(
 ) -> None:
     """The first drop of a burst is the signal that loss started, so it logs
     at once; after that the interval — not the drop count — sets the rate."""
-    clock = _FakeClock()
+    clock = FakeClock(monotonic=0.0)
     throttle = DropLogThrottle("dropped", clock=clock, interval=1.0)
     caplog.set_level(logging.WARNING)
 
@@ -324,7 +312,7 @@ def test_drop_log_volume_does_not_grow_with_drop_volume(caplog: pytest.LogCaptur
     """The 2026-09-17 defect: 150,114 dropped records produced 1,502 warning
     lines (one per 100 drops) from inside the producer path. Within one
     interval, any number of drops is one line."""
-    clock = _FakeClock()
+    clock = FakeClock(monotonic=0.0)
     caplog.set_level(logging.WARNING)
 
     small = DropLogThrottle("dropped", clock=clock)
@@ -344,7 +332,7 @@ def test_drop_log_volume_does_not_grow_with_drop_volume(caplog: pytest.LogCaptur
 def test_drop_log_breakdown_is_bounded_and_counts_add_up(caplog: pytest.LogCaptureFixture) -> None:
     """Each line carries the interval's shape — distinct source/channel pairs
     with counts — capped so the line itself cannot grow without bound."""
-    clock = _FakeClock()
+    clock = FakeClock(monotonic=0.0)
     throttle = DropLogThrottle("dropped", clock=clock)
     caplog.set_level(logging.WARNING)
 
@@ -377,7 +365,7 @@ def test_drop_log_breakdown_is_bounded_and_counts_add_up(caplog: pytest.LogCaptu
 
 def test_drop_log_flush_is_a_no_op_without_a_pending_tail(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.WARNING)
-    throttle = DropLogThrottle("dropped", clock=_FakeClock())
+    throttle = DropLogThrottle("dropped", clock=FakeClock(monotonic=0.0))
     assert throttle.flush() is False
     assert throttle.flush(force=True) is False
     assert _lines(caplog, "dropped") == []
@@ -395,7 +383,7 @@ def test_queue_drop_counter_stays_exact_under_rate_limiting(
 ) -> None:
     """Requirement 2: only lines are rate-limited. ``dropped`` is what
     ``/status`` and the loss reconciliation read, and it counts every drop."""
-    clock = _FakeClock()
+    clock = FakeClock(monotonic=0.0)
     counter = QueueDropCounter("gps", clock=clock)
     caplog.set_level(logging.WARNING)
 
@@ -418,7 +406,7 @@ async def test_handoff_drop_burst_is_bounded_and_fully_accounted(
     """A 3-second burst at 100 drops/s: at most one line per interval (plus
     the immediate first), the counts sum to the exact number dropped, and
     ``HandoffStats.dropped`` is untouched by any of it."""
-    clock = _FakeClock()
+    clock = FakeClock(monotonic=0.0)
     queue: asyncio.Queue[TelemetryRecord] = asyncio.Queue()
     handoff = ThreadHandoff(
         asyncio.get_running_loop(),
@@ -462,7 +450,7 @@ async def test_handoff_close_forces_the_final_drop_summary(
 ) -> None:
     """The producer can die mid-burst before any drain: close() is the last
     chance to emit the tail, and it ignores the interval."""
-    clock = _FakeClock()
+    clock = FakeClock(monotonic=0.0)
     queue: asyncio.Queue[TelemetryRecord] = asyncio.Queue()
     handoff = ThreadHandoff(asyncio.get_running_loop(), queue, capacity=1, clock=clock)
     caplog.set_level(logging.WARNING)
@@ -485,7 +473,7 @@ async def test_handoff_flushes_the_queue_drop_counters_tail_too(
 ) -> None:
     """Both loss causes on this path hold a tail: buffer-full in the handoff,
     ingest-queue-full in the ``on_drop`` counter. Draining flushes both."""
-    clock = _FakeClock()
+    clock = FakeClock(monotonic=0.0)
     queue: asyncio.Queue[TelemetryRecord] = asyncio.Queue(maxsize=1)
     counter = QueueDropCounter("c07", clock=clock)
     handoff = ThreadHandoff(asyncio.get_running_loop(), queue, on_drop=counter, clock=clock)
@@ -562,7 +550,7 @@ def test_dropped_total_accumulates_across_a_collector_restart(
     3,000 more reported a total of 5,000. ``dropped_total`` must equal the sum
     of the lines' own ``dropped_since_last`` values.
     """
-    clock = _FakeClock()
+    clock = FakeClock(monotonic=0.0)
     caplog.set_level(logging.WARNING)
     throttle = DropLogThrottle("dropped", clock=clock, interval=1.0)
 

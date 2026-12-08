@@ -347,6 +347,102 @@ def _example_config_wrapper(rel: str, text: str) -> list[Hit]:
     return hits
 
 
+#: A class that is a clock by name or by what it answers.
+_CLOCK_NAME = re.compile(r"(?:clock|ticker|fake_?time)$", re.IGNORECASE)
+#: The methods a clock stand-in answers to (``time.monotonic``, ``time.perf_counter``).
+_CLOCK_METHODS = frozenset({"monotonic", "perf_counter"})
+
+
+def _hand_rolled_clock(rel: str, text: str) -> list[Hit]:
+    """A class in a test file that is a clock but does not extend ``tests.fakes.FakeClock``.
+
+    A clock is a class whose name ends like one (``Clock``, ``_FakeClock``, ``SteppedClock``,
+    ``Ticker``; not ``ClockedBus``) or one that answers ``monotonic()`` / ``perf_counter()``.
+    Extending a base whose name carries ``Clock`` is how a test adds behaviour to the shared
+    one.
+
+    Blind spots, left on purpose: a closure standing in for a clock (``ticks = iter(...)``,
+    ``monotonic=lambda: next(ticks)``), a ``SimpleNamespace(monotonic=...)``, a class with
+    neither such a name nor such a method, and a clock built by ``type(...)``.
+    """
+    tree = _parse(text)
+    hits: list[Hit] = []
+    for node in ast.walk(tree) if tree else ():
+        if not isinstance(node, ast.ClassDef):
+            continue
+        bases = [ast.unparse(base) for base in node.bases]
+        if any("clock" in base.lower() for base in bases):
+            continue
+        methods = {
+            member.name
+            for member in node.body
+            if isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef)
+        }
+        if _CLOCK_NAME.search(node.name) or methods & _CLOCK_METHODS:
+            hits.append((node.lineno, f"class {node.name}"))
+    return sorted(hits)
+
+
+#: The names the per-file session writers went by: ``_write_session`` (19 copies, R30.9) and
+#: ``_write_obd_session`` (three).
+_SESSION_WRITER_NAMES = frozenset({"_write_session", "_write_obd_session"})
+
+
+def _session_writer(rel: str, text: str) -> list[Hit]:
+    """A ``def _write_session`` / ``def _write_obd_session``, at any depth.
+
+    Blind spot, left on purpose: a copy under another name (``_make_session``,
+    ``_write_driving_session``). About forty scenario builders in ``tests/`` carry such
+    names and write sessions of a different shape, so a name pattern wide enough to catch a
+    renamed copy would flag them all; ``tests.builders.write_session`` is where a new one
+    starts.
+    """
+    tree = _parse(text)
+    hits: list[Hit] = []
+    for node in ast.walk(tree) if tree else ():
+        if (
+            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            and node.name in _SESSION_WRITER_NAMES
+        ):
+            hits.append((node.lineno, f"def {node.name}"))
+    return sorted(hits)
+
+
+def _is_client_attribute(node: ast.expr) -> bool:
+    """``x._client`` for any receiver but ``self`` (a class setting up its own)."""
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr == "_client"
+        and not (isinstance(node.value, ast.Name) and node.value.id in ("self", "cls"))
+    )
+
+
+def _client_swap(rel: str, text: str) -> list[Hit]:
+    """An assignment to ``<object>._client``, or ``setattr`` / ``patch.object`` of ``"_client"``.
+
+    Blind spots, left on purpose: ``vars(obj)["_client"] = ...`` / ``obj.__dict__.update(...)``,
+    and an attribute name held in a variable.
+    """
+    if "_client" not in text:
+        return []
+    tree = _parse(text)
+    hits: list[Hit] = []
+    for node in ast.walk(tree) if tree else ():
+        if isinstance(node, ast.Assign | ast.AugAssign | ast.AnnAssign):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(_is_client_attribute(t) for t in targets):
+                hits.append((node.lineno, f"{ast.unparse(targets[0])} = ..."))
+        elif isinstance(node, ast.Call):
+            name = (
+                node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
+            )
+            if name in ("setattr", "object") and any(
+                isinstance(arg, ast.Constant) and arg.value == "_client" for arg in node.args[1:2]
+            ):
+                hits.append((node.lineno, f"{name}(..., '_client', ...)"))
+    return sorted(hits)
+
+
 _SCOPE_CONFIG_CALL = re.compile(r"\bscope_config\(")
 
 
@@ -774,6 +870,128 @@ RULES: tuple[Rule, ...] = (
             "def f():\n    return example_config(other_path)\n"
             "def g(tmp_path):\n    return example_config()\n"
             "def h():\n    config = example_config()\n    return config\n"
+        ),
+    ),
+    Rule(
+        name="tests-define-fake-clock",
+        why=(
+            "13 test files defined their own fake clock in eight shapes (R30.9); "
+            "tests.fakes.FakeClock is src.validation.scripted_ecu.FakeClock plus the callable, "
+            "`now`, `perf_counter` and `asleep` shapes they injected, and "
+            "tests.fakes.SteppingClock moves per read. Use one, or extend FakeClock when a "
+            "test needs another behaviour (a subclass of a FakeClock is allowed)"
+        ),
+        roots=("tests",),
+        suffixes=(".py",),
+        find=_hand_rolled_clock,
+        exempt=lambda rel: rel == "tests/fakes.py",
+        allowed={
+            "tests/hypothesis_builders.py": (
+                1,
+                "a datetime-valued clock that moves one second per read (the hypothesis "
+                "ledger's `now`); FakeClock reads in float seconds (R30.9)",
+            ),
+            "tests/test_records_to_table.py": (
+                1,
+                "a datetime-valued clock that counts how often the writer reads it; "
+                "FakeClock reads in float seconds and does not count (R30.9)",
+            ),
+        },
+        bad=(
+            "class Clock:\n    def __call__(self):\n        return 0.0\n"
+            "class _FakeClock:\n    pass\n"
+            "class Ticker:\n    pass\n"
+            "def f():\n    class Odd:\n        def monotonic(self):\n            return 0.0\n"
+        ),
+        good=(
+            "from tests.fakes import FakeClock\n"
+            "class _EndingClock(FakeClock):\n    pass\n"
+            "class _ClockedBus:\n    pass\n"
+        ),
+    ),
+    Rule(
+        name="tests-define-session-writer",
+        why=(
+            "`_write_session` was defined 19 times and `_write_obd_session` three (R30.9), each a "
+            "loop over TelemetryRecord.obd into write_records_to_parquet. Call "
+            "tests.builders.write_session(root, name, channels, n=, start=) with a channel "
+            "table (a constant or a function of the row index per channel); a session of "
+            "another shape writes its own records"
+        ),
+        roots=("tests",),
+        suffixes=(".py",),
+        find=_session_writer,
+        allowed={
+            "tests/test_broadcast_correlate.py": (
+                1,
+                "writes frames.log and pids.jsonl, not a parquet session",
+            ),
+            "tests/test_detector_evaluation_golden.py": (
+                1,
+                "values drawn from a seeded generator in a fixed order per row and pinned by "
+                "golden numbers; the start is an ISO string",
+            ),
+            "tests/test_disposition_report.py": (
+                1,
+                "appends one out-of-band RPM cell (a second reading at the same instant) that "
+                "a channel table cannot express",
+            ),
+            "tests/test_evaluate_detectors_script.py": (
+                1,
+                "values drawn from a seeded generator in a fixed order per row",
+            ),
+            "tests/test_gps_export.py": (1, "GPS-source records, not OBD"),
+            "tests/test_imu_session.py": (
+                1,
+                "writes recorded pandas series across imu, obd and gps sources into a given "
+                "directory",
+            ),
+            "tests/test_kline_exchange_report_tool.py": (
+                1,
+                "the records come out of a K-line frame decoder and recorder",
+            ),
+            "tests/test_migrate_channel_names.py": (
+                1,
+                "builds the pyarrow table column by column (a pre-rename schema) and a "
+                "capture_quality.json sidecar",
+            ),
+            "tests/test_preprocessing_loader.py": (
+                1,
+                "takes the record list it writes, mixed sources included; a wrapper over "
+                "write_records_to_parquet with a small chunk size",
+            ),
+        },
+        bad=(
+            "def _write_session(root):\n    pass\n"
+            "def f():\n    def _write_obd_session():\n        pass\n"
+        ),
+        good=(
+            "from tests.builders import write_session\n"
+            "def _write_driving_session(root):\n    pass\n"
+            "def write_session():\n    pass\n"
+        ),
+    ),
+    Rule(
+        name="tests-swap-daemon-client",
+        why=(
+            "eleven test files built a DaemonClient and then replaced its private `_client` with "
+            "a hand-made httpx.AsyncClient (R30.9, closed at zero). Pass the transport: "
+            "DaemonClient(url, token, transport=httpx.MockTransport(handler)) or "
+            "transport=httpx.ASGITransport(app=app)"
+        ),
+        roots=("tests",),
+        suffixes=(".py",),
+        find=_client_swap,
+        allowed={},
+        bad=(
+            "client._client = httpx.AsyncClient()\n"
+            "monkeypatch.setattr(client, '_client', x)\n"
+            "with patch.object(client, '_client', x):\n    pass\n"
+        ),
+        good=(
+            "class Fake:\n    def __init__(self):\n        self._client = 1\n"
+            "client = DaemonClient('http://x', transport=t)\n"
+            "setattr(client, 'other', 1)\n"
         ),
     ),
     Rule(

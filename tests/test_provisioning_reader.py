@@ -7,23 +7,16 @@ from collections.abc import Callable, Sequence
 
 from src.provisioning.network import RunResult
 from src.provisioning.reader import NetworkStatusReader
+from tests.fakes import FakeClock
 from tests.provisioning_builders import HEALTHY, IP_JSON, ReaderFakeRunner
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
 
 
 def _reader(
     runner: ReaderFakeRunner,
-    clock: Clock | None = None,
+    clock: FakeClock | None = None,
     spawn: Callable[[Callable[[], None]], None] | None = None,
 ) -> NetworkStatusReader:
-    clock = clock or Clock()
+    clock = clock or FakeClock()
     return NetworkStatusReader(
         runner, ttl_s=5.0, clock=clock, wall_clock=lambda: 1_700_000_000.0, spawn=spawn
     )
@@ -46,7 +39,7 @@ def test_reading_carries_the_status_characteristic_facts() -> None:
 
 
 def test_read_is_cached_for_the_ttl() -> None:
-    runner, clock = ReaderFakeRunner(HEALTHY), Clock()
+    runner, clock = ReaderFakeRunner(HEALTHY), FakeClock()
     reader = _reader(runner, clock)
     reader.read()
     forks = len(runner.calls)
@@ -109,7 +102,7 @@ def test_an_unexpected_exception_is_reported_not_raised() -> None:
 
 
 def test_peek_never_runs_nmcli_on_the_caller() -> None:
-    runner, clock = ReaderFakeRunner(HEALTHY), Clock()
+    runner, clock = ReaderFakeRunner(HEALTHY), FakeClock()
     spawned: list[Callable[[], None]] = []
     reader = _reader(runner, clock, spawn=spawned.append)
     assert reader.peek() is None

@@ -46,11 +46,7 @@ def _refused_url() -> str:
 
 
 def _client(respond: Any) -> DaemonClient:
-    client = DaemonClient("http://daemon")
-    client._client = httpx.AsyncClient(
-        base_url="http://daemon", transport=httpx.MockTransport(respond)
-    )
-    return client
+    return DaemonClient("http://daemon", transport=httpx.MockTransport(respond))
 
 
 def _status(*, active: bool, name: str = "tuning") -> Any:

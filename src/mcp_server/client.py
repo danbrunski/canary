@@ -52,7 +52,11 @@ class DaemonClient:
         token: str | None = None,
         *,
         timeout: float = 5.0,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        """``transport`` replaces the network (an ``httpx.MockTransport`` or an
+        ``httpx.ASGITransport`` over the daemon app); ``None`` is httpx's own
+        connection pool, which is what every production caller gets."""
         self._base_url = base_url.rstrip("/")
         headers: dict[str, str] = {}
         if token:
@@ -61,6 +65,7 @@ class DaemonClient:
             base_url=self._base_url,
             headers=headers,
             timeout=timeout,
+            transport=transport,
         )
 
     async def __aenter__(self) -> DaemonClient:

@@ -688,7 +688,7 @@ they started.
     a new wrapper of any spelling fails).
   - Maintenance only: one config load is 4.6 ms.
 
-- [ ] **R30.9 Fakes with a canonical home that tests do not use.**
+- [x] **R30.9 Fakes with a canonical home that tests do not use.**
   - Twelve hand-rolled fake clocks in twelve files;
     `src/validation/scripted_ecu.FakeClock` is the reference.
   - Eight `read_did` fakes in four files, five with `read_dids` batching.
@@ -699,8 +699,125 @@ they started.
     identical.
   - Eleven files swap `DaemonClient._client`. It needs a `transport=`
     keyword on `mcp_server/client.py`.
-  - [ ] `tests/fakes.py`: `FakeClock`, `FakeMode22Transport`;
+  - [x] `tests/fakes.py`: `FakeClock`, `FakeMode22Transport`;
     `tests/builders.write_session(root, name, channels=, n=, start=)`.
+    **Done 2026-12-08.** Both modules already existed (R07.5), so the helpers
+    went into them. Helpers: `tests/fakes.py` `FakeClock(*, monotonic=1000.0,
+    wall=1_700_000_000.0, oversleep=0.0)` (a subclass of
+    `src.validation.scripted_ecu.FakeClock`: `clock()` = monotonic, `now`
+    read/write on the monotonic clock only, `perf_counter()`, coroutine
+    `asleep(seconds)` that adds `oversleep`), `SteppingClock(step=0.1, *,
+    wall=1_800_000_000.0)` (moves `step` per `monotonic()` read; wall = wall +
+    elapsed), `FakeSingleReadTransport(values)` (`read_did` only, and *no*
+    `read_dids`: the sweep tests `getattr(transport, "read_dids", None)`), and
+    `FakeMode22Transport(values, *, drop_from_batch=, reject_batches=,
+    reject_after=, reject_nrc=0x12)` built from `test_did_log_tool.FakeTransport`
+    (a real concatenated `<DID><data>` payload walked by the production
+    splitter; `single_calls` / `batch_calls`). `tests/builders.py`
+    `write_session(root, name="2026-05-20T120000", channels=IDLE_CHANNELS, *,
+    n=60, start=1_779_300_000.0, max_rows=10_000) -> Path` with `channels:
+    Mapping[str, tuple[float | Callable[[int], float], unit]]` (a constant or a
+    function of the row index; rows are written in order, so a function over a
+    seeded generator is reproducible), `IDLE_CHANNELS`, `OBD_CYCLE`, and
+    `write_obd_session` rebuilt over it. **Name collision:**
+    `tests/builders.write_session(config, *, finished)` already existed (the two
+    committed October 4 slices as a stored capture); it is now
+    `write_slice_session` (4 importers: `test_brain_jobs`, `test_brain_state`,
+    `test_brain_routes`, `test_twin_investigation`).
+    Before -> after, same finders on `4309ee17` and the working tree
+    (`tests/*.py`; the finders are the guard rows below):
+    - **Fake clocks:** 13 classes in 13 files (12 test files and
+      `tests/hypothesis_builders.py`; the finding counted 12) -> 2, both
+      allowlisted: `hypothesis_builders.Clock` and
+      `test_records_to_table._Clock` are *datetime*-valued (one moves a second
+      per read, one counts its reads); `FakeClock` reads in float seconds.
+      Migrated 11: `test_can_obd_client`, `test_nonvolatile_write`,
+      `test_proposals_live`, `test_provisioning_reader`, `test_queueing`,
+      `test_startup_timeline` (callable clocks with a `now` attribute);
+      `test_capture_profiles` (`.mono`/`.wall` became `monotonic()`/`time()`);
+      `test_inference_scheduling` (`sleep` -> `asleep`, `oversleep`);
+      `test_control_can_activity` (`_SteppedClock` + `step` -> `advance(step)`);
+      `test_did_log_tool` (`SteppingClock`); `test_ups_shutdown` (`_EndingClock(
+      FakeClock)` keeps only the sleep that ends the run). `tests/capture_round_fakes.py`
+      now re-exports `tests.fakes.FakeClock`, so the capture tests and the unit
+      tests share one `FakeClock` name.
+    - **`read_did` fakes:** 8 `def read_did` in 4 files (5 with `read_dids`:
+      `test_did_scan` x4, `test_did_side_effects`, `test_did_log_tool`,
+      `test_multi_did_batching` x2) -> 1 in the tests (`test_did_scan._BatchClient`,
+      a `CanObdClient` fake behind `CanableMode22Transport`, `read_did` unused;
+      not a transport) and 0 `read_dids`; the two canonical classes in
+      `tests/fakes.py`. All eight transport classes migrated (`_FlippingTransport`
+      inherited its `read_did`). New:
+      `test_multi_did_batching.test_sweep_rereads_a_did_the_batch_dropped_and_gets_its_value`
+      (`drop_from_batch` on a DID that answers singly, so the value exists only
+      by re-reading it).
+    - **Gap proof (temporary mutation, source restored, `git diff` empty):**
+      in `sweep_dids_batched` the re-read (`_single(did)`) replaced by `continue`
+      -> `test_sweep_rereads_individually_when_the_ecu_omits_a_did` and
+      `test_sweep_rereads_a_did_the_batch_dropped_and_gets_its_value` fail;
+      replaced by `values[did] = bytes(width)` (an inferred zero) -> the same two
+      fail; in `tools/did_log.py` the gap loop's `single(did)` replaced by `pass`
+      -> `test_run_rereads_a_did_missing_from_a_batch_individually` and
+      `test_run_records_a_dead_did_as_missing_without_crashing` fail.
+    - **`_write_session`:** 19 definitions (the finding said 18) plus 2
+      `_write_obd_session` = 21 in 21 files -> 9, all allowlisted with a reason
+      (`broadcast_correlate`: frames.log, not parquet; `detector_evaluation_golden`
+      and `evaluate_detectors_script`: a seeded generator drawn in a fixed order,
+      the first pinned by golden numbers; `disposition_report`: appends an
+      out-of-band second RPM reading at one instant; `gps_export`: GPS-source
+      records; `imu_session`: pandas series over imu/obd/gps; `kline_exchange_report_tool`:
+      records from a K-line decoder; `migrate_channel_names`: a hand-built pyarrow
+      table with a sidecar; `preprocessing_loader`: takes the record list it
+      writes). Migrated 12: direct `write_session(...)` calls in
+      `test_control_classification` and `test_storage_catalog` (the two identical
+      copies; default table), `test_label_sessions_script`,
+      `test_analysis_binned_route`, `test_behavior_deviations_reach_training`,
+      `test_resample_config_construction`, `test_trip_summary_route`; scenario
+      helpers over it where the values depend on `n` or a parameter
+      (`_idle_city_idle` in `test_session_classifier`, `_timing_session` in
+      `test_analyze_session_script`, `_idle_then_drive` in `test_replay_script`);
+      `write_obd_session` for `test_feature_pipeline` and
+      `test_false_positive_benchmark` (both were copies of it).
+    - **`DaemonClient._client` swaps:** 12 assignments in 12 files (ten test
+      files, `tests.builders.brain_mcp_client`, `tests.fakes.daemon_client_with_handler`;
+      the finding said eleven) -> 0. `DaemonClient(base_url, token=None, *,
+      timeout=5.0, transport: httpx.AsyncBaseTransport | None = None)`;
+      `None` is `httpx.AsyncClient`'s own default, so a call that omits it is
+      byte-for-byte what it was. The four `DaemonClient(` constructions in `src/`
+      (`companion/services.py` x3, `mcp_server/server.py`) pass none. The
+      helpers that were `async` only to `await client._client.aclose()` stay
+      `async` (their callers `await` them).
+    Pinned by `tests/test_test_scaffolding.py` (9 -> 23 tests): `FakeClock` is a
+    `scripted_ecu.FakeClock` and the one `capture_round_fakes` exports, `now` /
+    `asleep` / `oversleep`, `SteppingClock`, the bare transport has no
+    `read_dids`, a batch walks through the production splitter (a wrong width
+    desyncs it), a dropped DID is absent from the batch and present singly, the
+    sweep gets it only by re-reading, `reject_batches` / `reject_after` / silent
+    refusal, `write_session` rows / spacing / defaults / refusal of an empty
+    session, `write_obd_session`'s table, and `DaemonClient`'s `transport=`
+    (a handler sees the bearer header and base URL; omitted, the network is used).
+  - [x] A shrink-only guard on the three. `tests/test_source_rules.py` rows
+    `tests-define-fake-clock` (AST: a class whose name ends in `Clock` / `Ticker` /
+    `FakeTime`, or that defines `monotonic` / `perf_counter`, unless a base
+    carries `Clock`; `tests/fakes.py` exempt; 13 hits at HEAD, 2 allowlisted),
+    `tests-define-session-writer` (a `def _write_session` / `def _write_obd_session`
+    at any depth; 21 at HEAD, 9 allowlisted) and `tests-swap-daemon-client` (an
+    assignment to `<object>._client` other than `self`, or `setattr` /
+    `patch.object` of `"_client"`; 12 at HEAD, `{}`). The source-rules file is 55
+    -> 64 tests. **Blind spots, left on purpose:** a clock written as a closure
+    (`ticks = iter(...)`, `monotonic=lambda: next(ticks)`) or a
+    `SimpleNamespace(monotonic=...)`; a session writer under another name
+    (`_make_session`, `_write_driving_session`: about forty scenario builders carry
+    such names and write other shapes, so a pattern wide enough to catch a renamed
+    copy flags them all); a `_client` swap through `vars(obj)[...]` /
+    `__dict__.update` or a name held in a variable.
+    Gate: `ruff check .`, `ruff format --check .`, bare `mypy` (1458 files)
+    clean; `pytest -m "not integration and not ml_training and not slow" -n
+    auto` -> 13521 passed, 4 skipped (13497 at `4309ee17` plus the 24 new
+    tests); `-m slow` on the 10 touched files that carry slow tests -> 15
+    passed; `-m ml_training` on `test_false_positive_benchmark.py` -> 22 passed;
+    `tests/test_source_rules.py` (64), `tests/test_layering.py`,
+    `tests/test_test_scaffolding.py` (23) pass.
 
 - [~] **R30.10 The shell gates state one rule three ways and describe a gate
   that no longer exists.**

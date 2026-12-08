@@ -25,6 +25,7 @@ from src.startup import STAGES, StartupTimeline, process_age_seconds
 from src.storage.parquet_writer import ParquetTelemetryWriter
 from src.telemetry import TelemetryRecord
 from tests.configs import EXAMPLE_YAML
+from tests.fakes import FakeClock
 from tests.waits import HANG_GUARD_SECONDS, settle, wait_until
 
 #: run_daemon's shutdown digest is a spawned child; see the fixture (T01.1).
@@ -41,20 +42,12 @@ def config(daemon_config: CanaryConfig) -> CanaryConfig:
     return daemon_config
 
 
-class _Clock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
-
-
-def _timeline(clock: _Clock, *, age: float | None = 5.0) -> StartupTimeline:
+def _timeline(clock: FakeClock, *, age: float | None = 5.0) -> StartupTimeline:
     return StartupTimeline(clock=clock, wall_clock=lambda: 1_790_000_000.0, process_age=lambda: age)
 
 
 def test_stages_are_seconds_from_the_process_start() -> None:
-    clock = _Clock()
+    clock = FakeClock()
     timeline = _timeline(clock, age=5.0)  # the process started 5 s before this
     clock.now += 2.5
     timeline.mark("main_entered")
@@ -66,7 +59,7 @@ def test_stages_are_seconds_from_the_process_start() -> None:
 
 
 def test_without_procfs_the_origin_is_the_timeline_and_says_so() -> None:
-    clock = _Clock()
+    clock = FakeClock()
     snap = _timeline(clock, age=None).snapshot()
     assert snap["process_start"]["source"] == "timeline_created"
 
@@ -78,7 +71,7 @@ def test_process_age_reads_this_process() -> None:
 
 
 def test_first_mark_wins_and_unknown_stages_are_refused() -> None:
-    clock = _Clock()
+    clock = FakeClock()
     timeline = _timeline(clock)
     timeline.mark("app_built")
     clock.now += 10
@@ -91,7 +84,7 @@ def test_first_mark_wins_and_unknown_stages_are_refused() -> None:
 
 
 def test_note_stored_marks_each_source_once_with_its_earliest_record() -> None:
-    clock = _Clock()
+    clock = FakeClock()
     timeline = _timeline(clock)
     clock.now += 1.0
     timeline.note_stored(
@@ -113,7 +106,7 @@ def test_note_stored_marks_each_source_once_with_its_earliest_record() -> None:
 def test_summary_is_logged_once_when_every_expected_stage_is_reached(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    clock = _Clock()
+    clock = FakeClock()
     timeline = _timeline(clock)
     timeline.expect("collector_tasks_created", "live_source_ready", "http_bound")
     with caplog.at_level(logging.INFO, logger="src.startup"):

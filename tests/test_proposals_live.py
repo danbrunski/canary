@@ -33,18 +33,11 @@ from src.daemon.twin_live import _InlineExecutor
 from src.telemetry import TelemetryRecord
 from src.vehicle.profiles import VehicleProfile, scope_config
 from tests.configs import isolated_config
+from tests.fakes import FakeClock
 from tests.hypothesis_builders import BUDGET, PRESSURE, World, tracking_rows
 from tests.hypothesis_builders import world as world  # noqa: F401 - fixture
 
 NO_CAPTURE = CaptureState(active=False, profile="default")
-
-
-class Clock:
-    def __init__(self) -> None:
-        self.now = 0.0
-
-    def __call__(self) -> float:
-        return self.now
 
 
 class StaticPlanner:
@@ -92,7 +85,7 @@ def _record(t: float, spec: str, value: float) -> TelemetryRecord:
 
 def _drive(
     live: LiveProposals,
-    clock: Clock,
+    clock: FakeClock,
     rows: list[tuple[float, str, float]],
     *,
     capture: CaptureState = NO_CAPTURE,
@@ -113,8 +106,8 @@ def _drive(
     return blocks
 
 
-def _live(world: World, **kw: Any) -> tuple[LiveProposals, Clock]:
-    clock = Clock()
+def _live(world: World, **kw: Any) -> tuple[LiveProposals, FakeClock]:
+    clock = FakeClock(monotonic=0.0)
     live = LiveProposals(
         planner=StaticPlanner(_state(world)),
         recorder=kw.pop("recorder", None),

@@ -14,13 +14,7 @@ from src.mcp_server.write_tools import replay as replay_tool
 
 
 async def _fake_daemon(handler: Any) -> DaemonClient:
-    client = DaemonClient("http://daemon")
-    await client._client.aclose()
-    client._client = httpx.AsyncClient(
-        base_url="http://daemon",
-        transport=httpx.MockTransport(handler),
-    )
-    return client
+    return DaemonClient("http://daemon", transport=httpx.MockTransport(handler))
 
 
 async def test_start_replay_posts_body_and_audits(tmp_path: Path) -> None:

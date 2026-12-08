@@ -16,6 +16,7 @@ from src.config import CanaryConfig, CanBusConfig
 from src.control import can_activity
 from tests.app import auth_headers, make_app_client
 from tests.configs import EXAMPLE_YAML
+from tests.fakes import FakeClock
 
 
 def _api(tmp_path: Path, *, channel: str) -> TestClient:
@@ -54,28 +55,17 @@ def test_can_activity_rejects_seconds_above_cap(tmp_path: Path) -> None:
     assert resp.status_code == 422
 
 
-class _SteppedClock:
-    """``time.monotonic`` for the capture loop: it moves one poll step per
-    ``recv`` and never with the wall clock."""
-
-    def __init__(self, step: float) -> None:
-        self.now = 0.0
-        self.step = step
-
-    def monotonic(self) -> float:
-        return self.now
-
-
 class _ClockedBus:
     """The real virtual-bus handle the route opened. Each ``recv`` advances
     the stepped clock and takes what is already queued, without waiting."""
 
-    def __init__(self, bus: can.BusABC, clock: _SteppedClock) -> None:
+    def __init__(self, bus: can.BusABC, clock: FakeClock, step: float) -> None:
         self._bus = bus
         self._clock = clock
+        self._step = step
 
     def recv(self, timeout: float | None = None) -> can.Message | None:
-        self._clock.now += self._clock.step
+        self._clock.advance(self._step)
         return self._bus.recv(timeout=0)
 
     def shutdown(self) -> None:
@@ -92,7 +82,8 @@ def test_can_activity_reports_frame_rate_and_changed_bytes(
     open; six polls of 0.05 s fill the window, so all four are counted."""
     channel = "canactivity-report"
     client = _api(tmp_path, channel=channel)
-    clock = _SteppedClock(step=0.05)
+    step = 0.05
+    clock = FakeClock(monotonic=0.0)
     sent = [bytes([counter, 0xAA, 0, 0, 0, 0, 0, 0]) for counter in range(4)]
 
     def factory(can_config: CanBusConfig) -> _ClockedBus:
@@ -103,7 +94,7 @@ def test_can_activity_reports_frame_rate_and_changed_bytes(
                 sender.send(can.Message(arbitration_id=0x123, data=data, is_extended_id=False))
         finally:
             sender.shutdown()
-        return _ClockedBus(bus, clock)
+        return _ClockedBus(bus, clock, step)
 
     monkeypatch.setattr(can_activity, "bus_factory", factory)
     monkeypatch.setattr(can_activity, "time", SimpleNamespace(monotonic=clock.monotonic))

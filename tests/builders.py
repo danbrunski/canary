@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -48,20 +48,68 @@ from tests.target_phi_builders import EXPECT, REPO
 # ---------------------------------------------------------------------------
 
 
-def write_obd_session(root: Path, name: str, *, rows: int, start_epoch: float) -> Path:
-    session = root / name
-    records: list[TelemetryRecord] = []
-    for i in range(rows):
-        t = start_epoch + i
-        records.extend(
-            [
-                TelemetryRecord.obd(t, "RPM", 780.0 + (i % 4), "rpm"),
-                TelemetryRecord.obd(t, "SPEED", float(i % 5), "km/h"),
-                TelemetryRecord.obd(t, "THROTTLE_POS", 6.0 + (i % 3), "%"),
-            ]
+#: What a channel holds over a session: one constant, or a function of the row
+#: index (``lambda i: 800.0 + i * 20``). A function may close over a seeded
+#: generator; rows are written in order, channels in table order within a row, so
+#: its draws are reproducible.
+type Signal = float | Callable[[int], float]
+#: ``channel -> (values, unit)``.
+type ChannelTable = Mapping[str, tuple[Signal, str]]
+
+#: A parked, warm engine: the table every session test that does not care
+#: about the values gets.
+IDLE_CHANNELS: ChannelTable = {
+    "RPM": (800.0, "rpm"),
+    "SPEED": (0.0, "km/h"),
+    "COOLANT_TEMP": (85.0, "C"),
+}
+
+#: The session name and start the classification tests share.
+DEFAULT_SESSION_NAME = "2026-05-20T120000"
+DEFAULT_SESSION_START = 1_779_300_000.0
+
+
+def write_session(
+    root: Path,
+    name: str = DEFAULT_SESSION_NAME,
+    channels: ChannelTable = IDLE_CHANNELS,
+    *,
+    n: int = 60,
+    start: float = DEFAULT_SESSION_START,
+    max_rows: int = 10_000,
+) -> Path:
+    """An OBD-only session ``root / name``: ``n`` rows one second apart from
+    ``start`` (epoch seconds), each row one reading per entry of ``channels``.
+
+    The one writer for a session whose values only need to be plausible or
+    simple. A session with another layout (CAN or GPS sources, payload
+    columns, sidecars, a hand-built record list) writes its own records with
+    ``write_records_to_parquet`` rather than bend this one.
+    """
+    if n < 1 or not channels:
+        raise ValueError("a session needs at least one row of at least one channel")
+    records = [
+        TelemetryRecord.obd(
+            start + i, channel, float(values(i) if callable(values) else values), unit
         )
-    write_records_to_parquet(records, session, max_rows=10_000)
+        for i in range(n)
+        for channel, (values, unit) in channels.items()
+    ]
+    session = root / name
+    write_records_to_parquet(records, session, max_rows=max_rows)
     return session
+
+
+#: Idle-ish readings that wobble a little, so a feature builder sees variance.
+OBD_CYCLE: ChannelTable = {
+    "RPM": (lambda i: 780.0 + (i % 4), "rpm"),
+    "SPEED": (lambda i: float(i % 5), "km/h"),
+    "THROTTLE_POS": (lambda i: 6.0 + (i % 3), "%"),
+}
+
+
+def write_obd_session(root: Path, name: str, *, rows: int, start_epoch: float) -> Path:
+    return write_session(root, name, OBD_CYCLE, n=rows, start=start_epoch)
 
 
 def write_fixture_session(root: Path, name: str, *, seed: int = 0, n: int = 40) -> Path:
@@ -536,7 +584,7 @@ def scoped_config(tmp_path: Path) -> CanaryConfig:
     return scope_config(base, VehicleProfile(slug=SLUG, vin="", name="Xterra"))
 
 
-def write_session(config: CanaryConfig, *, finished: bool = True) -> Path:
+def write_slice_session(config: CanaryConfig, *, finished: bool = True) -> Path:
     """The two committed October 4 slices as one stored capture session."""
     session: Path = config.collection.storage_path / SESSION
     session.mkdir(parents=True)
@@ -582,11 +630,7 @@ AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 
 def brain_mcp_client(app: Any) -> DaemonClient:
-    client = DaemonClient("http://daemon", TOKEN)
-    client._client = httpx.AsyncClient(
-        base_url="http://daemon", headers=AUTH, transport=httpx.ASGITransport(app=app)
-    )
-    return client
+    return DaemonClient("http://daemon", TOKEN, transport=httpx.ASGITransport(app=app))
 
 
 EXAMPLE = EXAMPLE_YAML

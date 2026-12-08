@@ -55,11 +55,7 @@ async def _capture_body(call: Any, tmp_path: Path) -> dict[str, Any]:
             seen.update(_json.loads(request.content))
         return httpx.Response(200, json={"ok": True})
 
-    client = DaemonClient("http://daemon")
-    await client._client.aclose()
-    client._client = httpx.AsyncClient(
-        base_url="http://daemon", transport=httpx.MockTransport(handler)
-    )
+    client = DaemonClient("http://daemon", transport=httpx.MockTransport(handler))
     audit = MCPAuditLogger(tmp_path / "audit.jsonl")
     await call(client, audit)
     await client.aclose()

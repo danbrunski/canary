@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
 from typing import cast
 
 import pytest
 
 from src.analysis.did_scan import (
-    BatchRead,
     CanableMode22Transport,
     DidSnapshot,
-    Mode22Transport,
     _extract_hex_bytes,
     classify_dids,
     parse_mode22_response,
@@ -19,6 +16,7 @@ from src.analysis.did_scan import (
     sweep_dids_batched,
 )
 from src.collection.can_obd_client import CanObdClient
+from tests.fakes import FakeMode22Transport, FakeSingleReadTransport
 
 # ---------------------------------------------------------------------------
 # parse_mode22_response
@@ -55,27 +53,15 @@ def test_parse_rejects_non_62_service() -> None:
 # ---------------------------------------------------------------------------
 
 
-class _FakeTransport(Mode22Transport):
-    """Returns canned data for a fixed map of DIDs; None otherwise."""
-
-    def __init__(self, responses: dict[int, bytes]) -> None:
-        self._responses = responses
-        self.reads: list[int] = []
-
-    def read_did(self, did: int) -> bytes | None:
-        self.reads.append(did)
-        return self._responses.get(did)
-
-
 def test_sweep_keeps_only_responding_dids_and_reports_progress() -> None:
-    transport = _FakeTransport({0x1100: b"\x01\x02", 0x1102: b"\x00"})
+    transport = FakeSingleReadTransport({0x1100: b"\x01\x02", 0x1102: b"\x00"})
     seen: list[tuple[int, bytes | None]] = []
     snap = sweep_dids(
         transport, range(0x1100, 0x1104), on_progress=lambda d, v: seen.append((d, v))
     )
     assert set(snap.values) == {0x1100, 0x1102}
     assert snap.values[0x1100] == b"\x01\x02"
-    assert transport.reads == [0x1100, 0x1101, 0x1102, 0x1103]
+    assert transport.single_calls == [0x1100, 0x1101, 0x1102, 0x1103]
     assert [d for d, _ in seen] == [0x1100, 0x1101, 0x1102, 0x1103]
     assert snap.captured_at > 0
 
@@ -89,7 +75,7 @@ def test_snapshot_to_dict_is_json_friendly() -> None:
 
 def test_sweep_dids_records_that_it_was_unbatched() -> None:
     """An unbatched sweep says so, rather than leaving the reader to assume."""
-    snap = sweep_dids(_FakeTransport({0x1100: b"\x01"}), [0x1100])
+    snap = sweep_dids(FakeSingleReadTransport({0x1100: b"\x01"}), [0x1100])
     assert (snap.batch_requested, snap.batch_effective, snap.batch_rejections) == (1, 1, 0)
     assert snap.batch_nrc is None
     assert snap.batched_reads == 0
@@ -295,49 +281,8 @@ def _width_for(did: int) -> int | None:
     return WIDTHS.get(did)
 
 
-class _RejectingBatchTransport:
-    """Answers single reads; refuses every multi-DID request with an NRC."""
-
-    def __init__(self, values: dict[int, bytes], *, nrc: int | None = 0x12) -> None:
-        self._values = values
-        self._nrc = nrc
-        self.batch_calls: list[list[int]] = []
-        self.single_calls: list[int] = []
-
-    def read_did(self, did: int) -> bytes | None:
-        self.single_calls.append(did)
-        return self._values.get(did)
-
-    def read_dids(
-        self, dids: Sequence[int], byte_length_for: Callable[[int], int | None]
-    ) -> BatchRead:
-        self.batch_calls.append(list(dids))
-        return BatchRead(readings={}, clean=False, rejected=True, negative_response_code=self._nrc)
-
-
-class _BatchingTransport:
-    """Accepts multi-DID requests (an ECU that really does batch)."""
-
-    def __init__(self, values: dict[int, bytes]) -> None:
-        self._values = values
-        self.batch_calls: list[list[int]] = []
-        self.single_calls: list[int] = []
-
-    def read_did(self, did: int) -> bytes | None:
-        self.single_calls.append(did)
-        return self._values.get(did)
-
-    def read_dids(
-        self, dids: Sequence[int], byte_length_for: Callable[[int], int | None]
-    ) -> BatchRead:
-        self.batch_calls.append(list(dids))
-        return BatchRead(
-            readings={d: self._values[d] for d in dids if d in self._values}, clean=True
-        )
-
-
 def test_batched_sweep_stops_batching_once_the_ecu_refuses() -> None:
-    transport = _RejectingBatchTransport(BATCH_VALUES)
+    transport = FakeMode22Transport(BATCH_VALUES, reject_batches=True)
     snap = sweep_dids_batched(transport, list(WIDTHS), _width_for, batch_size=3, label="control")
     # The values are all there — read one at a time.
     assert snap.values == BATCH_VALUES
@@ -353,7 +298,7 @@ def test_batched_sweep_stops_batching_once_the_ecu_refuses() -> None:
 
 
 def test_batched_sweep_records_a_silent_rejection_without_an_nrc() -> None:
-    transport = _RejectingBatchTransport(BATCH_VALUES, nrc=None)
+    transport = FakeMode22Transport(BATCH_VALUES, reject_batches=True, reject_nrc=None)
     snap = sweep_dids_batched(transport, list(WIDTHS), _width_for, batch_size=2)
     assert snap.values == BATCH_VALUES
     assert snap.batch_rejections == 1
@@ -362,7 +307,7 @@ def test_batched_sweep_records_a_silent_rejection_without_an_nrc() -> None:
 
 
 def test_batched_sweep_keeps_batching_when_an_ecu_really_batches() -> None:
-    transport = _BatchingTransport(BATCH_VALUES)
+    transport = FakeMode22Transport(BATCH_VALUES)
     snap = sweep_dids_batched(transport, list(WIDTHS), _width_for, batch_size=3)
     assert snap.values == BATCH_VALUES
     assert transport.batch_calls == [[0x1201, 0x1203, 0x1204], [0x1207]]
@@ -377,7 +322,7 @@ def test_batched_sweep_does_not_condemn_batching_when_singles_fail_too() -> None
     """A refused batch whose DIDs also do not answer singly says nothing about
     batching — the ECU may be busy or the session lapsed. Keep batching, but
     count the rejection so the snapshot is not silent about it."""
-    transport = _RejectingBatchTransport({})
+    transport = FakeMode22Transport({}, reject_batches=True)
     snap = sweep_dids_batched(transport, list(WIDTHS), _width_for, batch_size=3)
     assert snap.values == {}
     assert len(transport.batch_calls) == 2  # still attempted the second group
@@ -387,24 +332,8 @@ def test_batched_sweep_does_not_condemn_batching_when_singles_fail_too() -> None
     assert snap.batch_unsupported is False
 
 
-class _FlippingTransport(_BatchingTransport):
-    """Batches until ``after`` groups, then refuses — mid-run session change."""
-
-    def __init__(self, values: dict[int, bytes], *, after: int) -> None:
-        super().__init__(values)
-        self._after = after
-
-    def read_dids(
-        self, dids: Sequence[int], byte_length_for: Callable[[int], int | None]
-    ) -> BatchRead:
-        if len(self.batch_calls) >= self._after:
-            self.batch_calls.append(list(dids))
-            return BatchRead(readings={}, clean=False, rejected=True, negative_response_code=0x12)
-        return super().read_dids(dids, byte_length_for)
-
-
 def test_batched_sweep_abandons_batching_mid_sweep() -> None:
-    transport = _FlippingTransport(BATCH_VALUES, after=1)
+    transport = FakeMode22Transport(BATCH_VALUES, reject_after=1)
     snap = sweep_dids_batched(transport, list(WIDTHS), _width_for, batch_size=2)
     assert snap.values == BATCH_VALUES
     assert transport.batch_calls == [[0x1201, 0x1203], [0x1204, 0x1207]]
@@ -414,7 +343,7 @@ def test_batched_sweep_abandons_batching_mid_sweep() -> None:
 
 
 def test_batched_sweep_reports_unbatched_when_no_width_is_known() -> None:
-    transport = _BatchingTransport(BATCH_VALUES)
+    transport = FakeMode22Transport(BATCH_VALUES)
     snap = sweep_dids_batched(transport, list(WIDTHS), lambda _did: None, batch_size=3)
     assert transport.batch_calls == []
     assert snap.batch_requested == 3

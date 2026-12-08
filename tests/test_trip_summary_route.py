@@ -24,21 +24,18 @@ from src.collection import tuning_profile
 from src.config import CanaryConfig
 from src.control import child_pool, workbench_jobs
 from src.dashboard.api import create_app
-from src.storage.parquet_writer import write_records_to_parquet
-from src.telemetry import TelemetryRecord
+from tests.builders import ChannelTable, write_session
 from tests.configs import isolated_config
 
 SESSION_ID = "2026-07-19T120000"
 
 
-def _write_session(storage: Path, name: str = SESSION_ID) -> Path:
-    session = storage / name
-    t0 = 1_779_400_000.0
-    records = [TelemetryRecord.obd(t0 + i, "SPEED", 60.0, "km/h") for i in range(10)] + [
-        TelemetryRecord.obd(t0 + i, "RPM", 2000.0, "rpm") for i in range(10)
-    ]
-    write_records_to_parquet(records, session, max_rows=10_000)
-    return session
+#: Ten seconds at 60 km/h and 2000 rpm: enough for a trip summary to be non-empty.
+CHANNELS: ChannelTable = {"SPEED": (60.0, "km/h"), "RPM": (2000.0, "rpm")}
+
+
+def _write_drive(storage: Path) -> Path:
+    return write_session(storage, SESSION_ID, CHANNELS, n=10, start=1_779_400_000.0)
 
 
 @pytest.fixture
@@ -77,7 +74,7 @@ def test_the_first_request_computes_in_the_bounded_child_and_later_ones_read_the
     route: tuple[TestClient, Path, list[str]],
 ) -> None:
     client, storage, jobs = route
-    session = _write_session(storage)
+    session = _write_drive(storage)
 
     first = client.get(f"/sessions/{SESSION_ID}/trip-summary")
 
@@ -98,7 +95,7 @@ def test_an_existing_sidecar_is_served_during_a_capture_without_a_job(
     route: tuple[TestClient, Path, list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, storage, jobs = route
-    _write_session(storage)
+    _write_drive(storage)
     body = client.get(f"/sessions/{SESSION_ID}/trip-summary").json()
     jobs.clear()
     _capture_recording(monkeypatch)
@@ -114,7 +111,7 @@ def test_the_first_request_during_a_capture_answers_409_analysis_deferred(
     route: tuple[TestClient, Path, list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, storage, jobs = route
-    session = _write_session(storage)
+    session = _write_drive(storage)
     _capture_recording(monkeypatch)
 
     response = client.get(f"/sessions/{SESSION_ID}/trip-summary")
@@ -133,7 +130,7 @@ def test_a_sidecar_from_an_older_schema_is_recomputed_not_served(
     route: tuple[TestClient, Path, list[str]],
 ) -> None:
     client, storage, jobs = route
-    session = _write_session(storage)
+    session = _write_drive(storage)
     (session / TRIP_SUMMARY_FILENAME).write_text(
         json.dumps({"schema_version": SCHEMA_VERSION - 1, "session_id": SESSION_ID, "summary": {}})
     )
@@ -169,7 +166,7 @@ def test_a_second_session_while_the_child_is_busy_is_409_analysis_busy(
     route: tuple[TestClient, Path, list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, storage, jobs = route
-    _write_session(storage)
+    _write_drive(storage)
     monkeypatch.setitem(workbench_jobs._IN_FLIGHT, "other", object())
 
     response = client.get(f"/sessions/{SESSION_ID}/trip-summary")
@@ -183,7 +180,7 @@ def test_the_child_entry_returns_the_sidecar_or_an_explicit_none(tmp_path: Path)
     storage = tmp_path / "storage"
     storage.mkdir()
     config: CanaryConfig = isolated_config(tmp_path, storage=storage)
-    _write_session(storage)
+    _write_drive(storage)
     got = workbench_jobs.run_workbench_job(
         "trip_summary",
         {"session_id": SESSION_ID},

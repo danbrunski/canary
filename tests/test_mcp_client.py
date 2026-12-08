@@ -12,19 +12,7 @@ from src.mcp_server.client import DaemonClient, DaemonError
 
 async def _make_client(handler: httpx.MockTransport, token: str | None = None) -> DaemonClient:
     """Construct a :class:`DaemonClient` whose AsyncClient uses ``handler``."""
-    client = DaemonClient("http://daemon", token=token)
-    # Replace the internal AsyncClient with one wired to MockTransport so
-    # we don't need a live server.
-    await client._client.aclose()
-    headers: dict[str, str] = {}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    client._client = httpx.AsyncClient(
-        base_url="http://daemon",
-        headers=headers,
-        transport=handler,
-    )
-    return client
+    return DaemonClient("http://daemon", token=token, transport=handler)
 
 
 async def test_get_json_returns_parsed_body() -> None:

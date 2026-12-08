@@ -33,42 +33,31 @@ from src.storage.session_products import (
     read_classification,
 )
 from src.telemetry import TelemetryRecord
+from tests.builders import ChannelTable, write_session
 from tests.configs import EXAMPLE_YAML
 
 
-def _write_session(
-    root: Path,
-    *,
-    name: str = "2026-05-20T120000",
-    n: int = 120,
-    coolant_temp: float = 85.0,
-) -> Path:
-    """Synthesize a session with idle + city + idle, full OBD coverage."""
-    session = root / name
-    records: list[TelemetryRecord] = []
-    for i in range(n):
-        t = 1_779_300_000.0 + i
-        # Half idle, half city, last quarter idle again — exercises segment
-        # boundary extraction.
-        if i < n // 4 or i >= 3 * n // 4:
-            rpm, speed, throttle = 800.0, 0.0, 5.0
-        else:
-            rpm, speed, throttle = 1900.0, 35.0, 22.0
-        records.extend(
-            [
-                TelemetryRecord.obd(t, "RPM", rpm, "rpm"),
-                TelemetryRecord.obd(t, "SPEED", speed, "km/h"),
-                TelemetryRecord.obd(t, "THROTTLE_POS", throttle, "%"),
-                TelemetryRecord.obd(t, "COOLANT_TEMP", coolant_temp, "C"),
-                TelemetryRecord.obd(t, "RUN_TIME", float(i + 1), "s"),
-            ]
-        )
-    write_records_to_parquet(records, session, max_rows=10_000)
-    return session
+def _idle_city_idle(root: Path, *, n: int = 120, coolant_temp: float = 85.0) -> Path:
+    """Synthesize a session with idle + city + idle, full OBD coverage.
+
+    Half idle, half city, last quarter idle again: exercises segment boundary
+    extraction."""
+
+    def idle(i: int) -> bool:
+        return i < n // 4 or i >= 3 * n // 4
+
+    channels: ChannelTable = {
+        "RPM": (lambda i: 800.0 if idle(i) else 1900.0, "rpm"),
+        "SPEED": (lambda i: 0.0 if idle(i) else 35.0, "km/h"),
+        "THROTTLE_POS": (lambda i: 5.0 if idle(i) else 22.0, "%"),
+        "COOLANT_TEMP": (coolant_temp, "C"),
+        "RUN_TIME": (lambda i: float(i + 1), "s"),
+    }
+    return write_session(root, channels=channels, n=n)
 
 
 def test_classify_session_writes_self_consistent_sidecar(tmp_path: Path) -> None:
-    session = _write_session(tmp_path)
+    session = _idle_city_idle(tmp_path)
     classification = classify_session(session, CanaryConfig.from_yaml(EXAMPLE_YAML))
     write_classification(session, classification)
 
@@ -83,7 +72,7 @@ def test_classify_session_writes_self_consistent_sidecar(tmp_path: Path) -> None
 
 
 def test_classify_session_extracts_both_idle_and_city_segments(tmp_path: Path) -> None:
-    session = _write_session(tmp_path, n=120)
+    session = _idle_city_idle(tmp_path, n=120)
     classification = classify_session(session, CanaryConfig.from_yaml(EXAMPLE_YAML))
     modes = {segment.mode for segment in classification.mode_segments}
     assert "idle" in modes
@@ -93,7 +82,7 @@ def test_classify_session_extracts_both_idle_and_city_segments(tmp_path: Path) -
 def test_classify_session_picks_warmup_when_coolant_cold(tmp_path: Path) -> None:
     """Cold coolant routes the idle stretches to ``warmup``, mirroring the
     operator's actual cold-start scenario from this morning."""
-    session = _write_session(tmp_path, coolant_temp=30.0, n=120)
+    session = _idle_city_idle(tmp_path, coolant_temp=30.0, n=120)
     classification = classify_session(session, CanaryConfig.from_yaml(EXAMPLE_YAML))
     modes = {segment.mode for segment in classification.mode_segments}
     # warmup mode picks up the stopped portions; the moving portion has
@@ -109,7 +98,7 @@ def test_classify_session_raises_when_no_parquet(tmp_path: Path) -> None:
 
 
 def test_is_stale_detects_missing_and_old_classifier_version(tmp_path: Path) -> None:
-    session = _write_session(tmp_path)
+    session = _idle_city_idle(tmp_path)
     assert is_stale(None) is True
     classification = classify_session(session, CanaryConfig.from_yaml(EXAMPLE_YAML))
     assert is_stale(classification) is False
@@ -131,7 +120,7 @@ def test_is_stale_detects_missing_and_old_classifier_version(tmp_path: Path) -> 
 
 
 def test_read_classification_round_trip(tmp_path: Path) -> None:
-    session = _write_session(tmp_path)
+    session = _idle_city_idle(tmp_path)
     classification = classify_session(session, CanaryConfig.from_yaml(EXAMPLE_YAML))
     write_classification(session, classification)
     loaded = read_classification(session)
@@ -145,7 +134,7 @@ def test_classification_writes_derived_tags_jsonl(tmp_path: Path) -> None:
     """Auto-detected events go to ``derived_tags.jsonl``, not ``tags.jsonl``,
     so operator-emitted tags stay distinguishable from auto-emitted ones.
     """
-    session = _write_session(tmp_path)
+    session = _idle_city_idle(tmp_path)
     classification = classify_session(session, CanaryConfig.from_yaml(EXAMPLE_YAML))
     write_classification(session, classification)
 
@@ -161,7 +150,7 @@ def test_classifier_passes_through_custom_detectors(tmp_path: Path) -> None:
     """Injecting an event-detector callable lets future agents add ad-hoc
     detectors without touching the registry — keeps the classifier composable.
     """
-    session = _write_session(tmp_path)
+    session = _idle_city_idle(tmp_path)
 
     def synthetic(segmented: pd.DataFrame, mode_segments: Sequence[object]) -> list[DetectedEvent]:
         del mode_segments
@@ -197,7 +186,7 @@ def test_disposition_quarantines_low_completeness(tmp_path: Path) -> None:
 
 
 def test_write_classification_is_idempotent(tmp_path: Path) -> None:
-    session = _write_session(tmp_path)
+    session = _idle_city_idle(tmp_path)
     classification = classify_session(session, CanaryConfig.from_yaml(EXAMPLE_YAML))
     write_classification(session, classification)
     first_bytes = (session / CLASSIFICATION_FILENAME).read_bytes()
@@ -209,7 +198,7 @@ def test_write_classification_is_idempotent(tmp_path: Path) -> None:
 
 
 def test_classified_at_fixed_when_now_passed(tmp_path: Path) -> None:
-    session = _write_session(tmp_path)
+    session = _idle_city_idle(tmp_path)
     pinned = datetime.fromisoformat("2026-05-20T12:00:00+00:00")
     classification = classify_session(session, CanaryConfig.from_yaml(EXAMPLE_YAML), now=pinned)
     assert classification.classified_at == "2026-05-20T12:00:00Z"

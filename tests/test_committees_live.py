@@ -153,11 +153,7 @@ def _mcp_recent_anomalies(app: Any) -> dict[str, Any]:
     import asyncio
 
     async def call() -> dict[str, Any]:
-        client = DaemonClient("http://daemon")
-        await client._client.aclose()
-        client._client = httpx.AsyncClient(
-            base_url="http://daemon", transport=httpx.ASGITransport(app=app)
-        )
+        client = DaemonClient("http://daemon", transport=httpx.ASGITransport(app=app))
         try:
             return await anomalies_tool.get_recent_anomalies(client, source="committee")
         finally:

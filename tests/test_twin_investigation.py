@@ -266,10 +266,10 @@ def test_a_later_occurrence_of_the_same_direction_updates_its_investigation(
 def test_the_brain_twin_job_links_each_minted_record_to_its_investigation(tmp_path: Path) -> None:
     from src.control.brain_jobs import canonical_params, run_brain_job
     from src.evidence import memory_ledger_for
-    from tests.builders import SESSION, scoped_config, write_session
+    from tests.builders import SESSION, scoped_config, write_slice_session
 
     config = scoped_config(tmp_path)
-    write_session(config)
+    write_slice_session(config)
     params = canonical_params(config, "twin_session_evaluation", {"session": SESSION})
     results = tmp_path / "results"
     results.mkdir()

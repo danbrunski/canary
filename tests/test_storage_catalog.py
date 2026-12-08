@@ -7,8 +7,8 @@ from pathlib import Path
 from src.analysis.session_classifier import classify_session, write_classification
 from src.config import CanaryConfig
 from src.storage.catalog import SessionCatalog, rebuild_catalog
-from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
+from tests.builders import write_session
 from tests.configs import example_config
 
 
@@ -19,22 +19,6 @@ def _config(tmp_path: Path) -> CanaryConfig:
     )
 
 
-def _write_session(root: Path, *, name: str = "2026-05-20T120000", n: int = 60) -> Path:
-    session = root / name
-    records: list[TelemetryRecord] = []
-    for i in range(n):
-        t = 1_779_300_000.0 + i
-        records.extend(
-            [
-                TelemetryRecord.obd(t, "RPM", 800.0, "rpm"),
-                TelemetryRecord.obd(t, "SPEED", 0.0, "km/h"),
-                TelemetryRecord.obd(t, "COOLANT_TEMP", 85.0, "C"),
-            ]
-        )
-    write_records_to_parquet(records, session, max_rows=10_000)
-    return session
-
-
 # --------------------------------------------------------------------------- #
 # 6.1 — schema + store
 # --------------------------------------------------------------------------- #
@@ -42,7 +26,7 @@ def _write_session(root: Path, *, name: str = "2026-05-20T120000", n: int = 60) 
 
 def test_record_session_round_trips_classification_into_the_row(tmp_path: Path) -> None:
     config = _config(tmp_path)
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path)
     classification = classify_session(session, config)
     write_classification(session, classification)
 
@@ -63,7 +47,7 @@ def test_record_session_round_trips_classification_into_the_row(tmp_path: Path) 
 
 def test_record_session_is_idempotent_upsert(tmp_path: Path) -> None:
     config = _config(tmp_path)
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path)
     classification = classify_session(session, config)
     write_classification(session, classification)
 
@@ -74,7 +58,7 @@ def test_record_session_is_idempotent_upsert(tmp_path: Path) -> None:
 
 
 def test_pin_file_reflected_in_pinned_column(tmp_path: Path) -> None:
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path)
     (session / ".canary-pin").write_text("{}\n")
 
     with SessionCatalog(tmp_path / "catalog.db") as catalog:
@@ -84,8 +68,8 @@ def test_pin_file_reflected_in_pinned_column(tmp_path: Path) -> None:
 
 
 def test_get_session_and_list_sessions(tmp_path: Path) -> None:
-    session_a = _write_session(tmp_path, name="2026-05-20T120000")
-    session_b = _write_session(tmp_path, name="2026-05-21T120000")
+    session_a = write_session(tmp_path, name="2026-05-20T120000")
+    session_b = write_session(tmp_path, name="2026-05-21T120000")
 
     with SessionCatalog(tmp_path / "catalog.db") as catalog:
         catalog.record_session(session_a)
@@ -99,7 +83,7 @@ def test_get_session_and_list_sessions(tmp_path: Path) -> None:
 
 
 def test_delete_session_drops_the_row(tmp_path: Path) -> None:
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path)
     with SessionCatalog(tmp_path / "catalog.db") as catalog:
         catalog.record_session(session)
         assert catalog.count() == 1
@@ -118,7 +102,7 @@ def test_rebuild_after_corruption_matches_sidecars_on_disk(tmp_path: Path) -> No
     """Sidecars are the source of truth: delete/corrupt the DB, rebuild, and
     the row content must match what's independently readable from disk."""
     config = _config(tmp_path)
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path)
     classification = classify_session(session, config)
     write_classification(session, classification)
 
@@ -146,7 +130,7 @@ def test_rebuild_after_corruption_matches_sidecars_on_disk(tmp_path: Path) -> No
 
 
 def test_rebuild_catalog_skips_a_bad_session_without_aborting(tmp_path: Path) -> None:
-    good = _write_session(tmp_path, name="2026-05-20T120000")
+    good = write_session(tmp_path, name="2026-05-20T120000")
     bad = tmp_path / "2026-05-21T120000"  # no telemetry parquet at all
     bad.mkdir()
 
@@ -167,7 +151,7 @@ def test_classify_one_session_updates_the_catalog_when_wired(tmp_path: Path) -> 
     from src.control.classification import classify_one_session
 
     config = _config(tmp_path)
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path)
     catalog_db = tmp_path / "catalog.db"
 
     classify_one_session(config, session.name, catalog_db=catalog_db)
@@ -184,7 +168,7 @@ def test_classify_one_session_skips_the_catalog_by_default(tmp_path: Path) -> No
     from src.control.classification import classify_one_session
 
     config = _config(tmp_path)
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path)
 
     classify_one_session(config, session.name)
 
@@ -194,7 +178,7 @@ def test_classify_one_session_skips_the_catalog_by_default(tmp_path: Path) -> No
 def test_pin_and_unpin_update_the_catalog_when_wired(tmp_path: Path) -> None:
     from src.storage.sessions import pin_session, unpin_session
 
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path)
     catalog_db = tmp_path / "catalog.db"
 
     pin_session(session, catalog_db=catalog_db)
@@ -208,7 +192,6 @@ def test_pin_and_unpin_update_the_catalog_when_wired(tmp_path: Path) -> None:
 
 def test_dtc_state_updates_the_catalog_when_wired(tmp_path: Path) -> None:
     from src.control.dtc_state import DtcState
-    from src.telemetry import TelemetryRecord
 
     catalog_db = tmp_path / "catalog.db"
     session = tmp_path / "2026-05-20T120000"
@@ -272,7 +255,7 @@ def test_a_capture_row_has_started_at(tmp_path: Path) -> None:
     """R01.1: the catalog's own regex knew ``_replay-``/``_tuning-`` but not
     ``_capture-``, so a digested or pinned capture's row had ``started_at =
     NULL`` and fell out of every date-bounded catalog read."""
-    session = _write_session(tmp_path, name="_capture-fuel-map-2026-09-20T101500")
+    session = write_session(tmp_path, name="_capture-fuel-map-2026-09-20T101500")
 
     with SessionCatalog(tmp_path / "catalog.db") as catalog:
         row = catalog.record_session(session)
@@ -283,7 +266,7 @@ def test_a_capture_row_has_started_at(tmp_path: Path) -> None:
 def test_a_non_object_sidecar_reads_as_absent(tmp_path: Path) -> None:
     """R01.5: valid JSON that is not an object used to raise out of
     ``dict(json.loads(...))`` and abort the whole row."""
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path)
     (session / "dtc.json").write_text("[1, 2]\n")
     (session / "digest.json").write_text('"not an object"\n')
 

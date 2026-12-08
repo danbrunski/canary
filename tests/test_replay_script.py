@@ -20,6 +20,7 @@ from src.analysis.replay import replay_sessions
 from src.models.isolation_forest import fit_isolation_forest
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
+from tests.builders import ChannelTable, write_session
 from tests.configs import EXAMPLE_YAML, example_config
 
 
@@ -38,37 +39,25 @@ class _IFConfig:
     target_flag_rate: float = 0.05
 
 
-def _write_obd_session(root: Path, name: str = "2026-05-11T120000", n: int = 80) -> Path:
-    session = root / name
-    records: list[TelemetryRecord] = []
-    for i in range(n):
-        t = 1_778_500_000.0 + i
-        if i < n // 2:
-            rpm = 800.0 + (i % 3)
-            speed = 0.0
-            throttle = 5.0
-        else:
-            rpm = 1800.0 + (i % 5)
-            speed = 35.0
-            throttle = 18.0
-        records.extend(
-            [
-                TelemetryRecord.obd(t, "RPM", rpm, "rpm"),
-                TelemetryRecord.obd(t, "SPEED", speed, "km/h"),
-                TelemetryRecord.obd(t, "THROTTLE_POS", throttle, "%"),
-                # Warm coolant so the idle/warmup split in canary.example.yaml
-                # resolves to ``idle`` for the stopped half rather than
-                # ``unknown``. The synthetic test data isn't trying to
-                # represent a cold start.
-                TelemetryRecord.obd(t, "COOLANT_TEMP", 85.0, "C"),
-            ]
-        )
-    write_records_to_parquet(records, session, max_rows=10_000)
-    return session
+def _idle_then_drive(root: Path, name: str = "2026-05-11T120000", n: int = 80) -> Path:
+    """The first half stopped, the second half moving. Coolant is warm so the
+    idle/warmup split in canary.example.yaml resolves to ``idle`` for the stopped
+    half rather than ``unknown``; the data is not trying to represent a cold start."""
+
+    def stopped(i: int) -> bool:
+        return i < n // 2
+
+    channels: ChannelTable = {
+        "RPM": (lambda i: 800.0 + (i % 3) if stopped(i) else 1800.0 + (i % 5), "rpm"),
+        "SPEED": (lambda i: 0.0 if stopped(i) else 35.0, "km/h"),
+        "THROTTLE_POS": (lambda i: 5.0 if stopped(i) else 18.0, "%"),
+        "COOLANT_TEMP": (85.0, "C"),
+    }
+    return write_session(root, name, channels, n=n, start=1_778_500_000.0)
 
 
 def test_replay_sessions_builds_preprocessing_report(tmp_path: Path) -> None:
-    session = _write_obd_session(tmp_path)
+    session = _idle_then_drive(tmp_path)
 
     result = replay_sessions(
         [session], example_config(), behavior_models_path=tmp_path / "missing-behavior-models.yaml"
@@ -102,7 +91,7 @@ def test_replay_sessions_builds_preprocessing_report(tmp_path: Path) -> None:
 
 
 def test_replay_sessions_can_score_with_isolation_forest_artifact(tmp_path: Path) -> None:
-    session = _write_obd_session(tmp_path)
+    session = _idle_then_drive(tmp_path)
     config = example_config()
     missing_behavior = tmp_path / "missing-behavior-models.yaml"
     initial = replay_sessions([session], config, behavior_models_path=missing_behavior)
@@ -132,7 +121,7 @@ def test_replay_sessions_can_score_with_isolation_forest_artifact(tmp_path: Path
 
 
 def test_replay_main_prints_json_report(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    session = _write_obd_session(tmp_path, n=4)
+    session = _idle_then_drive(tmp_path, n=4)
 
     rc = main(["--config", str(EXAMPLE_YAML), str(session)])
 
@@ -224,7 +213,7 @@ def test_replay_main_runs_the_library_and_prints_its_report(
     """``main`` prints exactly the library's report, sorted, one JSON document."""
     import json
 
-    session = _write_obd_session(tmp_path, n=6)
+    session = _idle_then_drive(tmp_path, n=6)
     returned: list[Any] = []
 
     def _through(*args: Any, **kwargs: Any) -> Any:

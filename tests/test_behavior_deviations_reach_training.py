@@ -40,9 +40,8 @@ from src.models.training_entry import (
     train_isolation_forest,
     train_sequence_detector,
 )
-from src.storage.parquet_writer import write_records_to_parquet
-from src.telemetry import TelemetryRecord
 from src.vehicle.profiles import resolve_profile_for_tooling, scope_config
+from tests.builders import ChannelTable, write_session
 from tests.configs import EXAMPLE_YAML, example_config
 
 DEVIATION = "deviation:timing_vs_rpm_load"
@@ -78,20 +77,13 @@ def _behavior_models_yaml() -> dict[str, Any]:
     }
 
 
-def _write_session(root: Path, name: str, *, rows: int = 40) -> Path:
-    session = root / name
-    records = []
-    for i in range(rows):
-        t = 1_780_000_000.0 + i
-        records.extend(
-            [
-                TelemetryRecord.obd(t, "RPM", 500.0, "rpm"),
-                TelemetryRecord.obd(t, "ENGINE_LOAD", 25.0, "%"),
-                TelemetryRecord.obd(t, "TIMING_ADVANCE", 15.0, "degBTDC"),
-            ]
-        )
-    write_records_to_parquet(records, session, max_rows=10_000)
-    return session
+#: A flat idle with a timing-advance channel the behavior model watches.
+TIMING_CHANNELS: ChannelTable = {
+    "RPM": (500.0, "rpm"),
+    "ENGINE_LOAD": (25.0, "%"),
+    "TIMING_ADVANCE": (15.0, "degBTDC"),
+}
+START = 1_780_000_000.0
 
 
 def _config(behavior_models: Path) -> CanaryConfig:
@@ -123,7 +115,9 @@ def _scoped_xterra() -> CanaryConfig:
 def test_build_feature_frame_reads_the_configured_behavior_models_by_default(
     tmp_path: Path, models_path: Path
 ) -> None:
-    session = _write_session(tmp_path / "sessions", "2026-09-20T152758")
+    session = write_session(
+        tmp_path / "sessions", "2026-09-20T152758", TIMING_CHANNELS, n=40, start=START
+    )
     features = build_feature_frame([session], _config(models_path), max_workers=1)
     assert DEVIATION in features.columns
     valued = features[DEVIATION].dropna()
@@ -137,7 +131,9 @@ def test_the_scoped_vehicle_frame_carries_every_served_deviation(tmp_path: Path)
     scoped = _scoped_xterra()
     assert scoped.daemon.behavior_models.is_file()
     served = load_behavior_models(scoped.daemon.behavior_models)
-    session = _write_session(tmp_path / "sessions", "2026-09-20T152758")
+    session = write_session(
+        tmp_path / "sessions", "2026-09-20T152758", TIMING_CHANNELS, n=40, start=START
+    )
     features = build_feature_frame([session], scoped, max_workers=1)
     expected = {f"deviation:{model.name}" for model in served.models}
     assert expected, "the vehicle serves behavior models"
@@ -186,7 +182,9 @@ def test_the_feature_spec_records_the_behavior_models_by_content(
     tmp_path: Path, models_path: Path
 ) -> None:
     config = _config(models_path)
-    session = _write_session(tmp_path / "sessions", "2026-09-20T152758")
+    session = write_session(
+        tmp_path / "sessions", "2026-09-20T152758", TIMING_CHANNELS, n=40, start=START
+    )
     features = build_feature_frame([session], config, max_workers=1)
     spec = build_feature_spec(features, ["obd:RPM"], config=config)
     assert spec["behavior_models"] == {
@@ -206,7 +204,7 @@ def test_the_feature_spec_records_the_behavior_models_by_content(
 
 
 def _capture(root: Path, name: str, *, corpus_eligible: bool) -> Path:
-    session = _write_session(root, name)
+    session = write_session(root, name, TIMING_CHANNELS, n=40, start=START)
     (session / "capture_profile.json").write_text(
         json.dumps(
             {
@@ -222,8 +220,8 @@ def _capture(root: Path, name: str, *, corpus_eligible: bool) -> Path:
 
 def test_a_non_default_profile_recording_is_refused_by_name(tmp_path: Path) -> None:
     root = tmp_path / "sessions"
-    live = _write_session(root, "2026-09-20T152758")
-    tuning = _write_session(root, "_tuning-2026-09-19T120000")
+    live = write_session(root, "2026-09-20T152758", TIMING_CHANNELS, n=40, start=START)
+    tuning = write_session(root, "_tuning-2026-09-19T120000", TIMING_CHANNELS, n=40, start=START)
     capture = _capture(root, "_capture-tuning-2026-09-21T195844", corpus_eligible=False)
     eligible = _capture(root, "_capture-research-2026-09-22T100000", corpus_eligible=True)
     refuse_non_default_profile_sessions([live, eligible], purpose="train")
@@ -239,8 +237,8 @@ def test_the_isolation_forest_trainer_refuses_a_tuning_recording(
     """Before any frame is built: an explicit path must not bring tuning rows,
     and the deviation columns computed on them, into a detector."""
     root = tmp_path / "sessions"
-    live = _write_session(root, "2026-09-20T152758")
-    tuning = _write_session(root, "_tuning-2026-09-19T120000")
+    live = write_session(root, "2026-09-20T152758", TIMING_CHANNELS, n=40, start=START)
+    tuning = write_session(root, "_tuning-2026-09-19T120000", TIMING_CHANNELS, n=40, start=START)
     config = _config(models_path)
     with pytest.raises(NonDefaultProfileTrainingError, match="train the Isolation Forest"):
         train_isolation_forest([live, tuning], config, tmp_path / "out")
@@ -251,7 +249,7 @@ def test_the_isolation_forest_trainer_refuses_a_tuning_recording(
 
 def test_the_sequence_trainer_refuses_a_tuning_recording(tmp_path: Path, models_path: Path) -> None:
     root = tmp_path / "sessions"
-    live = _write_session(root, "2026-09-20T152758")
+    live = write_session(root, "2026-09-20T152758", TIMING_CHANNELS, n=40, start=START)
     capture = _capture(root, "_capture-tuning-2026-09-21T195844", corpus_eligible=False)
     config = _config(models_path)
     with pytest.raises(NonDefaultProfileTrainingError, match="train the sequence detector"):

@@ -17,10 +17,9 @@ from src.alerts.event_logger import AnomalyEventLogger
 from src.analysis.reference_epoch import ReferenceEpoch, StatSummary, write_reference_epoch
 from src.config import CanaryConfig
 from src.control.classification import classify_one_session
-from src.storage.parquet_writer import write_records_to_parquet
 from src.storage.session_products import FINGERPRINT_FILENAME, read_fingerprint
-from src.telemetry import TelemetryRecord
 from tests.app import auth_headers
+from tests.builders import write_session
 from tests.configs import example_config
 
 
@@ -31,24 +30,8 @@ def _config_with_storage(tmp_path: Path) -> CanaryConfig:
     )
 
 
-def _write_session(root: Path, *, name: str = "2026-05-20T120000", n: int = 60) -> Path:
-    session = root / name
-    records: list[TelemetryRecord] = []
-    for i in range(n):
-        t = 1_779_300_000.0 + i
-        records.extend(
-            [
-                TelemetryRecord.obd(t, "RPM", 800.0, "rpm"),
-                TelemetryRecord.obd(t, "SPEED", 0.0, "km/h"),
-                TelemetryRecord.obd(t, "COOLANT_TEMP", 85.0, "C"),
-            ]
-        )
-    write_records_to_parquet(records, session, max_rows=10_000)
-    return session
-
-
 def test_classify_one_session_also_writes_fingerprint(tmp_path: Path) -> None:
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path)
     config = _config_with_storage(tmp_path)
 
     classify_one_session(config, session.name)
@@ -63,7 +46,7 @@ def test_classify_one_session_also_writes_fingerprint(tmp_path: Path) -> None:
 def test_classify_one_session_survives_broken_behavior_models_file(tmp_path: Path) -> None:
     """A malformed behavior_models.yaml must not block classification or the
     fingerprint sidecar — only the behavior-deviation stats are omitted."""
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path)
     config = _config_with_storage(tmp_path)
     broken = tmp_path / "broken_behavior_models.yaml"
     broken.write_text("not: [valid, behavior, models\n")
@@ -115,7 +98,7 @@ def _config_with_alarm_epoch(tmp_path: Path) -> CanaryConfig:
 
 
 def test_classify_one_session_emits_trend_alert_via_standalone_emitter(tmp_path: Path) -> None:
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path)
     config = _config_with_alarm_epoch(tmp_path)
 
     classify_one_session(config, session.name)
@@ -130,7 +113,7 @@ def test_classify_one_session_emits_trend_alert_via_standalone_emitter(tmp_path:
 
 
 def test_classify_one_session_routes_trend_alert_through_given_emitter(tmp_path: Path) -> None:
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path)
     config = _config_with_alarm_epoch(tmp_path)
     other_dir = tmp_path / "other-anomalies"
     other_dir.mkdir()
@@ -194,7 +177,7 @@ _AUTH = auth_headers()
 def test_classification_route_computes_in_the_bounded_child(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path)
     client, config, jobs = _route_client(tmp_path, monkeypatch)
 
     response = client.post(f"/control/sessions/{session.name}/classification", headers=_AUTH)
@@ -211,7 +194,7 @@ def test_classification_route_computes_in_the_bounded_child(
 def test_classification_route_defers_while_a_capture_records(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path)
     client, _config, jobs = _route_client(tmp_path, monkeypatch)
     monkeypatch.setattr("src.control.workbench_jobs.tuning_profile.is_active", lambda: True)
 
@@ -228,7 +211,7 @@ def test_classification_route_refuses_over_the_span_budget(
 ) -> None:
     """P02.1: classifying runs the part-by-part ``value_number`` chain, whose
     peak follows the recorded span, so the span budget refuses it."""
-    session = _write_session(tmp_path)  # 59 s of span
+    session = write_session(tmp_path)  # 59 s of span
     client, _config, jobs = _route_client(tmp_path, monkeypatch, span_budget=10)
 
     response = client.post(f"/control/sessions/{session.name}/classification", headers=_AUTH)
@@ -245,7 +228,7 @@ def test_classification_route_is_not_budgeted_by_rows(
 ) -> None:
     """The row budget bounds whole-session raw reads; classifying no longer
     makes one (P02.1), so a drive over it still classifies."""
-    session = _write_session(tmp_path)  # 180 rows
+    session = write_session(tmp_path)  # 180 rows
     client, _config, jobs = _route_client(tmp_path, monkeypatch, row_budget=10)
 
     response = client.post(f"/control/sessions/{session.name}/classification", headers=_AUTH)

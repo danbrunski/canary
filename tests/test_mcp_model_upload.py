@@ -16,13 +16,7 @@ from src.mcp_server.write_tools import models as models_tool
 
 
 async def _fake_daemon(handler_factory: Any) -> DaemonClient:
-    client = DaemonClient("http://daemon")
-    await client._client.aclose()
-    client._client = httpx.AsyncClient(
-        base_url="http://daemon",
-        transport=httpx.MockTransport(handler_factory),
-    )
-    return client
+    return DaemonClient("http://daemon", transport=httpx.MockTransport(handler_factory))
 
 
 async def test_upload_encodes_artifact_and_audits(tmp_path: Path) -> None:

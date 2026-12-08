@@ -18,35 +18,20 @@ from src.analysis.reference_epoch import (  # noqa: E402
     StatSummary,
     write_reference_epoch,
 )
-from src.storage.parquet_writer import write_records_to_parquet  # noqa: E402
 from src.storage.session_products import (
     CLASSIFICATION_FILENAME,  # noqa: E402
     FINGERPRINT_FILENAME,  # noqa: E402
 )
-from src.telemetry import TelemetryRecord  # noqa: E402
 from src.yaml_load import load_yaml
+from tests.builders import IDLE_CHANNELS, ChannelTable, write_session
 from tests.configs import EXAMPLE_YAML
 
-
-def _write_session(root: Path, *, name: str = "2026-05-20T120000", n: int = 60) -> Path:
-    session = root / name
-    records: list[TelemetryRecord] = []
-    for i in range(n):
-        t = 1_779_300_000.0 + i
-        records.extend(
-            [
-                TelemetryRecord.obd(t, "RPM", 800.0, "rpm"),
-                TelemetryRecord.obd(t, "SPEED", 0.0, "km/h"),
-                TelemetryRecord.obd(t, "THROTTLE_POS", 5.0, "%"),
-                TelemetryRecord.obd(t, "COOLANT_TEMP", 85.0, "C"),
-            ]
-        )
-    write_records_to_parquet(records, session, max_rows=10_000)
-    return session
+#: ``IDLE_CHANNELS`` plus a closed throttle: the channels the labeller reads.
+CHANNELS: ChannelTable = {**IDLE_CHANNELS, "THROTTLE_POS": (5.0, "%")}
 
 
 def test_main_writes_classification_and_fingerprint(tmp_path: Path) -> None:
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path, channels=CHANNELS)
     rc = label_sessions_cli.main(
         [
             "--sessions-root",
@@ -68,7 +53,7 @@ def test_fingerprint_computed_exactly_once_per_session(
     """One post-session pass: the fingerprint hook fires once per targeted
     session per invocation, not once per classification pass plus a
     duplicate corpus walk."""
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path, channels=CHANNELS)
     calls: list[str] = []
     real_compute = compute_fingerprint
 
@@ -92,7 +77,7 @@ def test_fingerprint_computed_exactly_once_per_session(
 
 
 def test_dry_run_does_not_write_fingerprint(tmp_path: Path) -> None:
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path, channels=CHANNELS)
     rc = label_sessions_cli.main(
         [
             "--sessions-root",
@@ -117,13 +102,13 @@ def test_dry_run_does_not_write_fingerprint(tmp_path: Path) -> None:
 def _config_path_with_alarm_epoch(tmp_path: Path) -> Path:
     """Profiles-disabled config (so paths land exactly where written, not
     under a profile subdir) with a reference epoch whose ``idle_rpm_mean``
-    is far enough from ``_write_session``'s flat 800 rpm that a single
+    is far enough from ``CHANNELS``' flat 800 rpm that a single
     session already trips the default CUSUM alarm."""
     data = load_yaml(EXAMPLE_YAML.read_text())
     data["profiles"] = {"enabled": False}
     # The trend-alert hook (unlike --sessions-root) walks
     # ``config.collection.storage_path`` when no override is given — match
-    # it to where ``_write_session`` actually put the session.
+    # it to where ``write_session`` actually put the session.
     data["collection"]["storage_path"] = str(tmp_path)
     reference_epoch = tmp_path / "reference_epoch.json"
     data.setdefault("daemon", {})["reference_epoch"] = str(reference_epoch)
@@ -147,7 +132,7 @@ def _config_path_with_alarm_epoch(tmp_path: Path) -> Path:
 
 
 def test_main_emits_trend_alert_for_a_session_in_alarm(tmp_path: Path) -> None:
-    session = _write_session(tmp_path)
+    session = write_session(tmp_path, channels=CHANNELS)
     config_path = _config_path_with_alarm_epoch(tmp_path)
     rc = label_sessions_cli.main(
         ["--sessions-root", str(tmp_path), "--session", session.name, "--config", str(config_path)]

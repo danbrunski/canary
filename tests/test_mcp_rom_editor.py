@@ -57,14 +57,7 @@ async def _daemon(
             seen.append(request)
         return cast(httpx.Response, handler(request))
 
-    client = DaemonClient("http://daemon", token)
-    await client._client.aclose()
-    client._client = httpx.AsyncClient(
-        base_url="http://daemon",
-        headers={"Authorization": f"Bearer {token}"} if token else {},
-        transport=httpx.MockTransport(wrapped),
-    )
-    return client
+    return DaemonClient("http://daemon", token, transport=httpx.MockTransport(wrapped))
 
 
 OUTPUT_NAMES = (

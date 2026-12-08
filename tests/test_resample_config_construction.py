@@ -15,7 +15,7 @@ caller that drops any of them is visible.
 from __future__ import annotations
 
 import ast
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -26,8 +26,7 @@ from src.columns import SESSION_COLUMN, TIMESTAMP_COLUMN
 from src.config import CanaryConfig
 from src.paths import REPO_ROOT
 from src.preprocessing.resampler import ResampleConfig, resample_config_for
-from src.storage.parquet_writer import write_records_to_parquet
-from src.telemetry import TelemetryRecord
+from tests.builders import ChannelTable, write_session
 from tests.configs import example_config
 
 #: Files allowed to construct ``ResampleConfig`` directly, and why. Anything
@@ -183,22 +182,24 @@ def test_synthetic_dropout_holds_for_the_recipe_ceiling(tuned: CanaryConfig) -> 
     assert _max_gap_seconds_for("obd:COOLANT_TEMP", tuned) == pytest.approx(77.0)
 
 
-def _write_session(root: Path, name: str = "2026-01-01T000000") -> Path:
-    session = root / name
-    start = datetime(2026, 1, 1, tzinfo=UTC)
-    records = []
-    for i in range(40):
-        t = start + timedelta(seconds=i)
-        records.extend(
-            [
-                TelemetryRecord(t, "obd", "RPM", 900.0 + i, "rpm"),
-                TelemetryRecord(t, "obd", "SPEED", 0.0, "km/h"),
-                TelemetryRecord(t, "obd", "THROTTLE_POS", 8.0, "%"),
-                TelemetryRecord(t, "obd", "COOLANT_TEMP", 85.0, "C"),
-            ]
-        )
-    write_records_to_parquet(records, session, max_rows=100_000)
-    return session
+SESSION = "2026-01-01T000000"
+CHANNELS: ChannelTable = {
+    "RPM": (lambda i: 900.0 + i, "rpm"),
+    "SPEED": (0.0, "km/h"),
+    "THROTTLE_POS": (8.0, "%"),
+    "COOLANT_TEMP": (85.0, "C"),
+}
+
+
+def _stored_session(root: Path) -> Path:
+    return write_session(
+        root,
+        SESSION,
+        CHANNELS,
+        n=40,
+        start=datetime(2026, 1, 1, tzinfo=UTC).timestamp(),
+        max_rows=100_000,
+    )
 
 
 def _spy_resample_wide(
@@ -223,7 +224,7 @@ def test_dataset_health_uses_the_recipe(
     from src.datasets import health
 
     seen = _spy_resample_wide(monkeypatch, health)
-    health.analyze_session(_write_session(tmp_path), tuned)
+    health.analyze_session(_stored_session(tmp_path), tuned)
     assert seen == [resample_config_for(tuned)]
 
 
@@ -232,7 +233,7 @@ def test_dataset_export_uses_the_recipe_at_the_requested_rate(
 ) -> None:
     from src.datasets import export
 
-    session = _write_session(tmp_path)
+    session = _stored_session(tmp_path)
     seen = _spy_resample_wide(monkeypatch, export)
     spec = export.DatasetExportSpec(sessions=[session.name], resample_hz=2.0)
     export.build_dataset(spec, tmp_path, tuned)
@@ -270,7 +271,7 @@ def test_evaluation_session_loader_uses_the_recipe(
     # channel batch).
     seen = _spy_resample_wide(monkeypatch, derived)
     feature_pipeline.load_resampled_session(
-        _write_session(tmp_path), tuned, bindings_path=tmp_path / "absent.yaml"
+        _stored_session(tmp_path), tuned, bindings_path=tmp_path / "absent.yaml"
     )
     assert seen and set(seen) == {resample_config_for(tuned)}
 
@@ -285,7 +286,7 @@ def test_disposition_report_uses_the_recipe(
     seen = _spy_resample_wide(monkeypatch, feature_build, stop=True)
     with pytest.raises(_StopError):
         feature_build.disposition_screen_frames(
-            [_write_session(tmp_path)], tuned, bindings_path=tmp_path / "absent.yaml"
+            [_stored_session(tmp_path)], tuned, bindings_path=tmp_path / "absent.yaml"
         )
     assert seen == [resample_config_for(tuned)]
 
@@ -299,7 +300,7 @@ def test_train_anomaly_model_evaluate_uses_the_recipe(
     with pytest.raises(_StopError):
         train_script.evaluate(
             None,  # type: ignore[arg-type]  # never reached: the spy stops first
-            _write_session(tmp_path),
+            _stored_session(tmp_path),
             tuned,
             bindings_path=tmp_path / "absent.yaml",
         )

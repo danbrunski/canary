@@ -41,6 +41,7 @@ from src.yaml_load import load_yaml
 from tests.app import auth_headers, make_app_client
 from tests.capture_builders import activate_default_profile
 from tests.configs import EXAMPLE_YAML
+from tests.fakes import FakeClock
 
 if TYPE_CHECKING:
     from src.daemon.health import HealthMonitor
@@ -267,28 +268,6 @@ def test_a_tuning_capture_starts_without_a_tune_revision(tmp_path: Path) -> None
     assert "diagnostic_requests_per_second" in sidecar["resolved_polling_plan"]
 
 
-class _Clock:
-    """Monotonic + wall clock that only moves when told to (arm-to-stop is
-    simulated, so a five-minute capture takes no five minutes)."""
-
-    def __init__(self) -> None:
-        self.mono = 1000.0
-        self.wall = 1_700_000_000.0
-
-    def monotonic(self) -> float:
-        return self.mono
-
-    def time(self) -> float:
-        return self.wall
-
-    def perf_counter(self) -> float:
-        return self.mono
-
-    def advance(self, seconds: float) -> None:
-        self.mono += seconds
-        self.wall += seconds
-
-
 def _round_record(t: float, channel: str, *, generation: int, round_id: int) -> TelemetryRecord:
     return TelemetryRecord.obd(
         t,
@@ -306,7 +285,11 @@ def _round_record(t: float, channel: str, *, generation: int, round_id: int) -> 
 
 
 def _capture_rows(
-    profile: CaptureProfile, clock: _Clock, *, seconds: float, skip: AbstractSet[str] = frozenset()
+    profile: CaptureProfile,
+    clock: FakeClock,
+    *,
+    seconds: float,
+    skip: AbstractSet[str] = frozenset(),
 ) -> list[TelemetryRecord]:
     """Every profile channel at its requested rate, round-tagged, for ``seconds``.
 
@@ -329,14 +312,14 @@ def _capture_rows(
             every = max(1, int(round(1.0 / weight)))
             if r % every == 0:
                 records.append(
-                    _round_record(clock.wall + offset, channel, generation=generation, round_id=r)
+                    _round_record(clock.time() + offset, channel, generation=generation, round_id=r)
                 )
-                capture_lifetime.observe(channel, clock.mono + offset)
+                capture_lifetime.observe(channel, clock.monotonic() + offset)
     return records
 
 
 def _capture_app(
-    tmp_path: Path, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[TestClient, AsyncParquetTelemetryWriter, CaptureProfileStore, HealthMonitor, Path]:
     """An app whose capture clocks are ``clock`` and whose can0 counters exist."""
     import src.collection.tuning_profile as tuning_profile_mod
@@ -401,7 +384,7 @@ def test_capture_stop_writes_a_v2_sidecar_from_the_rows_it_persisted(
     The v1 sidecar that followed scored a trailing 60 s window; this one
     covers arm to stop and counts persisted tuples per round.
     """
-    clock = _Clock()
+    clock = FakeClock()
     client, writer, store, health, _stats = _capture_app(tmp_path, clock, monkeypatch)
     headers = auth_headers()
     started = client.post(
@@ -450,7 +433,7 @@ def test_the_four_minute_missing_data_case_fails_at_stop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Samples only in the last minute of five: acquisition_gap, not pass."""
-    clock = _Clock()
+    clock = FakeClock()
     client, writer, store, _health, _stats = _capture_app(tmp_path, clock, monkeypatch)
     headers = auth_headers()
     client.post("/control/capture", headers=headers, json={"profile": "fuel-map"})
@@ -472,7 +455,7 @@ def test_the_four_minute_missing_data_case_fails_at_stop(
 def test_a_late_writer_failure_at_stop_is_recorded_not_hidden(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    clock = _Clock()
+    clock = FakeClock()
     client, writer, store, _health, _stats = _capture_app(tmp_path, clock, monkeypatch)
     headers = auth_headers()
     client.post("/control/capture", headers=headers, json={"profile": "fuel-map"})
@@ -498,7 +481,7 @@ def test_a_late_writer_failure_at_stop_is_recorded_not_hidden(
 def test_live_capture_quality_is_scoped_live_and_refused_when_inactive(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    clock = _Clock()
+    clock = FakeClock()
     client, writer, store, _health, stats = _capture_app(tmp_path, clock, monkeypatch)
     headers = auth_headers()
     assert client.get("/control/capture/quality", headers=headers).status_code == 409

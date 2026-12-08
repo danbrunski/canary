@@ -41,7 +41,8 @@ from src.collection.can_obd_client import (
 )
 from src.collection.discovery import SupportProbe
 from src.collection.isotp import split_batched_did_response
-from src.validation.scripted_ecu import FakeClock, ScriptedEcu, single_frame_reply, support_bits
+from src.validation.scripted_ecu import ScriptedEcu, single_frame_reply, support_bits
+from tests.fakes import FakeClock
 
 # ---------------------------------------------------------------------------
 # Pure decoder tests — fast, no bus
@@ -981,19 +982,11 @@ def test_query_or_nrc_tells_a_refusal_from_silence() -> None:
 # ---------------------------------------------------------------------------
 
 
-class _Clock:
-    def __init__(self) -> None:
-        self.now = 100.0
-
-    def __call__(self) -> float:
-        return self.now
-
-
 class _ScriptedBus:
     """Answers each request with scripted ``(delay, responder, frame)`` replies
     on a fake clock, so timing assertions are exact."""
 
-    def __init__(self, clock: _Clock, replies: list[tuple[float, int, bytes]]) -> None:
+    def __init__(self, clock: FakeClock, replies: list[tuple[float, int, bytes]]) -> None:
         self.clock = clock
         self.script = replies
         self.pending: list[tuple[float, int, bytes]] = []
@@ -1027,7 +1020,7 @@ def _frame(*body: int) -> bytes:
 def test_physical_request_ignores_another_modules_reply() -> None:
     """``obd_request`` to 0x7E0 accepted any 0x7E8-0x7EF reply, so a 0x7E9
     answer to the same DID was attached to the engine ECU."""
-    clock = _Clock()
+    clock = FakeClock(monotonic=100.0)
     bus = _ScriptedBus(
         clock,
         [
@@ -1043,7 +1036,7 @@ def test_physical_request_ignores_another_modules_reply() -> None:
 
 
 def test_physical_request_with_only_a_foreign_reply_is_silence() -> None:
-    clock = _Clock()
+    clock = FakeClock(monotonic=100.0)
     bus = _ScriptedBus(clock, [(0.005, 0x7E9, _frame(0x62, 0x11, 0x01, 0xAA, 0xBB))])
     client = CanObdClient(bus, timeout_seconds=0.2, time_fn=clock)  # type: ignore[arg-type]
     assert client.query_or_nrc(service=0x22, identifier=0x1101, request_id=0x7E0) == (None, None)
@@ -1052,7 +1045,7 @@ def test_physical_request_with_only_a_foreign_reply_is_silence() -> None:
 def test_client_honours_response_pending() -> None:
     """``7F 22 78`` is the ECU saying the answer is coming (ISO 14229 P2*).
     The client waited out its original deadline and returned nothing."""
-    clock = _Clock()
+    clock = FakeClock(monotonic=100.0)
     bus = _ScriptedBus(
         clock,
         [
@@ -1068,7 +1061,7 @@ def test_client_honours_response_pending() -> None:
 
 def test_client_response_pending_is_bounded() -> None:
     """An ECU that answers 0x78 forever ends as NRC 0x78, not a hung request."""
-    clock = _Clock()
+    clock = FakeClock(monotonic=100.0)
     bus = _ScriptedBus(
         clock, [(0.01 + 0.1 * i, 0x7E8, _frame(0x7F, 0x22, 0x78)) for i in range(40)]
     )
@@ -1083,7 +1076,7 @@ def test_a_declared_response_id_is_the_pin_not_request_plus_8() -> None:
     ``ecu_request_id``/``ecu_response_id``, as the calibration route builds
     it). A module answering 0x745 on 0x765 must be heard, and a 0x74D reply
     (request + 8) must not be taken for it."""
-    clock = _Clock()
+    clock = FakeClock(monotonic=100.0)
     bus = _ScriptedBus(
         clock,
         [

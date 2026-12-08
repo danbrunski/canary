@@ -32,7 +32,7 @@ from src.evidence import memory_ledger_for
 from src.vehicle.profiles import VehicleProfile, scope_config
 from src.vehicle.tune_revisions import load_tune_revisions
 from src.yaml_load import load_yaml
-from tests.builders import SESSION, scheduler, scoped_config, submit_twin, write_session
+from tests.builders import SESSION, scheduler, scoped_config, submit_twin, write_slice_session
 from tests.configs import isolated_config
 from tests.rom_fixtures import synthetic_image
 from tests.target_phi_builders import PROFILE
@@ -216,7 +216,7 @@ def test_a_recovered_brain_retrieves_the_same_evidence_and_says_transient_is_unk
     tmp_path: Path,
 ) -> None:
     config = scoped_config(tmp_path)
-    write_session(config)
+    write_slice_session(config)
     submit_twin(config)
     done = asyncio.run(scheduler(config).step())
     assert done is not None and done.result is not None
