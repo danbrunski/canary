@@ -538,7 +538,7 @@ they started.
   - [ ] Generics sweep: convert the 23 UP040/UP046/UP047 sites by hand in one
     reviewed commit, then drop the `ignore`.
 
-- [~] **R30.7 Dead or one-shot tools.**
+- [x] **R30.7 Dead or one-shot tools.**
   - `tools/decode_uprev_rom_research.py` (116 lines, untyped, untested, no
     reference anywhere) re-implements `src/analysis/osiris.py`: its `mask` is
     byte-identical, `read_sections` is `Container.parse`, and
@@ -549,24 +549,25 @@ they started.
     `decode_uprev_rom_research` found only this doc line, so no reference
     needed updating; `test_source_rules` (allowlists untouched),
     `test_script_imports` and `test_layering` still pass.
-  - Operator question, each: `tools/watch_uprev_logs.py` (only an archived
-    roadmap mentions it); `scripts/migrate_to_profiles.py` (a migration
-    applied in July); `scripts/decode_flash.py` (440 lines, no test; its own
-    docstring says it cannot decode this platform's flash channel, and
-    `decode_uprev_flash.py` superseded it).
-    **Not deleted (operator question stays open; checked 2026-11-13):**
-    `scripts/decode_flash.py` is named as an operator procedure in
-    `docs/data-architecture.md:312` (watching another tool own a diagnostic
-    session: passive mode + `candump`, decoded by it) and in the docstring of
-    `scripts/decode_uprev_flash.py:33`, and has a CLI snapshot entry in
-    `tests/fixtures/script_cli_snapshot.json`; `scripts/migrate_to_profiles.py`
-    is cited by `scripts/backfill_vehicle_ledger.sh:52` (ledger provenance
-    text), has a `tests/test_source_rules.py` allowlist entry and a snapshot
-    entry; `tools/watch_uprev_logs.py` has only archived-roadmap mentions
-    (`docs/roadmap/archive/tuning-analysis-toolkit.md:255,258`, R06 archive)
-    and its own docstring, but the item is an operator question, not an agent
-    call. Remainder: operator keep/delete for these three; deleting any also
-    shrinks the `test_source_rules.py` allowlist and the CLI snapshot.
+  - Operator decision 2026-12-08: delete all three (`tools/watch_uprev_logs.py`,
+    `scripts/migrate_to_profiles.py`, `scripts/decode_flash.py`).
+    **Done 2026-12-08: deleted** (`git rm`). References swept:
+    `docs/data-architecture.md` (the "watching another tool own a diagnostic
+    session" row now names `scripts/decode_uprev_flash.py` for an UpRev flash
+    and says no decoder script exists for other tools' sessions);
+    `scripts/decode_uprev_flash.py` docstring (says the generic decoder was
+    removed); `scripts/backfill_vehicle_ledger.sh` provenance text ("The July
+    2026 profile migration (script since removed) was applied on the Pi");
+    `tests/test_source_rules.py` (the `migrate_to_profiles.py` row of the
+    session-listing rule and the `allowed` entry of
+    `tooling-scopes-its-own-config`, now `{}`); `tests/fixtures/script_cli_snapshot.json`
+    (two entries). `rg "watch_uprev_logs|migrate_to_profiles|decode_flash"`
+    over the tree except `docs/roadmap/archive/` and
+    `docs/roadmap/tasks/archive/` now finds only historical prose in this
+    checklist, `R22-refactor-README.md` and the removal note in the
+    `decode_uprev_flash.py` docstring. Passing: `tests/test_source_rules.py`,
+    `tests/test_script_cli_snapshot.py`, `tests/test_script_imports.py`
+    (1085 passed with the R30.10 tests and `test_install_pi_script.py`).
   - Not dead: `tools/migrate_channel_names.py` (D03 still drives it).
 
 - [ ] **R30.8 Test scaffolding for config, repo root and the app client is
@@ -605,7 +606,7 @@ they started.
   - [ ] `tests/fakes.py`: `FakeClock`, `FakeMode22Transport`;
     `tests/builders.write_session(root, name, channels=, n=, start=)`.
 
-- [ ] **R30.10 The shell gates state one rule three ways and describe a gate
+- [~] **R30.10 The shell gates state one rule three ways and describe a gate
   that no longer exists.**
   - "Documentation only" is a case-glob in `git-hooks/pre-commit` and a
     regex in `pre-push` and `push.sh`; the two grammars differ.
@@ -617,11 +618,46 @@ they started.
   - The pytest and vitest "re-run failures serially once" blocks in
     `ci_gate.sh` are the same fifteen lines twice. No test references any of
     these scripts.
-  - [ ] `scripts/lib/doc_only.sh` sourced by all three; one tier string with a
+  - [x] `scripts/lib/doc_only.sh` sourced by all three; one tier string with a
     test that it equals `ci.yml`'s; fix the stale text; `check.sh` runs the
-    push-gate tier unless `--full`.
+    push-gate tier unless `--full`. Done 2026-12-08.
+    - **Doc-only rule.** The glob (`pre-commit`) is stricter than the regex
+      (`pre-push`, `push.sh`), so the shared rule follows the glob, tightened
+      one step: documentation = `*.md` / `*.mdx` at any depth, anything under
+      `docs/`, and a top-level `README`, `CHANGELOG` or `LICENSE` file (bare
+      or `.<ext>`). Classification differences from before: the regex counted
+      as documentation `README-notes.py`, `READMEfoo`, `LICENSE-MIT`,
+      `CHANGELOGS/x.py` and `README/tool.py` (prefix match), and the glob
+      counted `README.d/tool.py` (`*` matches `/`); all six are now code, so
+      no code change is newly treated as docs. Also: a `git diff` that fails
+      (a remote sha this clone lacks) was read by the regex as an empty diff
+      and passed `pre-push` as documentation-only; it is now not
+      documentation-only. Paths are read NUL-separated in all three.
+      `.claude/*.md` stays documentation (`*.md`); `.claude/settings.json`,
+      hooks, `data/**/*.yaml`, `.ts`, `.sh`, `pyproject.toml` stay code.
+    - **Tier.** `scripts/lib/gate_tier.sh` defines `PUSH_GATE_TIER='not
+      integration and not ml_training and not slow'`, sourced by `ci_gate.sh`
+      and `check.sh`. `check.sh` runs `pytest -v -m "$PUSH_GATE_TIER"`;
+      `--full` runs bare `pytest -v` (the default selection, slow tier
+      included); header rewritten (it claimed "exactly what ci.yml runs").
+    - **Stale text.** `pre-push` "~7 min" -> about four minutes (the 2026-09-23
+      history line keeps its 7 minutes, labelled as history); `ci_gate.sh`
+      header "about a minute" -> four minutes, "full vitest + e2e run in CI"
+      -> run by hand while CI is off.
+    - **Dedupe.** `ci_gate.sh` `rerun_serially` replaces the two re-run-once
+      blocks (messages and `.flaky` contents unchanged apart from the
+      pytest/vitest wording passed as arguments).
+    - **Tests.** `tests/test_shell_gates.py` (50 tests): the path table
+      (the record of the rule above), `range_is_documentation_only` in a
+      scratch repo, the real `pre-commit` hook in a scratch repo, the three
+      callers source the one definition, `PUSH_GATE_TIER` equals the `-m` of
+      `ci.yml`'s pytest step and equals `pyproject` addopts' `-m` plus
+      `and not slow`. `bash -n` clean on every touched script; `shellcheck`
+      adds no finding beyond those already at HEAD.
+    - **Not done by the implementer:** the `scripts/push.sh` run on a
+      documentation-only and a code commit (the orchestrator commits and pushes).
   - Land with a `scripts/push.sh` run on a documentation-only and a code
-    commit.
+    commit. (Left to the orchestrator.)
 
 - [x] **R30.11 `scripts/install_pi.sh` is 1,058 linear lines with one
   265-line `if`.** Three functions; sections for hostname, wired link,

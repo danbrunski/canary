@@ -143,11 +143,15 @@ Collected from the files; each blocks only its own item.
 2. Was the AEM gauge's "0 on the face, 0.574 V out" reading taken with the
    rail fully bled? (M01.15)
 3. `plant_validation`: does "no signed pair" pass or fail? (R25.6)
-4. `afr_error_surface` has no caller but its tests. Keep or delete? (R26.5)
-5. Does anything still use `/control/tuning-mode`, or is `/control/capture`
-   the one lifecycle? (R29.7)
-6. `tools/watch_uprev_logs.py`, `scripts/migrate_to_profiles.py`,
-   `scripts/decode_flash.py`: keep or delete? (R30.7)
+4. ~~`afr_error_surface` has no caller but its tests. Keep or delete?~~
+   Answered 2026-12-08: delete it with its tests. (R26.5)
+5. ~~Does anything still use `/control/tuning-mode`, or is `/control/capture`
+   the one lifecycle?~~ Answered 2026-12-08: retire the route and the
+   `set_tuning_mode` MCP tool; `/control/capture` is the one lifecycle, which
+   makes R29.17 moot. (R29.7)
+6. ~~`tools/watch_uprev_logs.py`, `scripts/migrate_to_profiles.py`,
+   `scripts/decode_flash.py`: keep or delete?~~ Answered 2026-12-08: delete
+   all three. (R30.7)
 7. Where does one ECM program's model live (`ecu_state_models.py`)? (R25.12)
 8. The fuel-pump change (2026-10-10..26) has no `labelled_events.yaml` entry;
    is it a `corpus_boundary`? (L01)

@@ -3,12 +3,12 @@
 # origin. On success it stamps that exact commit, which is what the pre-push
 # hook checks. Usually run by scripts/push.sh rather than by hand.
 #
-# **About a minute (operator, 2026-09-24).** The gate runs lint, types, and
-# the whole suite except the `slow` tier -- the tests measured at 1.5 s or
-# more (tests/slow_tests.txt), a few percent of the tests and most of the
-# time. GitHub CI is switched off (operator, 2026-10-13; see AGENTS.md), so
-# this gate is the only one: the slow tier, full vitest and e2e run by hand
-# after changing code they cover.
+# **About four minutes (operator, 2026-11-15; AGENTS.md "Lint/test gate").** The
+# gate runs lint, types, and the whole suite except the `slow` tier -- the
+# tests measured at 1.5 s or more (tests/slow_tests.txt), a few percent of the
+# tests and most of the time. GitHub CI is switched off (operator, 2026-10-13; see AGENTS.md), so
+# this gate is the only one: the slow tier, full lint, vitest and e2e are run by
+# hand after changing code they cover.
 #
 #   scripts/ci_gate.sh [<commit>] [<base>]    # default: HEAD against origin/main
 #
@@ -29,8 +29,8 @@
 #   typecheck; ESLint and Prettier on the changed files (the whole dashboard
 #   when its lint/format/TS config or dependencies changed); `vitest related`
 #   on the changed files, whose failing files are re-run serially once, as
-#   pytest's are (T01.10). Full lint, vitest and playwright e2e are CI's
-#   (ci.yml `frontend`).
+#   pytest's are (T01.10). Full lint, vitest and playwright e2e (ci.yml
+#   `frontend`) are run by hand while CI is off (AGENTS.md).
 #
 # Why not inside the pre-push hook: git opens the connection to GitHub before
 # the hook runs, and GitHub closed it during the ~7 min gate on 2026-09-23
@@ -38,6 +38,8 @@
 # failed the push.
 set -uo pipefail
 repo_root="$(git rev-parse --show-toplevel)"
+# shellcheck source=scripts/lib/gate_tier.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib/gate_tier.sh"
 venv="$repo_root/.venv/bin"
 sha="$(git rev-parse --verify "${1:-HEAD}^{commit}")" || exit 2
 base="$(git rev-parse --verify "${2:-origin/main}^{commit}" 2>/dev/null || true)"
@@ -97,6 +99,29 @@ else
   trap cleanup EXIT
   new_tree || { echo "ci_gate: could not create a worktree for $sha" >&2; exit 1; }
 fi
+
+# The re-run-once rule (T01.10), shared by the pytest and vitest steps: the
+# failures of a parallel run are re-run serially, once, by RUNNER (a function
+# taking the failed ids). Failing again is a real failure (return 1); passing is
+# named as flaky under load and written to $wt/.flaky for the stamp.
+#   rerun_serially <noun> <who> <flaky-prefix> <runner> <failed>...
+rerun_serially() {
+  local noun="$1" who="$2" prefix="$3" runner="$4"
+  shift 4
+  echo "==> re-running $# failed $noun serially (load average: $(cut -d' ' -f1-3 /proc/loadavg))"
+  if "$runner" "$@" 2>&1 | tail -15; [[ ${PIPESTATUS[0]} -ne 0 ]]; then
+    echo "✗ ${who}failed again serially: a real failure, not load" >&2
+    return 1
+  fi
+  echo "⚠ FLAKY UNDER LOAD -- failed in the parallel ${who}run, passed serially:" >&2
+  local id
+  for id in "$@"; do printf '    %s%s\n' "$prefix" "$id" >&2; done
+  echo "  Stamping green anyway. Record them in docs/roadmap/tasks/T01-test-suite-reliability.md." >&2
+  for id in "$@"; do printf '%s%s\n' "$prefix" "$id" >>"$wt/.flaky"; done
+}
+pytest_serial() { "$venv/pytest" -q -n0 -p no:cacheprovider "$@"; }
+vitest_serial() { NO_COLOR=1 pnpm exec vitest run --no-file-parallelism "$@"; }
+
 echo "ci_gate: gating ${sha:0:7} in $wt"
 start=$(date +%s)
   (
@@ -112,7 +137,7 @@ start=$(date +%s)
     echo "==> pytest (not slow; run pytest -m slow by hand)"
     log="$wt/.prepush-pytest.log"
     "$venv/pytest" -q -rf -p no:cacheprovider \
-      -m "not integration and not ml_training and not slow" >"$log" 2>&1
+      -m "$PUSH_GATE_TIER" >"$log" 2>&1
     prc=$?
     tail -4 "$log"
     if [[ $prc -ne 0 ]]; then
@@ -126,15 +151,7 @@ start=$(date +%s)
       if [[ ${#failed[@]} -eq 0 ]]; then
         tail -40 "$log"; exit 1          # errors/collection failures: no re-run
       fi
-      echo "==> re-running ${#failed[@]} failed test(s) serially (load average: $(cut -d' ' -f1-3 /proc/loadavg))"
-      if "$venv/pytest" -q -n0 -p no:cacheprovider "${failed[@]}" 2>&1 | tail -15; [[ ${PIPESTATUS[0]} -ne 0 ]]; then
-        echo "✗ failed again serially: a real failure, not load" >&2
-        exit 1
-      fi
-      echo "⚠ FLAKY UNDER LOAD -- failed in the parallel run, passed serially:" >&2
-      printf '    %s\n' "${failed[@]}" >&2
-      echo "  Stamping green anyway. Record them in docs/roadmap/tasks/T01-test-suite-reliability.md." >&2
-      printf '%s\n' "${failed[@]}" >"$wt/.flaky"
+      rerun_serially "test(s)" "" "" pytest_serial "${failed[@]}" || exit 1
     fi
 
     # The torch training suites are not a commit gate (operator, 2026-09-23):
@@ -173,7 +190,7 @@ start=$(date +%s)
           pnpm exec prettier --check "${formattable[@]}" || exit 1
         fi
       fi
-      echo "==> vitest related (${#frontend[@]} changed file(s)); full vitest + e2e run in CI"
+      echo "==> vitest related (${#frontend[@]} changed file(s)); full vitest + e2e by hand while CI is off"
       vlog="$wt/.prepush-vitest.log"
       NO_COLOR=1 pnpm exec vitest related --run --passWithNoTests "${frontend[@]}" >"$vlog" 2>&1
       vrc=$?
@@ -188,15 +205,8 @@ start=$(date +%s)
         if [[ ${#vfailed[@]} -eq 0 ]]; then
           tail -40 "$vlog"; exit 1       # no failing file named: no re-run
         fi
-        echo "==> re-running ${#vfailed[@]} failed vitest file(s) serially (load average: $(cut -d' ' -f1-3 /proc/loadavg))"
-        if NO_COLOR=1 pnpm exec vitest run --no-file-parallelism "${vfailed[@]}" 2>&1 | tail -15; [[ ${PIPESTATUS[0]} -ne 0 ]]; then
-          echo "✗ vitest failed again serially: a real failure, not load" >&2
-          exit 1
-        fi
-        echo "⚠ FLAKY UNDER LOAD -- failed in the parallel vitest run, passed serially:" >&2
-        printf '    src/dashboard/static/%s\n' "${vfailed[@]}" >&2
-        echo "  Stamping green anyway. Record them in docs/roadmap/tasks/T01-test-suite-reliability.md." >&2
-        printf 'src/dashboard/static/%s\n' "${vfailed[@]}" >>"$wt/.flaky"
+        rerun_serially "vitest file(s)" "vitest " "src/dashboard/static/" vitest_serial \
+          "${vfailed[@]}" || exit 1
       fi
     fi
   )

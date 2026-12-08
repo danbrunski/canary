@@ -513,13 +513,6 @@ RULES: tuple[Rule, ...] = (
                 },
             ),
             **_grant(
-                "one-time migration; moves every directory independently, and the second hit "
-                "lists model/anomaly directories, not sessions",
-                {
-                    "scripts/migrate_to_profiles.py": 2,
-                },
-            ),
-            **_grant(
                 "sibling-session search: every directory is kept or dropped by its own parsed "
                 "start time (session_started_at); the name order is only for a stable list",
                 {
@@ -987,13 +980,7 @@ RULES: tuple[Rule, ...] = (
         roots=("scripts", "tools", "src/mcp_server/tools"),
         suffixes=(".py", ".sh"),
         find=_scope_config_call,
-        allowed={
-            "scripts/migrate_to_profiles.py": (
-                1,
-                "plans the migration to one named profile (`_plan(config, profile)`), the "
-                "primitive scope_config itself, not the tooling default a flag resolves to",
-            ),
-        },
+        allowed={},
         bad="scoped = scope_config(config, resolve_profile_for_tooling(config, None))\n",
         good=(
             "scoped = scoped_config_for_tooling(config, None)\n"

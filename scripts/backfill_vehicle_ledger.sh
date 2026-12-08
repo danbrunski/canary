@@ -49,7 +49,7 @@ add 2026-06-28 observation "Battery disconnect for header/spacer work cleared le
   "${LTFT[@]}"
 
 add 2026-07-18 observation "CANary data migrated to per-vehicle profile layout on the Pi" \
-  "scripts/migrate_to_profiles.py applied on the Pi: existing /data/canary data nested under the nissan-xterra-2008 profile slug and profiles.yaml seeded. A storage-layout change, not a vehicle change. Source: D03.26 (docs/roadmap/tasks/D03-open-work.md) and the operator memory entry project_vehicle_profiles."
+  "The July 2026 profile migration (script since removed) was applied on the Pi: existing /data/canary data nested under the nissan-xterra-2008 profile slug and profiles.yaml seeded. A storage-layout change, not a vehicle change. Source: D03.26 (docs/roadmap/tasks/D03-open-work.md) and the operator memory entry project_vehicle_profiles."
 
 add 2026-07-26 mod "ECU flash: Osiris ZS44A initial calibration, K 1.07" \
   "Revision ZS44A-osiris-initial, calibration 1ZS44A00000, ROM 1ZS44A, flashed 2026-07-26T22:31Z (stock ZS04C through 16:21 MDT, Osiris from the 16:31 session). K 1.07 ran badly rich: the 7-29 log has the A/F sensors pegged at their 10.0 floor at 5000-5750 rpm, so AFR from that window is censored. Source: data/nissan-xterra-2008/tune_revisions.yaml."

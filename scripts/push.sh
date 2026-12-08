@@ -9,6 +9,8 @@
 # commit that will actually land.
 set -euo pipefail
 cd -- "$(git rev-parse --show-toplevel)"
+# shellcheck source=scripts/lib/doc_only.sh
+source scripts/lib/doc_only.sh
 git fetch -q origin main
 head="$(git rev-parse HEAD)"
 if ! git merge-base --is-ancestor origin/main "$head"; then
@@ -21,10 +23,10 @@ fi
 stamp="$(git rev-parse --git-common-dir)/ci-gate/$head"
 if [[ -f "$stamp" ]]; then
   echo "push: ${head:0:7} already gated: $(cut -d' ' -f2- "$stamp")"
-elif git diff --name-only origin/main "$head" | grep -qvE '(\.mdx?$|^docs/|^README|^CHANGELOG|^LICENSE)'; then
-  scripts/ci_gate.sh "$head" origin/main
-else
+elif range_is_documentation_only origin/main "$head"; then
   echo "push: documentation only -- no gate"
+else
+  scripts/ci_gate.sh "$head" origin/main
 fi
 git push origin "$head:refs/heads/main"
 echo "push: pushed ${head:0:7}. GitHub CI is off (AGENTS.md): the gate above is the verdict."

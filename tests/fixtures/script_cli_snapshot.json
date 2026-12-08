@@ -1373,44 +1373,6 @@
       }
     }
   },
-  "decode_flash.py": {
-    "options": {
-      "--extract-image": {
-        "action": "_StoreAction",
-        "choices": null,
-        "default": null,
-        "dest": "extract_image",
-        "nargs": null,
-        "option_strings": [
-          "--extract-image"
-        ],
-        "required": false,
-        "type": "Path"
-      },
-      "--max-lines": {
-        "action": "_StoreAction",
-        "choices": null,
-        "default": 400,
-        "dest": "max_lines",
-        "nargs": null,
-        "option_strings": [
-          "--max-lines"
-        ],
-        "required": false,
-        "type": "int"
-      },
-      "log": {
-        "action": "_StoreAction",
-        "choices": null,
-        "default": null,
-        "dest": "log",
-        "nargs": null,
-        "option_strings": [],
-        "required": true,
-        "type": "Path"
-      }
-    }
-  },
   "decode_uprev_flash.py": {
     "options": {
       "--json": {
@@ -4064,87 +4026,6 @@
         "option_strings": [],
         "required": true,
         "type": "Path"
-      }
-    }
-  },
-  "migrate_to_profiles.py": {
-    "options": {
-      "--apply": {
-        "action": "_StoreTrueAction",
-        "choices": null,
-        "default": false,
-        "dest": "apply",
-        "nargs": 0,
-        "option_strings": [
-          "--apply"
-        ],
-        "required": false,
-        "type": null
-      },
-      "--config": {
-        "action": "_StoreAction",
-        "choices": null,
-        "default": "Path(canary.yaml)",
-        "dest": "config",
-        "nargs": null,
-        "option_strings": [
-          "--config"
-        ],
-        "required": false,
-        "type": "Path"
-      },
-      "--log-level": {
-        "action": "_StoreAction",
-        "choices": [
-          "DEBUG",
-          "INFO",
-          "WARNING",
-          "ERROR"
-        ],
-        "default": "INFO",
-        "dest": "log_level",
-        "nargs": null,
-        "option_strings": [
-          "--log-level"
-        ],
-        "required": false,
-        "type": null
-      },
-      "--name": {
-        "action": "_StoreAction",
-        "choices": null,
-        "default": null,
-        "dest": "name",
-        "nargs": null,
-        "option_strings": [
-          "--name"
-        ],
-        "required": false,
-        "type": "str"
-      },
-      "--slug": {
-        "action": "_StoreAction",
-        "choices": null,
-        "default": "",
-        "dest": "slug",
-        "nargs": null,
-        "option_strings": [
-          "--slug"
-        ],
-        "required": false,
-        "type": "str"
-      },
-      "--vin": {
-        "action": "_StoreAction",
-        "choices": null,
-        "default": null,
-        "dest": "vin",
-        "nargs": null,
-        "option_strings": [
-          "--vin"
-        ],
-        "required": false,
-        "type": "str"
       }
     }
   },

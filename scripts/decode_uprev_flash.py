@@ -30,8 +30,8 @@ the new image: the range CRCs taken after the last page cover the whole image
 and all match it. Anything short of that says what is missing, because "the
 capture ended early" and "a CRC did not match" need opposite responses.
 
-``scripts/decode_flash.py`` is the ISO-TP/UDS decoder for the 0x7E0 side; it
-cannot read this raw channel.
+The 0x7E0 ISO-TP/UDS side is not decoded here (the generic decoder that did,
+``decode_flash.py``, was removed 2026-12-08: it could not read this raw channel).
 """
 
 from __future__ import annotations
