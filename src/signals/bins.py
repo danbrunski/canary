@@ -20,7 +20,7 @@ belongs to the cell that *starts* there.
 Copies of this rule had grown apart: four in the surface code (R05.10), and
 afterwards right-closed ``pd.cut`` band grouping in the delivery and WOT
 digests, ``right=False`` cells in the workbench that dropped the top edge,
-``include_lowest`` cells in the AFR error surface, and ``np.digitize`` /
+``include_lowest`` cells in the (since deleted) AFR error surface, and ``np.digitize`` /
 ``searchsorted`` loops in the dyno and fuel-comp fits that dropped it too. A
 value exactly on an edge landed in different cells depending on which page
 drew it. ``tests/test_bin_rule.py`` feeds every edge to each caller.

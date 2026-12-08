@@ -338,7 +338,7 @@ a fixture per caller proves it.
   It is bypassed by: `tuning.py`'s per-band grouping with `pd.cut` and
   default right-closed edges, the R05.10 shape again;
   `tuning_digest._bands`; `workbench._cells` (`right=False`);
-  `signals/afr.afr_error_surface`; `np.digitize` in `dyno_inertia` and
+  `signals/afr.afr_error_surface` (deleted 2026-12-08, R26.5); `np.digitize` in `dyno_inertia` and
   `dyno_power`; `fuel_comp_fit._maf_bins`. A value exactly on an edge can land
   in different cells depending on which page drew it.
   - [x] `cell_codes(values, edges, *, out_of_range="drop" | "clip")` beside
@@ -392,7 +392,9 @@ a fixture per caller proves it.
     `np.digitize`, under any module alias or a `from` import, in `src/`
     outside `signals/bins.py`, allowlisting `fuel_plant_eval.py`'s two
     `right=False` MAF-band cuts, the open sub-item below), and
-    `test_afr.py::test_afr_error_surface_bins_every_breakpoint_by_the_one_rule`.
+    `test_afr.py::test_afr_error_surface_bins_every_breakpoint_by_the_one_rule`
+    (deleted 2026-12-08 with `afr_error_surface`, R26.5; `test_bin_rule.py`
+    carries the rule for the remaining callers).
     `delivery_evidence`'s delivery-error and droop mints hash
     `src/signals/bins.py` in their `code_version` (both gate on the rpm
     bands); `compare_evidence` does not bin. E03's quoted delivery figures

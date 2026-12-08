@@ -243,10 +243,14 @@ The first real profile, closing the UpRev-replacement gaps identified
   session end-to-end: rpm × load cells, error vs reconstructed
   target, per bank — the CANary-native version of the 2026-07-31
   UpRev log analysis.
-  **Software complete; data blocked.** `afr_error_surface` produces per-bank
-  RPM × load median/IQR/count/sparse cells and excludes censored samples.
-  Since P02.13 it bins on the map's own load axis channel and refuses
-  (`LoadAxisUnavailableError`) while none is verified.
+  **Software complete; data blocked.** `afr_error_surface` produced per-bank
+  RPM × load median/IQR/count/sparse cells and excluded censored samples.
+  Since P02.13 it binned on the map's own load axis channel and refused
+  (`LoadAxisUnavailableError`) while none was verified.
+  **`afr_error_surface` was deleted 2026-12-08** (operator decision, R26.5):
+  it had no caller outside its own tests, and the production surface is
+  `workbench._cells` (`workbench.trim_surface`), which bins on the same
+  verified axis. The end-to-end run below is now a `workbench` run.
   End-to-end execution waits on 4.3's ROM grid and 4.4's first real
   `_capture-fuel-map-*` session.
   **4.3 no longer blocks this (2026-09-21).** With the commanded target read

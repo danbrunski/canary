@@ -2,7 +2,7 @@
 
 A voltage transfer must say which ECM table it reproduces and come with the
 ECM's barometric gain and the declared residual sources
-(``src/signals/afr.py``). Tests that build their own curve get a provenance
+(``src/signals/afr/``). Tests that build their own curve get a provenance
 whose ECM table *is* that curve (reproduction error 0), and the Xterra's real
 ``baro_gain`` / ``voltage_residual_sources`` from the profile, so the gain
 arithmetic under test is the vehicle's.

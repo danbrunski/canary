@@ -326,14 +326,14 @@ def run_all(base: Path) -> dict[str, Any]:
     ``afr`` warns about each withheld-target reason once per process. The pinned log-line
     count was taken in a fresh process, so a worker that already ran another test would
     log one line fewer; this run starts from, and leaves, an empty record."""
-    from src.signals import afr
+    from src.signals.afr import frame as afr_frame
 
-    saved = afr._logged_refusals
-    afr._logged_refusals = set()
+    saved = afr_frame._logged_refusals
+    afr_frame._logged_refusals = set()
     try:
         return _run_all(base)
     finally:
-        afr._logged_refusals = saved
+        afr_frame._logged_refusals = saved
 
 
 def _run_all(base: Path) -> dict[str, Any]:

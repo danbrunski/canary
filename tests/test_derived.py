@@ -16,15 +16,13 @@ from src.signals.derived import (
     FUEL_PROPERTIES,
     SPEED_DENSITY_AIR,
     FuelProperties,
-    TripSummary,
-    _accel_metrics,
     compute_derived_channels,
     compute_instantaneous_channels,
     fuel_basis,
     fuel_properties,
-    summarize_trip,
 )
 from src.signals.speed_correction import SpeedCorrection
+from src.signals.trip import TripSummary, _accel_metrics, summarize_trip
 
 GASOLINE = VehicleParameters(displacement_l=4.0)
 #: Most tests here are about the integrals, not the speed scale: integrate the

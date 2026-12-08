@@ -1,0 +1,23 @@
+{
+  "computed_at": "2026-12-08T12:00:00Z",
+  "schema_version": 5,
+  "session_id": "2026-12-08T100000",
+  "summary": {
+    "avg_economy_l_per_100km": 7.16714001686863,
+    "avg_economy_mpg": 32.81847208683874,
+    "avg_speed_kph": 86.98922066204598,
+    "co2_kg": 0.3560498561840842,
+    "distance_km": 2.1505668441450254,
+    "duration_s": 89.0,
+    "engine_running_s": 86.5,
+    "fuel_basis": "gasoline: stoich 14.7, 0.745 kg/L, 2.31 kg CO2/L, LHV 43 MJ/kg; zero in decel fuel cut (obd:COMMANDED_EQUIV_RATIO = 0 on 6 rows)",
+    "fuel_used_l": 0.15413413687622693,
+    "idle_fraction": 0.26011560693641617,
+    "idle_time_s": 22.5,
+    "max_speed_kph": 162.99032924046506,
+    "quarter_mile_s": 18.850243999135134,
+    "quarter_mile_trap_kph": 153.62037378410682,
+    "speed_basis": "obd:SPEED / 0.9203 (measured ratio to GPS speed, test: the Xterra's obd:SPEED ratio)",
+    "zero_to_60_mph_s": 11.848634265600001
+  }
+}

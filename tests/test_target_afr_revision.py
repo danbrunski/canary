@@ -438,9 +438,9 @@ def test_replaying_a_pre_flash_session_is_refused_by_name(
     """A session recorded on the factory calibration (ZS04C-stock, no map)
     replays with no target and the target_map_unrecorded refusal, not today's
     map."""
-    from src.signals import afr
+    from src.signals.afr import frame as afr_frame
 
-    monkeypatch.setattr(afr, "_logged_refusals", set())
+    monkeypatch.setattr(afr_frame, "_logged_refusals", set())
     config = _xterra_config(tmp_path)
     session = _recorded_session(tmp_path / "sessions", datetime(2026, 7, 20, 18, 0, tzinfo=UTC))
     source = LiveFeatureSource(config=config, did_map=REPO_DIDS)
@@ -450,7 +450,7 @@ def test_replaying_a_pre_flash_session_is_refused_by_name(
     assert prepared.flash_history.revisions_at(prepared.wide["timestamp"]).tolist() == [
         "ZS04C-stock"
     ]
-    with caplog.at_level("WARNING", logger="src.signals.afr"):
+    with caplog.at_level("WARNING", logger="src.signals.afr.frame"):
         point = build_prepared_live_tick(pickle.loads(pickle.dumps(prepared))).operating_point
     assert TARGET_AFR not in point
     assert point["derived:BASE_FUEL_SCHEDULE"] == pytest.approx(CELL_BFS, abs=1e-3)

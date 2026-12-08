@@ -281,7 +281,7 @@ The cross-cutting copies found here (`_aware`, `_iso`,
     `src/vehicle/` is in `scripts/ml_paths.txt`: the push gate adds the
     `ml_training` tier for this change.
 
-- [ ] **R26.5 `signals/afr.py` (1,513 lines) is five modules, and its error
+- [x] **R26.5 `signals/afr.py` (1,513 lines) is five modules, and its error
   surface is used only by its own tests.** Calibration schema; baro samples;
   sensor-to-AFR transform; target lookup (about 350 lines); frame appenders.
   `afr_error_surface` has no caller in `src/`, `scripts/` or `tools/` — four
@@ -290,13 +290,75 @@ The cross-cutting copies found here (`_aware`, `_iso`,
   `signals/derived.py` has the same shape on a smaller scale: `TripSummary`,
   `summarize_trip` and `_accel_metrics` are a per-trip report, not a signal
   formula.
-  - [ ] Operator question: `docs/roadmap/capture-profiles.md` still lists the
+  - [x] Operator question: `docs/roadmap/capture-profiles.md` still lists the
     AFR error surface as "software complete; data blocked". Keep it for that,
     or delete it with its tests? (The `engine-management` skill's
     `canary-workflow.md` also points readers at it; see L01.23.)
-  - [ ] `signals/afr/` package behind a re-exporting `__init__`
+    Answered 2026-12-08: delete it. Done: `afr_error_surface` and its
+    `__all__` entry are gone (its imports `cell_codes`, `cast`, `Any` went
+    with it); `tests/test_afr.py` lost the two tests that were only the
+    surface (`test_afr_error_surface_excludes_censored_samples`,
+    `..._bins_every_breakpoint_by_the_one_rule`) and the surface assertions
+    in the other two (`test_decel_fuel_cut_is_censored_like_the_rich_floor`,
+    `test_engine_load_never_reaches_the_target_lookup`, whose censoring and
+    refusal assertions stay). `test_afr_package.py` pins that it stays gone.
+    `capture-profiles.md` 4.5 says it was deleted 2026-12-08 and the
+    production surface is `workbench._cells`; one-line notes in P02, R24 and
+    L01. `canary-workflow.md` line 95 still names it: its owner is a
+    separate dispatch (L01.23), the exact edit is in the R26.5 report.
+  - [x] `signals/afr/` package behind a re-exporting `__init__`
     (`calibration`, `baro`, `transfer`, `target`, `flash_history`, `frame`).
-  - [ ] Trip summary to `signals/trip.py` or `analysis/`.
+    Done 2026-12-08, behavior unchanged. Modules as named: `calibration` (the
+    schema models, `AfrCalibration`, `load_afr_calibration`; 677 lines),
+    `baro` (`BaroSamples`), `transfer` (`VoltageAfr`, `voltage_to_afr`),
+    `target` (`ChannelUnits`, the load-axis refusal, `target_afr`,
+    `target_afr_by_revision`, the `TARGET_AFR*` channel names; 299 lines),
+    `flash_history` (`FlashHistory` and its two implementations), `frame`
+    (`append_afr_channels`, the bank-balance appender, `_logged_refusals`).
+    Each imports its owner, never `src.signals.afr`
+    (`test_afr_package.py` parses every module's imports). Inventory: 72 files
+    name `src.signals.afr`; every one imports public names the facade still
+    serves, so none changed. Three tests reached inside: the two that reset
+    `_logged_refusals` (`test_detector_evaluation_golden.py`,
+    `test_target_afr_revision.py`) now patch `afr.frame`, which owns the set
+    (patching the facade would have patched nothing), and that test's caplog
+    logger is `src.signals.afr.frame`; `test_anomaly_signals_table`'s
+    "no `did:` in shared code" scan read `inspect.getsource(afr)`, which for a
+    package is only the facade, so it now globs the package's files. No
+    pickled type changes meaning: classes now report
+    `src.signals.afr.<module>`, and the facade resolves the old path.
+    `tests/test_afr_package.py`: 54 tests, `is`-identity for all 45 exported
+    names against their owning module, `__all__` equals the owner map, and the
+    no-facade-import rule. `tests/layers.py` needed nothing (`signals` is one
+    layer). Not edited: `data/nissan-xterra-2008/afr_calibration.yaml`'s
+    comment still says `src/signals/afr.py` (its sha256 is pinned in
+    `feature_pipeline_golden.json`; a comment edit there broke
+    `test_feature_pipeline_golden`, so it was reverted).
+  - [x] Trip summary to `signals/trip.py` or `analysis/`.
+    Done 2026-12-08: `src/signals/trip.py` (`TripSummary`, `_accel_metrics`,
+    `summarize_trip` and the five constants only they use); `signals` is
+    layer 0 and `trip` needs only `derived`, so `analysis/` was not needed.
+    `derived.py` re-exports both names through a module `__getattr__` with a
+    `TYPE_CHECKING` import (a top-level import is a cycle, since `trip`
+    imports `derived`); `derived.py` lost 210 lines. `trip_summary_sidecar`
+    imports `trip` directly; `test_derived.py` imports the moved names from
+    `trip`. Pinned before moving: `tests/test_trip_summary_pin.py` with
+    `fixtures/trip_summary/golden.json` and `trip_summary.json` (a 89 s
+    synthetic drive with a 0-60, a quarter mile, idle and 6 fuel-cut rows,
+    under uncorrected and 0.9203 road speed, plus the empty frame; the
+    sidecar compared as bytes at a fixed `now`). Green before and after the
+    move with no change to the goldens. `is`-identity for the re-exports in the
+    same file.
+  - Gate (2026-12-08): `ruff check .`, `ruff format --check .`, `mypy src`
+    clean; `pytest -n 6` over the 49 test files that name `src.signals.afr`,
+    `TripSummary`, `summarize_trip` or import `derived`, plus
+    `test_afr_package.py` and `test_trip_summary_pin.py`: 1733 passed, 2
+    skipped; `test_afr.py`, `test_derived.py`, `test_layering.py`,
+    `test_source_rules.py`, `test_artifact_lineage.py`,
+    `test_trip_summary_sidecar.py`, `test_trip_report_script.py`,
+    `test_detector_evaluation_golden.py` among them. `src/signals/` is in
+    `scripts/ml_paths.txt`: `pytest -m ml_training -n 6` (the whole tier):
+    125 passed, 1 skipped.
 
 - [ ] **R26.6 `signals/fsm.py` mixes serve-time limits with a PDF scraper.**
   `PhysicalLimit` and `PHYSICAL_LIMITS` are imported by

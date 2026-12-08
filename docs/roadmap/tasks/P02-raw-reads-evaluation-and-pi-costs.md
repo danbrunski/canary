@@ -2042,7 +2042,9 @@ recomputes the rolling frame over the whole buffered window every tick.
       is no refusal and the declared channel is in the frame. They are never
       computed from another column.
     - `afr_error_surface` bins on the axis channel and raises the refusal
-      rather than return an empty surface.
+      rather than return an empty surface. (Deleted 2026-12-08, R26.5; every
+      `afr_error_surface` cited in this item names a function that no longer
+      exists, and `workbench._cells` is the production surface.)
     - `DERIVED_CHANNEL_INPUTS["derived:TARGET_AFR"]` is `(("obd:RPM",),
       load_axis_columns("base_fuel_schedule"))`. That group is empty today,
       so it is unsatisfiable, which `capture_profiles.model_input_warnings`

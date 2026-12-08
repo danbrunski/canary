@@ -24,7 +24,6 @@ from src.signals.afr import (
     LoadAxisUnavailableError,
     TargetAfrMap,
     VoltageAfrTransfer,
-    afr_error_surface,
     append_afr_channels,
     load_afr_calibration,
     target_afr,
@@ -172,60 +171,6 @@ def test_target_grid_is_strictly_shaped() -> None:
         )
 
 
-def test_afr_error_surface_excludes_censored_samples(monkeypatch: pytest.MonkeyPatch) -> None:
-    _declare_axis(monkeypatch)
-    target = _calibration().target_map("r1")
-    assert target is not None
-    frame = pd.DataFrame(
-        {
-            "obd:RPM": [1500, 1500, 1500],
-            AXIS: [40, 40, 40],
-            "derived:AFR_ERROR_B1": [0.2, 0.4, -4.0],
-            "derived:AFR_CENSORED_B1": [False, False, True],
-        }
-    )
-    rows = afr_error_surface(frame, target, bank=1, min_samples=3, channel_units=UNITS)
-    assert rows[0]["count"] == 2
-    assert rows[0]["median_error_afr"] == pytest.approx(0.3)
-    assert rows[0]["sparse"] is True
-    with pytest.raises(ValueError, match="strictly increasing"):
-        VoltageAfrTransfer.model_validate(
-            transfer([{"voltage": 2, "afr": 14}, {"voltage": 1, "afr": 13}])
-        )
-
-
-def test_afr_error_surface_bins_every_breakpoint_by_the_one_rule(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """R24.6: a sample on a breakpoint starts its cell; the last closes the last.
-
-    This used ``pd.cut(include_lowest=True)``: 1000 and 2000 rpm fell in the
-    cell below them, and the first cell read ``rpm_low`` 999.999, not 1000.
-    """
-    _declare_axis(monkeypatch)
-    base = _calibration().target_map("r1")
-    assert base is not None
-    target = base.model_copy(
-        update={
-            "rpm_breakpoints": [1000, 2000, 3000],
-            "load_breakpoints": [20, 60, 100],
-            "afr": [[14.7] * 3] * 3,
-        }
-    )
-    rpm = [1000.0, 2000.0, 3000.0, 3000.001, 999.0]
-    frame = pd.DataFrame(
-        {
-            "obd:RPM": rpm + [1500.0, 1500.0, 1500.0],
-            AXIS: [40.0] * len(rpm) + [20.0, 60.0, 100.0],
-            "derived:AFR_ERROR_B1": [0.1, 0.2, 0.3, 9.0, 9.0, 0.4, 0.5, 0.6],
-        }
-    )
-    rows = afr_error_surface(frame, target, bank=1, min_samples=1, channel_units=UNITS)
-    cells = {(r["rpm_low"], r["load_low"]): r["count"] for r in rows}
-    assert cells == {(1000.0, 20.0): 2, (2000.0, 20.0): 2, (1000.0, 60.0): 2}
-    assert {r["rpm_high"] for r in rows if r["rpm_low"] == 2000.0} == {3000.0}
-
-
 def test_decel_fuel_cut_is_censored_like_the_rich_floor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -252,11 +197,6 @@ def test_decel_fuel_cut_is_censored_like_the_rich_floor(
     # The censored rows carry no error, so they cannot skew a cell.
     assert pd.notna(out["derived:AFR_ERROR_B1"].iloc[0])
     assert out["derived:AFR_ERROR_B1"].iloc[1:].isna().all()
-
-    target = _calibration().target_map("r1")
-    assert target is not None
-    cells = afr_error_surface(out, target, bank=1, min_samples=1, channel_units=UNITS)
-    assert sum(cell["count"] for cell in cells) == 1
 
 
 def test_bank_falls_back_to_voltage_when_lambda_column_is_empty() -> None:
@@ -365,7 +305,6 @@ def test_engine_load_never_reaches_the_target_lookup(monkeypatch: pytest.MonkeyP
         assert column not in out
     with pytest.raises(KeyError, match="derived:BASE_FUEL_SCHEDULE"):
         target_afr(frame, target, channel_units=REPO_UNITS)
-    assert afr_error_surface(out, target, bank=1, channel_units=REPO_UNITS) == []
 
     _undeclare_axis(monkeypatch)
     out = append_afr_channels(
@@ -380,8 +319,6 @@ def test_engine_load_never_reaches_the_target_lookup(monkeypatch: pytest.MonkeyP
     with pytest.raises(LoadAxisUnavailableError, match=LOAD_AXIS_UNVERIFIED) as refused:
         target_afr(frame, target, channel_units=REPO_UNITS)
     assert "base_fuel_schedule (ms)" in refused.value.reason
-    with pytest.raises(LoadAxisUnavailableError, match=LOAD_AXIS_UNVERIFIED):
-        afr_error_surface(out, target, bank=1, channel_units=REPO_UNITS)
 
 
 def test_the_lookup_takes_no_load_series_of_its_own() -> None:

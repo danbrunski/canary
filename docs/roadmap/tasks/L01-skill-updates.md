@@ -19,7 +19,7 @@ cite still exists (`compare_channels`, `scale_stability`, `align_pairs`,
 `afr_error_surface`, `latest_session`, `session_started_at`; `discover_sessions`
 now lives in `src/preprocessing/session_reader.py` and `loader` re-exports it).
 One exists but is not what it is cited for: `afr_error_surface` has no caller
-outside its own tests (L01.23).
+outside its own tests (L01.23). Deleted 2026-12-08 (R26.5).
 The arithmetic in `engine-management` was recomputed and holds: the 0.029031
 speed-density constant, the 80 kPa / 63 kPa standard-atmosphere altitudes and
 density ratios, the 7 psi worked boost case on all three compressor types, the
@@ -376,7 +376,8 @@ engines in general, and the CANary mapping file.
   - The analysis table points at `afr_error_surface` (`src/signals/afr.py`).
     Nothing in `src/`, `scripts/` or `tools/` calls it; the surface the
     dashboard draws is `workbench.trim_surface`. Point the row there, and drop
-    the function from the table if R26.5 deletes it.
+    the function from the table if R26.5 deletes it. (R26.5 deleted it
+    2026-12-08: drop the `afr_error_surface` mention outright.)
   - Evidence: Five of six bullets done 2026-11-12 in `references/canary-workflow.md`: nine `vehicle_state` values (checked against `AGENTS.md` and `docs/mcp-server.md`), ROM Editor / twin and plant / flash record (tool names and files confirmed to exist: `preview_rom_edit`, `simulate_rom_edit`, `get_twin_session_evaluation`, `get_ecu_application_model`, `tools/fuel_plant_check.py`, `scripts/decode_uprev_flash.py`, `rom_map.yaml`), the acquired-clock rule, the two operating rules, and the `afr_error_surface` row (now points at `workbench.trim_surface`; `afr_error_surface` still exists in `src/signals/afr.py`, so it is flagged as caller-less rather than dropped; drop it if R26.5 deletes it). Remaining: the driving-dyno (`src/analysis/dyno_*`) and `delivery_evidence` rows, which wait on M01.
 
 - [x] **L01.24 Trim composition is ECU-specific.** `references/fuel-and-lambda.md`,

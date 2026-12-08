@@ -106,10 +106,15 @@ def test_a_profile_missing_the_stft_inputs_warns_for_the_bank_balance_models() -
 def test_shared_derived_code_names_no_manufacturer_did() -> None:
     import inspect
 
-    from src.signals import afr, derived
+    from src.paths import REPO_ROOT
+    from src.signals import derived
 
-    for module in (derived, afr):
-        assert "did:" not in inspect.getsource(module), module.__name__
+    # ``src.signals.afr`` is a package: every module in it, not its facade alone.
+    afr_modules = sorted((REPO_ROOT / "src/signals/afr").glob("*.py"))
+    assert len(afr_modules) > 1
+    assert "did:" not in inspect.getsource(derived), derived.__name__
+    for path in afr_modules:
+        assert "did:" not in path.read_text(), str(path)
     for signal in derived.SHARED_ANOMALY_SIGNALS:
         assert not any(c.startswith("did:") for group in signal.input_groups for c in group)
 
