@@ -23,6 +23,7 @@ from src.control.jobs import JobController
 from src.daemon.broadcast import Broadcaster
 from src.dashboard.api import create_app
 from src.storage.sessions import filter_sessions, list_sessions
+from tests.app import auth_headers, make_app_client
 from tests.configs import write_isolated_config
 
 
@@ -44,17 +45,7 @@ def _client(tmp_path: Path) -> tuple[TestClient, Path]:
     cfg_path = _write_config(tmp_path, storage)
     config = CanaryConfig.from_yaml(cfg_path)
     controller = CaptureController(lambda: session)
-    app = create_app(
-        config,
-        anomalies_dir=tmp_path / "anomalies",
-        capture_controller=controller,
-        control_token="secret",
-    )
-    return TestClient(app), session
-
-
-def _auth() -> dict[str, str]:
-    return {"Authorization": "Bearer secret"}
+    return make_app_client(tmp_path, config=config, capture_controller=controller), session
 
 
 def _read_tags(session: Path) -> list[dict[str, object]]:
@@ -85,7 +76,7 @@ def test_control_routes_require_configured_token(tmp_path: Path) -> None:
     )
     client = TestClient(app)
 
-    response = client.post("/control/captures", headers=_auth(), json={})
+    response = client.post("/control/captures", headers=auth_headers(), json={})
 
     assert response.status_code == 503
     assert response.json()["detail"] == "control API token is not configured"
@@ -96,7 +87,7 @@ def test_start_tag_stop_capture_writes_session_tags(tmp_path: Path) -> None:
 
     started = client.post(
         "/control/captures",
-        headers=_auth(),
+        headers=auth_headers(),
         json={
             "purpose": "next drive",
             "protocol": "drive",
@@ -109,13 +100,13 @@ def test_start_tag_stop_capture_writes_session_tags(tmp_path: Path) -> None:
     assert capture["session_id"] == session.name
     assert capture["purpose"] == "next drive"
 
-    current = client.get("/control/captures/current", headers=_auth())
+    current = client.get("/control/captures/current", headers=auth_headers())
     assert current.status_code == 200
     assert current.json()["capture"]["capture_id"] == capture["capture_id"]
 
     tagged = client.post(
         "/control/captures/current/tags",
-        headers=_auth(),
+        headers=auth_headers(),
         json={"label": "highway_cruise", "fields": {"speed_target": 70}},
     )
     assert tagged.status_code == 200
@@ -123,13 +114,13 @@ def test_start_tag_stop_capture_writes_session_tags(tmp_path: Path) -> None:
 
     stopped = client.post(
         "/control/captures/current/stop",
-        headers=_auth(),
+        headers=auth_headers(),
         json={"reason": "arrived"},
     )
     assert stopped.status_code == 200
     assert stopped.json()["capture"]["capture_id"] == capture["capture_id"]
 
-    after = client.get("/control/captures/current", headers=_auth())
+    after = client.get("/control/captures/current", headers=auth_headers())
     assert after.json()["capture"] is None
 
     tags = _read_tags(session)
@@ -147,8 +138,8 @@ def test_start_tag_stop_capture_writes_session_tags(tmp_path: Path) -> None:
 def test_start_conflicts_when_capture_is_already_active(tmp_path: Path) -> None:
     client, _session = _client(tmp_path)
 
-    first = client.post("/control/captures", headers=_auth(), json={})
-    second = client.post("/control/captures", headers=_auth(), json={})
+    first = client.post("/control/captures", headers=auth_headers(), json={})
+    second = client.post("/control/captures", headers=auth_headers(), json={})
 
     assert first.status_code == 201
     assert second.status_code == 409
@@ -160,7 +151,7 @@ def test_tag_without_active_capture_conflicts(tmp_path: Path) -> None:
 
     response = client.post(
         "/control/captures/current/tags",
-        headers=_auth(),
+        headers=auth_headers(),
         json={"label": "orphan"},
     )
 
@@ -180,7 +171,9 @@ def test_tag_refusal_names_the_restart_and_says_the_tag_was_lost(tmp_path: Path)
     client, _session = _client(tmp_path)
 
     detail = (
-        client.post("/control/captures/current/tags", headers=_auth(), json={"label": "orphan"})
+        client.post(
+            "/control/captures/current/tags", headers=auth_headers(), json={"label": "orphan"}
+        )
         .json()["detail"]
         .lower()
     )
@@ -196,7 +189,7 @@ def test_stop_without_active_capture_conflicts_with_the_same_explanation(tmp_pat
 
     response = client.post(
         "/control/captures/current/stop",
-        headers=_auth(),
+        headers=auth_headers(),
         json={"reason": "nothing to stop"},
     )
 
@@ -212,15 +205,15 @@ def test_current_capture_read_says_which_kind_of_empty(tmp_path: Path) -> None:
     and ``detail`` names the restart that usually caused it."""
     client, _session = _client(tmp_path)
 
-    empty = client.get("/control/captures/current", headers=_auth())
+    empty = client.get("/control/captures/current", headers=auth_headers())
     assert empty.status_code == 200
     body = empty.json()
     assert body["capture"] is None
     assert body["active"] is False
     assert "restart" in body["detail"].lower()
 
-    client.post("/control/captures", headers=_auth(), json={})
-    live = client.get("/control/captures/current", headers=_auth()).json()
+    client.post("/control/captures", headers=auth_headers(), json={})
+    live = client.get("/control/captures/current", headers=auth_headers()).json()
     assert live["active"] is True
     assert live["detail"] is None
     assert live["capture"]["capture_id"]
@@ -231,17 +224,17 @@ def test_session_list_detail_and_export(tmp_path: Path) -> None:
     (session / "telemetry-00000.parquet").write_bytes(b"parquet-ish")
     (session / "tags.jsonl").write_text('{"label":"a"}\n{"label":"b"}\n')
 
-    listed = client.get("/control/sessions", headers=_auth())
+    listed = client.get("/control/sessions", headers=auth_headers())
     assert listed.status_code == 200
     assert listed.json()["count"] == 1
     assert listed.json()["sessions"][0]["session_id"] == session.name
     assert listed.json()["sessions"][0]["tag_count"] == 2
 
-    detail = client.get(f"/control/sessions/{session.name}", headers=_auth())
+    detail = client.get(f"/control/sessions/{session.name}", headers=auth_headers())
     assert detail.status_code == 200
     assert detail.json()["session"]["telemetry_chunks"] == 1
 
-    exported = client.get(f"/control/sessions/{session.name}/export", headers=_auth())
+    exported = client.get(f"/control/sessions/{session.name}/export", headers=auth_headers())
     assert exported.status_code == 200
     with zipfile.ZipFile(BytesIO(exported.content)) as archive:
         names = set(archive.namelist())
@@ -275,7 +268,7 @@ def test_session_metadata_pin_unpin_and_delete(tmp_path: Path) -> None:
 
     metadata = client.post(
         f"/control/sessions/{session.name}/metadata",
-        headers=_auth(),
+        headers=auth_headers(),
         json={"metadata": {"route": "mesa"}},
     )
     assert metadata.status_code == 200
@@ -283,21 +276,21 @@ def test_session_metadata_pin_unpin_and_delete(tmp_path: Path) -> None:
 
     pinned = client.post(
         f"/control/sessions/{session.name}/pin",
-        headers=_auth(),
+        headers=auth_headers(),
         json={"reason": "good drive", "metadata": {"terrain": "city"}},
     )
     assert pinned.status_code == 200
     assert pinned.json()["session"]["pinned"] is True
     assert pinned.json()["session"]["metadata"]["terrain"] == "city"
 
-    blocked = client.delete(f"/control/sessions/{session.name}", headers=_auth())
+    blocked = client.delete(f"/control/sessions/{session.name}", headers=auth_headers())
     assert blocked.status_code == 409
 
-    unpinned = client.post(f"/control/sessions/{session.name}/unpin", headers=_auth())
+    unpinned = client.post(f"/control/sessions/{session.name}/unpin", headers=auth_headers())
     assert unpinned.status_code == 200
     assert unpinned.json()["session"]["pinned"] is False
 
-    deleted = client.delete(f"/control/sessions/{session.name}", headers=_auth())
+    deleted = client.delete(f"/control/sessions/{session.name}", headers=auth_headers())
     assert deleted.status_code == 200
     assert not session.exists()
 
@@ -308,18 +301,18 @@ def test_audit_log_and_control_websocket_receive_events(tmp_path: Path) -> None:
     session.mkdir(parents=True)
     cfg_path = _write_config(tmp_path, storage)
     config = CanaryConfig.from_yaml(cfg_path)
-    app = create_app(
-        config,
-        anomalies_dir=tmp_path / "anomalies",
+    client = make_app_client(
+        tmp_path,
+        config=config,
         capture_controller=CaptureController(lambda: session),
         control_broadcaster=Broadcaster(),
         audit_logger=ControlAuditLogger(tmp_path / "audit.jsonl"),
-        control_token="secret",
     )
-    client = TestClient(app)
 
     with client.websocket_connect("/ws/control?token=secret") as ws:
-        response = client.post("/control/captures", headers=_auth(), json={"purpose": "drive"})
+        response = client.post(
+            "/control/captures", headers=auth_headers(), json={"purpose": "drive"}
+        )
         assert response.status_code == 201
         event = ws.receive_json()
 
@@ -331,10 +324,10 @@ def test_audit_log_and_control_websocket_receive_events(tmp_path: Path) -> None:
 
 def test_control_preflight_and_version(tmp_path: Path) -> None:
     client, _session = _client(tmp_path)
-    started = client.post("/control/captures", headers=_auth(), json={})
+    started = client.post("/control/captures", headers=auth_headers(), json={})
     assert started.status_code == 201
 
-    preflight = client.get("/control/preflight", headers=_auth())
+    preflight = client.get("/control/preflight", headers=auth_headers())
     assert preflight.status_code == 200
     payload = preflight.json()
     assert payload["ok"] is True
@@ -343,7 +336,7 @@ def test_control_preflight_and_version(tmp_path: Path) -> None:
     assert checks["active_session_writable"]["ok"] is True
     assert checks["can_interface"]["ok"] is True
 
-    version = client.get("/control/version", headers=_auth())
+    version = client.get("/control/version", headers=auth_headers())
     assert version.status_code == 200
     assert version.json()["api_version"] == 1
     assert version.json()["config_token_env"] == "CANARY_CONTROL_TOKEN"
@@ -358,17 +351,13 @@ def test_control_model_artifact_upload_publishes_watched_files(tmp_path: Path) -
     config = config.model_copy(
         update={"daemon": config.daemon.model_copy(update={"models_dir": tmp_path / "models"})}
     )
-    app = create_app(
-        config,
-        anomalies_dir=tmp_path / "anomalies",
-        capture_controller=CaptureController(lambda: session),
-        control_token="secret",
+    client = make_app_client(
+        tmp_path, config=config, capture_controller=CaptureController(lambda: session)
     )
-    client = TestClient(app)
 
     response = client.post(
         "/control/models/isolation_forest/artifact",
-        headers=_auth(),
+        headers=auth_headers(),
         json={
             "artifact_b64": base64.b64encode(b"model bytes").decode("ascii"),
             "manifest": {"version": "test-model"},
@@ -393,9 +382,9 @@ def test_control_jobs_run_restricted_background_commands(tmp_path: Path) -> None
     def _command_builder(_kind: str, _params: Mapping[str, Any]) -> list[str]:
         return [sys.executable, "-c", "print('job ok')"]
 
-    app = create_app(
-        config,
-        anomalies_dir=tmp_path / "anomalies",
+    client = make_app_client(
+        tmp_path,
+        config=config,
         capture_controller=CaptureController(lambda: session),
         job_controller=JobController(
             config=config,
@@ -405,13 +394,11 @@ def test_control_jobs_run_restricted_background_commands(tmp_path: Path) -> None
             python=Path(sys.executable),
             command_builder=_command_builder,
         ),
-        control_token="secret",
     )
-    client = TestClient(app)
 
     created = client.post(
         "/control/jobs",
-        headers=_auth(),
+        headers=auth_headers(),
         json={"kind": "corpus_report", "params": {"days": 7}},
     )
     assert created.status_code == 201
@@ -419,7 +406,7 @@ def test_control_jobs_run_restricted_background_commands(tmp_path: Path) -> None
 
     final = None
     for _ in range(40):
-        response = client.get(f"/control/jobs/{job_id}", headers=_auth())
+        response = client.get(f"/control/jobs/{job_id}", headers=auth_headers())
         final = response.json()["job"]
         if final["status"] in {"succeeded", "failed"}:
             break
@@ -428,7 +415,7 @@ def test_control_jobs_run_restricted_background_commands(tmp_path: Path) -> None
     assert final["status"] == "succeeded"
     assert final["returncode"] == 0
 
-    logs = client.get(f"/control/jobs/{job_id}/logs", headers=_auth())
+    logs = client.get(f"/control/jobs/{job_id}/logs", headers=auth_headers())
     assert logs.status_code == 200
     assert "job ok" in logs.json()["log"]
 
@@ -443,7 +430,7 @@ def test_control_jobs_run_restricted_background_commands(tmp_path: Path) -> None
     assert ledger_controller.get(job_id) is not None
 
     # 4.1 — a non-`replay_window` job kind has no result to read.
-    no_result = client.get(f"/control/jobs/{job_id}/result", headers=_auth())
+    no_result = client.get(f"/control/jobs/{job_id}/result", headers=auth_headers())
     assert no_result.status_code == 404
 
 
@@ -462,9 +449,9 @@ def test_control_job_result_reads_replay_report(tmp_path: Path) -> None:
     def _command_builder(_kind: str, _params: Mapping[str, Any]) -> list[str]:
         return [sys.executable, "-c", "print('job ok')"]
 
-    app = create_app(
-        config,
-        anomalies_dir=tmp_path / "anomalies",
+    client = make_app_client(
+        tmp_path,
+        config=config,
         capture_controller=CaptureController(lambda: session),
         job_controller=JobController(
             config=config,
@@ -474,13 +461,11 @@ def test_control_job_result_reads_replay_report(tmp_path: Path) -> None:
             python=Path(sys.executable),
             command_builder=_command_builder,
         ),
-        control_token="secret",
     )
-    client = TestClient(app)
 
     created = client.post(
         "/control/jobs",
-        headers=_auth(),
+        headers=auth_headers(),
         json={"kind": "replay_window", "params": {"session_id": "2026-05-17T120000"}},
     )
     assert created.status_code == 201
@@ -488,12 +473,12 @@ def test_control_job_result_reads_replay_report(tmp_path: Path) -> None:
 
     # Before the job's report has landed on disk, `result` reads null
     # rather than 404ing — the job's own status is the "not ready" signal.
-    pending = client.get(f"/control/jobs/{job_id}/result", headers=_auth())
+    pending = client.get(f"/control/jobs/{job_id}/result", headers=auth_headers())
     assert pending.status_code == 200
     assert pending.json()["result"] is None
 
     for _ in range(40):
-        status = client.get(f"/control/jobs/{job_id}", headers=_auth()).json()["job"]
+        status = client.get(f"/control/jobs/{job_id}", headers=auth_headers()).json()["job"]
         if status["status"] in {"succeeded", "failed"}:
             break
         time.sleep(0.05)
@@ -507,11 +492,11 @@ def test_control_job_result_reads_replay_report(tmp_path: Path) -> None:
         json.dumps({"session_id": "2026-05-17T120000", "summary": {"rows_scored": 0}})
     )
 
-    result = client.get(f"/control/jobs/{job_id}/result", headers=_auth())
+    result = client.get(f"/control/jobs/{job_id}/result", headers=auth_headers())
     assert result.status_code == 200
     assert result.json()["result"]["session_id"] == "2026-05-17T120000"
 
-    missing = client.get("/control/jobs/does-not-exist/result", headers=_auth())
+    missing = client.get("/control/jobs/does-not-exist/result", headers=auth_headers())
     assert missing.status_code == 404
 
 
@@ -527,9 +512,9 @@ def test_control_job_result_reads_did_sweep_snapshot(tmp_path: Path) -> None:
     def _command_builder(_kind: str, _params: Mapping[str, Any]) -> list[str]:
         return [sys.executable, "-c", "print('job ok')"]
 
-    app = create_app(
-        config,
-        anomalies_dir=tmp_path / "anomalies",
+    client = make_app_client(
+        tmp_path,
+        config=config,
         job_controller=JobController(
             config=config,
             repo_root=tmp_path,
@@ -538,13 +523,11 @@ def test_control_job_result_reads_did_sweep_snapshot(tmp_path: Path) -> None:
             python=Path(sys.executable),
             command_builder=_command_builder,
         ),
-        control_token="secret",
     )
-    client = TestClient(app)
 
     created = client.post(
         "/control/jobs",
-        headers=_auth(),
+        headers=auth_headers(),
         json={
             "kind": "did_sweep",
             "params": {"start": "0x1100", "end": "0x1102", "label": "control"},
@@ -554,7 +537,7 @@ def test_control_job_result_reads_did_sweep_snapshot(tmp_path: Path) -> None:
     job_id = created.json()["job"]["job_id"]
 
     for _ in range(40):
-        status = client.get(f"/control/jobs/{job_id}", headers=_auth()).json()["job"]
+        status = client.get(f"/control/jobs/{job_id}", headers=auth_headers()).json()["job"]
         if status["status"] in {"succeeded", "failed"}:
             break
         time.sleep(0.05)
@@ -565,7 +548,7 @@ def test_control_job_result_reads_did_sweep_snapshot(tmp_path: Path) -> None:
         json.dumps({"label": "control", "captured_at": 1.0, "values": {"0x1100": "0a0b"}})
     )
 
-    result = client.get(f"/control/jobs/{job_id}/result", headers=_auth())
+    result = client.get(f"/control/jobs/{job_id}/result", headers=auth_headers())
     assert result.status_code == 200
     assert result.json()["result"]["label"] == "control"
 
@@ -771,9 +754,9 @@ def test_control_jobs_can_cancel_running_process(tmp_path: Path) -> None:
     def _command_builder(_kind: str, _params: Mapping[str, Any]) -> list[str]:
         return [sys.executable, "-c", "import time; time.sleep(10)"]
 
-    app = create_app(
-        config,
-        anomalies_dir=tmp_path / "anomalies",
+    client = make_app_client(
+        tmp_path,
+        config=config,
         capture_controller=CaptureController(lambda: session),
         job_controller=JobController(
             config=config,
@@ -783,22 +766,20 @@ def test_control_jobs_can_cancel_running_process(tmp_path: Path) -> None:
             python=Path(sys.executable),
             command_builder=_command_builder,
         ),
-        control_token="secret",
     )
-    client = TestClient(app)
     created = client.post(
         "/control/jobs",
-        headers=_auth(),
+        headers=auth_headers(),
         json={"kind": "corpus_report", "params": {}},
     )
     job_id = created.json()["job"]["job_id"]
 
-    cancelled = client.post(f"/control/jobs/{job_id}/cancel", headers=_auth())
+    cancelled = client.post(f"/control/jobs/{job_id}/cancel", headers=auth_headers())
     assert cancelled.status_code == 200
 
     final = None
     for _ in range(80):
-        final = client.get(f"/control/jobs/{job_id}", headers=_auth()).json()["job"]
+        final = client.get(f"/control/jobs/{job_id}", headers=auth_headers()).json()["job"]
         if final["status"] == "cancelled":
             break
         time.sleep(0.05)
@@ -849,9 +830,9 @@ def test_control_jobs_reject_unknown_kind(tmp_path: Path) -> None:
     session.mkdir(parents=True)
     cfg_path = _write_config(tmp_path, storage)
     config = CanaryConfig.from_yaml(cfg_path)
-    app = create_app(
-        config,
-        anomalies_dir=tmp_path / "anomalies",
+    client = make_app_client(
+        tmp_path,
+        config=config,
         capture_controller=CaptureController(lambda: session),
         job_controller=JobController(
             config=config,
@@ -861,13 +842,11 @@ def test_control_jobs_reject_unknown_kind(tmp_path: Path) -> None:
             python=Path(sys.executable),
             command_builder=lambda _kind, _params: [sys.executable, "-c", "print('unused')"],
         ),
-        control_token="secret",
     )
-    client = TestClient(app)
 
     response = client.post(
         "/control/jobs",
-        headers=_auth(),
+        headers=auth_headers(),
         json={"kind": "shell", "params": {}},
     )
 
@@ -960,22 +939,22 @@ def test_delete_refuses_the_session_the_writer_is_filling(tmp_path: Path) -> Non
     writer = AsyncParquetTelemetryWriter(ParquetTelemetryWriter(storage))
     live = writer.paths.root
     live.mkdir(parents=True, exist_ok=True)
-    app = create_app(
-        config,
-        anomalies_dir=tmp_path / "anomalies",
+    client = make_app_client(
+        tmp_path,
+        config=config,
         capture_controller=CaptureController(lambda: live),
-        control_token="secret",
         storage_writer=writer,
     )
-    client = TestClient(app)
 
-    blocked = client.delete(f"/control/sessions/{live.name}", headers=_auth())
+    blocked = client.delete(f"/control/sessions/{live.name}", headers=auth_headers())
     assert blocked.status_code == 409
     assert blocked.json()["detail"] == "cannot delete the session being written"
     assert live.exists()
 
     # Any other session still deletes.
-    assert client.delete(f"/control/sessions/{older.name}", headers=_auth()).status_code == 200
+    assert (
+        client.delete(f"/control/sessions/{older.name}", headers=auth_headers()).status_code == 200
+    )
     assert not older.exists()
 
 

@@ -25,7 +25,6 @@ from src.control.profile_payloads import (
     profile_delete_refusal,
     profiles_payload,
 )
-from src.paths import REPO_ROOT
 from src.vehicle.profiles import (
     ProfileEdit,
     ProfileResolution,
@@ -36,6 +35,8 @@ from src.vehicle.profiles import (
     save_registry,
     scope_config,
 )
+from tests.app import auth_headers
+from tests.configs import EXAMPLE_YAML
 
 NA_VIN = "1M8GDM9AXKP042788"
 
@@ -66,7 +67,7 @@ def _rig(tmp_path: Path) -> tuple[CanaryConfig, ProfilesConfig]:
         registry_path=tmp_path / "profiles.yaml",
         registry_overlay_path=tmp_path / "state" / "profiles.yaml",
     )
-    base = CanaryConfig.from_yaml(REPO_ROOT / "canary.example.yaml")
+    base = CanaryConfig.from_yaml(EXAMPLE_YAML)
     config = base.model_copy(update={"profiles": profiles})
     xterra = VehicleProfile(
         slug="xterra",
@@ -194,7 +195,7 @@ def test_the_route_answers_exactly_what_the_payload_function_builds(tmp_path: Pa
     client = TestClient(
         create_app(config, anomalies_dir=tmp_path / "an", control_token="secret"),
     )
-    response = client.get("/control/profiles", headers={"Authorization": "Bearer secret"})
+    response = client.get("/control/profiles", headers=auth_headers())
     assert response.status_code == 200
     expected = profiles_payload(config, config.collection.storage_path.name)
     assert response.json() == json.loads(json.dumps(expected))  # tuples travel as lists

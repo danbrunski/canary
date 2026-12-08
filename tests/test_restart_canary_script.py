@@ -19,7 +19,9 @@ from typing import Any
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "restart_canary.sh"
+from src.paths import REPO_ROOT
+
+SCRIPT = REPO_ROOT / "scripts" / "restart_canary.sh"
 
 
 def _exec(path: Path, body: str) -> None:

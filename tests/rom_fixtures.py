@@ -20,10 +20,10 @@ import numpy as np
 
 from src.analysis.osiris import SIGNATURE, Container, Section, transform
 from src.analysis.rom_map import RomMap, load_rom_map
+from src.paths import REPO_ROOT
 from src.signals.afr import load_afr_calibration
 
-REPO = Path(__file__).resolve().parents[1]
-PROFILE = REPO / "data" / "nissan-xterra-2008"
+PROFILE = REPO_ROOT / "data" / "nissan-xterra-2008"
 IMAGE_SIZE = 1 << 20
 
 UPREV = Path("/mnt/c/Users/thebo/Desktop/Uprev")

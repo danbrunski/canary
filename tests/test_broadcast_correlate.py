@@ -14,8 +14,7 @@ from src.analysis.broadcast_correlate import (
     probes_from_bindings,
 )
 from src.decode.bindings import Signal
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
+from src.paths import REPO_ROOT
 
 
 def _write_session(tmp_path: Path, *, n: int = 200, with_pids: bool = True) -> Path:

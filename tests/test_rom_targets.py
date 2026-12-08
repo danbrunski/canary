@@ -11,6 +11,7 @@ import yaml
 from scripts.rom_targets import main
 from src.analysis.osiris import SIGNATURE, Container, Section, transform
 from src.analysis.rom_targets import Definition, Patch, TargetEditor, sha256
+from src.paths import REPO_ROOT
 from src.signals.afr import TargetAfrMap, load_afr_calibration
 from src.vehicle.tune_revisions import load_tune_revisions
 
@@ -307,9 +308,8 @@ def test_cli_dry_run_and_exclusive_bundle(editor, tmp_path, monkeypatch, capsys)
 
 
 def test_actual_revision_boundary_and_historical_table():
-    from pathlib import Path
 
-    root = Path(__file__).resolve().parents[1] / "data/nissan-xterra-2008"
+    root = REPO_ROOT / "data/nissan-xterra-2008"
     registry = load_tune_revisions(root / "tune_revisions.yaml")
     assert registry is not None
     boundary = datetime(2026, 9, 21, 3, 8, 45, 954035, tzinfo=UTC)

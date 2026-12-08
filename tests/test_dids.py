@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from pydantic import ValidationError
 
@@ -15,8 +13,9 @@ from src.decode.dids import (
     is_plausible,
     load_did_map,
 )
+from src.paths import REPO_ROOT
 
-DIDS_PATH = Path(__file__).resolve().parent.parent / "data" / "dids.yaml"
+DIDS_PATH = REPO_ROOT / "data" / "dids.yaml"
 
 
 # --- decode helpers (pure) ---

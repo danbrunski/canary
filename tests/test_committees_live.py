@@ -30,12 +30,12 @@ from src.dashboard.api import create_app
 from src.features.live import LiveFeatureSource
 from src.mcp_server.client import DaemonClient
 from src.mcp_server.tools import anomalies as anomalies_tool
+from src.paths import REPO_ROOT
 from src.signals.committees import COMMITTEES_FILENAME, SPEED_COMMITTEE
 from src.telemetry import TelemetryRecord
 from tests.configs import isolated_config
 
-REPO = Path(__file__).resolve().parents[1]
-XTERRA_COMMITTEES = REPO / "data" / "nissan-xterra-2008" / COMMITTEES_FILENAME
+XTERRA_COMMITTEES = REPO_ROOT / "data" / "nissan-xterra-2008" / COMMITTEES_FILENAME
 RATIO = 0.9203
 T0 = datetime(2026, 9, 25, 12, 0, 0, tzinfo=UTC)
 

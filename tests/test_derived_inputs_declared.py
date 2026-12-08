@@ -63,7 +63,6 @@ import itertools
 import zlib
 from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -76,6 +75,7 @@ from src.decode import engineering
 from src.decode.dids import DidMap, load_repo_did_map
 from src.decode.engineering import UnscaledDecodedChannelError, repo_bindings
 from src.features.feature_pipeline import FeaturePolicy
+from src.paths import REPO_ROOT
 from src.plausibility.limits import load_plausibility_profile, resolve_limits
 from src.preprocessing.channel_units import append_did_views, channel_units_for
 from src.preprocessing.imu_decimation import IMU_TICK_COLUMNS
@@ -91,8 +91,7 @@ from src.signals.derived import (
 from src.signals.speed_correction import SpeedCorrection
 from src.vehicle.tune_revisions import load_tune_revisions
 
-REPO = Path(__file__).resolve().parents[1]
-XTERRA = REPO / "data" / "nissan-xterra-2008"
+XTERRA = REPO_ROOT / "data" / "nissan-xterra-2008"
 ROWS = 120
 ROW_COLUMNS = ("session", "timestamp")
 BARO = "obd:BAROMETRIC_PRESSURE"
@@ -120,9 +119,9 @@ UNCORRECTED_SPEED = SpeedCorrection.unmeasured("test frame: no measured ratio")
 
 
 def _working_tree_definitions() -> DerivedDefinitions:
-    vehicles = sorted((REPO / "src/signals/vehicle_signals").glob("*.py"))
+    vehicles = sorted((REPO_ROOT / "src/signals/vehicle_signals").glob("*.py"))
     return parse_derived_sources(
-        (REPO / "src/signals/derived.py").read_text(),
+        (REPO_ROOT / "src/signals/derived.py").read_text(),
         [path.read_text() for path in vehicles if path.name != "__init__.py"],
     )
 

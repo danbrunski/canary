@@ -55,6 +55,7 @@ from src.analysis.dyno import (
 from src.analysis.dyno_motion import distance_m, distance_weights
 from src.analysis.dyno_squat import _grade_with_se
 from src.config import VehicleParameters
+from src.paths import REPO_ROOT
 from src.signals.committees import STANDARD_GRAVITY as G
 from src.vehicle.profiles import read_registry_file
 from tests.dyno_builders import (
@@ -86,8 +87,6 @@ from tests.dyno_builders import (
     flat_stated_offset,
     pitch_sf,
 )
-
-REPO = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture
@@ -244,7 +243,9 @@ def test_flat_road_under_wandering_altitude_is_unresolvable_not_not_flat(
         assert "GPS altitude cannot show it" in refusal.reason or "resolves" in refusal.reason
 
 
-_REAL_ALTITUDE = REPO / "tests" / "fixtures" / "gnss_altitude" / "parked-2026-09-20T152758.json"
+_REAL_ALTITUDE = (
+    REPO_ROOT / "tests" / "fixtures" / "gnss_altitude" / "parked-2026-09-20T152758.json"
+)
 
 
 def _real_parked() -> tuple[np.ndarray, np.ndarray]:
@@ -1164,9 +1165,9 @@ def test_two_gear_fit_refuses_degenerate_pulls(driveline: Driveline) -> None:
 
 
 def test_xterra_profile_builds_a_driveline_with_estimated_inertia() -> None:
-    registry = read_registry_file(REPO / "profiles.yaml")
+    registry = read_registry_file(REPO_ROOT / "profiles.yaml")
     (xterra,) = [p for p in registry if p.slug == "nissan-xterra-2008"]
-    profile = load_dyno_profile(REPO / "data" / "nissan-xterra-2008" / DYNO_FILENAME)
+    profile = load_dyno_profile(REPO_ROOT / "data" / "nissan-xterra-2008" / DYNO_FILENAME)
     assert profile is not None
     built = Driveline.from_vehicle(xterra.parameters, profile.inertia)
     assert isinstance(built, Driveline)
@@ -1280,7 +1281,7 @@ def test_floor_loader_round_trips_and_the_schema_requires_conditions(tmp_path: P
 
 
 def test_committed_xterra_dyno_file_loads_and_has_no_floor_yet() -> None:
-    profile = load_dyno_profile(REPO / "data" / "nissan-xterra-2008" / DYNO_FILENAME)
+    profile = load_dyno_profile(REPO_ROOT / "data" / "nissan-xterra-2008" / DYNO_FILENAME)
     assert profile is not None
     assert profile.inertia is not None and profile.inertia.measured_engine is None
     _refused(profile.noise_floor_for("wheel_power_kw", flat_conditions()), "no_floor")

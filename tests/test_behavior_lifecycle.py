@@ -67,17 +67,17 @@ from src.models.spec_producibility import (
     behavior_fingerprint_provenance,
     manifest_behavior_fingerprints,
 )
+from src.paths import REPO_ROOT
 from tests.configs import example_config
 
-REPO = Path(__file__).resolve().parents[1]
-PROFILE_DIR = REPO / "data" / "nissan-xterra-2008"
+PROFILE_DIR = REPO_ROOT / "data" / "nissan-xterra-2008"
 SHIPPED = PROFILE_DIR / "behavior_models.yaml"
 SHIPPED_POLICY = PROFILE_DIR / BEHAVIOR_POLICY_FILENAME
 
 
 @pytest.fixture
 def config() -> CanaryConfig:
-    return example_config(REPO / "canary.example.yaml")
+    return example_config()
 
 
 def _entry(**overrides: Any) -> dict[str, Any]:
@@ -378,7 +378,7 @@ def test_tracked_manifests_consume_no_demoted_behavior_column(config: CanaryConf
     assert scoped.daemon.behavior_models.resolve() == SHIPPED
     # Models are not in git (S03): the deployed manifests' record is the
     # fixture tests/test_manifest_producibility.py also reads.
-    deployed = REPO / "tests" / "fixtures" / "deployed_manifests" / "nissan-xterra-2008"
+    deployed = REPO_ROOT / "tests" / "fixtures" / "deployed_manifests" / "nissan-xterra-2008"
     scoped = scoped.model_copy(
         update={"daemon": scoped.daemon.model_copy(update={"models_dir": deployed})}
     )

@@ -13,7 +13,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-FIRMWARE = Path(__file__).resolve().parents[1] / "firmware" / "usb-adc"
+from src.paths import REPO_ROOT
+
+FIRMWARE = REPO_ROOT / "firmware" / "usb-adc"
 # firmware/usb-adc is not a package (its name has a hyphen): load the design
 # script by path.
 _SPEC = importlib.util.spec_from_file_location("design_fir", FIRMWARE / "design_fir.py")

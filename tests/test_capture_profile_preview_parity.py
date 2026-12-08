@@ -38,10 +38,11 @@ from src.collection.obd_scheduler import (
     profile_did_union,
 )
 from src.config import CanaryConfig, CollectionConfig
+from tests.app import auth_headers
 from tests.capture_builders import activate_default_profile
+from tests.configs import EXAMPLE_YAML
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE = CanaryConfig.from_yaml(REPO_ROOT / "canary.example.yaml").collection
+EXAMPLE = CanaryConfig.from_yaml(EXAMPLE_YAML).collection
 
 
 def _configs() -> dict[str, CollectionConfig]:
@@ -153,7 +154,7 @@ def _live_plan(collection: CollectionConfig, profile: CaptureProfile) -> dict[st
     )
 
 
-EXAMPLE_CAN = CanaryConfig.from_yaml(REPO_ROOT / "canary.example.yaml").hardware.can
+EXAMPLE_CAN = CanaryConfig.from_yaml(EXAMPLE_YAML).hardware.can
 
 
 @pytest.mark.parametrize(("collection", "profile"), _cases())
@@ -218,7 +219,7 @@ def test_dashboard_preview_includes_the_daemons_custom_pids(tmp_path: Path) -> N
         "    formula: (A*256+B)/100\n"
         "    unit: psi\n"
     )
-    config = CanaryConfig.from_yaml(REPO_ROOT / "canary.example.yaml")
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     config = config.model_copy(
         update={
             "daemon": config.daemon.model_copy(
@@ -233,7 +234,7 @@ def test_dashboard_preview_includes_the_daemons_custom_pids(tmp_path: Path) -> N
     client = TestClient(
         create_app(config, anomalies_dir=tmp_path / "anomalies", control_token="secret")
     )
-    listed = client.get("/control/capture/profiles", headers={"Authorization": "Bearer secret"})
+    listed = client.get("/control/capture/profiles", headers=auth_headers())
     assert listed.status_code == 200
     members = listed.json()["resolved_plans"]["default"]["members"]
     assert any(member["channel"] == "custom:OIL_PRESS" for member in members)

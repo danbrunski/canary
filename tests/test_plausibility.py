@@ -17,6 +17,7 @@ from src.alerts.notifier import Notifier
 from src.config import CanaryConfig
 from src.decode.bindings import Bindings, load_bindings
 from src.decode.dids import load_did_map
+from src.paths import REPO_ROOT
 from src.plausibility.evaluator import (
     EvidenceRecord,
     EvidenceStore,
@@ -36,10 +37,9 @@ from src.plausibility.offline import (
     inject_plumbing_fault,
     run_evaluator,
 )
-from tests.configs import example_config
+from tests.configs import EXAMPLE_YAML, example_config
 
-REPO = Path(__file__).resolve().parents[1]
-XTERRA_PROFILE = REPO / "data" / "nissan-xterra-2008" / PLAUSIBILITY_FILENAME
+XTERRA_PROFILE = REPO_ROOT / "data" / "nissan-xterra-2008" / PLAUSIBILITY_FILENAME
 MODES = ("koeo", "warmup", "idle", "city", "highway")
 
 
@@ -177,7 +177,7 @@ def test_profile_schema_refuses_missing_confirm_policy_and_unprefixed_channels()
 
 
 def test_resolving_for_a_config_refuses_without_the_vehicle_file(tmp_path: Path) -> None:
-    config = example_config(REPO / "canary.example.yaml")
+    config = example_config()
     daemon = config.daemon.model_copy(
         update={"afr_calibration": tmp_path / "vehicle" / "afr_calibration.yaml"}
     )
@@ -187,12 +187,12 @@ def test_resolving_for_a_config_refuses_without_the_vehicle_file(tmp_path: Path)
 
 
 def test_the_xterra_profile_resolves_against_its_catalogs_and_modes() -> None:
-    config = example_config(REPO / "canary.example.yaml")
+    config = example_config()
     profile = load_plausibility_profile(XTERRA_PROFILE)
     catalog = resolve_limits(
         profile,
-        bindings=load_bindings(REPO / "data" / "bindings.yaml"),
-        did_map=load_did_map(REPO / "data" / "dids.yaml"),
+        bindings=load_bindings(REPO_ROOT / "data" / "bindings.yaml"),
+        did_map=load_did_map(REPO_ROOT / "data" / "dids.yaml"),
         operating_modes=config.preprocessing.operating_modes,
         profile_path=XTERRA_PROFILE,
     )
@@ -212,7 +212,9 @@ def test_the_xterra_profile_resolves_against_its_catalogs_and_modes() -> None:
 
 
 @pytest.mark.parametrize(
-    "path", sorted((REPO / "data").glob(f"*/{PLAUSIBILITY_FILENAME}")), ids=lambda p: p.parent.name
+    "path",
+    sorted((REPO_ROOT / "data").glob(f"*/{PLAUSIBILITY_FILENAME}")),
+    ids=lambda p: p.parent.name,
 )
 def test_no_tier_interval_is_shorter_than_the_priority_miss_backoff(path: Path) -> None:
     """Freshness only watches the priority PIDs, and one missed poll benches
@@ -328,7 +330,7 @@ def test_stuck_fires_only_where_the_channel_is_expected_to_move() -> None:
 
 
 def test_coolant_holding_at_warm_idle_is_not_stuck_in_the_real_profile() -> None:
-    config = example_config(REPO / "canary.example.yaml")
+    config = example_config()
     catalog = resolve_limits(
         load_plausibility_profile(XTERRA_PROFILE),
         operating_modes=config.preprocessing.operating_modes,
@@ -424,7 +426,7 @@ def test_carried_pending_is_ignored_for_in_drive_checks() -> None:
 
 
 def test_evidence_round_trips_and_text_is_rendered_from_the_record(tmp_path: Path) -> None:
-    bindings = load_bindings(REPO / "data" / "bindings.yaml")
+    bindings = load_bindings(REPO_ROOT / "data" / "bindings.yaml")
     catalog = resolve_limits(_profile(), bindings=bindings)
     store = EvidenceStore(tmp_path / "e.jsonl")
     evaluator = PlausibilityEvaluator(catalog, session="s", sink=store.append)
@@ -461,7 +463,7 @@ def test_the_live_source_hands_every_value_to_the_observer_before_the_quality_ga
     from src.features.live import LiveFeatureSource
     from src.telemetry import TelemetryRecord
 
-    config = example_config(REPO / "canary.example.yaml")
+    config = example_config()
     seen: list[tuple[str, float]] = []
     source = LiveFeatureSource(config=config)
     source.sample_observer = lambda channel, value, _at: seen.append((channel, value))
@@ -472,7 +474,7 @@ def test_the_live_source_hands_every_value_to_the_observer_before_the_quality_ga
 
 
 def _live_components(tmp_path: Path, *, enabled: bool, with_profile: bool) -> SimpleNamespace:
-    config = example_config(REPO / "canary.example.yaml")
+    config = example_config()
     vehicle = tmp_path / "vehicle"
     vehicle.mkdir(parents=True)
     if with_profile:
@@ -499,7 +501,7 @@ def test_plausibility_is_off_by_default_and_withheld_without_a_vehicle_file(
     from src.daemon.inference_metrics import InferenceTimingRecorder
     from src.features.live import LiveFeatureSource
 
-    assert example_config(REPO / "canary.example.yaml").plausibility.enabled is False
+    assert example_config().plausibility.enabled is False
     recorder = InferenceTimingRecorder()
     off = _live_components(tmp_path / "a", enabled=False, with_profile=True)
     source = LiveFeatureSource(config=off.config)
@@ -695,16 +697,16 @@ def test_stuck_needs_the_duration_as_well_as_the_count() -> None:
     assert evaluator.counters.detections["stuck"] == 1
 
 
-DRIVE_SLICE = REPO / "tests" / "fixtures" / "ground_truth" / "drive-slice"
+DRIVE_SLICE = REPO_ROOT / "tests" / "fixtures" / "ground_truth" / "drive-slice"
 
 
 def _xterra_catalog() -> tuple[CanaryConfig, Any]:
-    config = example_config(REPO / "canary.example.yaml")
-    bindings = load_bindings(REPO / "data" / "bindings.yaml")
+    config = example_config()
+    bindings = load_bindings(REPO_ROOT / "data" / "bindings.yaml")
     catalog = resolve_limits(
         load_plausibility_profile(XTERRA_PROFILE),
         bindings=bindings,
-        did_map=load_did_map(REPO / "data" / "dids.yaml"),
+        did_map=load_did_map(REPO_ROOT / "data" / "dids.yaml"),
         operating_modes=config.preprocessing.operating_modes,
         priority_channels=config.collection.obd_priority_channels,
     )
@@ -720,7 +722,7 @@ def test_a_real_clean_drive_confirms_nothing_and_a_real_spike_confirms() -> None
         config,
         catalog,
         bindings=bindings,
-        did_map=load_did_map(REPO / "data" / "dids.yaml"),
+        did_map=load_did_map(REPO_ROOT / "data" / "dids.yaml"),
     )
     assert int((stream.samples["channel"] == "obd:RPM").sum()) > 200
     assert set(stream.modes) - {None} <= set(config.preprocessing.operating_modes) | {"unknown"}
@@ -743,7 +745,7 @@ def test_the_evaluation_script_grades_every_fault_and_names_no_ops(tmp_path: Pat
         main(
             [
                 "--config",
-                str(REPO / "canary.example.yaml"),
+                str(EXAMPLE_YAML),
                 "--profile",
                 "nissan-xterra-2008",
                 "--clean",
@@ -943,7 +945,7 @@ def test_the_part_by_part_stream_equals_the_whole_session_one(tmp_path: Path) ->
     )
 
     config, (catalog, bindings) = _xterra_catalog()
-    did_map = load_did_map(REPO / "data" / "dids.yaml")
+    did_map = load_did_map(REPO_ROOT / "data" / "dids.yaml")
     table = pq.read_table(DRIVE_SLICE / "telemetry-00000.parquet")  # type: ignore[no-untyped-call, unused-ignore]
     table = table.take(pc.sort_indices(table, sort_keys=[("timestamp", "ascending")]))  # type: ignore[attr-defined, unused-ignore]
     session = tmp_path / "2026-08-03T231900"
@@ -1017,7 +1019,7 @@ def test_the_catalog_fingerprint_is_stable_across_hash_seeds() -> None:
     prints = {
         subprocess.run(
             [sys.executable, "-c", code],
-            cwd=REPO,
+            cwd=REPO_ROOT,
             env={**os.environ, "PYTHONHASHSEED": seed},
             capture_output=True,
             text=True,

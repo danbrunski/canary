@@ -18,7 +18,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import cast
 
 import pandas as pd
@@ -37,6 +36,7 @@ from src.decode.engineering import (
 )
 from src.features.feature_pipeline import SEGMENTER_SIGNAL_COLUMNS, segment_or_constant
 from src.features.live import LiveFeatureSource
+from src.paths import REPO_ROOT
 from src.preprocessing.segmenter import (
     DEFAULT_SIGNAL_COLUMNS,
     SegmenterConfig,
@@ -45,9 +45,8 @@ from src.preprocessing.segmenter import (
 from src.telemetry import TelemetryRecord
 from tests.configs import example_config
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 BINDINGS_PATH = REPO_ROOT / "data" / "bindings.yaml"
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+
 
 #: Real 0x551 frame: byte 0 = 0x82 = 130 raw -> 90 degC.
 COOLANT_90C = bytes.fromhex("822d0080000280")
@@ -63,7 +62,7 @@ SPEED_60 = bytes([0x00, 0x00, 0x00, 0x00, 0x03, 0xC0, 0x00, 0x00])
 
 @pytest.fixture(scope="module")
 def config() -> CanaryConfig:
-    return example_config(EXAMPLE_YAML)
+    return example_config()
 
 
 @pytest.fixture(scope="module")

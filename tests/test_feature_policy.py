@@ -47,10 +47,11 @@ from src.features.feature_pipeline import (
     sequence_feature_columns,
 )
 from src.models.isolation_forest import feature_policy_violations
+from src.paths import REPO_ROOT
+from tests.configs import EXAMPLE_YAML
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 REPO_BINDINGS = REPO_ROOT / "data" / "bindings.yaml"
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+
 #: A serving profile that polls every supported Mode 01 PID (``AUTO``).
 EVERY_PID = frozenset({"AUTO"})
 

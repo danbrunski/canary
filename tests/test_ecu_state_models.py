@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -57,17 +56,17 @@ from src.analysis.ecu_state_models import (
     uprev_power_on,
     uprev_step,
 )
+from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
 
-REPO = Path(__file__).resolve().parents[1]
-EXPECT = load_yaml((REPO / "tests/fixtures/ground_truth/target_phi.yaml").read_text())
+EXPECT = load_yaml((REPO_ROOT / "tests/fixtures/ground_truth/target_phi.yaml").read_text())
 #: Curve 0xCEDB on every listed image (and Map1Change): 200 at every rpm.
 CEDB = (200,) * 16
 
 
 def _slice() -> pd.DataFrame:
     (part,) = [p for p in EXPECT["telemetry"] if "target-phi-slice" in p["path"]]
-    path = REPO / part["path"]
+    path = REPO_ROOT / part["path"]
     assert hashlib.sha256(path.read_bytes()).hexdigest() == part["sha256"]
     frame = pd.read_parquet(path)
     frame["acquired_at"] = frame["metadata_json"].map(lambda m: json.loads(m)["acquired_at"])

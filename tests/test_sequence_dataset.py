@@ -20,9 +20,7 @@ from src.models.sequence_dataset import (
 )
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+from tests.configs import EXAMPLE_YAML
 
 
 def _frame() -> pd.DataFrame:
@@ -49,10 +47,6 @@ def _frame() -> pd.DataFrame:
             MODE_COLUMN: ["city"] * 4 + ["idle"] * 5,
         }
     )
-
-
-def _config() -> CanaryConfig:
-    return CanaryConfig.from_yaml(EXAMPLE_YAML)
 
 
 def test_resolve_sequence_feature_columns_picks_numeric_non_gap_columns() -> None:
@@ -239,7 +233,7 @@ def test_sequence_frame_from_sessions_runs_preprocessing_pipeline(tmp_path: Path
         )
     write_records_to_parquet(records, session)
 
-    frame = sequence_frame_from_sessions([session], _config())
+    frame = sequence_frame_from_sessions([session], CanaryConfig.from_yaml(EXAMPLE_YAML))
 
     assert len(frame) == 8
     assert MODE_COLUMN in frame.columns
@@ -264,7 +258,7 @@ def test_sequence_window_dataset_from_sessions_uses_lstm_sequence_length(
 
     dataset = SequenceWindowDataset.from_sessions(
         [session],
-        _config(),
+        CanaryConfig.from_yaml(EXAMPLE_YAML),
         feature_columns=["obd:RPM", "obd:SPEED", "obd:THROTTLE_POS"],
     )
 

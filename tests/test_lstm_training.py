@@ -22,14 +22,12 @@ from src.models.manifest import validate_manifest_common
 from src.models.sequence_dataset import SequenceWindowDataset
 from src.models.sequence_registry import SequenceAutoencoderManifest
 from src.models.sequence_training import SequenceThresholdCalibration
-from src.paths import REPO_ROOT
 from src.preprocessing.normalization import ZScoreScaler
 from tests.builders import sequence_training_frame
+from tests.configs import EXAMPLE_YAML
 
 # Torch training: not a commit gate (see the pyproject test tiers).
 pytestmark = [pytest.mark.slow, pytest.mark.ml_training]
-
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
 
 
 def _torch() -> Any:

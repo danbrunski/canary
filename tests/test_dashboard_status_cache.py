@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import threading
 import time
-from pathlib import Path
 from typing import Any
 
 import src.dashboard.status as status
 from src.config import CanaryConfig
 from src.dashboard.status import VehicleStateCache
+from tests.configs import EXAMPLE_YAML
 
 
 def test_vehicle_state_cache_single_flights_an_expired_refresh() -> None:
@@ -59,7 +59,7 @@ def test_status_uses_live_state_without_reading_parquet(monkeypatch: Any) -> Non
         raise AssertionError("live status fell back to a Parquet scan")
 
     monkeypatch.setattr(status, "derive_vehicle_state_from_storage", disk_read)
-    config = CanaryConfig.from_yaml(Path("canary.example.yaml"))
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     sources = status.gather_status_sources(config, live_source=_Live())
 
     assert sources.vehicle_state.state == "engine_running"

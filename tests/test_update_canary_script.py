@@ -26,7 +26,8 @@ from typing import Any
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+from src.paths import REPO_ROOT
+
 UPDATE_SCRIPT = REPO_ROOT / "scripts" / "update_canary.sh"
 RESTART_SCRIPT = REPO_ROOT / "scripts" / "restart_canary.sh"
 DASHBOARD_LIB = REPO_ROOT / "scripts" / "lib" / "dashboard_build.sh"

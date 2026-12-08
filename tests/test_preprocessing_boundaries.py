@@ -42,8 +42,10 @@ from pathlib import Path
 
 import pytest
 
+from src.paths import REPO_ROOT
+
 PACKAGE = "src.preprocessing"
-PACKAGE_DIR = Path(__file__).resolve().parents[1] / "src" / "preprocessing"
+PACKAGE_DIR = REPO_ROOT / "src" / "preprocessing"
 
 #: Strictly lower ranks only (module docstring).
 RANK: dict[str, int] = {

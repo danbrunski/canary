@@ -6,10 +6,9 @@ import pytest
 from pydantic import ValidationError
 
 from src.config import CanaryConfig
-from src.paths import CONTROL_DIR
+from src.paths import CONTROL_DIR, REPO_ROOT
+from tests.configs import EXAMPLE_YAML
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
 PI_EXAMPLE_YAML = REPO_ROOT / "canary.pi.example.yaml"
 
 

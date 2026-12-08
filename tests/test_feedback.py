@@ -6,13 +6,13 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from src.dashboard.api import create_app
 from src.models.feedback import (
     FeedbackStore,
     annotate_events_with_feedback,
     anomaly_key,
     feedback_to_csv,
 )
+from tests.app import auth_headers, make_app_client
 from tests.configs import isolated_config
 
 _EVENT = {
@@ -81,23 +81,10 @@ def test_feedback_to_csv(tmp_path: Path) -> None:
 
 
 def _client(tmp_path: Path) -> tuple[TestClient, FeedbackStore]:
-    storage = tmp_path / "storage"
-    (storage / "2026-05-17T120000").mkdir(parents=True)
-    config = isolated_config(tmp_path, storage=storage)
+    (tmp_path / "storage" / "2026-05-17T120000").mkdir(parents=True)
     store = FeedbackStore(tmp_path / "fb.jsonl")
-    anomalies = tmp_path / "anomalies"
-    anomalies.mkdir()
-    app = create_app(
-        config,
-        anomalies_dir=anomalies,
-        control_token="secret",
-        feedback_store=store,
-    )
-    return TestClient(app), store
-
-
-def _auth() -> dict[str, str]:
-    return {"Authorization": "Bearer secret"}
+    client = make_app_client(tmp_path, feedback_store=store)
+    return client, store
 
 
 def test_post_feedback_requires_auth(tmp_path: Path) -> None:
@@ -110,14 +97,14 @@ def test_post_and_get_feedback(tmp_path: Path) -> None:
     client, store = _client(tmp_path)
     resp = client.post(
         "/control/feedback",
-        headers=_auth(),
+        headers=auth_headers(),
         json={"event": _EVENT, "label": "false_positive", "reason": "fan clutch"},
     )
     assert resp.status_code == 201
     assert resp.json()["feedback"]["label"] == "false_positive"
     assert store.get(anomaly_key(_EVENT)) is not None
 
-    got = client.get("/control/feedback", headers=_auth())
+    got = client.get("/control/feedback", headers=auth_headers())
     assert got.status_code == 200
     body = got.json()
     assert body["count"] == 1
@@ -128,7 +115,7 @@ def test_invalid_label_rejected(tmp_path: Path) -> None:
     client, _ = _client(tmp_path)
     resp = client.post(
         "/control/feedback",
-        headers=_auth(),
+        headers=auth_headers(),
         json={"event": _EVENT, "label": "totally_bogus"},
     )
     assert resp.status_code == 422
@@ -154,7 +141,6 @@ def test_feedback_503_when_not_configured(tmp_path: Path) -> None:
     storage = tmp_path / "storage"
     (storage / "s").mkdir(parents=True)
     config = isolated_config(tmp_path, storage=storage)
-    app = create_app(config, anomalies_dir=tmp_path / "anomalies", control_token="secret")
-    client = TestClient(app)
-    resp = client.get("/control/feedback", headers=_auth())
+    client = make_app_client(tmp_path, config=config)
+    resp = client.get("/control/feedback", headers=auth_headers())
     assert resp.status_code == 503

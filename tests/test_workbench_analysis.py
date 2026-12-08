@@ -53,7 +53,9 @@ from src.storage.capture_manifest import CAPTURE_MANIFEST_FILENAME, CAPTURE_QUAL
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
 from src.vehicle.tune_revisions import TuneRevision, TuneRevisionRegistry
+from tests.app import auth_headers
 from tests.app_context import bare_context
+from tests.configs import EXAMPLE_YAML
 
 BINDINGS = Path("data/bindings.yaml")
 #: The dev vehicle's mode01_wot.rpm_bands (profile data since R05.13).
@@ -544,7 +546,7 @@ def test_pull_comparison_quotes_a_floor_measured_under_its_own_conditions(
 
 
 def _config(tmp_path: Path) -> CanaryConfig:
-    config = CanaryConfig.from_yaml(Path("canary.example.yaml"))
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     profile = tmp_path / "profile"
     profile.mkdir(exist_ok=True)
     (profile / "afr_calibration.yaml").write_text(
@@ -625,7 +627,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
         yield test_client
 
 
-AUTH = {"Authorization": "Bearer secret"}
+AUTH = auth_headers()
 
 
 def test_routes_require_auth(client: TestClient) -> None:

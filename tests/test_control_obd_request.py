@@ -12,26 +12,15 @@ from fastapi.testclient import TestClient
 from src.collection.isotp import build_request_payload
 from src.config import CanaryConfig, CanBusConfig
 from src.control.obd_request import encode_request_body
-from src.dashboard.api import create_app
 from src.validation.scripted_ecu import single_frame_reply
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+from tests.app import auth_headers, make_app_client
+from tests.configs import EXAMPLE_YAML
 
 
 def _api(tmp_path: Path, *, channel: str) -> TestClient:
     config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     config.hardware.can = CanBusConfig(interface="virtual", channel=channel, bitrate=500000)
-    app = create_app(
-        config,
-        anomalies_dir=tmp_path / "anomalies",
-        control_token="secret",
-    )
-    return TestClient(app)
-
-
-def _auth() -> dict[str, str]:
-    return {"Authorization": "Bearer secret"}
+    return make_app_client(tmp_path, config=config)
 
 
 def _run_fake_ecu(
@@ -64,7 +53,7 @@ def test_obd_request_accepts_any_service(tmp_path: Path) -> None:
     resp = client.post(
         "/control/obd_request",
         json={"service": 0x04, "timeout_seconds": 0.2},
-        headers=_auth(),
+        headers=auth_headers(),
     )
     assert resp.status_code == 200
     assert resp.json()["obd_request"]["responded"] is False
@@ -75,7 +64,7 @@ def test_obd_request_reports_no_response_on_timeout(tmp_path: Path) -> None:
     resp = client.post(
         "/control/obd_request",
         json={"service": 0x03, "timeout_seconds": 0.2},
-        headers=_auth(),
+        headers=auth_headers(),
     )
     assert resp.status_code == 200
     body = resp.json()["obd_request"]
@@ -99,7 +88,7 @@ def test_obd_request_decodes_mode_01_pid(tmp_path: Path) -> None:
         resp = client.post(
             "/control/obd_request",
             json={"service": 0x01, "identifier": 0x0C, "timeout_seconds": 2.0},
-            headers=_auth(),
+            headers=auth_headers(),
         )
     finally:
         stop.set()
@@ -128,7 +117,7 @@ def test_obd_request_accepts_a_header_override(tmp_path: Path) -> None:
         resp = client.post(
             "/control/obd_request",
             json={"service": 0x03, "header": 0x7E1, "timeout_seconds": 2.0},
-            headers=_auth(),
+            headers=auth_headers(),
         )
     finally:
         stop.set()
@@ -173,7 +162,7 @@ def test_obd_request_reports_a_refusal_as_answered_not_silent(tmp_path: Path) ->
         resp = client.post(
             "/control/obd_request",
             json={"service": 0x21, "identifier": 0x10, "header": 0x7E0, "timeout_seconds": 2.0},
-            headers=_auth(),
+            headers=auth_headers(),
         )
     finally:
         stop.set()
@@ -256,7 +245,7 @@ def _post_against(
     )
     t.start()
     try:
-        resp = client.post("/control/obd_request", json=body, headers=_auth())
+        resp = client.post("/control/obd_request", json=body, headers=auth_headers())
     finally:
         stop.set()
         t.join(timeout=1.0)
@@ -417,7 +406,7 @@ def test_a_body_that_does_not_fit_is_refused_by_name(
     tmp_path: Path, body: dict[str, object], names: str
 ) -> None:
     client = _api(tmp_path, channel="obdreq-refuse-body")
-    resp = client.post("/control/obd_request", json=body, headers=_auth())
+    resp = client.post("/control/obd_request", json=body, headers=auth_headers())
     assert resp.status_code == 422
     assert names in resp.text
 

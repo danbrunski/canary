@@ -14,7 +14,6 @@ from __future__ import annotations
 import ast
 import inspect
 import threading
-from pathlib import Path
 from typing import cast
 
 import pytest
@@ -27,6 +26,7 @@ from src.collection.memory_burst import (
     MemoryBurstPlanner,
 )
 from src.collection.obd_scheduler.requests import PollRequest
+from src.paths import REPO_ROOT
 from tests.capture_builders import (
     DIDS,
     LATENCY,
@@ -37,7 +37,7 @@ from tests.capture_builders import (
 )
 from tests.capture_round_fakes import FakeClock, ScriptedEcu, install_clock
 
-COLLECTION = Path(__file__).resolve().parents[1] / "src" / "collection"
+COLLECTION = REPO_ROOT / "src" / "collection"
 PACKAGE = "src.collection"
 
 #: Everything the planner may import. No clock, no bus, no profile, no IO.

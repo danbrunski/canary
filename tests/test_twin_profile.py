@@ -59,15 +59,15 @@ from src.collection.obd_scheduler import (
 )
 from src.config import CanaryConfig, CanBusConfig, CollectionConfig
 from src.decode.dids import DidMap, MemoryChannel, load_did_map
-from src.paths import DIDS_YAML
+from src.paths import DIDS_YAML, REPO_ROOT
 from src.yaml_load import load_yaml
 from tests.capture_builders import LIVE_READ_METHODS, activate_default_profile
 from tests.capture_round_fakes import FakeClock, ScriptedEcu, install_clock
+from tests.configs import EXAMPLE_YAML
 
-REPO = Path(__file__).resolve().parents[1]
-PROFILE_DIR = REPO / "data" / "nissan-xterra-2008"
+PROFILE_DIR = REPO_ROOT / "data" / "nissan-xterra-2008"
 CATALOG_PATH = PROFILE_DIR / "capture_profiles.yaml"
-EXAMPLE_YAML = REPO / "canary.example.yaml"
+
 DIDS = load_did_map(DIDS_YAML)
 MEMORY = {c.name: c for c in DIDS.memory}
 

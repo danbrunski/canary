@@ -23,13 +23,12 @@ from src.analysis.reference_epoch import (  # noqa: E402
 )
 from src.analysis.session_classifier import classify_session, write_classification  # noqa: E402
 from src.config import CanaryConfig  # noqa: E402
+from src.paths import REPO_ROOT
 from src.storage.parquet_writer import write_records_to_parquet  # noqa: E402
 from src.storage.session_products import FINGERPRINT_FILENAME, read_fingerprint
 from src.telemetry import TelemetryRecord  # noqa: E402
 from src.yaml_load import load_yaml
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+from tests.configs import EXAMPLE_YAML
 
 
 @pytest.fixture(autouse=True)
@@ -37,10 +36,6 @@ def _derived_store_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     """The CLI's derived-frame store defaults into the repo (R07.2): point it
     at the test's tree. The frames it builds are what these tests read."""
     monkeypatch.setattr(fingerprint_cli, "DEFAULT_DERIVED_DIR", tmp_path / "derived")
-
-
-def _config() -> CanaryConfig:
-    return CanaryConfig.from_yaml(EXAMPLE_YAML)
 
 
 def _config_path_with_reference_epoch(tmp_path: Path, reference_epoch: Path) -> Path:
@@ -101,7 +96,7 @@ def _classify_ready(session: Path, config: CanaryConfig) -> None:
 
 def test_backfill_computes_missing_fingerprint(tmp_path: Path) -> None:
     session = _write_ready_session(tmp_path, "2026-05-20T120000")
-    _classify_ready(session, _config())
+    _classify_ready(session, CanaryConfig.from_yaml(EXAMPLE_YAML))
     assert read_fingerprint(session) is None
 
     rc = fingerprint_cli.main(
@@ -116,7 +111,7 @@ def test_backfill_skips_current_without_rebuild(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = _write_ready_session(tmp_path, "2026-05-20T120000")
-    _classify_ready(session, _config())
+    _classify_ready(session, CanaryConfig.from_yaml(EXAMPLE_YAML))
     fingerprint_cli.main(
         ["--sessions-root", str(tmp_path), "--config", str(EXAMPLE_YAML), "backfill", "--all"]
     )
@@ -139,7 +134,7 @@ def test_backfill_skips_current_without_rebuild(
 
 def test_backfill_rebuild_forces_recompute(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     session = _write_ready_session(tmp_path, "2026-05-20T120000")
-    _classify_ready(session, _config())
+    _classify_ready(session, CanaryConfig.from_yaml(EXAMPLE_YAML))
     fingerprint_cli.main(
         ["--sessions-root", str(tmp_path), "--config", str(EXAMPLE_YAML), "backfill", "--all"]
     )
@@ -175,8 +170,8 @@ def test_backfill_rebuild_forces_recompute(tmp_path: Path, monkeypatch: pytest.M
 def test_freeze_builds_correct_reference_epoch(tmp_path: Path) -> None:
     session_a = _write_ready_session(tmp_path, "2026-05-20T120000")
     session_b = _write_ready_session(tmp_path, "2026-05-20T130000")
-    _classify_ready(session_a, _config())
-    _classify_ready(session_b, _config())
+    _classify_ready(session_a, CanaryConfig.from_yaml(EXAMPLE_YAML))
+    _classify_ready(session_b, CanaryConfig.from_yaml(EXAMPLE_YAML))
     write_fingerprint(session_a, {"idle_rpm_mean": 800.0, "only_in_a": 1.0})
     write_fingerprint(session_b, {"idle_rpm_mean": 820.0})
 
@@ -215,12 +210,12 @@ def test_freeze_builds_correct_reference_epoch(tmp_path: Path) -> None:
 
 def test_freeze_excludes_non_ready_and_unfingerprinted_sessions(tmp_path: Path) -> None:
     ready = _write_ready_session(tmp_path, "2026-05-20T120000")
-    _classify_ready(ready, _config())
+    _classify_ready(ready, CanaryConfig.from_yaml(EXAMPLE_YAML))
     write_fingerprint(ready, {"idle_rpm_mean": 800.0})
 
     # Classified but never fingerprinted -> excluded.
     unfingerprinted = _write_ready_session(tmp_path, "2026-05-20T130000")
-    _classify_ready(unfingerprinted, _config())
+    _classify_ready(unfingerprinted, CanaryConfig.from_yaml(EXAMPLE_YAML))
 
     # Fingerprinted but never classified ("ready") -> excluded.
     unclassified = _write_ready_session(tmp_path, "2026-05-20T140000")
@@ -287,7 +282,7 @@ def test_only_freeze_calls_write_reference_epoch() -> None:
 
 
 def test_default_reference_epoch_path_matches_config_default() -> None:
-    config = _config()
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     assert config.daemon.reference_epoch == DEFAULT_REFERENCE_EPOCH_PATH
 
 

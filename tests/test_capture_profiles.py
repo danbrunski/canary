@@ -32,18 +32,18 @@ from src.collection.obd_scheduler.requests import PollRequest
 from src.config import CanaryConfig
 from src.dashboard.api import create_app
 from src.features.capture_inputs import model_input_warnings
+from src.paths import REPO_ROOT
 from src.storage.async_writer import AsyncParquetTelemetryWriter
 from src.storage.parquet_writer import ParquetTelemetryWriter
 from src.storage.sessions import list_sessions
 from src.telemetry import TelemetryRecord
 from src.yaml_load import load_yaml
+from tests.app import auth_headers, make_app_client
 from tests.capture_builders import activate_default_profile
+from tests.configs import EXAMPLE_YAML
 
 if TYPE_CHECKING:
     from src.daemon.health import HealthMonitor
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
 
 
 @pytest.fixture(autouse=True)
@@ -250,7 +250,7 @@ def test_a_tuning_capture_starts_without_a_tune_revision(tmp_path: Path) -> None
             capture_profile_store=store,
         )
     )
-    headers = {"Authorization": "Bearer secret"}
+    headers = auth_headers()
 
     fuel_map = store.load().by_name("fuel-map")
     assert fuel_map is not None and fuel_map.requires_tune_revision is True
@@ -403,7 +403,7 @@ def test_capture_stop_writes_a_v2_sidecar_from_the_rows_it_persisted(
     """
     clock = _Clock()
     client, writer, store, health, _stats = _capture_app(tmp_path, clock, monkeypatch)
-    headers = {"Authorization": "Bearer secret"}
+    headers = auth_headers()
     started = client.post(
         "/control/capture", headers=headers, json={"profile": "fuel-map", "tune_revision": "k106"}
     )
@@ -452,7 +452,7 @@ def test_the_four_minute_missing_data_case_fails_at_stop(
     """Samples only in the last minute of five: acquisition_gap, not pass."""
     clock = _Clock()
     client, writer, store, _health, _stats = _capture_app(tmp_path, clock, monkeypatch)
-    headers = {"Authorization": "Bearer secret"}
+    headers = auth_headers()
     client.post("/control/capture", headers=headers, json={"profile": "fuel-map"})
     capture_dir = writer.paths.root
     profile = store.load().by_name("fuel-map")
@@ -474,7 +474,7 @@ def test_a_late_writer_failure_at_stop_is_recorded_not_hidden(
 ) -> None:
     clock = _Clock()
     client, writer, store, _health, _stats = _capture_app(tmp_path, clock, monkeypatch)
-    headers = {"Authorization": "Bearer secret"}
+    headers = auth_headers()
     client.post("/control/capture", headers=headers, json={"profile": "fuel-map"})
     capture_dir = writer.paths.root
     profile = store.load().by_name("fuel-map")
@@ -500,7 +500,7 @@ def test_live_capture_quality_is_scoped_live_and_refused_when_inactive(
 ) -> None:
     clock = _Clock()
     client, writer, store, _health, stats = _capture_app(tmp_path, clock, monkeypatch)
-    headers = {"Authorization": "Bearer secret"}
+    headers = auth_headers()
     assert client.get("/control/capture/quality", headers=headers).status_code == 409
     client.post("/control/capture", headers=headers, json={"profile": "fuel-map"})
     profile = store.load().by_name("fuel-map")
@@ -560,15 +560,10 @@ def test_capture_lifecycle_rotates_writes_sidecar_and_reverts(tmp_path: Path) ->
             session_started_at=datetime(2026, 7, 31, 12, 0, tzinfo=UTC),
         )
     )
-    app = create_app(
-        config,
-        anomalies_dir=tmp_path / "anomalies",
-        control_token="secret",
-        storage_writer=writer,
-        capture_profile_store=store,
+    client = make_app_client(
+        tmp_path, config=config, storage_writer=writer, capture_profile_store=store
     )
-    client = TestClient(app)
-    headers = {"Authorization": "Bearer secret"}
+    headers = auth_headers()
 
     response = client.post(
         "/control/capture",
@@ -624,7 +619,7 @@ def test_repeated_matching_capture_arm_and_stop_are_idempotent(tmp_path: Path) -
             capture_profile_store=store,
         )
     )
-    headers = {"Authorization": "Bearer secret"}
+    headers = auth_headers()
     request = {"profile": "fuel-map", "tune_revision": "rom-17"}
 
     first = client.post("/control/capture", headers=headers, json=request)
@@ -681,7 +676,7 @@ def test_capture_start_budget_failure_restores_writer_profile_and_budget(
     monkeypatch.setattr(bus_budget, "set_override", fail_budget)
     response = client.post(
         "/control/capture",
-        headers={"Authorization": "Bearer secret"},
+        headers=auth_headers(),
         json={
             "profile": "fuel-map",
             "tune_revision": "rom-17",
@@ -710,7 +705,7 @@ def test_capture_profile_api_crud_and_auth(tmp_path: Path) -> None:
         )
     )
     assert client.get("/control/capture/profiles").status_code == 401
-    headers = {"Authorization": "Bearer secret"}
+    headers = auth_headers()
     listed = client.get("/control/capture/profiles", headers=headers)
     assert listed.status_code == 200
     fuel_plan = listed.json()["resolved_plans"]["fuel-map"]
@@ -1116,7 +1111,7 @@ def test_capture_preserves_and_restores_an_operator_bus_budget(tmp_path: Path) -
             capture_profile_store=store,
         )
     )
-    headers = {"Authorization": "Bearer secret"}
+    headers = auth_headers()
     # A profile that declares no budget of its own. `fuel-map` used to serve
     # here and no longer can: it now ships one, because demand and budget both
     # bind and moving only one achieves nothing.
@@ -1178,7 +1173,7 @@ def test_capture_with_its_own_budget_restores_the_previous_one_on_stop(tmp_path:
             capture_profile_store=store,
         )
     )
-    headers = {"Authorization": "Bearer secret"}
+    headers = auth_headers()
     bus_budget.set_override(9.0, source="operator", ttl_seconds=None)
 
     assert (
@@ -1219,7 +1214,7 @@ def test_capture_route_applies_budget_atomically_and_returns_ended_path(tmp_path
             capture_profile_store=store,
         )
     )
-    headers = {"Authorization": "Bearer secret"}
+    headers = auth_headers()
     bus_budget.set_override(12.0, source="operator", ttl_seconds=None)
 
     started = client.post(
@@ -1269,7 +1264,7 @@ def test_active_profile_cannot_be_deleted_via_a_case_variant(tmp_path: Path) -> 
             capture_profile_store=store,
         )
     )
-    headers = {"Authorization": "Bearer secret"}
+    headers = auth_headers()
     client.post(
         "/control/capture", headers=headers, json={"profile": "fuel-map", "tune_revision": "rom-17"}
     )
@@ -1318,7 +1313,7 @@ def test_pause_suspends_polling_without_ending_the_capture(tmp_path: Path) -> No
             capture_profile_store=store,
         )
     )
-    headers = {"Authorization": "Bearer secret"}
+    headers = auth_headers()
 
     # Pausing means nothing without a capture to pause.
     assert (
@@ -1540,7 +1535,7 @@ def test_profile_capture_supersedes_and_resumes_an_open_capture_window(tmp_path:
             capture_controller=controller,
         )
     )
-    headers = {"Authorization": "Bearer secret"}
+    headers = auth_headers()
 
     opened = client.post("/control/captures", headers=headers, json={"protocol": "drive"})
     assert opened.status_code == 201
@@ -1622,7 +1617,7 @@ def test_capture_autostart_starts_warm_and_stops_with_the_engine(
         capture_controller=CaptureController(lambda: writer.paths.root),
         live_source=live,
     )
-    headers = {"Authorization": "Bearer secret"}
+    headers = auth_headers()
 
     # The patch must actually land on the tick the app runs: with the default
     # 2 s tick every wait below still passed inside its timeout, so a hardcoded
@@ -1765,7 +1760,7 @@ def test_the_save_route_answers_409_naming_the_unreadable_entry(tmp_path: Path) 
     body = _kline_profile("NOT_A_CHANNEL").model_dump(mode="json")
     response = client.put(
         "/control/capture/profiles",
-        headers={"Authorization": "Bearer secret"},
+        headers=auth_headers(),
         json={"profile": body},
     )
     assert response.status_code == 409
@@ -1792,7 +1787,7 @@ def test_the_apps_own_store_checks_kline_against_the_configured_catalog(
     client = TestClient(
         create_app(config, anomalies_dir=tmp_path / "anomalies", control_token="secret")
     )
-    headers = {"Authorization": "Bearer secret"}
+    headers = auth_headers()
     bad = _kline_profile("NOT_A_CHANNEL").model_dump(mode="json")
     refused = client.put("/control/capture/profiles", headers=headers, json={"profile": bad})
     assert refused.status_code == 409
@@ -1815,7 +1810,7 @@ def test_the_revert_route_restores_the_repo_profile_and_lists_overrides(tmp_path
             capture_profile_store=store,
         )
     )
-    auth = {"Authorization": "Bearer secret"}
+    auth = auth_headers()
     fuel_map = store.load().by_name("fuel-map")
     assert fuel_map is not None
     edited = _retitled(fuel_map, "edited on the Pi").model_dump(mode="json")

@@ -18,8 +18,9 @@ import pytest
 
 from src.config import CanaryConfig
 from src.models import training_entry
+from src.paths import REPO_ROOT
+from tests.configs import EXAMPLE_YAML
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 TESTS_DIR = REPO_ROOT / "tests"
 SCRIPT_NAMES = frozenset(p.stem for p in SCRIPTS_DIR.glob("*.py"))
@@ -109,7 +110,7 @@ def test_benchmark_held_out_leaves_the_configured_suppress_list_out(
     """``train_sequence.py --evaluate`` and ``sequence_bakeoff.py`` called the
     benchmark without ``suppress_channels`` (R04.1's remainder); both now go
     through ``benchmark_held_out``, which passes the serving config's list."""
-    config = CanaryConfig.from_yaml(REPO_ROOT / "canary.example.yaml")
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     config.models.lstm_autoencoder.suppress_channels = cast(Any, ["obd:FUEL_LEVEL"])
     seen: dict[str, Any] = {}
 
@@ -139,7 +140,7 @@ def test_benchmark_held_out_leaves_the_configured_suppress_list_out(
 
 
 def test_benchmark_held_out_is_none_without_windows(monkeypatch: pytest.MonkeyPatch) -> None:
-    config = CanaryConfig.from_yaml(REPO_ROOT / "canary.example.yaml")
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     monkeypatch.setattr(training_entry, "build_sequence_dataset", lambda *a, **k: [])
     monkeypatch.setattr(
         training_entry,

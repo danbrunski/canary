@@ -96,7 +96,7 @@ def _write_session(root: Path, name: str, *, rows: int = 40) -> Path:
 
 def _config(behavior_models: Path) -> CanaryConfig:
     """A profile-less config (its paths are the vehicle's) naming ``behavior_models``."""
-    base = example_config(EXAMPLE_YAML)
+    base = example_config()
     return base.model_copy(
         update={"daemon": base.daemon.model_copy(update={"behavior_models": behavior_models})}
     )

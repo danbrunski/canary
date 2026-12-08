@@ -32,7 +32,7 @@ from tests.configs import example_config
 
 @pytest.fixture
 def config() -> CanaryConfig:
-    return example_config(Path("canary.example.yaml"))
+    return example_config()
 
 
 def _timing_model() -> BehaviorModel2D:

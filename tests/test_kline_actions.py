@@ -28,15 +28,16 @@ from src.collection.kline.transport import KlineTransport, Mode, WakePulse
 from src.collection.kline_collector import KlineCollector
 from src.collection.reconnect import ReconnectPolicy
 from src.config import CanaryConfig, KlineConfig
-from src.dashboard.api import create_app
+from src.paths import REPO_ROOT
 from src.telemetry import TelemetryRecord
+from tests.app import auth_headers, make_app_client
+from tests.configs import EXAMPLE_YAML
 from tests.kline_builders import PINS, FakeLines, SpacedModulePort, World
 from tests.waits import HANG_GUARD_SECONDS
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 DIDS = REPO_ROOT / "data/dids.yaml"
 PROFILE = REPO_ROOT / "data/nissan-xterra-2008/kline.yaml"
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+
 FAST = ReconnectPolicy(initial_delay_seconds=0.01, max_delay_seconds=0.01)
 SRS = 0x58
 
@@ -189,11 +190,10 @@ def _api(tmp_path: Path) -> TestClient:
     config = config.model_copy(
         update={"daemon": config.daemon.model_copy(update={"kline_profile": PROFILE})}
     )
-    app = create_app(config, anomalies_dir=tmp_path / "anomalies", control_token="secret")
-    return TestClient(app)
+    return make_app_client(tmp_path, config=config)
 
 
-AUTH = {"Authorization": "Bearer secret"}
+AUTH = auth_headers()
 
 
 def test_functions_lists_only_modules_with_a_recorded_clear(tmp_path: Path) -> None:

@@ -100,7 +100,7 @@ def _models_with_a_cold_start_contract() -> BehaviorModels:
 
 @pytest.fixture
 def config() -> CanaryConfig:
-    return example_config(Path("canary.example.yaml"))
+    return example_config()
 
 
 #: The tick at which ``obd:MAF`` is first observed, mid-buffer.

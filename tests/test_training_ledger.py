@@ -21,6 +21,7 @@ from src.models.training_ledger import (
 )
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
+from tests.app import auth_headers
 from tests.builders import evaluation_report
 from tests.configs import retrain_argv
 
@@ -1075,6 +1076,6 @@ def test_training_runs_endpoint(tmp_path: Path) -> None:
     config = CanaryConfig.from_yaml(cfg)
     client = TestClient(create_app(config, anomalies_dir=tmp_path / "anom", control_token="secret"))
     assert client.get("/control/training-runs").status_code == 401
-    body = client.get("/control/training-runs", headers={"Authorization": "Bearer secret"}).json()
+    body = client.get("/control/training-runs", headers=auth_headers()).json()
     assert body["count"] == 1
     assert body["runs"][0]["run_id"] == "lstm_api"

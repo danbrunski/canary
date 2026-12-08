@@ -60,6 +60,7 @@ from src.analysis.rom_levers import (
 )
 from src.analysis.rom_map import RomMap
 from src.analysis.sim_contract import SimContract, SimulationRefusalError, load_contract
+from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
 from tests.rom_fixtures import PROFILE, xterra_map
 from tests.sim_builders import effects_bump, modelled_image
@@ -492,7 +493,7 @@ def test_classifying_an_edit_imports_nothing_that_talks_to_the_ecu() -> None:
         [sys.executable, "-c", script],
         capture_output=True,
         text=True,
-        cwd=Path(__file__).resolve().parents[1],
+        cwd=REPO_ROOT,
         check=True,
         timeout=300,
     )

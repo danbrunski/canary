@@ -51,9 +51,10 @@ from src.vehicle.profiles import (
 )
 from src.vehicle.vin import InvalidVinError, inspect_vin, validate_vin
 from src.yaml_load import load_yaml
+from tests.app import auth_headers
 from tests.capture_round_fakes import FakeClock, ScriptedEcu, install_clock, isotp_frames
+from tests.configs import EXAMPLE_YAML
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 #: The textbook check-digit example (49 CFR 565): position 9 is ``X``.
 NA_VIN = "1M8GDM9AXKP042788"
 #: Same VIN with a wrong check digit.
@@ -455,7 +456,7 @@ def test_a_bad_vin_edit_is_refused_and_writes_nothing(tmp_path: Path) -> None:
 
 
 def _config(tmp_path: Path) -> CanaryConfig:
-    config = CanaryConfig.from_yaml(REPO_ROOT / "canary.example.yaml")
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     return config.model_copy(
         update={
             "collection": config.collection.model_copy(update={"obd_source": "canable"}),
@@ -597,7 +598,7 @@ def _api(tmp_path: Path) -> tuple[TestClient, CanaryConfig, Path]:
     return TestClient(app), scoped, audit
 
 
-AUTH = {"Authorization": "Bearer secret"}
+AUTH = auth_headers()
 
 
 def _audit(path: Path) -> list[dict[str, Any]]:

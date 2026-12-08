@@ -22,7 +22,6 @@ import hashlib
 import json
 import re
 from collections import Counter
-from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -34,11 +33,11 @@ from src.analysis.ecu_application import (
     coverage_report,
     load_application_model,
 )
+from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
 
-REPO = Path(__file__).resolve().parents[1]
-PROFILE = REPO / "data" / "nissan-xterra-2008"
-EXPECT = load_yaml((REPO / "tests/fixtures/ground_truth/target_phi.yaml").read_text())
+PROFILE = REPO_ROOT / "data" / "nissan-xterra-2008"
+EXPECT = load_yaml((REPO_ROOT / "tests/fixtures/ground_truth/target_phi.yaml").read_text())
 
 #: The 2026-10-04 fuel_target read started at 0xFFFF26AE and held 18 bytes;
 #: the command word is its last two (pinned against the decoded channel below).
@@ -73,7 +72,7 @@ def _refuses(raw: dict[str, Any], match: str) -> None:
 
 def _slice() -> pd.DataFrame:
     (part,) = [p for p in EXPECT["telemetry"] if "target-phi-slice" in p["path"]]
-    path = REPO / part["path"]
+    path = REPO_ROOT / part["path"]
     assert hashlib.sha256(path.read_bytes()).hexdigest() == part["sha256"]
     frame = pd.read_parquet(path)
     frame["acquired_at"] = frame["metadata_json"].map(lambda m: json.loads(m)["acquired_at"])
@@ -119,7 +118,7 @@ def test_qualified_by_names_tests_that_exist() -> None:
     assert named
     for entry in named:
         path, _, test = entry.partition("::")
-        source = (REPO / path).read_text()
+        source = (REPO_ROOT / path).read_text()
         assert re.search(rf"^def {re.escape(test)}\(", source, re.M), entry
 
 

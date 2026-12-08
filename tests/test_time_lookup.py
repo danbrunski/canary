@@ -11,12 +11,12 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Iterator
-from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
 import pytest
 
+from src.paths import REPO_ROOT
 from src.signals.pairing import PairingPolicy, match_ordered
 from src.signals.time_lookup import (
     MISSING,
@@ -27,7 +27,7 @@ from src.signals.time_lookup import (
     values_or_nan,
 )
 
-SRC = Path(__file__).resolve().parents[1] / "src"
+SRC = REPO_ROOT / "src"
 
 
 def legacy_previous(

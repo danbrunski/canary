@@ -36,6 +36,7 @@ from src.analysis.tuning_frame import load_provider_registry
 from src.signals.afr import AfrCalibration
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
+from tests.configs import EXAMPLE_YAML
 
 BINDINGS = Path("data/bindings.yaml")
 #: The dev vehicle's mode01_wot.rpm_bands (profile data since R05.13).
@@ -563,7 +564,7 @@ def test_mcp_delivery_error_returns_ok_false_on_a_bad_session(tmp_path: Path) ->
     """Local tools report validation errors rather than raising (query_telemetry convention)."""
     from src.mcp_server.tools.tuning_analysis import get_delivery_error
 
-    result = get_delivery_error(Path("canary.example.yaml"), session="no-such-session")
+    result = get_delivery_error(EXAMPLE_YAML, session="no-such-session")
     assert result["ok"] is False
     assert "no-such-session" in result["error"]
 
@@ -574,7 +575,7 @@ def test_mcp_compare_surfaces_the_axis_gate_as_an_error(tmp_path: Path) -> None:
 
     session = _rows(tmp_path, [(3000, 90, 4, 1.2, 0.83)] * 4)
     result = compare_tuning_sessions(
-        Path("canary.example.yaml"),
+        EXAMPLE_YAML,
         session=str(session),
         against=str(session),
         value="obd:RPM",

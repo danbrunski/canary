@@ -6,16 +6,14 @@ import json
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
 import scripts.dataset_health as cli
 from src.config import CanaryConfig
-from src.dashboard.api import create_app
 from src.datasets.health import analyze_corpus, analyze_session
 from src.preprocessing.loader import discover_sessions
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
 from src.vehicle.vehicle_ledger import VehicleLedgerStore
+from tests.app import auth_headers, make_app_client
 from tests.configs import write_isolated_config
 
 
@@ -163,14 +161,8 @@ def test_dataset_health_endpoint_surfaces_bisection_note(tmp_path: Path) -> None
     ledger.record(
         occurred_at=date(2026, 6, 1), kind="mod", title="Intake swap", corpus_boundary=True
     )
-    app = create_app(
-        config,
-        anomalies_dir=tmp_path / "anomalies",
-        control_token="secret",
-        vehicle_ledger_store=ledger,
-    )
-    client = TestClient(app)
-    body = client.get("/control/datasets/health", headers={"Authorization": "Bearer secret"}).json()
+    client = make_app_client(tmp_path, config=config, vehicle_ledger_store=ledger)
+    body = client.get("/control/datasets/health", headers=auth_headers()).json()
     assert any("bisected" in w for w in body["warnings"])
 
 
@@ -182,10 +174,9 @@ def test_dataset_health_endpoint_surfaces_bisection_note(tmp_path: Path) -> None
 def test_dataset_health_endpoint(tmp_path: Path) -> None:
     config, storage = _config(tmp_path)
     _make_session(storage, "2026-05-11T222447", seconds=70)
-    app = create_app(config, anomalies_dir=tmp_path / "anomalies", control_token="secret")
-    client = TestClient(app)
+    client = make_app_client(tmp_path, config=config)
     assert client.get("/control/datasets/health").status_code == 401
-    body = client.get("/control/datasets/health", headers={"Authorization": "Bearer secret"}).json()
+    body = client.get("/control/datasets/health", headers=auth_headers()).json()
     assert body["total_rows"] == 70
     assert "readiness" in body and body["readiness"]["ready"] is False
 

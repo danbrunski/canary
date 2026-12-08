@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 
 import pytest
 
@@ -18,9 +17,9 @@ from src.collection.lsm6dsox import FifoBatch, ImuSample, TemperatureSample
 from src.collection.reconnect import ReconnectPolicy
 from src.config import CanaryConfig, ImuConfig
 from src.telemetry import TelemetryRecord
+from tests.configs import EXAMPLE_YAML
 from tests.fakes import FakeLsmBus, lsm_fifo_instants
 
-REPO = Path(__file__).resolve().parents[1]
 HAT_IMU = ImuConfig(source="lsm6dsox", sample_rate_hz=104.0, fifo_poll_seconds=0.01)
 
 
@@ -147,15 +146,13 @@ def _with_imu(config: CanaryConfig, imu: ImuConfig) -> CanaryConfig:
 
 
 def test_imu_collector_runs_only_when_configured() -> None:
-    config = CanaryConfig.from_yaml(REPO / "canary.example.yaml")
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     assert _imu_collectors(config, ReconnectPolicy()) == []
     assert len(_imu_collectors(_with_imu(config, HAT_IMU), ReconnectPolicy())) == 1
 
 
 def test_a_pre_hat_chip_is_refused_at_startup_not_silently_skipped() -> None:
-    config = _with_imu(
-        CanaryConfig.from_yaml(REPO / "canary.example.yaml"), ImuConfig(source="bno055")
-    )
+    config = _with_imu(CanaryConfig.from_yaml(EXAMPLE_YAML), ImuConfig(source="bno055"))
     with pytest.raises(ValueError, match="lsm6dsox"):
         _imu_collectors(config, ReconnectPolicy())
 

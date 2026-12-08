@@ -51,6 +51,7 @@ from src.evidence import (
     investigation_card,
     render_text,
 )
+from src.paths import REPO_ROOT
 from src.signals.afr import load_afr_calibration
 from src.vehicle.tune_revisions import TuneRevisionRegistry, load_tune_revisions
 from tests.target_phi_builders import PROFILE, phi_definition, phi_model, phi_viewer
@@ -601,7 +602,7 @@ def test_computing_and_recording_a_what_if_requests_no_ecu_write(tmp_path: Path)
         [sys.executable, "-c", script],
         capture_output=True,
         text=True,
-        cwd=Path(__file__).resolve().parents[1],
+        cwd=REPO_ROOT,
         check=True,
         timeout=300,
     )

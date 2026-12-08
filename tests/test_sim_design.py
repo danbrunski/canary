@@ -657,7 +657,7 @@ def test_building_and_writing_designs_loads_no_ecu_facing_package(tmp_path: Path
         [sys.executable, "-c", script],
         capture_output=True,
         text=True,
-        cwd=Path(__file__).resolve().parents[1],
+        cwd=REPO_ROOT,
         check=True,
         timeout=300,
     )

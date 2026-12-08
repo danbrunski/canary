@@ -29,12 +29,12 @@ from src.dashboard.api import create_app
 from src.provisioning import client
 from src.provisioning.netsock import NetworkControlServer
 from src.provisioning.network import profile_filename
+from tests.app import auth_headers, make_app_client
+from tests.configs import EXAMPLE_YAML
 from tests.provisioning_builders import AP, HOTSPOT, PRECONFIGURED, STARLINK, WIRED, FakeRunner
 from tests.provisioning_builders import cli as wifi_cli
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
-AUTH = {"Authorization": "Bearer secret"}
+AUTH = auth_headers()
 SECRET = "S3cretPassphrase!"
 
 NETWORK = {
@@ -113,14 +113,13 @@ def service(tmp_path: Path) -> Iterator[FakeService]:
 
 def _api(tmp_path: Path, socket_path: Path | None = None) -> tuple[TestClient, Path]:
     audit = tmp_path / "audit.jsonl"
-    app = create_app(
-        CanaryConfig.from_yaml(EXAMPLE_YAML),
-        anomalies_dir=tmp_path / "anomalies",
-        control_token="secret",
+    client = make_app_client(
+        tmp_path,
+        config=CanaryConfig.from_yaml(EXAMPLE_YAML),
         audit_logger=ControlAuditLogger(audit),
         network_socket_path=socket_path or tmp_path / "w.sock",
     )
-    return TestClient(app), audit
+    return client, audit
 
 
 def _ledger(audit: Path) -> list[dict[str, Any]]:

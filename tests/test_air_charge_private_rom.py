@@ -24,10 +24,10 @@ import pytest
 from src.analysis import air_charge_twin as twin
 from src.analysis.ecu_application import ApplicationModelRefusalError, load_application_model
 from src.analysis.rom_map import load_rom_map
+from src.paths import REPO_ROOT
 from tests.twin_builders import private_rom_read
 
-REPO = Path(__file__).resolve().parents[1]
-PROFILE = REPO / "data" / "nissan-xterra-2008"
+PROFILE = REPO_ROOT / "data" / "nissan-xterra-2008"
 ECU_READ = Path.home() / "ecu-re" / "roms" / "ZS44A-20260920.ecuread.bin"
 IMAGE_SHA = "a46baa248f16db8d5ed9854913e614dd7d77b7579bb6c36bddb792741531be50"
 SESSIONS = Path.home() / "canary-data" / "sessions" / "nissan-xterra-2008"
@@ -44,9 +44,11 @@ DRIVES = (
     "_capture-tuning-2026-09-23T164007",
 )
 FIXTURES = (
-    REPO / "tests/fixtures/ground_truth/target-phi-slice/telemetry-00000.parquet",
-    REPO / "tests/fixtures/rom_trace/_capture-ram-study-2026-10-04T204557/telemetry-00000.parquet",
-    REPO / "tests/fixtures/fuel_comp/_capture-ram-study-2026-10-04T204557/telemetry-00000.parquet",
+    REPO_ROOT / "tests/fixtures/ground_truth/target-phi-slice/telemetry-00000.parquet",
+    REPO_ROOT
+    / "tests/fixtures/rom_trace/_capture-ram-study-2026-10-04T204557/telemetry-00000.parquet",
+    REPO_ROOT
+    / "tests/fixtures/fuel_comp/_capture-ram-study-2026-10-04T204557/telemetry-00000.parquet",
 )
 
 

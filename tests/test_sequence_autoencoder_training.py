@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 
 from tests.builders import sequence_training_frame
+from tests.configs import EXAMPLE_YAML
 
 torch = pytest.importorskip("torch")
 
@@ -44,9 +45,6 @@ from src.preprocessing.normalization import ZScoreScaler  # noqa: E402
 
 # Torch training: not a commit gate (see the pyproject test tiers).
 pytestmark = [pytest.mark.slow, pytest.mark.ml_training]
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
 
 
 def _dataset(rows: int = 14, sequence_length: int = 4) -> SequenceWindowDataset:

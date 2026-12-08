@@ -209,7 +209,7 @@ def _make_isolated_controller(tmp_path: Path) -> _IsolatedController:
     queue: asyncio.Queue[TelemetryRecord] = asyncio.Queue()
     writer = ParquetTelemetryWriter(storage_root)
     anomaly_logger = AnomalyEventLogger(tmp_path / "anomalies")
-    config = example_config(Path("canary.example.yaml"))
+    config = example_config()
     live_source = LiveFeatureSource(config=config)
     persistence_gate = PersistenceGate(3, window=5)
     emitter = AnomalyEventEmitter(

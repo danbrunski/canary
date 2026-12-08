@@ -47,6 +47,7 @@ from src.vehicle.profiles import (
 )
 from src.vehicle.tune_revisions import TuneRevision, load_tune_revisions
 from src.yaml_load import load_yaml
+from tests.configs import EXAMPLE_YAML
 
 XTERRA = "nissan-xterra-2008"
 
@@ -72,7 +73,7 @@ def _no_running_revision_leak(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _base(tmp_path: Path) -> CanaryConfig:
-    raw = load_yaml(Path("canary.example.yaml").read_text())
+    raw = load_yaml(EXAMPLE_YAML.read_text())
     raw.setdefault("collection", {})["storage_path"] = str(tmp_path / "sessions")
     raw.setdefault("daemon", {})["jobs_dir"] = str(tmp_path / "control" / "jobs")
     raw.setdefault("profiles", {})["registry_path"] = str(tmp_path / "profiles.yaml")
@@ -265,7 +266,7 @@ def test_an_unowned_legacy_dir_warns_and_is_surfaced(
 
 def test_a_hand_added_tracked_flash_does_not_orphan_dashboard_flashes(tmp_path: Path) -> None:
     """The tracked registry gains a flash by hand; the legacy one had its own."""
-    raw = load_yaml(Path("canary.example.yaml").read_text())
+    raw = load_yaml(EXAMPLE_YAML.read_text())
     raw.setdefault("collection", {})["storage_path"] = str(tmp_path / "sessions")
     raw.setdefault("daemon", {})["jobs_dir"] = str(tmp_path / "control" / "jobs")
     raw["daemon"]["afr_calibration"] = str(tmp_path / "data" / "afr_calibration.yaml")

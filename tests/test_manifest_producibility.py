@@ -32,11 +32,11 @@ from src.models.spec_producibility import (
     manifest_feature_columns,
     unproducible_feature_columns,
 )
+from src.paths import REPO_ROOT
 from src.vehicle.profiles import resolve_profile_for_tooling, scope_config
 from src.yaml_load import load_yaml
+from tests.configs import EXAMPLE_YAML
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
 ALLOWLIST_PATH = REPO_ROOT / "tests" / "fixtures" / "manifest_unproducible_allowlist.yaml"
 DIDS_PATH = REPO_ROOT / "data" / "dids.yaml"
 

@@ -22,6 +22,7 @@ from src.alerts.emitter import AnomalyEventEmitter
 from src.alerts.event_logger import AnomalyEventLogger, read_events_dir
 from src.alerts.events import AnomalyEvent
 from src.decode.bindings import load_bindings
+from src.paths import REPO_ROOT
 from src.signals.committees import (
     ACCEL_SPAN_SECONDS,
     COMMITTEES,
@@ -42,10 +43,10 @@ from src.signals.committees import (
     physical_committee_point,
     speed_accel_g,
 )
+from tests.configs import EXAMPLE_YAML
 
-REPO = Path(__file__).resolve().parents[1]
-XTERRA_COMMITTEES = REPO / "data" / "nissan-xterra-2008" / "committees.yaml"
-GROUND_TRUTH_SLICE = REPO / "tests" / "fixtures" / "ground_truth" / "drive-slice"
+XTERRA_COMMITTEES = REPO_ROOT / "data" / "nissan-xterra-2008" / "committees.yaml"
+GROUND_TRUTH_SLICE = REPO_ROOT / "tests" / "fixtures" / "ground_truth" / "drive-slice"
 RATIO = 0.9203
 T0 = datetime(2026, 9, 25, 12, tzinfo=UTC)
 
@@ -306,7 +307,7 @@ def test_reset_drops_runs_across_sessions() -> None:
 
 
 def test_physical_committee_point_scales_decoded_members() -> None:
-    bindings = load_bindings(REPO / "data" / "bindings.yaml")
+    bindings = load_bindings(REPO_ROOT / "data" / "bindings.yaml")
     point = physical_committee_point({"decoded:WHEEL_SPEED_6F7_A": 1600.0}, bindings)
     assert point["decoded:WHEEL_SPEED_6F7_A"] == pytest.approx(100.0)  # 1/16 km/h
 
@@ -419,7 +420,7 @@ def _ground_truth_frame() -> pd.DataFrame:
     from src.config import CanaryConfig
     from src.preprocessing.loader import resample_and_segment
 
-    config = CanaryConfig.from_yaml(REPO / "canary.example.yaml")
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     return resample_and_segment([GROUND_TRUTH_SLICE], config)
 
 

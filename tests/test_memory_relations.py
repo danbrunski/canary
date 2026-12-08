@@ -43,11 +43,11 @@ from src.decode.memory_relations import (
     relation_reads,
     trunc_div,
 )
-from src.paths import DIDS_YAML
+from src.paths import DIDS_YAML, REPO_ROOT
 from src.yaml_load import load_yaml
 from tests.app_context import bare_context
+from tests.configs import EXAMPLE_YAML
 
-REPO = Path(__file__).resolve().parents[1]
 CATALOG = load_did_map(DIDS_YAML)
 MEMORY = CATALOG.memory
 BY_NAME = {c.name: c for c in MEMORY}
@@ -691,8 +691,8 @@ def test_a_relation_on_its_own_channel_is_refused() -> None:
 # ---------------------------------------------------------------------------
 # Stored ram-study slices (2026-10-04)
 
-FUEL_COMP = REPO / "tests/fixtures/fuel_comp/_capture-ram-study-2026-10-04T204557"
-ROM_TRACE = REPO / "tests/fixtures/rom_trace/_capture-ram-study-2026-10-04T204557"
+FUEL_COMP = REPO_ROOT / "tests/fixtures/fuel_comp/_capture-ram-study-2026-10-04T204557"
+ROM_TRACE = REPO_ROOT / "tests/fixtures/rom_trace/_capture-ram-study-2026-10-04T204557"
 #: Where the stored windows started: spark at the timing copy 0xFFFF11C7 (19
 #: bytes to the engine-speed word), fuel_target at the period word 0xFFFF26AE
 #: (18 bytes then, before the knock bytes widened it).
@@ -943,7 +943,7 @@ def _route_config(tmp_path: Path) -> Any:
     from src.config import CanaryConfig
     from src.vehicle.profiles import resolve_profile_for_tooling, scope_config
 
-    raw = load_yaml((REPO / "canary.example.yaml").read_text())
+    raw = load_yaml((EXAMPLE_YAML).read_text())
     raw.setdefault("collection", {})["storage_path"] = str(tmp_path / "sessions")
     raw.setdefault("daemon", {})["jobs_dir"] = str(tmp_path / "control" / "jobs")
     raw["daemon"]["afr_calibration"] = str(tmp_path / "data" / "afr_calibration.yaml")

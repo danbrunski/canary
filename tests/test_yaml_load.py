@@ -14,12 +14,12 @@ from pathlib import Path
 import pytest
 import yaml
 
+from src.paths import REPO_ROOT
 from src.yaml_load import SAFE_LOADER, load_yaml
 
-REPO = Path(__file__).resolve().parents[1]
 SCANNED = ("src", "scripts", "tools", "tests")
 #: The loader itself, and this file, which compares it with the pure-Python one.
-EXEMPT = frozenset({REPO / "src" / "yaml_load.py", Path(__file__).resolve()})
+EXEMPT = frozenset({REPO_ROOT / "src" / "yaml_load.py", Path(__file__).resolve()})
 #: PyYAML's loading entry points, each parsing in pure Python unless told otherwise.
 LOADS = frozenset(
     {"safe_load", "safe_load_all", "load", "load_all", "full_load", "full_load_all", "unsafe_load"}
@@ -48,9 +48,9 @@ def _direct_loads(path: Path) -> list[tuple[int, str]]:
 
 def test_nothing_loads_yaml_but_the_one_loader() -> None:
     offenders = [
-        f"{path.relative_to(REPO)}:{line} {spelling}"
+        f"{path.relative_to(REPO_ROOT)}:{line} {spelling}"
         for root in SCANNED
-        for path in sorted((REPO / root).rglob("*.py"))
+        for path in sorted((REPO_ROOT / root).rglob("*.py"))
         if path not in EXEMPT and "__pycache__" not in path.parts
         for line, spelling in _direct_loads(path)
     ]

@@ -26,13 +26,11 @@ from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
 from src.yaml_load import load_yaml
 from tests.builders import write_obd_session
-from tests.configs import example_config
+from tests.configs import EXAMPLE_YAML, example_config
 
 # Torch training: not a commit gate (see the pyproject test tiers).
 pytestmark = [pytest.mark.slow, pytest.mark.ml_training]
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
 
 _TINY_LSTM = {
     "sequence_length": 6,

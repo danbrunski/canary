@@ -15,9 +15,8 @@ from src.control.key_cycle_pairing import KeyCyclePairing
 from src.control.paired_devices import PairedDevices
 from src.dashboard.api import create_app
 from src.dashboard.security import control_caller
+from tests.configs import EXAMPLE_YAML
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
 ACC, ON = "engine_off", "ignition_only"
 
 

@@ -50,12 +50,13 @@ from src.collection.obd_scheduler import (
 from src.collection.profile_view import ProfileView
 from src.config import CanaryConfig, CanBusConfig
 from src.decode.dids import MEMORY_SOURCE, memory_channels, select_memory_channels
+from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
 from tests.capture_builders import activate_default_profile
 from tests.capture_round_fakes import FakeClock, ScriptedEcu, install_clock
+from tests.configs import EXAMPLE_YAML
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE = CanaryConfig.from_yaml(REPO_ROOT / "canary.example.yaml").collection
+EXAMPLE = CanaryConfig.from_yaml(EXAMPLE_YAML).collection
 XTERRA_CATALOG = REPO_ROOT / "data" / "nissan-xterra-2008" / "capture_profiles.yaml"
 
 #: A one-byte window (the knock-sensor fault flag) and a one-word window of

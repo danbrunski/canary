@@ -48,16 +48,15 @@ from src.daemon.lambda_delivery_live import (
 )
 from src.decode.dids import load_did_map
 from src.features.live import LiveFeatureSource
-from src.paths import DIDS_YAML
+from src.paths import DIDS_YAML, REPO_ROOT
 from src.preprocessing.loader import read_session
 from src.signals.afr import AfrCalibration, load_afr_calibration
 from src.telemetry import TelemetryRecord
 from tests.configs import isolated_config
 from tests.twin_live_builders import lambda_live_records
 
-REPO = Path(__file__).resolve().parents[1]
-PROFILE = REPO / "data" / "nissan-xterra-2008"
-SLICE = REPO / "tests" / "fixtures" / "lambda_delivery" / "_capture-tuning-2026-09-21T223734"
+PROFILE = REPO_ROOT / "data" / "nissan-xterra-2008"
+SLICE = REPO_ROOT / "tests" / "fixtures" / "lambda_delivery" / "_capture-tuning-2026-09-21T223734"
 #: A clean held-out capture of R05.16's enrichment rule (not in the slice).
 HELD_OUT = (
     Path.home()
@@ -68,7 +67,7 @@ HELD_OUT = (
 )
 #: B06.7: the same capture's PID 0x33 rows, a companion slice, so the voltage
 #: routes convert at the ECM's barometric gain (the slice above has no baro).
-BARO_SLICE = REPO / "tests" / "fixtures" / "af_baro_gain" / "_capture-tuning-2026-09-21T223734"
+BARO_SLICE = REPO_ROOT / "tests" / "fixtures" / "af_baro_gain" / "_capture-tuning-2026-09-21T223734"
 STOICH = 14.7
 
 

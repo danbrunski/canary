@@ -20,14 +20,12 @@ from src.control.classification import classify_one_session
 from src.storage.parquet_writer import write_records_to_parquet
 from src.storage.session_products import FINGERPRINT_FILENAME, read_fingerprint
 from src.telemetry import TelemetryRecord
+from tests.app import auth_headers
 from tests.configs import example_config
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
 
 
 def _config_with_storage(tmp_path: Path) -> CanaryConfig:
-    config = example_config(EXAMPLE_YAML)
+    config = example_config()
     return config.model_copy(
         update={"collection": config.collection.model_copy(update={"storage_path": tmp_path})}
     )
@@ -87,7 +85,7 @@ def _config_with_alarm_epoch(tmp_path: Path) -> CanaryConfig:
     """Storage + a reference epoch whose ``idle_rpm_mean`` is far enough from
     ``_write_session``'s flat 800 rpm that a SINGLE session already trips the
     CUSUM alarm (z=(800-750)/5=10, way past the default k=0.5/h=5.0)."""
-    config = example_config(EXAMPLE_YAML)
+    config = example_config()
     config = config.model_copy(
         update={
             "collection": config.collection.model_copy(update={"storage_path": tmp_path}),
@@ -190,7 +188,7 @@ def _route_client(
     return TestClient(app), config, jobs
 
 
-_AUTH = {"Authorization": "Bearer secret"}
+_AUTH = auth_headers()
 
 
 def test_classification_route_computes_in_the_bounded_child(

@@ -21,6 +21,7 @@ from src.control.tires import tire_status
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
 from src.vehicle.vehicle_ledger import TireRecord, VehicleLedgerStore
+from tests.app import auth_headers
 
 GEARS = (4.368, 2.518, 1.743, 1.283, 1.0, 0.769)
 FD = 4.08
@@ -225,7 +226,7 @@ def test_the_tires_route_serves_the_trend(tmp_path: Path) -> None:
         control_token="secret",
         vehicle_ledger_store=_ledger(tmp_path),
     )
-    response = TestClient(app).get("/control/tires", headers={"Authorization": "Bearer secret"})
+    response = TestClient(app).get("/control/tires", headers=auth_headers())
     assert response.status_code == 200, response.text
     body = response.json()
     assert len(body["drives"]) == 3

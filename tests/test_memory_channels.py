@@ -43,6 +43,7 @@ from src.decode.dids import (
 )
 from src.signals.afr import AfrCalibration
 from tests.capture_builders import activate_default_profile
+from tests.configs import EXAMPLE_YAML
 
 _TARGET = MemoryChannel(
     name="ECM_TARGET_EQUIV_RATIO",
@@ -508,15 +509,13 @@ def test_a_capture_payload_reports_the_running_revision_without_gating() -> None
 # Profile selection: a memory name the catalog does not hold is refused.
 # --------------------------------------------------------------------------
 
-_REPO = Path(__file__).resolve().parents[1]
-
 
 def _profile(*memory: str, name: str = "research") -> CaptureProfile:
     return CaptureProfile(name=name, memory=memory, storage_prefix=f"_capture-{name}")
 
 
 def _collection() -> CollectionConfig:
-    return CanaryConfig.from_yaml(_REPO / "canary.example.yaml").collection
+    return CanaryConfig.from_yaml(EXAMPLE_YAML).collection
 
 
 def _store(tmp_path: Path) -> CaptureProfileStore:

@@ -13,13 +13,11 @@ import json
 import re
 import subprocess
 import sys
-from pathlib import Path
 from typing import Any
 
 from src.analysis import ecu_state_models
+from src.paths import REPO_ROOT
 from tests import ecu_twin_vectors as vectors
-
-REPO = Path(__file__).resolve().parents[1]
 
 STATE_OPS = {"uprev_power_on", "uprev_step", "loaded_slot"}
 
@@ -71,7 +69,7 @@ def test_the_reference_reproduces_every_state_vector_and_hand_answer() -> None:
 def test_the_state_model_version_agrees_with_the_contract_and_the_rust_core() -> None:
     contract = vectors.contract()
     assert contract["state_model_version"] == ecu_state_models.MODEL_VERSION
-    lib = (REPO / "rust" / "ecu_twin_core" / "src" / "lib.rs").read_text()
+    lib = (REPO_ROOT / "rust" / "ecu_twin_core" / "src" / "lib.rs").read_text()
     assert re.search(
         rf"pub const STATE_MODEL_VERSION: u32 = {ecu_state_models.MODEL_VERSION};", lib
     )
@@ -101,7 +99,7 @@ def test_the_state_models_compute_from_supplied_values_alone() -> None:
         text=True,
         check=True,
         timeout=120,
-        cwd=REPO,
+        cwd=REPO_ROOT,
     )
     loaded = set(json.loads(out.stdout))
     assert loaded <= {"src.analysis", "src.analysis.ecu_state_models", "src.decode",

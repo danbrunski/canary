@@ -50,6 +50,7 @@ from src.vehicle.profiles import (
     vehicle_block_slug,
 )
 from src.yaml_load import load_yaml
+from tests.app import auth_headers
 from tests.configs import isolated_config
 
 NA_VIN = "1M8GDM9AXKP042788"
@@ -483,7 +484,7 @@ def test_every_scoped_field_is_found_by_the_data_listing(tmp_path: Path) -> None
 # HTTP
 # ---------------------------------------------------------------------------
 
-AUTH = {"Authorization": "Bearer secret"}
+AUTH = auth_headers()
 
 
 def _api(tmp_path: Path) -> tuple[TestClient, CanaryConfig, Path]:

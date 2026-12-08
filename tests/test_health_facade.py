@@ -30,6 +30,7 @@ import src.daemon.health as health_mod
 from src.collection import capture_lifetime
 from src.daemon import host_metrics, sink_health
 from src.daemon.health import HealthMonitor, HostCpuSampler, VersionPair
+from src.paths import REPO_ROOT
 
 GOLDEN = Path(__file__).parent / "fixtures" / "health_snapshot_golden.json"
 
@@ -485,7 +486,7 @@ def test_the_tripwire_for_a_patch_through_the_facade_can_fail() -> None:
 
 
 def test_nothing_patches_a_name_the_facade_only_re_exports() -> None:
-    repo = Path(__file__).resolve().parent.parent
+    repo = REPO_ROOT
     offenders = [
         f"{path.relative_to(repo)}:{number}"
         for root in ("src", "scripts", "tools", "tests")

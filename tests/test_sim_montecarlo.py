@@ -52,6 +52,7 @@ from src.analysis.sim_montecarlo import (
     load_uncertainty,
     run_monte_carlo,
 )
+from src.paths import REPO_ROOT
 from src.session import is_synthetic_session
 from src.yaml_load import load_yaml
 from tests.rom_fixtures import PROFILE
@@ -536,7 +537,7 @@ def test_a_monte_carlo_run_imports_nothing_that_talks_to_the_ecu() -> None:
         [sys.executable, "-c", script],
         capture_output=True,
         text=True,
-        cwd=Path(__file__).resolve().parents[1],
+        cwd=REPO_ROOT,
         check=True,
         timeout=300,
     )

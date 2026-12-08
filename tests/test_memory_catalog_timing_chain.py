@@ -11,8 +11,6 @@ before a live read (the rule in ``tests/test_memory_catalog_knock_lambda.py``).
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from pydantic import ValidationError
 
@@ -30,11 +28,10 @@ from src.decode.memory_relations import (
     MemoryRelation,
     check_known_answer,
 )
-from src.paths import DIDS_YAML
+from src.paths import DIDS_YAML, REPO_ROOT
 from tests.capture_builders import LIVE_READ_METHODS
 
-REPO = Path(__file__).resolve().parents[1]
-PROFILE_DIR = REPO / "data" / "nissan-xterra-2008"
+PROFILE_DIR = REPO_ROOT / "data" / "nissan-xterra-2008"
 CATALOG = load_did_map(DIDS_YAML)
 BY_NAME = {c.name: c for c in CATALOG.memory}
 
@@ -328,7 +325,7 @@ def test_the_base_timing_term_channels_enter_no_capture_profile() -> None:
         "ECM_TIMING_CHARGE_WORD",
         "ECM_TIMING_CHARGE_FACTOR",
     }
-    for path in (REPO / "data").rglob("capture_profiles*.yaml"):
+    for path in (REPO_ROOT / "data").rglob("capture_profiles*.yaml"):
         text = path.read_text()
         assert not {name for name in added if name in text}, path
 

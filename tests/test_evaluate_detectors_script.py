@@ -25,9 +25,7 @@ from src.storage.parquet_writer import write_records_to_parquet  # noqa: E402
 from src.storage.sessions import recorded_sessions  # noqa: E402
 from src.telemetry import TelemetryRecord  # noqa: E402
 from tests.builders import IFConfig
-from tests.configs import example_config
-
-EXAMPLE_YAML = Path(__file__).resolve().parents[1] / "canary.example.yaml"
+from tests.configs import EXAMPLE_YAML, example_config
 
 
 def _write_session(root: Path, name: str, *, start: float, n: int = 120, seed: int = 0) -> Path:
@@ -107,7 +105,7 @@ def test_main_scores_only_unseen_drives_and_names_every_skip(tmp_path: Path) -> 
     from src.features.feature_pipeline import featurize_wide_frame, load_resampled_session
     from src.models.isolation_forest import default_manifest_path, fit_isolation_forest
 
-    config = example_config(EXAMPLE_YAML)
+    config = example_config()
     root = tmp_path / "sessions"
     seen = _write_session(root, "2026-05-12T000000", start=1_778_544_000.0, seed=1)
     _write_session(root, "2026-05-13T000000", start=1_778_630_400.0, seed=2)
@@ -183,7 +181,7 @@ def _unseen_drive_fixture(tmp_path: Path) -> tuple[Path, Path]:
     from src.features.feature_pipeline import featurize_wide_frame, load_resampled_session
     from src.models.isolation_forest import default_manifest_path, fit_isolation_forest
 
-    config = example_config(EXAMPLE_YAML)
+    config = example_config()
     training = _write_session(tmp_path / "train", "2026-05-12T000000", start=1_778_544_000.0)
     root = tmp_path / "sessions"
     _write_session(root, "2026-05-13T000000", start=1_778_630_400.0, seed=2)
@@ -352,7 +350,7 @@ def _fit_if(session: Path, artifact: Path, *, seed: int) -> None:
     from src.features.feature_pipeline import featurize_wide_frame, load_resampled_session
     from src.models.isolation_forest import default_manifest_path, fit_isolation_forest
 
-    config = example_config(EXAMPLE_YAML)
+    config = example_config()
     trained = fit_isolation_forest(
         featurize_wide_frame(
             load_resampled_session(session, config),

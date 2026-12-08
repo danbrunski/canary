@@ -22,12 +22,11 @@ from src.models.feedback import FeedbackStore
 from src.models.publish import SEQUENCE_SOURCE
 from src.models.retrain_exit_codes import WINDOW_TOO_SMALL_FOR_HOLDOUT
 from src.models.training_ledger import TrainingLedger
+from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
 from tests.builders import IFConfig, write_fixture_session
-from tests.configs import example_config, retrain_argv
+from tests.configs import EXAMPLE_YAML, example_config, retrain_argv
 from tests.repo_guard import RepoTreeGuard
-
-EXAMPLE_YAML = Path(__file__).resolve().parents[1] / "canary.example.yaml"
 
 
 def test_retrain_calls_both_trainers(
@@ -223,7 +222,7 @@ def test_retrain_sequence_model_tcn(
     """--sequence-model tcn dispatches to the TCN trainer, not the LSTM one."""
     import yaml
 
-    data = load_yaml(Path("canary.example.yaml").read_text())
+    data = load_yaml(EXAMPLE_YAML.read_text())
     data["models"]["tcn_autoencoder"]["enabled"] = True
     cfg_path = tmp_path / "canary.yaml"
     cfg_path.write_text(yaml.safe_dump(data))
@@ -887,7 +886,7 @@ def test_run_benchmark_gate_runs_the_evaluation_protocol_and_discovers_prior_bas
     # installed package) needs the repo on the child's path; no sys.path edit.
     monkeypatch.setenv("PYTHONPATH", str(PINNED_HARNESS.resolve().parents[1]))
 
-    config = example_config(EXAMPLE_YAML)
+    config = example_config()
     # A sequence detector disabled in config is not scored (the gate would
     # otherwise look for this run's sequence artifact).
     config.models.lstm_autoencoder.enabled = False
@@ -1443,7 +1442,7 @@ def test_default_cli_paths_cannot_append_to_the_real_training_ledger(
     manifest cannot land a test row in data/control/training_runs.jsonl."""
     from src.models.training_ledger import DEFAULT_TRAINING_LEDGER_PATH
 
-    repo_root = Path(__file__).resolve().parents[1]
+    repo_root = REPO_ROOT
     real_ledger = (repo_root / DEFAULT_TRAINING_LEDGER_PATH).resolve()
     assert real_ledger.is_relative_to(repo_root / "data")
     assert retrain.parse_args([]).ledger == DEFAULT_TRAINING_LEDGER_PATH

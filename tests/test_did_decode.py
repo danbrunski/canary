@@ -10,19 +10,14 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
-from pathlib import Path
 
 import pandas as pd
 
-from src.config import CanaryConfig
 from src.decode.dids import DID_SOURCE, DidAccess, DidEntry, DidMap
 from src.features.live import LiveFeatureSource
 from src.preprocessing.decode import decode_did_rows
 from src.telemetry import TelemetryRecord
 from tests.configs import example_config
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
 
 
 def _did_map() -> DidMap:
@@ -106,7 +101,7 @@ def test_a_legacy_kline_did_row_is_not_decoded_against_the_ecm_catalog() -> None
     frame = _long_with_did("DID_1225", "01ae").assign(source="kline")
     out = decode_did_rows(frame, _did_map())
     assert (out["source"] == DID_SOURCE).sum() == 0
-    source = LiveFeatureSource(config=_config(), did_map=_did_map())
+    source = LiveFeatureSource(config=example_config(), did_map=_did_map())
     record = TelemetryRecord.from_epoch(0.0, source="kline", channel="DID_1225", value="01ae")
     assert source.decode_did_for_telemetry(record) is None
 
@@ -154,12 +149,8 @@ def test_empty_frame_returns_unchanged() -> None:
 # --------------------------------------------------------------------------- #
 
 
-def _config() -> CanaryConfig:
-    return example_config(EXAMPLE_YAML)
-
-
 def test_live_source_decodes_did_to_named_column() -> None:
-    source = LiveFeatureSource(config=_config(), did_map=_did_map())
+    source = LiveFeatureSource(config=example_config(), did_map=_did_map())
     now = datetime(2026, 5, 21, 12, 0, tzinfo=UTC)
     # Raw DID reading: obd source, channel DID_1225, hex value.
     source.observe(TelemetryRecord.obd(now.timestamp(), "DID_1225", "01ae", ""))
@@ -173,7 +164,7 @@ def test_live_source_decodes_did_to_named_column() -> None:
 def test_live_source_ignores_did_when_no_map() -> None:
     """Without a DID map, a raw DID reading is just an undecodable obd value
     that ``_to_float`` drops — no crash, no column."""
-    source = LiveFeatureSource(config=_config(), did_map=None)
+    source = LiveFeatureSource(config=example_config(), did_map=None)
     now = datetime(2026, 5, 21, 12, 0, tzinfo=UTC)
     source.observe(TelemetryRecord.obd(now.timestamp(), "DID_1225", "01ae", ""))
     source.observe(TelemetryRecord.obd(now.timestamp(), "RPM", 800.0, "rpm"))
@@ -183,7 +174,7 @@ def test_live_source_ignores_did_when_no_map() -> None:
 
 
 def test_live_source_unpinned_scale_raw_fallback() -> None:
-    source = LiveFeatureSource(config=_config(), did_map=_did_map())
+    source = LiveFeatureSource(config=example_config(), did_map=_did_map())
     now = datetime(2026, 5, 21, 12, 0, tzinfo=UTC)
     source.observe(TelemetryRecord.obd(now.timestamp(), "DID_1208", "1362", ""))
     row = source.tick(now)
@@ -197,7 +188,7 @@ def test_live_source_unpinned_scale_raw_fallback() -> None:
 
 
 def test_decode_did_for_telemetry_returns_engineering_units() -> None:
-    source = LiveFeatureSource(config=_config(), did_map=_did_map())
+    source = LiveFeatureSource(config=example_config(), did_map=_did_map())
     now = datetime(2026, 5, 21, 12, 0, tzinfo=UTC)
     decoded = source.decode_did_for_telemetry(
         TelemetryRecord.obd(now.timestamp(), "DID_1225", "01ae", "")
@@ -210,7 +201,7 @@ def test_decode_did_for_telemetry_returns_engineering_units() -> None:
 
 def test_decode_did_for_telemetry_declines_non_did_records() -> None:
     """Only raw DID polls decode — ordinary PIDs and unknown ids pass."""
-    source = LiveFeatureSource(config=_config(), did_map=_did_map())
+    source = LiveFeatureSource(config=example_config(), did_map=_did_map())
     now = datetime(2026, 5, 21, 12, 0, tzinfo=UTC)
     assert (
         source.decode_did_for_telemetry(TelemetryRecord.obd(now.timestamp(), "RPM", 800.0, "rpm"))
@@ -240,7 +231,7 @@ async def test_broadcast_sink_publishes_decoded_did_rows() -> None:
     stop = asyncio.Event()
     bus = Broadcaster()
     sub = bus.subscribe()
-    source = LiveFeatureSource(config=_config(), did_map=_did_map())
+    source = LiveFeatureSource(config=example_config(), did_map=_did_map())
 
     await queue.put(TelemetryRecord.obd(1_778_000_000.0, "DID_1225", "01ae", ""))
     task = asyncio.create_task(
@@ -275,7 +266,7 @@ async def test_broadcast_sink_without_did_map_publishes_raw_only() -> None:
     stop = asyncio.Event()
     bus = Broadcaster()
     sub = bus.subscribe()
-    source = LiveFeatureSource(config=_config(), did_map=None)
+    source = LiveFeatureSource(config=example_config(), did_map=None)
 
     await queue.put(TelemetryRecord.obd(1_778_000_000.0, "DID_1225", "01ae", ""))
     task = asyncio.create_task(

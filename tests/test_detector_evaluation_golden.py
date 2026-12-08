@@ -53,11 +53,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from src.paths import REPO_ROOT
+from tests.configs import EXAMPLE_YAML
+
 pytest.importorskip("sklearn")
 
-REPO = Path(__file__).resolve().parents[1]
+
 GOLDEN = Path(__file__).parent / "fixtures" / "detector_evaluation_golden.json"
-EXAMPLE_YAML = REPO / "canary.example.yaml"
+
 RELATIVE = 1e-9
 
 
@@ -132,7 +135,7 @@ def build_fixture(base: Path) -> dict[str, Path]:
     broken.mkdir()
     (broken / "telemetry-000000.parquet").write_bytes(b"not a parquet file")
 
-    config = example_config(EXAMPLE_YAML)
+    config = example_config()
     did_map = load_repo_did_map()
 
     def features_of(*names: Path) -> pd.DataFrame:
@@ -298,7 +301,7 @@ def _clean_lines(text: str, run: Path) -> list[str]:
 def _named(text: str, run: Path) -> str:
     """``text`` with the run directory, the fixture directory above it and the checkout named."""
     named = text.replace(str(run), "<RUN>").replace(str(run.parent), "<TMP>")
-    return named.replace(str(REPO), "<REPO>")
+    return named.replace(str(REPO_ROOT), "<REPO>")
 
 
 def _normalise_report(path: Path, run: Path) -> Any:

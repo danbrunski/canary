@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from src.config import CanaryConfig
@@ -15,9 +13,7 @@ from src.models.sequence_registry import (
     SequenceBackend,
     resolve_sequence_backend,
 )
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+from tests.configs import EXAMPLE_YAML
 
 
 def _config(*, selector: str, lstm: bool, tcn: bool) -> CanaryConfig:

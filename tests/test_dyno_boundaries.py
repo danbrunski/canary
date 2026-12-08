@@ -31,13 +31,13 @@ import importlib
 import subprocess
 import sys
 from collections.abc import Mapping
-from pathlib import Path
 
 import pytest
 
 from src.analysis import dyno
+from src.paths import REPO_ROOT
 
-ANALYSIS = Path(__file__).resolve().parents[1] / "src" / "analysis"
+ANALYSIS = REPO_ROOT / "src" / "analysis"
 PACKAGE = "src.analysis"
 FACADE = "src.analysis.dyno"
 

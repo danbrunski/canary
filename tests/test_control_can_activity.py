@@ -14,25 +14,14 @@ from fastapi.testclient import TestClient
 from src.collection.can_bus import bus_factory
 from src.config import CanaryConfig, CanBusConfig
 from src.control import can_activity
-from src.dashboard.api import create_app
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+from tests.app import auth_headers, make_app_client
+from tests.configs import EXAMPLE_YAML
 
 
 def _api(tmp_path: Path, *, channel: str) -> TestClient:
     config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     config.hardware.can = CanBusConfig(interface="virtual", channel=channel, bitrate=500000)
-    app = create_app(
-        config,
-        anomalies_dir=tmp_path / "anomalies",
-        control_token="secret",
-    )
-    return TestClient(app)
-
-
-def _auth() -> dict[str, str]:
-    return {"Authorization": "Bearer secret"}
+    return make_app_client(tmp_path, config=config)
 
 
 def _sender(channel: str, *, stop: threading.Event) -> None:
@@ -61,7 +50,7 @@ def test_can_activity_requires_auth(tmp_path: Path) -> None:
 
 def test_can_activity_rejects_seconds_above_cap(tmp_path: Path) -> None:
     client = _api(tmp_path, channel="canactivity-cap")
-    resp = client.post("/control/can_activity", json={"seconds": 31}, headers=_auth())
+    resp = client.post("/control/can_activity", json={"seconds": 31}, headers=auth_headers())
     assert resp.status_code == 422
 
 
@@ -119,7 +108,7 @@ def test_can_activity_reports_frame_rate_and_changed_bytes(
     monkeypatch.setattr(can_activity, "bus_factory", factory)
     monkeypatch.setattr(can_activity, "time", SimpleNamespace(monotonic=clock.monotonic))
 
-    resp = client.post("/control/can_activity", json={"seconds": 0.3}, headers=_auth())
+    resp = client.post("/control/can_activity", json={"seconds": 0.3}, headers=auth_headers())
 
     assert resp.status_code == 200
     body = resp.json()["can_activity"]
@@ -146,7 +135,7 @@ def test_can_activity_filters_by_id(tmp_path: Path) -> None:
         resp = client.post(
             "/control/can_activity",
             json={"seconds": 0.2, "ids": [0x456]},
-            headers=_auth(),
+            headers=auth_headers(),
         )
     finally:
         stop.set()

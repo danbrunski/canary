@@ -23,12 +23,12 @@ from src.daemon import build_components
 from src.daemon.inference import _build_plausibility
 from src.daemon.inference_metrics import InferenceTimingRecorder
 from src.features.live import LiveFeatureSource
+from src.paths import REPO_ROOT
 from src.plausibility.limits import PLAUSIBILITY_FILENAME
 from src.telemetry import TelemetryRecord
 from tests.configs import isolated_config
 
-REPO = Path(__file__).resolve().parents[1]
-XTERRA_PROFILE = REPO / "data" / "nissan-xterra-2008" / PLAUSIBILITY_FILENAME
+XTERRA_PROFILE = REPO_ROOT / "data" / "nissan-xterra-2008" / PLAUSIBILITY_FILENAME
 
 
 class _RecordingNotifier:

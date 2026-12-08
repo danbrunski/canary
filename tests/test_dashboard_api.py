@@ -25,6 +25,7 @@ from src.dashboard.api import (
 from src.dashboard.status import compact_status, gather_status_sources
 from src.storage.parquet_writer import TELEMETRY_SCHEMA
 from src.yaml_load import load_yaml
+from tests.app import auth_headers, make_app_client
 from tests.configs import isolated_config, scoped_test_config
 
 # ---------------------------------------------------------------------------
@@ -1257,7 +1258,7 @@ def test_get_session_digest_returns_computed_shape(
 
     app = create_app(config, anomalies_dir=anomalies_dir, control_token="secret")
     client = TestClient(app)
-    headers = {"Authorization": "Bearer secret"}
+    headers = auth_headers()
     response = client.get(f"/control/sessions/{session_id}/digest", headers=headers)
     assert response.status_code == 200
     body = response.json()
@@ -1287,7 +1288,7 @@ def test_get_session_digest_404_for_missing_session(
     client = TestClient(app)
     response = client.get(
         "/control/sessions/2099-01-01T000000/digest",
-        headers={"Authorization": "Bearer secret"},
+        headers=auth_headers(),
     )
     assert response.status_code == 404
 
@@ -1311,9 +1312,7 @@ def test_get_session_digest_409s_with_the_reason_when_refused(
 
     app = create_app(tight, anomalies_dir=anomalies_dir, control_token="secret")
     client = TestClient(app)
-    response = client.get(
-        f"/control/sessions/{session_id}/digest", headers={"Authorization": "Bearer secret"}
-    )
+    response = client.get(f"/control/sessions/{session_id}/digest", headers=auth_headers())
     assert response.status_code == 409
     detail = response.json()["detail"]
     assert detail["error"] == "digest_refused"
@@ -1380,9 +1379,7 @@ def test_get_session_digest_409_lists_the_trips_a_session_held(
     assert not (session / "digest.json").exists()
 
     app = create_app(config, anomalies_dir=anomalies_dir, control_token="secret")
-    response = TestClient(app).get(
-        f"/control/sessions/{session_id}/digest", headers={"Authorization": "Bearer secret"}
-    )
+    response = TestClient(app).get(f"/control/sessions/{session_id}/digest", headers=auth_headers())
     assert response.status_code == 409
     detail = response.json()["detail"]
     assert detail["digest_skipped"]["reason"] == "child_failed"
@@ -1412,11 +1409,10 @@ def test_get_session_digest_route_updates_the_catalog(tmp_path: Path) -> None:
     ] + [TelemetryRecord.obd(1_779_400_000.0 + i, "RPM", 2000.0, "rpm") for i in range(10)]
     write_records_to_parquet(records, session, max_rows=10_000)
 
-    app = create_app(config, anomalies_dir=tmp_path / "anomalies", control_token="secret")
-    client = TestClient(app)
+    client = make_app_client(tmp_path, config=config)
     response = client.get(
         f"/control/sessions/{session_id}/digest",
-        headers={"Authorization": "Bearer secret"},
+        headers=auth_headers(),
     )
     assert response.status_code == 200
 

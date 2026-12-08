@@ -23,13 +23,12 @@ from src.telemetry import TelemetryRecord
 from src.vehicle_state import derive_from_inputs
 from tests.configs import example_config
 
-EXAMPLE_YAML = Path("canary.example.yaml")
 T0 = datetime(2026, 10, 5, 0, 0, tzinfo=UTC)
 
 
 @pytest.fixture
 def config() -> CanaryConfig:
-    return example_config(EXAMPLE_YAML)
+    return example_config()
 
 
 def _supply(at: datetime, volts: float) -> TelemetryRecord:

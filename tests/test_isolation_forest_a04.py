@@ -36,6 +36,7 @@ from src.models.isolation_forest import (  # noqa: E402
     fit_isolation_forest,
     load_isolation_forest_model,
 )
+from tests.configs import EXAMPLE_YAML
 
 
 @dataclass(frozen=True)
@@ -474,7 +475,7 @@ def test_the_daemon_loader_checks_the_feature_policy_against_its_config(tmp_path
         frame, _Config(), feature_columns=[*FEATURES, "decoded:NOT_A_REAL_BINDING"]
     )
     trained.save(tmp_path / "model.joblib")
-    config = CanaryConfig.from_yaml(Path("canary.example.yaml"))
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     loaded = _load_isolation_forest(tmp_path / "model.joblib", config=config)
     assert loaded.policy_violations == {"decoded:NOT_A_REAL_BINDING": "not in the bindings catalog"}
     assert load_audit_snapshot()["isolation_forest"]["policy_violation_count"] == 1

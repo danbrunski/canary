@@ -26,12 +26,11 @@ from src.config import CanaryConfig
 from src.control import child_pool, trip_end  # imported warm: the runtime imports it in a thread
 from src.daemon import build_components, runtime
 from src.daemon.server import DASHBOARD_SHUTDOWN_SECONDS
+from src.paths import REPO_ROOT
 from src.storage.parquet_writer import ParquetTelemetryWriter
 from src.storage.session_products import read_digest_skipped
 from tests.builders import digest_config, write_rich_session
 from tests.waits import settle
-
-REPO = Path(__file__).resolve().parents[1]
 
 
 class _HangingExecutor(Executor):
@@ -67,7 +66,7 @@ def _components() -> Any:
 
 def test_the_unit_deadline_is_the_one_in_the_unit_file() -> None:
     unit = configparser.ConfigParser(strict=False, interpolation=None)
-    unit.read(REPO / "systemd" / "canary.service")
+    unit.read(REPO_ROOT / "systemd" / "canary.service")
     assert float(unit["Service"]["TimeoutStopSec"]) == runtime.UNIT_STOP_TIMEOUT_SECONDS
     assert (
         runtime.TRIP_END_SHUTDOWN_SECONDS + runtime.SHUTDOWN_TEARDOWN_RESERVE_SECONDS

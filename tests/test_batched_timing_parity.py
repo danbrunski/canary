@@ -18,7 +18,6 @@ live serve path (``LiveFeatureSource`` gap flags and bounded values).
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -147,7 +146,7 @@ def test_roc_matches_the_known_slope_away_from_the_outage() -> None:
 
 @pytest.fixture
 def config() -> CanaryConfig:
-    return example_config(Path("canary.example.yaml"))
+    return example_config()
 
 
 def _live_gap_history(config: CanaryConfig, *, batched: bool) -> list[dict[str, Any]]:

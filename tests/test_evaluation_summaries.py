@@ -12,7 +12,6 @@ script: recall and false alarms over independent drives
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -29,8 +28,6 @@ from src.models.evaluation_summaries import (
     summarize_recall,
 )
 from tests.configs import example_config
-
-EXAMPLE_YAML = Path(__file__).resolve().parents[1] / "canary.example.yaml"
 
 
 def test_recall_excludes_withheld_outcomes_from_its_denominator() -> None:
@@ -158,7 +155,7 @@ def test_evidence_role_detectors_are_not_held_to_the_alert_budget() -> None:
     but only alert-role detectors count against the budget."""
     from src.models.evaluation_detectors import detector_roles
 
-    config = example_config(EXAMPLE_YAML)
+    config = example_config()
     config.models.roles.isolation_forest = "alert"  # one of each role
     config.models.roles.sequence = "evidence"
     roles = detector_roles(config, ["isolation_forest", "sequence", "sequence_global", "fused"])

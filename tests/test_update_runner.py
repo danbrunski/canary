@@ -35,8 +35,8 @@ from src.control.updater import (
     write_request,
     write_status,
 )
+from src.paths import REPO_ROOT
 
-REPO = Path(__file__).resolve().parents[1]
 OK = CommandResult(0, "", "")
 SUMMARY = [
     "",
@@ -463,7 +463,7 @@ def test_stream_process_relays_lines_ticks_and_the_exit_code(tmp_path: Path) -> 
 
 def _unit(name: str) -> configparser.ConfigParser:
     unit = configparser.ConfigParser(strict=False, interpolation=None)
-    unit.read(REPO / "systemd" / name)
+    unit.read(REPO_ROOT / "systemd" / name)
     return unit
 
 

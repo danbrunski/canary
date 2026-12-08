@@ -35,15 +35,14 @@ import pickle
 import subprocess
 import sys
 from collections.abc import Mapping
-from pathlib import Path
 
 import pytest
 
 from src.features import feature_pipeline as facade_module
+from src.paths import REPO_ROOT
 from tests.layers import LAYERS
 
-REPO = Path(__file__).resolve().parents[1]
-FEATURES = REPO / "src" / "features"
+FEATURES = REPO_ROOT / "src" / "features"
 PACKAGE = "src.features"
 FACADE = "src.features.feature_pipeline"
 
@@ -206,12 +205,12 @@ def test_nothing_in_the_repo_but_tests_imports_the_facade() -> None:
     for the outside (and the compatibility tests)."""
     offenders = []
     for root in ("src", "scripts", "tools"):
-        for path in sorted((REPO / root).rglob("*.py")):
+        for path in sorted((REPO_ROOT / root).rglob("*.py")):
             if path == FEATURES / "feature_pipeline.py":
                 continue
-            package = ".".join(path.relative_to(REPO).with_suffix("").parts[:-1])
+            package = ".".join(path.relative_to(REPO_ROOT).with_suffix("").parts[:-1])
             if FACADE in _imports(path.read_text(), package):
-                offenders.append(str(path.relative_to(REPO)))
+                offenders.append(str(path.relative_to(REPO_ROOT)))
     assert offenders == []
 
 
@@ -347,7 +346,7 @@ def _family_loaded_after(module: str) -> set[str]:
         "print('\\n'.join(sorted(m for m in sys.modules if m.startswith('src.features'))))\n"
     )
     done = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=REPO
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=REPO_ROOT
     )
     return {m.removeprefix(f"{PACKAGE}.") for m in done.stdout.split()} - {PACKAGE}
 
@@ -542,9 +541,9 @@ def test_one_featurize_wide_frame_serves_batch_live_and_the_fast_path() -> None:
     assert feature_perturbation.featurize_wide_frame is shared  # type: ignore[attr-defined]
     assert live.featurize_wide_frame is shared  # type: ignore[attr-defined]
     defined = [
-        str(path.relative_to(REPO))
+        str(path.relative_to(REPO_ROOT))
         for root in ("src", "scripts", "tools")
-        for path in sorted((REPO / root).rglob("*.py"))
+        for path in sorted((REPO_ROOT / root).rglob("*.py"))
         if "def featurize_wide_frame(" in path.read_text()
     ]
     assert defined == ["src/features/feature_transform.py"]
@@ -585,7 +584,7 @@ def test_the_spawn_entry_points_are_top_level_and_importable_by_name() -> None:
         input=payload,
         capture_output=True,
         check=True,
-        cwd=REPO,
+        cwd=REPO_ROOT,
     )
     assert done.stdout.decode().strip() == "src.features.feature_workers"
 

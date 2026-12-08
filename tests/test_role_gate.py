@@ -29,7 +29,7 @@ from src.models.alert_budget import (
 )
 from src.models.fusion import isolation_forest_source
 from src.models.role_gate import DetectorRoleGate, resolve_role
-from tests.configs import isolate
+from tests.configs import EXAMPLE_YAML, isolate
 
 
 def _artifact(directory: Path, content: bytes = b"weights-v1") -> Path:
@@ -265,7 +265,7 @@ def test_the_daemon_wires_the_gate_into_components(tmp_path: Path) -> None:
     from src.config import CanaryConfig
     from src.daemon import build_components
 
-    example = Path(__file__).resolve().parents[1] / "canary.example.yaml"
+    example = EXAMPLE_YAML
     text = example.read_text()
     old = "  roles:\n    isolation_forest: evidence\n    sequence: evidence\n"
     assert old in text

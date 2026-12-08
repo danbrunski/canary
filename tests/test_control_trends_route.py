@@ -8,24 +8,16 @@ from fastapi.testclient import TestClient
 
 from src.analysis.fingerprint import write_fingerprint
 from src.analysis.reference_epoch import ReferenceEpoch, StatSummary, write_reference_epoch
-from src.dashboard.api import create_app
+from tests.app import auth_headers, make_app_client
 from tests.configs import isolated_config
 
 
 def _client(tmp_path: Path) -> TestClient:
-    storage = tmp_path / "storage"
-    storage.mkdir(parents=True)
+    (tmp_path / "storage").mkdir(parents=True)
     config = isolated_config(
-        tmp_path, storage=storage, daemon={"reference_epoch": tmp_path / "reference_epoch.json"}
+        tmp_path, daemon={"reference_epoch": tmp_path / "reference_epoch.json"}
     )
-    anomalies = tmp_path / "anomalies"
-    anomalies.mkdir()
-    app = create_app(config, anomalies_dir=anomalies, control_token="secret")
-    return TestClient(app)
-
-
-def _auth() -> dict[str, str]:
-    return {"Authorization": "Bearer secret"}
+    return make_app_client(tmp_path, config=config)
 
 
 def test_get_trends_requires_auth(tmp_path: Path) -> None:
@@ -36,7 +28,7 @@ def test_get_trends_requires_auth(tmp_path: Path) -> None:
 
 def test_get_trends_unavailable_without_reference_epoch(tmp_path: Path) -> None:
     client = _client(tmp_path)
-    resp = client.get("/control/trends", headers=_auth())
+    resp = client.get("/control/trends", headers=auth_headers())
     assert resp.status_code == 200
     body = resp.json()
     assert body["available"] is False
@@ -66,10 +58,9 @@ def test_get_trends_reports_stat_state(tmp_path: Path) -> None:
     )
     anomalies = tmp_path / "anomalies"
     anomalies.mkdir()
-    app = create_app(config, anomalies_dir=anomalies, control_token="secret")
-    client = TestClient(app)
+    client = make_app_client(tmp_path, config=config, anomalies_dir=anomalies)
 
-    resp = client.get("/control/trends", headers=_auth())
+    resp = client.get("/control/trends", headers=auth_headers())
     assert resp.status_code == 200
     body = resp.json()
     assert body["available"] is True

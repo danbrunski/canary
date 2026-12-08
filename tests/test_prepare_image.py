@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+from src.paths import REPO_ROOT
+
 PREPARE = REPO_ROOT / "scripts" / "prepare_image.sh"
 FIRSTBOOT = REPO_ROOT / "scripts" / "canary_firstboot.sh"
 

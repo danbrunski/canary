@@ -46,6 +46,7 @@ from src.analysis.rom_edit_spec import (
 )
 from src.analysis.rom_effects import CellEdit, RomEffectRefusalError, write_candidate
 from src.analysis.rom_map import RomMap, TableAxes
+from src.paths import REPO_ROOT
 from src.vehicle.tune_revisions import TuneRevision, TuneRevisionRegistry
 from src.yaml_load import load_yaml
 from tests.rom_fixtures import (
@@ -939,7 +940,7 @@ def test_resolving_and_building_requests_no_ecu_write(tmp_path: Path) -> None:
         [sys.executable, "-c", script],
         capture_output=True,
         text=True,
-        cwd=Path(__file__).resolve().parents[1],
+        cwd=REPO_ROOT,
         check=True,
         timeout=300,
     )

@@ -57,6 +57,7 @@ from src.analysis.dyno import (
 )
 from src.analysis.dyno_squat import _grade_with_se
 from src.config import VehicleParameters
+from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
 from tests.dyno_builders import FLAT_MASS as TD_MASS
 from tests.dyno_builders import FLAT_PARAMS as TD_PARAMS
@@ -99,7 +100,6 @@ from tests.dyno_builders import flat_squat_record as td_squat_record
 from tests.dyno_builders import flat_stated_offset as td_stated_offset
 from tests.dyno_builders import pair_road_load as tp_pair_road_load
 
-REPO = Path(__file__).resolve().parents[1]
 GOLDEN = Path(__file__).parent / "fixtures" / "dyno_golden.json"
 
 
@@ -638,7 +638,7 @@ def full_profile() -> DynoProfile:
 
 
 def stored_side(tmp: Path) -> dict[str, Any]:
-    committed = load_dyno_profile(REPO / "data" / "nissan-xterra-2008" / DYNO_FILENAME)
+    committed = load_dyno_profile(REPO_ROOT / "data" / "nissan-xterra-2008" / DYNO_FILENAME)
     assert committed is not None
     path = tmp / DYNO_FILENAME
     save_dyno_profile(path, full_profile())

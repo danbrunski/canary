@@ -350,7 +350,7 @@ def test_the_live_source_holds_with_its_own_filter_timeout(bindings: Bindings) -
     """End to end: raw counterless ``0x2D1`` frames at 100 Hz into
     ``LiveFeatureSource``, whose change filter keeps three of 2,000; its IMU
     frame holds them for the configured timeout and finds gravity at rest."""
-    config: CanaryConfig = example_config(Path("canary.example.yaml"))
+    config: CanaryConfig = example_config()
     source = LiveFeatureSource(config=config, bindings=bindings)
     timeout = config.collection.broadcast_stale_timeout_seconds
     assert source.imu_frame.broadcast_stale_timeout_s == timeout

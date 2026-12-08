@@ -21,9 +21,10 @@ import pytest
 
 from src.config import CanaryConfig
 from src.control import passive_client
+from src.paths import REPO_ROOT
 from tools import _bus_tool, probe_local_identifier, scan_constant_dids
 
-TOOLS_DIR = Path(__file__).resolve().parents[1] / "tools"
+TOOLS_DIR = REPO_ROOT / "tools"
 
 
 class _FakeResponse(io.BytesIO):

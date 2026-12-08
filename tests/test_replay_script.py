@@ -17,14 +17,10 @@ import scripts.replay as replay_script
 from scripts.replay import main
 from src.analysis import replay as replay_library
 from src.analysis.replay import replay_sessions
-from src.config import CanaryConfig
 from src.models.isolation_forest import fit_isolation_forest
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
-from tests.configs import example_config
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+from tests.configs import EXAMPLE_YAML, example_config
 
 
 @dataclass(frozen=True)
@@ -40,10 +36,6 @@ class _IFConfig:
     # ``_MIN_CALIBRATION_SAMPLES`` (10) — 0.3 → 12 holdout samples.
     calibration_holdout_fraction: float = 0.3
     target_flag_rate: float = 0.05
-
-
-def _config() -> CanaryConfig:
-    return example_config(EXAMPLE_YAML)
 
 
 def _write_obd_session(root: Path, name: str = "2026-05-11T120000", n: int = 80) -> Path:
@@ -79,7 +71,7 @@ def test_replay_sessions_builds_preprocessing_report(tmp_path: Path) -> None:
     session = _write_obd_session(tmp_path)
 
     result = replay_sessions(
-        [session], _config(), behavior_models_path=tmp_path / "missing-behavior-models.yaml"
+        [session], example_config(), behavior_models_path=tmp_path / "missing-behavior-models.yaml"
     )
     report = result.report
 
@@ -111,7 +103,7 @@ def test_replay_sessions_builds_preprocessing_report(tmp_path: Path) -> None:
 
 def test_replay_sessions_can_score_with_isolation_forest_artifact(tmp_path: Path) -> None:
     session = _write_obd_session(tmp_path)
-    config = _config()
+    config = example_config()
     missing_behavior = tmp_path / "missing-behavior-models.yaml"
     initial = replay_sessions([session], config, behavior_models_path=missing_behavior)
     trained = fit_isolation_forest(
@@ -180,7 +172,7 @@ def test_replay_sessions_includes_derived_anomaly_signal_columns(tmp_path: Path)
     write_records_to_parquet(records, session, max_rows=10_000)
 
     result = replay_sessions(
-        [session], _config(), behavior_models_path=tmp_path / "missing-behavior-models.yaml"
+        [session], example_config(), behavior_models_path=tmp_path / "missing-behavior-models.yaml"
     )
 
     assert "derived:AIR_MASS_PER_CYCLE" in result.frames.segmented.columns
@@ -198,7 +190,7 @@ def test_replay_reports_can_only_payload_sessions_as_unusable_numeric_features(
     write_records_to_parquet(records, session)
 
     result = replay_sessions(
-        [session], _config(), behavior_models_path=tmp_path / "missing-behavior-models.yaml"
+        [session], example_config(), behavior_models_path=tmp_path / "missing-behavior-models.yaml"
     )
     report = result.report
 
@@ -275,4 +267,4 @@ def test_replay_sessions_refuses_no_sessions() -> None:
     import pytest
 
     with pytest.raises(ValueError, match="at least one session"):
-        replay_sessions([], _config())
+        replay_sessions([], example_config())

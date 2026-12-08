@@ -62,11 +62,11 @@ from src.analysis.rom_trace import load_viewer_definition
 from src.analysis.target_phi import load_twin_definition, predict, table_from_calibration
 from src.decode.ecm_lookup import lookup_2d
 from src.decode.fuel_comp_load import Interval
+from src.paths import REPO_ROOT
 from src.signals.afr import load_afr_calibration
 from tests.rom_fixtures import PROFILE
 from tests.twin_builders import fuel_comp_calibration
 
-REPO = Path(__file__).resolve().parents[1]
 T0 = pd.Timestamp("2026-09-01T12:00:00Z")
 
 
@@ -698,8 +698,8 @@ def test_any_other_output_is_refused_before_anything_is_written(tmp_path: Path, 
 
 
 N02_SOURCES = [
-    *sorted((REPO / "src" / "analysis").glob("fuel_comp_*.py")),
-    *sorted((REPO / "tools").glob("fuel_comp_*.py")),
+    *sorted((REPO_ROOT / "src" / "analysis").glob("fuel_comp_*.py")),
+    *sorted((REPO_ROOT / "tools").glob("fuel_comp_*.py")),
 ]
 #: What writing or exporting an image would need: the editor that patches
 #: one, the container encoder, raw byte writes.
@@ -728,7 +728,7 @@ def test_the_fit_tool_writes_only_through_the_suffix_check() -> None:
     """``tools/fuel_comp_fit.py`` writes nothing itself: every output goes
     through :func:`write_outputs`, which refuses anything but JSON, Markdown
     and Parquet."""
-    tree = ast.parse((REPO / "tools" / "fuel_comp_fit.py").read_text())
+    tree = ast.parse((REPO_ROOT / "tools" / "fuel_comp_fit.py").read_text())
     calls = {
         node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
         for node in ast.walk(tree)

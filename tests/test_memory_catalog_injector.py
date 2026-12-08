@@ -13,8 +13,6 @@ and the notes are pinned to keep carrying them.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from src.collection.can_obd_client import ObdResponse
@@ -27,10 +25,9 @@ from src.decode.dids import (
     load_did_map,
     plan_memory_reads,
 )
-from src.paths import DIDS_YAML
+from src.paths import DIDS_YAML, REPO_ROOT
 from src.yaml_load import load_yaml
 
-REPO = Path(__file__).resolve().parents[1]
 CATALOG = load_did_map(DIDS_YAML)
 BY_NAME = {c.name: c for c in CATALOG.memory}
 DIDS = {e.did: e for e in CATALOG.dids}
@@ -100,7 +97,7 @@ def test_new_channels_are_code_verified_carry_their_known_answers_and_no_profile
         # No relation the verifier can run, so the check is stated in notes.
         assert channel.known_answer is None, name
         assert channel.notes and "Known answer" in channel.notes, name
-    for path in (REPO / "data").rglob("capture_profiles*.yaml"):
+    for path in (REPO_ROOT / "data").rglob("capture_profiles*.yaml"):
         for profile in load_yaml(path.read_text()).get("profiles", []):
             assert not set(PINNED) & set(profile.get("memory") or ()), (path, profile["name"])
 

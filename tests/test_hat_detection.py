@@ -47,9 +47,10 @@ from src.collection.reconnect import ReconnectPolicy
 from src.config import CanaryConfig, KlineConfig, SupplyVoltageConfig
 from src.decode.hat_adc_board import load_hat_adc_board
 from src.paths import REPO_ROOT
+from tests.configs import EXAMPLE_YAML
 
 ROWS = load_hat_revisions()
-EXAMPLE = REPO_ROOT / "canary.example.yaml"
+EXAMPLE = EXAMPLE_YAML
 
 
 def _eeprom(tmp_path: Path, product: str, product_ver: str) -> Path:

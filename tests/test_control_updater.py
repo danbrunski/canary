@@ -31,8 +31,8 @@ from src.control.updater import (
     write_request,
     write_status,
 )
+from src.paths import REPO_ROOT
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 NOW = 1_800_000_000.0
 
 

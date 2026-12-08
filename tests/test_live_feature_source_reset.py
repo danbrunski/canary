@@ -141,7 +141,7 @@ def _leaves(a: Any, b: Any, path: str) -> list[str]:
 
 @pytest.fixture
 def config() -> CanaryConfig:
-    return example_config(Path("canary.example.yaml"))
+    return example_config()
 
 
 def _models_with_a_cold_start_contract() -> BehaviorModels:

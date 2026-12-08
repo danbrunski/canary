@@ -80,18 +80,18 @@ from src.analysis.twin_runner import (
 from src.decode import air_charge as air_kernel
 from src.decode.target_phi_command import GATE_STATE_UNKNOWN, target_command, x_from_bfs
 from src.jsonable import jsonable
+from src.paths import REPO_ROOT
 from src.preprocessing.loader import read_session
 from src.timefmt import format_epoch
 from tests.target_phi_builders import EXPECT, fixture_frame, phi_session, phi_table, record_lines
 from tools import fuel_plant_check
 
-REPO = Path(__file__).resolve().parents[1]
-PROFILE = REPO / "data" / "nissan-xterra-2008"
+PROFILE = REPO_ROOT / "data" / "nissan-xterra-2008"
 ECU_READ = Path.home() / "ecu-re" / "roms" / "ZS44A-20260920.ecuread.bin"
 IMAGE_SHA = "a46baa248f16db8d5ed9854913e614dd7d77b7579bb6c36bddb792741531be50"
 SESSIONS = Path.home() / "canary-data" / "sessions" / "nissan-xterra-2008"
 RAM_STUDY = "_capture-ram-study-2026-10-04T204557"
-PULSE_SLICE = REPO / "tests" / "fixtures" / "fuel_plant" / "_capture-tuning-2026-09-23T142926"
+PULSE_SLICE = REPO_ROOT / "tests" / "fixtures" / "fuel_plant" / "_capture-tuning-2026-09-23T142926"
 #: E05.2's drives (tests/test_air_charge_private_rom.py DRIVES).
 BFS_DRIVES = (
     "_capture-fuel-target-research-2026-09-21T195844",
@@ -525,7 +525,7 @@ def test_the_runner_imports_nothing_that_reaches_the_ecu() -> None:
         [sys.executable, "-c", script],
         capture_output=True,
         text=True,
-        cwd=REPO,
+        cwd=REPO_ROOT,
         check=True,
         timeout=300,
     )

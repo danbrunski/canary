@@ -11,12 +11,12 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from src.paths import REPO_ROOT
 from src.storage.parquet_writer import TELEMETRY_SCHEMA
 from src.yaml_load import load_yaml
 from tools import migrate_channel_names as tool
 
-REPO = Path(__file__).resolve().parents[1]
-DIDS = REPO / "data" / "dids.yaml"
+DIDS = REPO_ROOT / "data" / "dids.yaml"
 #: The real /proc scan, captured before the autouse fixture stubs it out.
 _RUNNING_DAEMONS = tool.running_daemons
 
@@ -296,7 +296,7 @@ def test_torch_checkpoint_manifest_is_rewritten_and_weights_kept(tmp_path: Path)
 
 # --- memory channels (2026-10-05: 0xFFFF2842) ----------------------------------
 
-KNOCK_MAP = REPO / "tools/channel_renames/2026-10-05-knock-trim-diff-flags.yaml"
+KNOCK_MAP = REPO_ROOT / "tools/channel_renames/2026-10-05-knock-trim-diff-flags.yaml"
 OLD_MEM = "ECM_TIMING_TRIM_SELECT_FLAGS"
 NEW_MEM = "ECM_KNOCK_TRIM_DIFF_FLAGS"
 
@@ -534,7 +534,7 @@ def test_a_name_in_two_sections_or_a_chain_is_refused(tmp_path: Path) -> None:
 
 # --- the 2026-10-07 Mode 22 DID audit (0x1107, 0x123F) -------------------------
 
-AUDIT_MAP = REPO / "tools/channel_renames/2026-10-07-did-audit.yaml"
+AUDIT_MAP = REPO_ROOT / "tools/channel_renames/2026-10-07-did-audit.yaml"
 
 
 def test_the_did_audit_map_agrees_with_the_catalog() -> None:
@@ -591,7 +591,7 @@ def test_a_saved_profile_naming_the_audit_dids_is_rewritten_and_then_parses(
 
 # --- the 2026-10-08 0x1134 rename -----------------------------------------------
 
-ENRICHMENT_MAP = REPO / "tools/channel_renames/2026-10-08-enrichment-phi.yaml"
+ENRICHMENT_MAP = REPO_ROOT / "tools/channel_renames/2026-10-08-enrichment-phi.yaml"
 
 
 def test_the_enrichment_phi_map_agrees_with_the_catalog() -> None:

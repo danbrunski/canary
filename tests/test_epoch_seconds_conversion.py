@@ -11,17 +11,16 @@ this file refuses a second conversion anywhere else.
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Literal
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from src.paths import REPO_ROOT
 from src.signals.pairing import to_seconds
 
-ROOT = Path(__file__).resolve().parents[1]
-ALLOWED = {ROOT / "src" / "signals" / "pairing.py"}
+ALLOWED = {REPO_ROOT / "src" / "signals" / "pairing.py"}
 PATTERN = re.compile(r'astype\(\s*["\']int64["\']\s*\)[^\n]{0,80}(?:/\s*1e9|1_000_000_000)')
 
 
@@ -51,12 +50,12 @@ def test_nat_is_nan_not_a_sentinel() -> None:
 def test_no_other_int64_over_1e9_timestamp_conversion() -> None:
     offenders = []
     for folder in ("src", "scripts", "tools"):
-        for path in (ROOT / folder).rglob("*.py"):
+        for path in (REPO_ROOT / folder).rglob("*.py"):
             if path in ALLOWED:
                 continue
             for number, line in enumerate(path.read_text().splitlines(), 1):
                 if line.strip().startswith("#"):
                     continue
                 if PATTERN.search(line):
-                    offenders.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()}")
+                    offenders.append(f"{path.relative_to(REPO_ROOT)}:{number}: {line.strip()}")
     assert not offenders, "use src.signals.pairing.to_seconds instead:\n" + "\n".join(offenders)

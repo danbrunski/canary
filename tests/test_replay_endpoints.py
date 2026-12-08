@@ -15,6 +15,7 @@ from src.control.replay_control import ReplayController
 from src.dashboard.api import create_app
 from src.storage.parquet_writer import ParquetTelemetryWriter, write_records_to_parquet
 from src.telemetry import TelemetryRecord
+from tests.app import auth_headers, make_app_client
 from tests.configs import isolated_config
 
 
@@ -65,7 +66,7 @@ def replay_controller(tmp_path: Path) -> ReplayController:
     )
 
 
-_AUTH = {"Authorization": "Bearer secret"}
+_AUTH = auth_headers()
 
 
 def test_replay_endpoints_unavailable_without_controller(
@@ -117,13 +118,9 @@ def test_replay_start_returns_201_with_status_body(
     """
     source = tmp_path / "storage" / "2026-05-18T120000"
     source.mkdir(parents=True, exist_ok=True)
-    app = create_app(
-        config,
-        anomalies_dir=anomalies_dir,
-        replay_controller=replay_controller,
-        control_token="secret",
+    client = make_app_client(
+        tmp_path, config=config, anomalies_dir=anomalies_dir, replay_controller=replay_controller
     )
-    client = TestClient(app)
 
     start = client.post(
         "/control/replay",
@@ -149,13 +146,9 @@ def test_replay_start_refused_409_when_engine_running(
     _write_fresh_rpm(config.collection.storage_path, 2500.0)
     source = tmp_path / "storage" / "2026-05-18T120000"
     source.mkdir(parents=True, exist_ok=True)
-    app = create_app(
-        config,
-        anomalies_dir=anomalies_dir,
-        replay_controller=replay_controller,
-        control_token="secret",
+    client = make_app_client(
+        tmp_path, config=config, anomalies_dir=anomalies_dir, replay_controller=replay_controller
     )
-    client = TestClient(app)
 
     response = client.post(
         "/control/replay",
@@ -180,13 +173,9 @@ def test_replay_start_not_refused_when_ignition_only(
     _write_fresh_rpm(config.collection.storage_path, 0.0)
     source = tmp_path / "storage" / "2026-05-18T120000"
     source.mkdir(parents=True, exist_ok=True)
-    app = create_app(
-        config,
-        anomalies_dir=anomalies_dir,
-        replay_controller=replay_controller,
-        control_token="secret",
+    client = make_app_client(
+        tmp_path, config=config, anomalies_dir=anomalies_dir, replay_controller=replay_controller
     )
-    client = TestClient(app)
 
     response = client.post(
         "/control/replay",

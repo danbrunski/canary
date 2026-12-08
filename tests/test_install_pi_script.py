@@ -25,7 +25,8 @@ from typing import Any
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+from src.paths import REPO_ROOT
+
 INSTALL_SCRIPT = REPO_ROOT / "scripts" / "install_pi.sh"
 VENV_PYTHON = REPO_ROOT / ".venv" / "bin" / "python"
 EXAMPLE_CONFIG = REPO_ROOT / "canary.pi.example.yaml"

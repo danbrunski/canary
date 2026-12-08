@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from scripts import record as record_script
+from tests.configs import EXAMPLE_YAML
 
 
 class FakeBus:
@@ -322,7 +323,7 @@ def test_recorder_spec_equals_the_daemon_spec_for_the_example_config(
     monkeypatch.setattr(
         "src.collection.collectors.collect_can_obd_from_config", fake_collect_can_obd
     )
-    config = CanaryConfig.from_yaml(Path("canary.example.yaml"))
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     starters = default_collectors(config)
     asyncio.run(starters[0](asyncio.Queue(), asyncio.Event()))
 

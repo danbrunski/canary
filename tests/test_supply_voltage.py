@@ -7,7 +7,6 @@ checkout used (``0xC383``) and ADC code 1143 reading 12.68 V key-off.
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 
 import pytest
 
@@ -20,9 +19,9 @@ from src.collection.supply_voltage_collector import (
 )
 from src.config import CanaryConfig, SupplyVoltageConfig
 from src.telemetry import TelemetryRecord
+from tests.configs import EXAMPLE_YAML
 from tests.fakes import FakeAdc
 
-REPO = Path(__file__).resolve().parents[1]
 HAT = SupplyVoltageConfig(enabled=True, rate_hz=100.0)
 
 
@@ -103,7 +102,7 @@ def _with_supply(config: CanaryConfig, hat_revision: str) -> CanaryConfig:
 
 
 def test_supply_voltage_collector_runs_only_when_enabled() -> None:
-    config = CanaryConfig.from_yaml(REPO / "canary.example.yaml")
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     assert _supply_voltage_collectors(config, ReconnectPolicy()) == []
     enabled = _with_supply(config, "2.0")
     assert len(_supply_voltage_collectors(enabled, ReconnectPolicy())) == 1
@@ -117,12 +116,12 @@ def test_rev_2_1_reads_its_12v_sense_through_the_ads8688a(monkeypatch: pytest.Mo
     monkeypatch.setattr(
         "src.collection.collectors.VEHICLE_POWER.expect_readings", lambda: expected.append(True)
     )
-    config = _with_supply(CanaryConfig.from_yaml(REPO / "canary.example.yaml"), "2.1")
+    config = _with_supply(CanaryConfig.from_yaml(EXAMPLE_YAML), "2.1")
     assert _supply_voltage_collectors(config, ReconnectPolicy()) == []
     assert len(_hat_adc_collectors(config, ReconnectPolicy())) == 1
     assert expected == [True]
 
 
 def test_rev_2_0_never_starts_the_ads8688a_collector() -> None:
-    config = _with_supply(CanaryConfig.from_yaml(REPO / "canary.example.yaml"), "2.0")
+    config = _with_supply(CanaryConfig.from_yaml(EXAMPLE_YAML), "2.0")
     assert _hat_adc_collectors(config, ReconnectPolicy()) == []

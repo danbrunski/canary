@@ -35,9 +35,9 @@ import pytest
 
 from src.config import CanaryConfig
 from src.control.jobs import ALLOWED_JOB_KINDS, JobController
+from src.paths import REPO_ROOT
 from tests.configs import write_isolated_config
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 SNAPSHOT = Path(__file__).parent / "fixtures" / "script_cli_snapshot.json"
 

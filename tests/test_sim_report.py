@@ -19,7 +19,6 @@ import subprocess
 import sys
 import textwrap
 from html.parser import HTMLParser
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -40,6 +39,7 @@ from src.analysis.sim_report import (
     STRUCTURAL_ERROR_NOT_SAMPLED,
     render_report,
 )
+from src.paths import REPO_ROOT
 from tests.rom_fixtures import PROFILE
 
 BASE_SHA = "a" * 64
@@ -691,7 +691,7 @@ def test_rendering_a_report_imports_nothing_that_talks_to_the_ecu() -> None:
         [sys.executable, "-c", script],
         capture_output=True,
         text=True,
-        cwd=Path(__file__).resolve().parents[1],
+        cwd=REPO_ROOT,
         check=True,
         timeout=300,
     )

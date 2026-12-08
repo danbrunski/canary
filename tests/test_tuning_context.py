@@ -39,6 +39,7 @@ from src.vehicle.profiles import (
 from src.vehicle.tune_revisions import TuneRevision, load_tune_revisions
 from src.yaml_load import load_yaml
 from tests.afr_voltage_chain import SEA_LEVEL_KPA
+from tests.configs import EXAMPLE_YAML
 
 _TRACKED = load_tune_revisions(Path("data/nissan-xterra-2008/tune_revisions.yaml"))
 assert _TRACKED is not None
@@ -52,7 +53,7 @@ FLASH = TuneRevision(revision="R05-dashboard-flash", flashed_at=T0 - timedelta(d
 
 
 def _raw_config(tmp_path: Path, *, fuel_type: str = "gasoline") -> dict[str, Any]:
-    raw = load_yaml(Path("canary.example.yaml").read_text())
+    raw = load_yaml(EXAMPLE_YAML.read_text())
     raw.setdefault("collection", {})["storage_path"] = str(tmp_path / "sessions")
     # The operational registry lives beside ``jobs_dir``; keep it in tmp.
     raw.setdefault("daemon", {})["jobs_dir"] = str(tmp_path / "control" / "jobs")

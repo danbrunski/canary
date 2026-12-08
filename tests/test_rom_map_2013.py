@@ -23,9 +23,10 @@ from src.analysis.rom_image import (
 )
 from src.analysis.rom_map import RomMap, load_rom_map
 from src.control.rom_backup import ROM_BACKUP_FILE, load_backup_recipe
-from tests.rom_fixtures import IMAGE_SIZE, REPO, XTERRA_2013_READ, XTERRA_2013_SHA256
+from src.paths import REPO_ROOT
+from tests.rom_fixtures import IMAGE_SIZE, XTERRA_2013_READ, XTERRA_2013_SHA256
 
-PROFILE_2013 = REPO / "data" / "nissan-xterra-2013"
+PROFILE_2013 = REPO_ROOT / "data" / "nissan-xterra-2013"
 CALIBRATION_ID = "19CF2B00000"
 #: The 2008's Target AFR breakpoints (data/nissan-xterra-2008/rom_map.yaml).
 BFS_2008 = bytes.fromhex("34445D646C6E7F80")
@@ -135,7 +136,7 @@ def test_the_2013_read_is_what_the_map_says(rom_map: RomMap) -> None:
 def test_the_shared_backup_recipe_reads_exactly_this_image(rom_map: RomMap) -> None:
     """With the map in place the backup checks the recipe's range against it."""
     recipe = load_backup_recipe(
-        REPO / "data" / "platforms" / "nissan-xterra-n50" / ROM_BACKUP_FILE, rom_map
+        REPO_ROOT / "data" / "platforms" / "nissan-xterra-n50" / ROM_BACKUP_FILE, rom_map
     )
     assert recipe.read.size == rom_map.image_size
 

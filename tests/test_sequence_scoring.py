@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -25,8 +24,8 @@ from src.models.sequence_scoring import (
     family_index,
     score_exclusions,
 )
+from src.paths import REPO_ROOT
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 COLUMNS = ("obd:RPM", "obd:RPM__mean", "obd:SPEED", "obd:SPEED__roc", "obd:MAF")
 
 

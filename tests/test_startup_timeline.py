@@ -24,6 +24,7 @@ from src.dashboard.status import compact_status, gather_status_sources
 from src.startup import STAGES, StartupTimeline, process_age_seconds
 from src.storage.parquet_writer import ParquetTelemetryWriter
 from src.telemetry import TelemetryRecord
+from tests.configs import EXAMPLE_YAML
 from tests.waits import HANG_GUARD_SECONDS, settle, wait_until
 
 #: run_daemon's shutdown digest is a spawned child; see the fixture (T01.1).
@@ -245,7 +246,7 @@ def test_main_marks_the_stages_before_the_daemon(
 
     monkeypatch.setattr(main_mod, "run", _run)
     monkeypatch.setattr(main_mod, "configure_logging", lambda _level: None)
-    example = Path(__file__).resolve().parents[1] / "canary.example.yaml"
+    example = EXAMPLE_YAML
     monkeypatch.setattr(
         main_mod,
         "resolve_active_profile",

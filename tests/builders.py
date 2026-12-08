@@ -36,12 +36,11 @@ from src.columns import MODE_COLUMN, SESSION_COLUMN, TIMESTAMP_COLUMN
 from src.config import CanaryConfig
 from src.control.brain_jobs import BrainJobStore, BrainScheduler, canonical_params, run_brain_job
 from src.mcp_server.client import DaemonClient
-from src.paths import REPO_ROOT
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
 from src.vehicle.profiles import VehicleProfile, scope_config
 from src.yaml_load import load_yaml
-from tests.configs import READ_ONLY_INPUTS, isolated_config
+from tests.configs import EXAMPLE_YAML, READ_ONLY_INPUTS, isolated_config
 from tests.target_phi_builders import EXPECT, REPO
 
 # ---------------------------------------------------------------------------
@@ -590,7 +589,7 @@ def brain_mcp_client(app: Any) -> DaemonClient:
     return client
 
 
-EXAMPLE = REPO_ROOT / "canary.example.yaml"
+EXAMPLE = EXAMPLE_YAML
 
 
 def state_dir_config(**daemon: Any) -> CanaryConfig:

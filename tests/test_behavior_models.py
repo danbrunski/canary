@@ -23,6 +23,7 @@ from src.behavior.behavior_models import (
     flatten_grid,
     load_behavior_models,
 )
+from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
 
 # ---------------------------------------------------------------------------
@@ -370,7 +371,7 @@ def test_shipped_artifact_loads_diagnostic_only() -> None:
     promoted diagnostic-only: all ten refits failed validation)."""
     from src.behavior.behavior_models import diagnostic_only_models
 
-    path = Path(__file__).resolve().parents[1] / "data/nissan-xterra-2008/behavior_models.yaml"
+    path = REPO_ROOT / "data/nissan-xterra-2008/behavior_models.yaml"
     models = load_behavior_models(path)
     diagnostic = diagnostic_only_models(models)
     assert set(diagnostic) == {model.name for model in models.models}
@@ -378,7 +379,7 @@ def test_shipped_artifact_loads_diagnostic_only() -> None:
 
 
 def test_shipped_air_charge_surface_is_revision_scoped() -> None:
-    path = Path(__file__).resolve().parents[1] / "data/nissan-xterra-2008/behavior_models.yaml"
+    path = REPO_ROOT / "data/nissan-xterra-2008/behavior_models.yaml"
     surface = load_behavior_models(path).by_name("air_charge_vs_rpm_throttle_did")
 
     assert surface is not None
@@ -386,11 +387,9 @@ def test_shipped_air_charge_surface_is_revision_scoped() -> None:
     # flash is recorded before any drive on it exists to refit from
     # (ZS44A-20261004 was flashed after the 2026-09-23 refresh).
 
-    revisions = load_yaml(
-        (
-            Path(__file__).resolve().parents[1] / "data/nissan-xterra-2008/tune_revisions.yaml"
-        ).read_text()
-    )["revisions"]
+    revisions = load_yaml((REPO_ROOT / "data/nissan-xterra-2008/tune_revisions.yaml").read_text())[
+        "revisions"
+    ]
     assert surface.fit.tune_revision in {r["revision"] for r in revisions}
     assert surface.fit.validation_sample_count > 0
     assert surface.fit.validation_warning_rate is not None

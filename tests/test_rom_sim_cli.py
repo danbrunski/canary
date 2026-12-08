@@ -41,6 +41,7 @@ from src.analysis.sim_cells import CellTable
 from src.analysis.sim_design import load_design
 from src.analysis.sim_montecarlo import load_sim_kit
 from src.analysis.sim_report import render_report
+from src.paths import REPO_ROOT
 from src.session import is_synthetic_session
 from src.vehicle.tune_revisions import load_tune_revisions
 from tests.rom_fixtures import PROFILE, encrypted_backup_lookalike
@@ -56,11 +57,12 @@ from tests.sim_builders import spec_run as spec_run  # noqa: F401 - fixture
 from tests.sim_builders import world as world  # noqa: F401 - fixture
 from tools import rom_sim
 
-REPO = Path(__file__).resolve().parents[1]
 #: The tests that run against the committed Xterra slice name that vehicle; the
 #: tool has no default slug (R30.4).
 REAL_PROFILE = ["--profile", "nissan-xterra-2008"]
-FIXTURE_SLICE = REPO / "tests" / "fixtures" / "fuel_plant" / "_capture-tuning-2026-09-23T142926"
+FIXTURE_SLICE = (
+    REPO_ROOT / "tests" / "fixtures" / "fuel_plant" / "_capture-tuning-2026-09-23T142926"
+)
 
 
 #: A stated timing state (E09.7): HI DET clear, knock control active, warm.
@@ -897,7 +899,12 @@ def test_a_drive_design_refuses_by_the_librarys_names(
 
 def test_the_out_directory_is_refused_inside_or_around_the_checkout() -> None:
     """The real checkout: nothing is written by this test, only the check runs."""
-    for bad in (REPO / "data" / "x", REPO, REPO.parent, REPO / "tools" / ".." / "data"):
+    for bad in (
+        REPO_ROOT / "data" / "x",
+        REPO_ROOT,
+        REPO_ROOT.parent,
+        REPO_ROOT / "tools" / ".." / "data",
+    ):
         with pytest.raises(RomEffectRefusalError) as refused:
             rom_sim._out_dir(bad)
         assert refused.value.reason == "inside_checkout"
@@ -1154,7 +1161,7 @@ def test_the_command_line_imports_nothing_that_talks_to_the_ecu(
         [sys.executable, "-c", runner, json.dumps(steps), json.dumps(rest), str(designs)],
         capture_output=True,
         text=True,
-        cwd=REPO,
+        cwd=REPO_ROOT,
         timeout=600,
     )
     assert done.returncode == 0, done.stderr[-2000:]

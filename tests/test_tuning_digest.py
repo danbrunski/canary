@@ -15,13 +15,14 @@ from src.config import CanaryConfig
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
 from src.vehicle.profiles import resolve_profile_for_tooling, scope_config
+from tests.configs import EXAMPLE_YAML
 
 T0 = datetime(2026, 8, 5, 14, 27, 20, tzinfo=UTC)
 
 
 @pytest.fixture
 def config() -> CanaryConfig:
-    cfg = CanaryConfig.from_yaml(Path("canary.example.yaml"))
+    cfg = CanaryConfig.from_yaml(EXAMPLE_YAML)
     return scope_config(cfg, resolve_profile_for_tooling(cfg, None))
 
 

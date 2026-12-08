@@ -21,13 +21,11 @@ from scripts.sequence_bakeoff import (
 from src.models import evaluation_corpus as model_evaluation
 from src.yaml_load import load_yaml
 from tests.builders import write_obd_session
-from tests.configs import example_config
+from tests.configs import EXAMPLE_YAML, example_config
 
 # Torch training: not a commit gate (see the pyproject test tiers).
 pytestmark = [pytest.mark.slow, pytest.mark.ml_training]
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
 
 _TINY_LSTM = {
     "enabled": True,

@@ -36,12 +36,11 @@ from scripts.benchmark_live_pipeline import (
 )
 from src.collection.can_obd_client import PID_DECODERS
 from src.config import CanaryConfig
+from src.paths import REPO_ROOT
 from src.preprocessing.quality_gate import is_physically_valid
 from src.telemetry import OBD_SOURCE, channel_key
-from tests.configs import example_config
+from tests.configs import EXAMPLE_YAML, example_config
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
 BINDINGS_YAML = REPO_ROOT / "data" / "bindings.yaml"
 
 #: Shifts observation timestamps back to the Unix epoch while ticks stay in
@@ -51,7 +50,7 @@ DEFECT_OFFSET_SECONDS = -SCENARIO_EPOCH.timestamp()
 
 @pytest.fixture(scope="module")
 def config() -> CanaryConfig:
-    return example_config(EXAMPLE_YAML)
+    return example_config()
 
 
 def _with_resample_hz(config: CanaryConfig, hz: float) -> CanaryConfig:

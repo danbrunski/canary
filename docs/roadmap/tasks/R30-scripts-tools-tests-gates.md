@@ -596,7 +596,7 @@ they started.
     (1085 passed with the R30.10 tests and `test_install_pi_script.py`).
   - Not dead: `tools/migrate_channel_names.py` (D03 still drives it).
 
-- [ ] **R30.8 Test scaffolding for config, repo root and the app client is
+- [x] **R30.8 Test scaffolding for config, repo root and the app client is
   copied per file.**
   - 98 module-level functions returning a `CanaryConfig` in 85 files
     (R07.2 counted 59). Sixty-three files define their own `EXAMPLE_YAML`
@@ -607,8 +607,69 @@ they started.
   - 144 `create_app(` calls in 49 files, 107 literal
     `control_token="secret"`, 16 per-file `_auth()` helpers, 20 `_client`
     builders of one shape.
-  - [ ] Fixtures `example_config` and `repo_root`;
+  - [x] Fixtures `example_config` and `repo_root`;
     `tests/app.py: make_app_client(tmp_path, *, token="secret", **kw)`.
+    **Done 2026-12-08.** Helpers: `tests/conftest.py` fixtures
+    `example_config() -> CanaryConfig` (`tests.configs.example_config()`: the
+    example YAML with profiles off, fresh per test) and `repo_root() -> Path`
+    (`src.paths.REPO_ROOT`); `tests/app.py` (new) `TOKEN = "secret"`,
+    `auth_headers(token=TOKEN) -> dict[str, str]` and
+    `make_app_client(tmp_path, *, token: str | None = TOKEN, config:
+    CanaryConfig | None = None, anomalies_dir: Path | None = None,
+    **create_app_kwargs) -> TestClient` (default config
+    `isolated_config(tmp_path)`, `anomalies_dir` defaults to
+    `tmp_path / "anomalies"` and is created, the app is `client.app`).
+    Pinned by `tests/test_test_scaffolding.py` (9 tests).
+    Migration, `72b56ef7` -> working tree, same scan on both
+    (`tests/*.py`, `tests/test_source_rules.py` aside; 246 files edited):
+    - module-level `EXAMPLE_YAML =` : 60 files -> 0 (all 60 were the same
+      path); `REPO_ROOT` / `REPO / "canary.example.yaml"` spelled out: 125
+      uses in 96 files -> 0, now imports of `tests.configs.EXAMPLE_YAML`;
+      cwd-relative `Path("canary.example.yaml")`: 55 uses in 41 files (not
+      the six the finding counted) -> 1, a script string a subprocess runs
+      with `cwd=REPO_ROOT` (allowlisted); the `--config canary.example.yaml`
+      argv strings stay (they are CLI arguments, not Paths).
+    - `Path(__file__)...parents[1]`: 171 files / 177 hits -> 0 / 0 (every
+      one was a `tests/*.py` file, so each meant the repo root; none in a
+      subdirectory); with the `.parent.parent` spelling the guard now also
+      covers: 176 / 182 -> 0. `tests/configs.py`, `repo_guard.py`,
+      `rom_fixtures.py` and `ecu_twin_vectors.py` import `REPO_ROOT` too, and
+      `tests/test_rom_map_2013.py` / `test_repo_tree_isolation.py`, which
+      imported `REPO` from them, import it from `src.paths`. `REPO`, `ROOT`
+      and `_REPO` locals became `REPO_ROOT`.
+    - `_auth()` copies: 15 (the finding said 16) -> 0; the literal
+      `{"Authorization": "Bearer secret"}` spelled out inline: 71 in 45 files
+      -> 0 (all `tests.app.auth_headers()`; one file adds a header beside it,
+      `{**auth_headers(), "Content-Type": ...}`).
+    - `create_app(` calls: 155 in 56 files -> 112 in 38; with a literal
+      `control_token="secret"`: 84 -> 42; non-test builder functions that call
+      it: 34 -> 16. Eighteen per-file `_client` / `_api` builders and 25
+      inline `app = create_app(...)` + `client = TestClient(app)` pairs became
+      `make_app_client(...)`. Left as direct `create_app(` calls: sites
+      that wire stores or controllers the helper has no reason to know, a
+      different token or none (`token=None` reproduces the old default, used
+      once, `test_analysis_binned_route.py`), apps whose `app` is used beyond
+      the client, and builders that do not return a client at all.
+    - module-level `-> CanaryConfig` functions (excluding `configs.py`,
+      `conftest.py`, `builders.py`): 119 in 100 files -> 109 in 90; those
+      that only load the example config (`example_config()`,
+      `example_config(EXAMPLE_YAML)`, `CanaryConfig.from_yaml(...)` over the
+      example path, any spelling): 26 in 26 files -> 16 in 16. Ten
+      undecorated `_config()` / `config()` copies are gone (calls became
+      `example_config()` or `CanaryConfig.from_yaml(EXAMPLE_YAML)`); every
+      `example_config(EXAMPLE_YAML)` call became `example_config()`. The 16
+      left are `@pytest.fixture def config()` wrappers the tests take by that
+      name; replacing them means renaming the parameter, and `config` is also
+      each file's local variable, so they stay under the guard below rather
+      than become a mechanical rename. Of the 109, the rest build a config
+      with overrides (`isolated_config(...)`, `scope_config(...)`,
+      `model_copy(update=...)`) and are not copies.
+    Gate: `ruff check .`, `ruff format --check .`, bare `mypy` (1458 files)
+    clean; `pytest -m "not integration and not ml_training and not slow" -n
+    auto` -> 13497 passed, 4 skipped; `-m slow` on the 78 touched files that
+    carry slow tests -> 242 passed; `-m ml_training` on the 8 touched files
+    that carry it -> 98 passed; `tests/test_source_rules.py` (55),
+    `tests/test_layering.py`, `tests/test_test_scaffolding.py` (9) pass.
   - [x] A shrink-only guard on new `EXAMPLE_YAML =` and `parents[1]`
     assignments in `tests/`. `tests/test_source_rules.py` rows
     `tests-redefine-example-yaml` (module-level, `tests/configs.py` exempt:
@@ -616,6 +677,15 @@ they started.
     (`Path(__file__)[.resolve()].parents[1]`, multi-line spellings included:
     177 files / 183 hits at HEAD, `tests/configs.py` among them). Per-file
     counts, ratchet both ways.
+    **Ratcheted 2026-12-08:** `tests-recompute-repo-root` is `{}` (171 rows
+    removed; the regex now also reads `.parent.parent`);
+    `tests-redefine-example-yaml` is down to one row (`test_plausibility.py`,
+    the subprocess script string) and now also refuses the path spelled out
+    (`REPO_ROOT / "canary.example.yaml"`) or read from the working directory;
+    two new rows close the other copies: `tests-define-auth-headers` (`{}`:
+    the literal default-token header outside `tests/app.py`) and
+    `tests-wrap-the-example-config` (16 rows, the `config` fixtures above;
+    a new wrapper of any spelling fails).
   - Maintenance only: one config load is 4.6 ms.
 
 - [ ] **R30.9 Fakes with a canonical home that tests do not use.**

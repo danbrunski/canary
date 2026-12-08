@@ -31,6 +31,7 @@ from src.features.feature_pipeline import (
     featurize_wide_frame,
     load_resampled_session,
 )
+from src.paths import REPO_ROOT
 from src.preprocessing.anomaly_injection import (
     REALISTIC_FAULTS,
     inject_realistic_fault,
@@ -39,9 +40,8 @@ from src.preprocessing.anomaly_injection import (
 from src.signals.committees import committee_channel_reason
 from tests.configs import example_config
 
-REPO = Path(__file__).resolve().parents[1]
-SLICE = REPO / "tests" / "fixtures" / "ground_truth" / "drive-slice"
-PROFILE_DIR = REPO / "data" / "nissan-xterra-2008"
+SLICE = REPO_ROOT / "tests" / "fixtures" / "ground_truth" / "drive-slice"
+PROFILE_DIR = REPO_ROOT / "data" / "nissan-xterra-2008"
 
 #: Channels the committed slice did not poll, added so every realistic fault,
 #: the derived channels they feed and the behavior deviations over them are
@@ -70,7 +70,7 @@ _ADDED = {
 
 @pytest.fixture(scope="module")
 def config() -> CanaryConfig:
-    return example_config(REPO / "canary.example.yaml")
+    return example_config()
 
 
 @pytest.fixture(scope="module")
@@ -90,7 +90,7 @@ def inputs(config: CanaryConfig) -> dict[str, object]:
     return {
         "frame": frame,
         "behavior": load_behavior_models(PROFILE_DIR / "behavior_models.yaml"),
-        "bindings": load_bindings(REPO / "data" / "bindings.yaml"),
+        "bindings": load_bindings(REPO_ROOT / "data" / "bindings.yaml"),
         "roles": load_fault_channel_roles(PROFILE_DIR / "fault_injection.yaml"),
     }
 
@@ -316,7 +316,7 @@ def test_decode_catalogs_load_once_per_process_and_reload_on_an_edit(
     monkeypatch.setattr(session_resampling, "load_dbc_dir", counting)
     monkeypatch.setattr(session_resampling, "_DECODE_INPUTS_MEMO", {})
     bindings = tmp_path / "bindings.yaml"
-    bindings.write_bytes((REPO / "data" / "bindings.yaml").read_bytes())
+    bindings.write_bytes((REPO_ROOT / "data" / "bindings.yaml").read_bytes())
 
     first = session_resampling.default_decode_inputs(bindings)
     assert session_resampling.default_decode_inputs(bindings) is first

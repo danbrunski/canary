@@ -8,9 +8,7 @@ import pytest
 
 import scripts.vehicle_log as vehicle_log_cli
 from src.vehicle.vehicle_ledger import VehicleLedgerStore  # noqa: E402
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+from tests.configs import EXAMPLE_YAML
 
 
 def test_add_then_list_round_trips(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

@@ -17,7 +17,6 @@ from src.columns import (  # noqa: E402
     SESSION_COLUMN,
     TIMESTAMP_COLUMN,
 )
-from src.config import CanaryConfig  # noqa: E402
 from src.decode.dids import load_repo_did_map
 from src.features.feature_pipeline import featurize_wide_frame  # noqa: E402
 from src.models.evaluation_detectors import (  # noqa: E402
@@ -32,8 +31,6 @@ from src.models.isolation_forest import (  # noqa: E402
 )
 from tests.builders import IFConfig
 from tests.configs import example_config
-
-EXAMPLE_YAML = Path(__file__).resolve().parents[1] / "canary.example.yaml"
 
 
 def _resampled(seed: int = 0, *, gap_after: int | None = None) -> pd.DataFrame:
@@ -54,12 +51,8 @@ def _resampled(seed: int = 0, *, gap_after: int | None = None) -> pd.DataFrame:
     )
 
 
-def _config() -> CanaryConfig:
-    return example_config(EXAMPLE_YAML)
-
-
 def test_without_a_sequence_model_fused_is_withheld_not_zero() -> None:
-    config = _config()
+    config = example_config()
     features = featurize_wide_frame(
         _resampled(), config, behavior_models=None, did_map=load_repo_did_map()
     ).features
@@ -90,7 +83,7 @@ def test_batched_sequence_scoring_matches_the_served_engine() -> None:
     from src.models.sequence_dataset import SequenceWindowDataset
     from src.preprocessing.normalization import ZScoreScaler
 
-    config = _config()
+    config = example_config()
     features = featurize_wide_frame(
         _resampled(gap_after=100), config, behavior_models=None, did_map=load_repo_did_map()
     ).features
@@ -151,7 +144,7 @@ def test_training_windows_equal_the_windows_serve_and_evaluation_score() -> None
     from src.models.training_entry import build_sequence_dataset
     from src.preprocessing.normalization import ZScoreScaler
 
-    config = _config()
+    config = example_config()
     raw = _resampled(seed=5, gap_after=100)
     # Large, non-round magnitudes: float32 arithmetic and float64-then-round
     # disagree on a share of these cells.
@@ -310,7 +303,7 @@ def test_sequential_frames_of_equal_length_and_start_never_share_windows() -> No
     from src.models.sequence_dataset import SequenceWindowDataset
     from src.preprocessing.normalization import ZScoreScaler
 
-    config = _config()
+    config = example_config()
     base = featurize_wide_frame(
         _resampled(), config, behavior_models=None, did_map=load_repo_did_map()
     ).features
@@ -388,7 +381,7 @@ def test_plausibility_confirmations_land_on_the_shared_row_grid(tmp_path: Path) 
     from src.models.evaluation_detectors import PlausibilityDetector
     from src.vehicle.profiles import resolve_profile_for_tooling, scope_config
 
-    config = _config()
+    config = example_config()
     config = scope_config(config, resolve_profile_for_tooling(config, "nissan-xterra-2008"))
     detector = PlausibilityDetector(
         config, bindings=load_bindings(Path("data/bindings.yaml")), did_map=None
@@ -489,7 +482,7 @@ def test_batched_scoring_follows_the_artifacts_mask_rule_and_context_columns() -
     from src.models.sequence_feature_set import FEATURE_SET_SCHEMA_KEY
     from src.preprocessing.normalization import ZScoreScaler
 
-    config = _config()
+    config = example_config()
     features = featurize_wide_frame(
         _resampled(gap_after=100), config, behavior_models=None, did_map=load_repo_did_map()
     ).features

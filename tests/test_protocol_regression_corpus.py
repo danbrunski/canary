@@ -41,12 +41,11 @@ Covers the 6.19 acceptance clauses:
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from src.analysis.iso_tp import UdsMessage, decode_uds, parse_candump_line, reassemble
 from src.decode.dids import DidEntry, apply_scaling, decode_did_raw, load_did_map
+from src.paths import REPO_ROOT
 
-DIDS_PATH = Path(__file__).resolve().parent.parent / "data" / "dids.yaml"
+DIDS_PATH = REPO_ROOT / "data" / "dids.yaml"
 
 
 def _replay(lines: list[str]) -> list[UdsMessage]:

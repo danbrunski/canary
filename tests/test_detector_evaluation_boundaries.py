@@ -39,10 +39,10 @@ from pathlib import Path
 
 import pytest
 
+from src.paths import REPO_ROOT
 from tests.layers import LAYERS
 
-REPO = Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "scripts" / "evaluate_detectors.py"
+SCRIPT = REPO_ROOT / "scripts" / "evaluate_detectors.py"
 
 M = "src.models."
 A = "src.analysis."
@@ -140,7 +140,7 @@ NEW_MODULES = tuple(
 
 
 def _path(module: str) -> Path:
-    return REPO / (module.replace(".", "/") + ".py")
+    return REPO_ROOT / (module.replace(".", "/") + ".py")
 
 
 def _package(module: str) -> str:
@@ -260,11 +260,11 @@ def test_no_module_of_src_imports_a_script_or_a_tool() -> None:
     a package under ``src``): the evaluation lived in a script, and a library
     that imported it back would be a cycle through the CLI."""
     offenders = []
-    for path in sorted((REPO / "src").rglob("*.py")):
-        package = ".".join(path.relative_to(REPO).with_suffix("").parts[:-1])
+    for path in sorted((REPO_ROOT / "src").rglob("*.py")):
+        package = ".".join(path.relative_to(REPO_ROOT).with_suffix("").parts[:-1])
         for module in _imports(path.read_text(), package):
             if module.split(".")[0] in {"scripts", "tools"}:
-                offenders.append(f"{path.relative_to(REPO)} -> {module}")
+                offenders.append(f"{path.relative_to(REPO_ROOT)} -> {module}")
     assert offenders == []
 
 
@@ -443,9 +443,9 @@ def test_the_cgroup_parser_has_one_definition_and_health_re_exports_it() -> None
     assert health.memory_limit_status is cgroup_memory.memory_limit_status
     assert health.CGROUP_ROOT is cgroup_memory.CGROUP_ROOT
     defined = [
-        str(path.relative_to(REPO))
+        str(path.relative_to(REPO_ROOT))
         for root in ("src", "scripts", "tools")
-        for path in sorted((REPO / root).rglob("*.py"))
+        for path in sorted((REPO_ROOT / root).rglob("*.py"))
         if "def memory_limit_status(" in path.read_text()
     ]
     assert defined == ["src/cgroup_memory.py"]
@@ -629,7 +629,7 @@ def test_the_spawn_entry_points_are_top_level_and_importable_by_name() -> None:
         input=payload,
         capture_output=True,
         check=True,
-        cwd=REPO,
+        cwd=REPO_ROOT,
     )
     assert done.stdout.decode().split() == ["src.models.evaluation_workers", "False"]
 
@@ -650,7 +650,7 @@ def test_the_score_cache_identity_covers_every_extracted_module() -> None:
     extracted libraries are all under ``src/``; the CLI files stay the harness
     extras."""
     for name in NEW_MODULES:
-        assert _path(name).is_relative_to(REPO / "src"), name
+        assert _path(name).is_relative_to(REPO_ROOT / "src"), name
     from scripts import _cli  # noqa: F401
 
     script = _script()

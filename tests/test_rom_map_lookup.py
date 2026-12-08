@@ -26,11 +26,12 @@ from src.dashboard.routes.rom_editor import register_rom_editor_routes
 from src.dashboard.routes.rom_library import register_rom_library_routes
 from src.paths import DATA_DIR
 from src.yaml_load import load_yaml
+from tests.app import auth_headers
 from tests.app_context import bare_context
 from tests.configs import isolated_config
 from tests.rom_fixtures import IMAGE_SIZE, PROFILE, synthetic_image
 
-AUTH = {"Authorization": "Bearer secret"}
+AUTH = auth_headers()
 OCTET = {**AUTH, "Content-Type": "application/octet-stream"}
 PROFILE_2013 = DATA_DIR / "nissan-xterra-2013"
 CALIBRATION_2013 = "19CF2B00000"

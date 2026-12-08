@@ -48,6 +48,7 @@ from src.features.live import LiveFeatureSource
 from src.paths import REPO_ROOT
 from src.storage.async_writer import AsyncParquetTelemetryWriter
 from src.storage.parquet_writer import ParquetTelemetryWriter
+from tests.app import auth_headers
 from tests.app_context import bare_context
 from tests.configs import daemon_test_config
 
@@ -343,7 +344,7 @@ def test_the_daemons_routes_act_on_the_live_components(
 ) -> None:
     """Handlers, not just fields: each reads the object the daemon owns."""
     app, components = daemon_app
-    auth = {"Authorization": "Bearer secret"}
+    auth = auth_headers()
     client = TestClient(app)
 
     # catalog_reads (public): the cached DTC/monitor state and the behavior overlay.

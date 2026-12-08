@@ -26,9 +26,10 @@ from src.collection.process_state import (
     COVERED_MODULES,
     reset_process_state_for_tests,
 )
+from src.paths import REPO_ROOT
 from src.telemetry import TelemetryRecord
 
-COLLECTION = Path(__file__).resolve().parents[1] / "src" / "collection"
+COLLECTION = REPO_ROOT / "src" / "collection"
 
 
 def _state() -> dict[str, Any]:

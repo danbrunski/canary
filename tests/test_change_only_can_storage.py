@@ -55,9 +55,9 @@ from src.storage.broadcast_storage import (
 )
 from src.storage.parquet_writer import ParquetTelemetryWriter, write_records_to_parquet
 from src.telemetry import TelemetryRecord
+from tests.app import auth_headers
 from tests.configs import example_config
 
-EXAMPLE_YAML = Path("canary.example.yaml")
 BINDINGS = Path("data/bindings.yaml")
 T0 = datetime(2026, 9, 26, 12, 0, tzinfo=UTC)
 #: ECM_RPM: 0x1F9 bytes 2-3 big-endian, raw = rpm x 8 (a confirmed binding,
@@ -67,7 +67,7 @@ RPM_ID = 0x1F9
 
 @pytest.fixture
 def config() -> CanaryConfig:
-    return example_config(EXAMPLE_YAML)
+    return example_config()
 
 
 def _rpm_payload(rpm: float) -> bytes:
@@ -776,7 +776,7 @@ async def test_a_session_stored_with_a_longer_timeout_than_the_daemons_is_not_re
     response = TestClient(app).post(
         "/control/replay",
         json={"session_id": session.name, "speed": 4.0},
-        headers={"Authorization": "Bearer secret"},
+        headers=auth_headers(),
     )
     assert response.status_code == 422, response.text
     assert "P02.10" in response.json()["detail"]

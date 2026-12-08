@@ -10,9 +10,7 @@ from src.collection.collectors import default_collectors as _default_collectors
 from src.config import CanaryConfig
 from src.main import parse_args, run
 from src.telemetry import TelemetryRecord
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+from tests.configs import EXAMPLE_YAML
 
 
 def test_parse_args_defaults():

@@ -40,13 +40,14 @@ from src.analysis.target_phi import load_twin_definition
 from src.config import CanaryConfig
 from src.dashboard.routes import rom_maps
 from src.decode.dids import load_did_map
-from src.paths import DIDS_YAML
+from src.paths import DIDS_YAML, REPO_ROOT
 from src.yaml_load import load_yaml
+from tests.app import auth_headers
 from tests.app_context import bare_context
+from tests.configs import EXAMPLE_YAML
 from tests.twin_builders import application_synthetic
 
-REPO = Path(__file__).resolve().parents[1]
-PROFILE = REPO / "data" / "nissan-xterra-2008"
+PROFILE = REPO_ROOT / "data" / "nissan-xterra-2008"
 OUTPUT = "target_equiv_ratio"
 
 
@@ -474,13 +475,11 @@ def test_the_route_serves_the_report_behind_the_control_token(
     monkeypatch.setattr(rom_maps, "vehicle_profile_dir", lambda _config: PROFILE)
     monkeypatch.setattr(rom_maps, "active_registry", lambda _config: None)
     app = FastAPI()
-    config = CanaryConfig.from_yaml(Path("canary.example.yaml"))
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     rom_maps.register_rom_routes(app, bare_context(config))
     with TestClient(app) as client:
         assert client.get("/control/ecu/application-model").status_code == 401
-        response = client.get(
-            "/control/ecu/application-model", headers={"Authorization": "Bearer secret"}
-        )
+        response = client.get("/control/ecu/application-model", headers=auth_headers())
     assert response.status_code == 200
     assert response.json()["outputs"][0]["id"] == OUTPUT
     with pytest.raises(FileNotFoundError):

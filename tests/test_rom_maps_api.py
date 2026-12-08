@@ -11,13 +11,15 @@ from src.analysis.rom_targets import TargetEditor
 from src.config import CanaryConfig
 from src.control.rom_library import MAX_ROM_UPLOAD
 from src.dashboard.routes import rom_maps
+from tests.app import auth_headers
 from tests.app_context import bare_context
+from tests.configs import EXAMPLE_YAML
 
 
 @pytest.fixture
 def client(monkeypatch):
     app = FastAPI()
-    config = CanaryConfig.from_yaml(Path("canary.example.yaml"))
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     rom_maps.register_rom_routes(app, bare_context(config))
     monkeypatch.setattr(
         rom_maps, "inspect_rom", lambda data, path, dids=None, **_kw: {"bytes": len(data)}
@@ -28,26 +30,21 @@ def client(monkeypatch):
 
 def test_upload_auth_and_raw_body(client):
     assert client.post("/control/rom/inspect", content=b"ROM").status_code == 401
-    headers = {"Authorization": "Bearer secret", "Content-Type": "application/octet-stream"}
+    headers = {**auth_headers(), "Content-Type": "application/octet-stream"}
     response = client.post("/control/rom/inspect", content=b"ROM", headers=headers)
     assert response.status_code == 200
     assert response.json() == {"bytes": 3}
 
 
 def test_upload_size_type_and_errors(client, monkeypatch):
-    headers = {"Authorization": "Bearer secret", "Content-Type": "application/octet-stream"}
+    headers = {**auth_headers(), "Content-Type": "application/octet-stream"}
     assert (
         client.post(
             "/control/rom/inspect", content=b"x" * (MAX_ROM_UPLOAD + 1), headers=headers
         ).status_code
         == 413
     )
-    assert (
-        client.post(
-            "/control/rom/inspect", json={}, headers={"Authorization": "Bearer secret"}
-        ).status_code
-        == 415
-    )
+    assert client.post("/control/rom/inspect", json={}, headers=auth_headers()).status_code == 415
 
     def reject(data, path, dids=None, **_kw):
         raise ValueError("Unrecognized source hash")

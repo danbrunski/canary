@@ -475,7 +475,7 @@ def test_parked_hours_inside_one_drive_are_not_exposure() -> None:
         {"approved_operating_modes": ["idle"], "drive_join_gap_seconds": 60000.0}
     )
 
-    config = example_config(Path("canary.example.yaml"))
+    config = example_config()
     wide = EventPolicy.from_config(config, document)
     assert wide.exposure_break_seconds == 60000.0
     metrics = fold_metrics(
@@ -711,7 +711,7 @@ def test_load_and_hot_reload_agree_with_the_fit(tmp_path: Path) -> None:
     assert loaded.models[0] == model
     assert serving_status(loaded.models[0]).alerting
 
-    config = example_config(Path("canary.example.yaml"))
+    config = example_config()
     source = LiveFeatureSource(config=config, behavior_models=loaded)
     flagged = model.model_copy(update={"publication_flags": ["decoder_changed:bindings"]})
 

@@ -14,9 +14,7 @@ from src.analysis.trip_summary_sidecar import (  # noqa: E402
 )
 from src.storage.parquet_writer import write_records_to_parquet  # noqa: E402
 from src.telemetry import TelemetryRecord  # noqa: E402
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+from tests.configs import EXAMPLE_YAML
 
 
 def _log_messages(capsys: pytest.CaptureFixture[str]) -> list[str]:

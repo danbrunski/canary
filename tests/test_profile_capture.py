@@ -36,9 +36,9 @@ from src.daemon.health import HealthMonitor
 from src.storage.async_writer import AsyncParquetTelemetryWriter
 from src.storage.capture_manifest import read_capture_manifest
 from src.storage.parquet_writer import ParquetTelemetryWriter
+from tests.app import auth_headers
 from tests.capture_builders import activate_default_profile
-
-EXAMPLE_YAML = Path(__file__).resolve().parents[1] / "canary.example.yaml"
+from tests.configs import EXAMPLE_YAML
 
 
 @pytest.fixture(autouse=True)
@@ -293,7 +293,7 @@ async def test_an_http_started_capture_ended_by_daemon_shutdown_reports_its_epoc
             started = await client.post(
                 "/control/capture",
                 json={"profile": "fuel-map"},
-                headers={"Authorization": "Bearer secret"},
+                headers=auth_headers(),
             )
         assert started.status_code == 200, started.text
         capture_dir = Path(started.json()["output_session_dir"])

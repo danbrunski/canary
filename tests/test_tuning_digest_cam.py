@@ -15,6 +15,7 @@ import pytest
 from src.analysis.tuning_digest import CAM_PAIRING, _cam_tracking
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
+from tests.configs import EXAMPLE_YAML
 
 T0 = datetime(2026, 9, 17, 18, 48, 21, tzinfo=UTC)
 COMMAND = "obd:TIMING_ADVANCE"
@@ -97,7 +98,7 @@ def test_a_crashed_tuning_section_says_so_rather_than_reading_as_no_capture(
         raise RuntimeError("providers file unreadable")
 
     monkeypatch.setattr(tuning_digest, "compute_tuning_digest", boom)
-    config = CanaryConfig.from_yaml(Path("canary.example.yaml"))
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     section = digest._tuning_section(tmp_path / "_capture-tuning-2026-09-17T184821", config)
     assert section == {
         "available": False,

@@ -8,9 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.collection import tuning_profile
-from src.dashboard.api import create_app
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
+from tests.app import make_app_client
 from tests.configs import isolated_config
 
 
@@ -20,8 +20,7 @@ def _client_and_storage(tmp_path: Path) -> tuple[TestClient, Path]:
     config = isolated_config(
         tmp_path, storage=storage, models={"isolation_forest": {"enabled": False}}
     )
-    app = create_app(config, anomalies_dir=tmp_path / "anomalies")
-    return TestClient(app), storage
+    return make_app_client(tmp_path, token=None, config=config), storage
 
 
 def _write_session(storage: Path, session_id: str) -> None:

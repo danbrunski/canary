@@ -32,6 +32,7 @@ from src.analysis.rom_effects import (
 )
 from src.analysis.rom_map import RomMap
 from src.analysis.sim_contract import load_contract
+from src.paths import REPO_ROOT
 from tests.rom_fixtures import PROFILE, xterra_map
 from tests.sim_builders import effects_bump, modelled_image
 
@@ -416,7 +417,7 @@ def test_loading_tracing_and_writing_candidates_requests_no_ecu_write(tmp_path: 
         [sys.executable, "-c", script],
         capture_output=True,
         text=True,
-        cwd=Path(__file__).resolve().parents[1],
+        cwd=REPO_ROOT,
         check=True,
         timeout=300,
     )

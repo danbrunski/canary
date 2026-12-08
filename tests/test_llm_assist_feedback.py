@@ -15,13 +15,12 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from src.columns import SESSION_COLUMN, TIMESTAMP_COLUMN
-from src.dashboard.api import create_app
 from src.models.feedback import AnomalyFeedback, FeedbackLabel, FeedbackStore, anomaly_key
 from src.models.retraining_policy import (
     apply_retraining_feedback_policy,
     build_retraining_feedback_report,
 )
-from tests.configs import isolated_config
+from tests.app import auth_headers, make_app_client
 
 _EVENT: dict[str, Any] = {
     "timestamp": "2026-07-20T10:00:00+00:00",
@@ -191,30 +190,17 @@ def test_apply_policy_report_is_ledger_ready() -> None:
 
 
 def _client(tmp_path: Path) -> tuple[TestClient, FeedbackStore]:
-    storage = tmp_path / "storage"
-    (storage / "2026-07-20T100000").mkdir(parents=True)
-    config = isolated_config(tmp_path, storage=storage)
+    (tmp_path / "storage" / "2026-07-20T100000").mkdir(parents=True)
     store = FeedbackStore(tmp_path / "fb.jsonl")
-    anomalies = tmp_path / "anomalies"
-    anomalies.mkdir()
-    app = create_app(
-        config,
-        anomalies_dir=anomalies,
-        control_token="secret",
-        feedback_store=store,
-    )
-    return TestClient(app), store
-
-
-def _auth() -> dict[str, str]:
-    return {"Authorization": "Bearer secret"}
+    client = make_app_client(tmp_path, feedback_store=store)
+    return client, store
 
 
 def test_post_feedback_accepts_the_enrichment_fields(tmp_path: Path) -> None:
     client, store = _client(tmp_path)
     response = client.post(
         "/control/feedback",
-        headers=_auth(),
+        headers=auth_headers(),
         json={
             "event": _EVENT,
             "label": "needs_review",
@@ -234,7 +220,7 @@ def test_post_feedback_rejects_an_incomplete_clarifying_pair(tmp_path: Path) -> 
     client, _store = _client(tmp_path)
     response = client.post(
         "/control/feedback",
-        headers=_auth(),
+        headers=auth_headers(),
         json={
             "event": _EVENT,
             "label": "needs_review",

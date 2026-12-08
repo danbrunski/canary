@@ -28,11 +28,10 @@ from src.decode.dids import (
     plan_memory_reads,
 )
 from src.decode.memory_relations import check_known_answer
-from src.paths import DIDS_YAML
+from src.paths import DIDS_YAML, REPO_ROOT
 from src.yaml_load import load_yaml
 from tests.capture_builders import LIVE_READ_METHODS
 
-REPO = Path(__file__).resolve().parents[1]
 CATALOG = load_did_map(DIDS_YAML)
 BY_NAME = {c.name: c for c in CATALOG.memory}
 
@@ -154,7 +153,7 @@ def test_selecting_the_old_members_still_sends_the_old_requests() -> None:
     """Widening fuel_target and flags_2841 changes no saved profile's request:
     a read is planned from the members a profile selects, and the window
     names (which the Pi's saved profiles poll under) are unchanged."""
-    tuning = load_yaml((REPO / "data/nissan-xterra-2008/capture_profiles.yaml").read_text())
+    tuning = load_yaml((REPO_ROOT / "data/nissan-xterra-2008/capture_profiles.yaml").read_text())
     selected = next(p for p in tuning["profiles"] if p["name"] == "tuning")["memory"]
     reads = {r.name: r for r in plan_memory_reads([BY_NAME[n] for n in selected])}
     assert (reads["fuel_target"].address, reads["fuel_target"].length) == (0xFFFF26AE, 18)
@@ -200,7 +199,7 @@ def test_the_2842_byte_is_named_for_the_knock_gate_and_the_old_name_is_refused()
 #: retired profiles that nothing may load (test_capture_profiles.py), so it
 #: polls nothing and is not rewritten to fit a later rule.
 LOADED_PROFILE_FILES = sorted(
-    p for p in (REPO / "data").rglob("capture_profiles*.yaml") if ".archive." not in p.name
+    p for p in (REPO_ROOT / "data").rglob("capture_profiles*.yaml") if ".archive." not in p.name
 )
 
 
@@ -239,7 +238,7 @@ def test_a_profile_polls_only_live_read_channels(path: Path) -> None:
 def test_the_live_read_rule_refuses_an_unread_knock_channel() -> None:
     """The rule can fail: an unread intensity word inserted into `tuning`
     breaks it."""
-    path = REPO / "data/nissan-xterra-2008/capture_profiles.yaml"
+    path = REPO_ROOT / "data/nissan-xterra-2008/capture_profiles.yaml"
     tuning = next(p for p in load_yaml(path.read_text())["profiles"] if p["name"] == "tuning")
     mutated = {**tuning, "memory": [*tuning["memory"], "ECM_KNOCK_INTENSITY_IDX1"]}
     assert _profiles_breaking_the_live_read_rule([tuning]) == []

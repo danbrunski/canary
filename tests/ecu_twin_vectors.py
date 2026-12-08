@@ -32,18 +32,17 @@ import json
 import random
 import re
 from collections.abc import Callable, Iterator
-from pathlib import Path
 from typing import Any
 
 from src.decode import ecm_lookup, fuel_comp_load, target_phi_command
+from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
 
-REPO = Path(__file__).resolve().parents[1]
-CONTRACT_PATH = REPO / "data" / "ecu_twin_contract.yaml"
-FIXTURE_DIR = REPO / "tests" / "fixtures" / "ecu_twin"
+CONTRACT_PATH = REPO_ROOT / "data" / "ecu_twin_contract.yaml"
+FIXTURE_DIR = REPO_ROOT / "tests" / "fixtures" / "ecu_twin"
 LOOKUP_PATH = FIXTURE_DIR / "lookup_vectors.json"
 STATE_PATH = FIXTURE_DIR / "state_vectors.json"
-TARGET_PHI_EXPECT = REPO / "tests" / "fixtures" / "ground_truth" / "target_phi.yaml"
+TARGET_PHI_EXPECT = REPO_ROOT / "tests" / "fixtures" / "ground_truth" / "target_phi.yaml"
 
 FORMAT = "canary-ecu-twin-vectors"
 
@@ -1276,7 +1275,7 @@ def main() -> None:
     FIXTURE_DIR.mkdir(parents=True, exist_ok=True)
     LOOKUP_PATH.write_text(dumps(build_lookup()))
     STATE_PATH.write_text(dumps(build_state()))
-    print(f"wrote {LOOKUP_PATH.relative_to(REPO)} and {STATE_PATH.relative_to(REPO)}")
+    print(f"wrote {LOOKUP_PATH.relative_to(REPO_ROOT)} and {STATE_PATH.relative_to(REPO_ROOT)}")
 
 
 if __name__ == "__main__":

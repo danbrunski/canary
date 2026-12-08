@@ -41,10 +41,11 @@ from src.control.tuning_readiness import (
 from src.dashboard.status import build_status
 from src.decode.dids import DidAccess, load_did_map
 from src.decode.memory_relations import is_memory_checkable
+from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
 from tests.capture_round_fakes import FakeClock, ScriptedEcu, install_clock, isotp_frames
+from tests.configs import EXAMPLE_YAML
 
-REPO = Path(__file__).resolve().parents[1]
 CAL_ID = "1ZS44A00000"
 SESSION = 0xC0
 EXIT = 0x81
@@ -211,7 +212,7 @@ def test_committed_catalog_records_the_measured_session_requirement() -> None:
     connect-time read. This pins the measured answer; a change here needs a
     new probe, not a guess.
     """
-    access = load_did_map(REPO / "data" / "dids.yaml").access
+    access = load_did_map(REPO_ROOT / "data" / "dids.yaml").access
     assert access.calibration_id is not None
     assert access.calibration_id.local_identifier == 0x10
     assert access.calibration_id.session == "extended"
@@ -454,7 +455,7 @@ def test_ups_entry_with_a_stale_heartbeat_is_reported_but_not_judged() -> None:
 
 def test_memory_channel_counts_come_from_the_last_verify(tmp_path: Path) -> None:
     config = _config(tmp_path, None)
-    dids = REPO / "data" / "dids.yaml"
+    dids = REPO_ROOT / "data" / "dids.yaml"
     catalog = load_did_map(dids).memory
     # A DID known answer or a declared relation (D03.38), wherever declared.
     checkable = [c.name for c in catalog if is_memory_checkable(c, catalog)]
@@ -508,5 +509,5 @@ def test_readiness_builder_is_additive_only(tmp_path: Path) -> None:
 
 
 def test_example_config_documents_the_readiness_floor() -> None:
-    raw = load_yaml((REPO / "canary.example.yaml").read_text())
+    raw = load_yaml((EXAMPLE_YAML).read_text())
     assert raw["tuning_readiness"]["min_ups_soc_percent"] == 40.0

@@ -20,7 +20,6 @@ from __future__ import annotations
 import copy
 import functools
 import math
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -43,10 +42,10 @@ from src.analysis.torque_plant import (
     retard_from_mbt,
     spark_efficiency,
 )
+from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
 
-REPO = Path(__file__).resolve().parents[1]
-PROFILE = REPO / "data" / "nissan-xterra-2008"
+PROFILE = REPO_ROOT / "data" / "nissan-xterra-2008"
 
 #: One bracket case: every unmeasured parameter stated inside its bracket.
 CASE: dict[str, float] = {
@@ -282,7 +281,7 @@ def test_spark_is_an_actuator_commanded_by_the_ecus_timing_byte(world: Any) -> N
         "timing_final_byte",
     )
     # The catalog's decode of the same byte (DID 0x110A): degrees = 110 - raw.
-    dids = load_yaml((REPO / "data" / "dids.yaml").read_text())["dids"]
+    dids = load_yaml((REPO_ROOT / "data" / "dids.yaml").read_text())["dids"]
     (timing,) = [d for d in dids if d["did"] == 0x110A]
     assert (timing["scale"], timing["offset"]) == (-1.0, 110.0)
     assert spark.actuator.maximum == 110.0 and spark.actuator.minimum == 110.0 - 255

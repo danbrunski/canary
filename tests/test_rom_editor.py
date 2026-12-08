@@ -41,6 +41,7 @@ from src.analysis.rom_levers import classify_edit
 from src.analysis.sim_cells import ignition_timing_points
 from src.analysis.sim_contract import SimulationRefusalError
 from src.analysis.sim_montecarlo import DESIGN_ASSUMPTION_PREFIX, MonteCarloResult
+from src.paths import REPO_ROOT
 from src.vehicle.tune_revisions import ReferenceImage, TuneRevision, TuneRevisionRegistry
 from src.yaml_load import load_yaml
 from tests.rom_fixtures import PROFILE
@@ -932,7 +933,7 @@ def test_the_rom_editor_imports_nothing_that_talks_to_the_ecu() -> None:
         [sys.executable, "-c", script],
         capture_output=True,
         text=True,
-        cwd=Path(__file__).resolve().parents[1],
+        cwd=REPO_ROOT,
         check=True,
         timeout=300,
     )
@@ -950,7 +951,6 @@ def test_the_rom_editor_imports_nothing_that_talks_to_the_ecu() -> None:
 # -- typical values (W09.11) -----------------------------------------------------------------
 
 TYPICAL_FILE = PROFILE / rom_editor.TYPICAL_VALUES_FILE
-REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _typical_declaration() -> dict[str, Any]:

@@ -12,8 +12,9 @@ from fastapi.testclient import TestClient
 from src.config import CanaryConfig
 from src.dashboard.routes.rom_library import register_rom_library_routes
 from tests import repo_guard
+from tests.app import auth_headers
 from tests.app_context import bare_context
-from tests.configs import isolated_config
+from tests.configs import EXAMPLE_YAML, isolated_config
 from tests.rom_fixtures import (
     PROFILE,
     encrypted_backup_lookalike,
@@ -21,7 +22,7 @@ from tests.rom_fixtures import (
     synthetic_image,
 )
 
-AUTH = {"Authorization": "Bearer secret"}
+AUTH = auth_headers()
 OCTET = {**AUTH, "Content-Type": "application/octet-stream"}
 
 
@@ -295,7 +296,7 @@ def test_default_library_dir_is_gitignored_and_scoped_per_vehicle() -> None:
     from src.config import CanaryConfig as Config
     from src.vehicle.profiles import VehicleProfile, scope_config
 
-    config = Config.from_yaml(Path(__file__).resolve().parents[1] / "canary.example.yaml")
+    config = Config.from_yaml(EXAMPLE_YAML)
     assert config.daemon.rom_library_dir.parts[-3:] == ("data", "control", "rom_library")
     scoped = scope_config(config, VehicleProfile(slug="truck", vin="", name="Truck"))
     assert scoped.daemon.rom_library_dir.name == "truck"

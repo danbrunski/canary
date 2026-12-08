@@ -30,7 +30,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+from src.paths import REPO_ROOT
+from tests.configs import EXAMPLE_YAML
 
 #: The daemon's actual capture/detection modules — NOT the dashboard, which
 #: is where S.2's feature-flagged card endpoint deliberately does depend on
@@ -100,5 +101,5 @@ def test_capture_path_modules_do_not_import_llm_assist() -> None:
 def test_llm_assist_disabled_by_default() -> None:
     from src.config import CanaryConfig
 
-    config = CanaryConfig.from_yaml(REPO_ROOT / "canary.example.yaml")
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     assert config.llm_assist.enabled is False

@@ -13,7 +13,6 @@ from __future__ import annotations
 import json
 import random
 from dataclasses import asdict
-from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -22,11 +21,11 @@ import pytest
 from src.analysis import air_charge_twin as twin
 from src.analysis.ecu_application import load_application_model
 from src.decode import air_charge as ac
+from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
 from tests.twin_builders import air_charge_calibration
 
-REPO = Path(__file__).resolve().parents[1]
-PROFILE = REPO / "data" / "nissan-xterra-2008"
+PROFILE = REPO_ROOT / "data" / "nissan-xterra-2008"
 
 
 # -- Tp (0x03C646-0x03C7AA) -----------------------------------------------------------
@@ -368,7 +367,7 @@ def test_bfs_is_a_conditional_output_and_target_phi_did_not_move() -> None:
 def test_every_inventoried_air_charge_kernel_exists_and_is_python_only() -> None:
     """The contract lists each E05.2 kernel as Python-only (no operation, no
     Rust symbol, no vectors) and names that gap as a blocker."""
-    contract = load_yaml((REPO / "data" / "ecu_twin_contract.yaml").read_text())
+    contract = load_yaml((REPO_ROOT / "data" / "ecu_twin_contract.yaml").read_text())
     listed = {
         e["python"].split(":")[1]
         for e in contract["inventory"]

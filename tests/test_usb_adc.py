@@ -35,11 +35,12 @@ from src.decode.analog_sensors import (
     load_analog_sensor_catalog,
     sensor_volts,
 )
+from src.paths import REPO_ROOT
 from src.telemetry import TelemetryRecord
 from src.yaml_load import load_yaml
+from tests.configs import EXAMPLE_YAML
 
-REPO = Path(__file__).resolve().parents[1]
-CATALOG_PATH = REPO / "data/usb_adc_sensors.yaml"
+CATALOG_PATH = REPO_ROOT / "data/usb_adc_sensors.yaml"
 CATALOG = load_analog_sensor_catalog(CATALOG_PATH)
 FUEL = CATALOG.channels[0]
 PSI_TO_KPA = 6.894757293168361
@@ -268,7 +269,7 @@ def _with_hardware(config: CanaryConfig, **updates: Any) -> CanaryConfig:
 
 
 def test_collector_runs_only_when_enabled() -> None:
-    config = CanaryConfig.from_yaml(REPO / "canary.example.yaml")
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     assert _usb_adc_collectors(config, ReconnectPolicy()) == []
     enabled = _with_hardware(config, usb_adc=UsbAdcConfig(enabled=True))
     assert len(_usb_adc_collectors(enabled, ReconnectPolicy())) == 1
@@ -277,7 +278,7 @@ def test_collector_runs_only_when_enabled() -> None:
 def test_two_instruments_may_not_write_one_channel() -> None:
     """The sensor CAN catalog also defines FUEL_PRESSURE (the AEMnet layout)."""
     config = _with_hardware(
-        CanaryConfig.from_yaml(REPO / "canary.example.yaml"),
+        CanaryConfig.from_yaml(EXAMPLE_YAML),
         usb_adc=UsbAdcConfig(enabled=True),
         sensor_can=SensorCanConfig(enabled=True),
     )

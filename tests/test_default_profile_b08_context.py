@@ -47,14 +47,14 @@ from src.collection.obd_scheduler import CanObdSpec, did_alias_table, profile_di
 from src.config import CanBusConfig, CollectionConfig
 from src.decode.dids import MEMORY_SOURCE, plan_memory_reads, select_memory_channels
 from src.features.feature_pipeline import MEMORY_FEATURE_PREFIX
+from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
 from tests.capture_round_fakes import FakeClock, ScriptedEcu, install_clock, support_bits
 
-REPO = Path(__file__).resolve().parents[1]
-DEPLOYED = REPO / "tests" / "fixtures" / "deployed_manifests"
+DEPLOYED = REPO_ROOT / "tests" / "fixtures" / "deployed_manifests"
 SLUG = "nissan-xterra-2008"
-CATALOG = REPO / "data" / SLUG / "capture_profiles.yaml"
-CONTEXT = REPO / "data" / SLUG / "operating_context.yaml"
+CATALOG = REPO_ROOT / "data" / SLUG / "capture_profiles.yaml"
+CONTEXT = REPO_ROOT / "data" / SLUG / "operating_context.yaml"
 CAN = CanBusConfig(interface="virtual", channel="b08-context", bitrate=500000)
 #: Request-to-response latency; the truck sustained 116.8 req/s on 2026-09-10.
 TRUCK_LATENCY_S = 0.010

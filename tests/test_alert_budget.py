@@ -26,9 +26,7 @@ from src.models.alert_budget import (
 )
 from src.models.retrain_exit_codes import ALERT_BUDGET_REFUSED
 from src.models.role_gate import resolve_role
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+from tests.configs import EXAMPLE_YAML
 
 ALERT = {"isolation_forest": "alert", "lstm_autoencoder": "evidence"}
 EVIDENCE = {"isolation_forest": "evidence", "lstm_autoencoder": "evidence"}

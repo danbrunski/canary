@@ -27,9 +27,6 @@ from src.storage.session_products import DIGEST_FILENAME, read_digest
 from src.vehicle.vehicle_ledger import VehicleEvent, VehicleLedgerStore
 from tests.builders import RICH_SESSION_END, digest_config, write_rich_session
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
-
 SESSION_START = datetime(2026, 5, 20, 18, 0, 0, tzinfo=UTC)
 
 

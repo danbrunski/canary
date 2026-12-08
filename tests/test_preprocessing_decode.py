@@ -509,7 +509,7 @@ signals:
 
     frame = build_evaluation_frame(
         [session],
-        example_config(Path("canary.example.yaml")),
+        example_config(),
         BehaviorModels(schema_version=1),
         bindings_path=bindings_path,
         dids_path=tmp_path / "absent-dids.yaml",

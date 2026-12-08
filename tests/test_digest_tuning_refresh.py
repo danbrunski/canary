@@ -26,6 +26,7 @@ from src.control import trip_end
 from src.dashboard.api import create_app
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
+from tests.app import auth_headers
 from tests.configs import isolated_config
 
 SESSION_ID = "2026-09-21T223734"
@@ -183,9 +184,7 @@ def test_the_digest_route_serves_the_refreshed_section(
     client = TestClient(
         create_app(config, anomalies_dir=tmp_path / "anomalies", control_token="secret")
     )
-    response = client.get(
-        f"/control/sessions/{SESSION_ID}/digest", headers={"Authorization": "Bearer secret"}
-    )
+    response = client.get(f"/control/sessions/{SESSION_ID}/digest", headers=auth_headers())
     assert response.status_code == 200, response.text
     body = response.json()
 

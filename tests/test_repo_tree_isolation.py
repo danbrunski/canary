@@ -15,9 +15,10 @@ from pathlib import Path
 import pytest
 
 from src.config import CanaryConfig, DaemonConfig, _daemon_path_fields, rebase_state_paths
+from src.paths import REPO_ROOT
 from tests import repo_guard
 from tests.configs import EXAMPLE_YAML, isolated_config, retrain_argv
-from tests.repo_guard import REPO, RepoTreeGuard, RepoTreeWriteError
+from tests.repo_guard import RepoTreeGuard, RepoTreeWriteError
 
 #: ``data/control/trip_odometer.json`` and ``catalog.db`` were rewritten by a
 #: test run on 2026-09-24; both are among these.
@@ -169,7 +170,7 @@ def test_retrain_argv_puts_every_output_under_tmp_path(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 #: A name no real file uses, so a guard failure cannot clobber anything.
-_PROBE = REPO / "data" / "control" / "_r07_2_guard_probe.json"
+_PROBE = REPO_ROOT / "data" / "control" / "_r07_2_guard_probe.json"
 
 
 def test_guard_refuses_open_for_write(repo_write_guard: RepoTreeGuard) -> None:
@@ -188,7 +189,7 @@ def test_guard_refuses_append_os_open_replace_and_models(
         with pytest.raises(RepoTreeWriteError):
             _PROBE.open("a")
         with pytest.raises(RepoTreeWriteError):
-            os.open(REPO / "models" / "_r07_2_probe.bin", os.O_WRONLY | os.O_CREAT)
+            os.open(REPO_ROOT / "models" / "_r07_2_probe.bin", os.O_WRONLY | os.O_CREAT)
         with pytest.raises(RepoTreeWriteError):
             os.replace(staged, _PROBE)
     assert len(refused) == 3
@@ -196,7 +197,7 @@ def test_guard_refuses_append_os_open_replace_and_models(
 
 
 def test_guard_refuses_a_sqlite_database_in_the_repo(repo_write_guard: RepoTreeGuard) -> None:
-    probe = REPO / "data" / "control" / "_r07_2_probe.db"
+    probe = REPO_ROOT / "data" / "control" / "_r07_2_probe.db"
     with repo_write_guard.expect() as refused, pytest.raises(RepoTreeWriteError):
         sqlite3.connect(probe)
     assert refused
@@ -209,11 +210,11 @@ def test_guard_allows_reads_and_refuses_even_a_no_op_mkdir(
     """``data/`` exists in every checkout, ``data/control`` only in a working
     tree: a mkdir must be refused either way, or a test passes here and fails
     on a clean checkout (2026-09-25, five tests)."""
-    assert (REPO / "data" / "dids.yaml").read_text()
+    assert (REPO_ROOT / "data" / "dids.yaml").read_text()
     with repo_write_guard.expect() as refused:
         # Path.mkdir(exist_ok=True) swallows the refusal (any OSError on an
         # existing dir); the guard's record is what fails the test.
-        (REPO / "data").mkdir(exist_ok=True)
+        (REPO_ROOT / "data").mkdir(exist_ok=True)
     assert refused and "os.mkdir" in refused[0]
     (tmp_path / "data" / "control").mkdir(parents=True)
     (tmp_path / "data" / "control" / "x.json").write_text("{}")
@@ -263,7 +264,7 @@ def test_a_refusal_outside_any_test_phase_fails_the_run(tmp_path: Path, workers:
     import subprocess
     import sys
 
-    probe = REPO / "data" / "control" / "_r07_2_teardown_probe.json"
+    probe = REPO_ROOT / "data" / "control" / "_r07_2_teardown_probe.json"
     (tmp_path / "test_leak.py").write_text(_SWALLOWED_IN_TEARDOWN.format(probe=str(probe)))
     (tmp_path / "pytest.ini").write_text("[pytest]\n")
     result = subprocess.run(
@@ -284,7 +285,7 @@ def test_a_refusal_outside_any_test_phase_fails_the_run(tmp_path: Path, workers:
             str(tmp_path),
             str(tmp_path / "test_leak.py"),
         ],
-        cwd=REPO,
+        cwd=REPO_ROOT,
         capture_output=True,
         text=True,
         timeout=120,

@@ -15,9 +15,6 @@ from src.config import CanaryConfig
 from src.control.trends import corpus_trend_summary, evaluate_and_alert_trends
 from tests.configs import READ_ONLY_INPUTS, isolated_config
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
-
 
 def _config(tmp_path: Path) -> CanaryConfig:
     # Every writable path under tmp_path, the session catalog included: the

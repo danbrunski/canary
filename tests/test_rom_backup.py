@@ -49,6 +49,7 @@ from src.paths import REPO_ROOT
 from src.vehicle.platforms import vehicle_data_file
 from src.vehicle.profiles import read_registry_file
 from src.yaml_load import load_yaml
+from tests.app import auth_headers
 from tests.app_context import bare_context
 from tests.configs import isolated_config
 from tests.rom_fixtures import PROFILE, xterra_map
@@ -1330,7 +1331,7 @@ def test_backup_routes(tmp_path: Path) -> None:
     config = isolated_config(tmp_path, daemon={"afr_calibration": PROFILE / "afr_calibration.yaml"})
     app = FastAPI()
     register_rom_library_routes(app, bare_context(config))
-    auth = {"Authorization": "Bearer secret"}
+    auth = auth_headers()
     with TestClient(app) as client:
         idle = client.get("/control/rom/backup", headers=auth).json()
         assert idle["state"] == "idle" and idle["blocks_done"] == 0
@@ -1360,7 +1361,7 @@ def test_a_2013_xterra_with_no_profile_data_is_offered_a_backup(tmp_path: Path) 
     )
     app = FastAPI()
     register_rom_library_routes(app, bare_context(config))
-    auth = {"Authorization": "Bearer secret"}
+    auth = auth_headers()
     with TestClient(app) as client:
         checks = {
             c["id"]: c

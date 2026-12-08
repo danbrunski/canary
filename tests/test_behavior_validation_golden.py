@@ -55,10 +55,12 @@ import pandas as pd
 import pytest
 from pydantic import BaseModel
 
+from src.paths import REPO_ROOT
+
 GOLDEN = Path(__file__).parent / "fixtures" / "behavior_validation_golden.json"
 FIXTURES = Path(__file__).parent / "fixtures" / "behavior_validation"
-REPO = Path(__file__).resolve().parents[1]
-PROFILE_YAML = REPO / "data/nissan-xterra-2008/behavior_validation.yaml"
+
+PROFILE_YAML = REPO_ROOT / "data/nissan-xterra-2008/behavior_validation.yaml"
 FULL_ARRAY = 64
 #: Wall-clock stamps of the run itself (evidence and fit time).
 RUN_METADATA = frozenset({"evaluated_at", "fitted_at"})
@@ -825,7 +827,7 @@ def _documents_scenario(tmp: Path) -> dict[str, Any]:
     out["session_identity"] = bv.session_content_identity(session)
     out["validation_document_path"] = str(
         bv.validation_document_path(Path("data/nissan-xterra-2008/behavior_models.yaml"))
-    ).replace(str(REPO), "<repo>")
+    ).replace(str(REPO_ROOT), "<repo>")
     out["constants"] = {
         name: getattr(bv, name)
         for name in (

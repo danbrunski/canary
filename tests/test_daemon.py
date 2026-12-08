@@ -812,7 +812,7 @@ def test_daemon_config_defaults_are_sane() -> None:
 
 def test_canary_yaml_without_daemon_section_loads(tmp_path: Path) -> None:
     """The example config has no `daemon:` block; it must still load."""
-    config = example_config(Path("canary.example.yaml"))
+    config = example_config()
     assert isinstance(config.daemon, DaemonConfig)
     # uses the dataclass defaults
     assert config.daemon.model_poll_seconds == 30.0
@@ -2343,7 +2343,7 @@ async def test_drain_feeds_live_source_when_passed(tmp_path: Path) -> None:
     """The full producer → drain → live_source path with no separate observer."""
     from src.features.live import LiveFeatureSource
 
-    config = example_config(Path("canary.example.yaml"))
+    config = example_config()
     source = LiveFeatureSource(config=config)
 
     writer = ParquetTelemetryWriter(tmp_path / "storage")

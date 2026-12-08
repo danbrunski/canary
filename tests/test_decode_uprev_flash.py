@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import importlib.util
 import zlib
-from pathlib import Path
 from types import ModuleType
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "decode_uprev_flash.py"
+from src.paths import REPO_ROOT
+
+SCRIPT = REPO_ROOT / "scripts" / "decode_uprev_flash.py"
 PAGE = 8192
 SIZE = 8 * PAGE
 

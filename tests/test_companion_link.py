@@ -23,10 +23,11 @@ from src.config import CanaryConfig
 from src.dashboard.api import create_app
 from src.dashboard.identity import host_kind
 from src.dashboard.routes import companion_link
+from tests.app import auth_headers
 from tests.app_context import bare_context
 from tests.configs import isolated_config
 
-AUTH = {"Authorization": "Bearer secret"}
+AUTH = auth_headers()
 IDENTITY = DaemonIdentity(
     product="canary",
     hostname="canary-8974",

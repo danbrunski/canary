@@ -15,6 +15,7 @@ import pytest
 from src.collection.ads1015 import Ads1015, Ads1015Error
 from src.collection.can_obd_collector import wait_off_the_bench
 from src.collection.vehicle_power import FRESH_SECONDS, VehiclePower, classify_supply
+from tests.configs import EXAMPLE_YAML
 
 
 def test_the_port_is_a_vehicle_the_bench_or_unknown() -> None:
@@ -167,12 +168,11 @@ def test_one_shot_supply_read_notes_the_reading() -> None:
 def test_the_vin_probe_does_not_transmit_on_the_bench(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    from pathlib import Path
 
     from src.collection import can_bus, supply_voltage_collector, vehicle_probe
     from src.config import CanaryConfig
 
-    config = CanaryConfig.from_yaml(Path("canary.example.yaml"))
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     hardware = config.hardware.model_copy(
         update={"can": config.hardware.can.model_copy(update={"interface": "socketcan"})}
     )

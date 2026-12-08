@@ -21,12 +21,10 @@ from src.models.inference import (
 from src.models.lstm_training import train_lstm_autoencoder
 from src.models.sequence_autoencoder_training import TrainedSequenceAutoencoder
 from src.models.sequence_dataset import SequenceWindowDataset
-from src.paths import REPO_ROOT
+from tests.configs import EXAMPLE_YAML
 
 # Torch training: not a commit gate (see the pyproject test tiers).
 pytestmark = [pytest.mark.slow, pytest.mark.ml_training]
-
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
 
 
 def _torch() -> Any:

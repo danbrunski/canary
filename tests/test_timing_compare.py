@@ -16,7 +16,8 @@ from typing import Any
 import pandas as pd
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+from src.paths import REPO_ROOT
+
 _spec = importlib.util.spec_from_file_location(
     "timing_compare", REPO_ROOT / "scripts" / "timing_compare.py"
 )

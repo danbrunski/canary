@@ -24,6 +24,7 @@ from src.analysis.rom_extent import (
 )
 from src.control.rom_backup import load_backup_recipe
 from src.control.rom_library import RomLibrary
+from src.paths import REPO_ROOT
 from tests.rom_fixtures import (
     OPERATOR_ROMS,
     XTERRA_2013_READ,
@@ -35,9 +36,7 @@ from tools import rom_extent as cli
 SIZE = 0x800
 RAM = 0xFFFF0000
 STACK = 0xFFFF7FFC
-N50_RECIPE = (
-    Path(__file__).resolve().parents[1] / "data/platforms/nissan-xterra-n50/rom_backup.yaml"
-)
+N50_RECIPE = REPO_ROOT / "data/platforms/nissan-xterra-n50/rom_backup.yaml"
 
 
 def _spec(*tables: tuple[int, int], calls: bool = False) -> ExtentSpec:

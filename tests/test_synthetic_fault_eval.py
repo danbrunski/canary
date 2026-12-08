@@ -39,9 +39,7 @@ from src.models.synthetic_fault_eval import (  # noqa: E402
     evaluate_detectors,
 )
 from tests.builders import IFConfig
-from tests.configs import example_config
-
-EXAMPLE_YAML = Path(__file__).resolve().parent.parent / "canary.example.yaml"
+from tests.configs import EXAMPLE_YAML, example_config
 
 
 def _two_mode_resampled(seed: int = 0) -> pd.DataFrame:
@@ -82,17 +80,13 @@ def _two_mode_resampled(seed: int = 0) -> pd.DataFrame:
     )
 
 
-def _config() -> CanaryConfig:
-    return example_config(EXAMPLE_YAML)
-
-
 # ---------------------------------------------------------------------------
 # Detector-quality regression guard
 # ---------------------------------------------------------------------------
 
 
 def test_evaluate_detectors_grades_each_fault_kind_and_keeps_nominal_fp_low() -> None:
-    config = _config()
+    config = example_config()
     resampled = _two_mode_resampled()
     # featurize → fit IF on the clean frame; calibration enabled in IFConfig.
     nominal_features = featurize_wide_frame(
@@ -206,7 +200,7 @@ def test_if_feature_subset_trains_and_evaluates_through_the_benchmark_harness(
         trainable_feature_columns,
     )
 
-    config = _config()
+    config = example_config()
     resampled = _two_mode_resampled()
     nominal_features = featurize_wide_frame(
         resampled, config, behavior_models=None, did_map=load_repo_did_map()
@@ -250,7 +244,7 @@ def test_evaluate_detectors_skips_sequence_metrics_when_no_artifact_supplied() -
     """No ``trained_sequence`` (the common case — no manifest configured/
     available) must still run the harness end-to-end with IF/fused only,
     not crash and not fabricate a ``sequence`` entry."""
-    config = _config()
+    config = example_config()
     resampled = _two_mode_resampled()
     nominal_features = featurize_wide_frame(
         resampled, config, behavior_models=None, did_map=load_repo_did_map()
@@ -289,7 +283,7 @@ def test_evaluate_detectors_covers_sequence_detector_when_available() -> None:
     from src.models.sequence_dataset import SequenceWindowDataset
     from src.models.synthetic_fault_eval import _sequence_anomalous
 
-    config = _config()
+    config = example_config()
     resampled = _two_mode_resampled()
     nominal_features = featurize_wide_frame(
         resampled, config, behavior_models=None, did_map=load_repo_did_map()
@@ -527,7 +521,7 @@ def test_intermittent_fault_caught_by_m_of_n_not_strict_at_unchanged_clean_fp() 
     on this tiny synthetic corpus regardless of gate — this test isolates
     the gate's own effect, not IF's absolute sensitivity (that's the
     existing CI-floor test's job)."""
-    config = _config()
+    config = example_config()
     resampled = _two_mode_resampled()
     nominal_features = featurize_wide_frame(
         resampled, config, behavior_models=None, did_map=load_repo_did_map()
@@ -708,7 +702,7 @@ def test_fused_fires_only_when_both_sources_are_sustained_together() -> None:
     from src.models.fusion import FusionScorer
     from src.models.synthetic_fault_eval import _fused_anomalous
 
-    config = _config()
+    config = example_config()
     fusion = FusionScorer(config.models.fusion)
     n = 6
     firing_sequence = [

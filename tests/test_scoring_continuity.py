@@ -56,6 +56,7 @@ from src.models.inference import (
     training_suppress_record,
 )
 from src.models.sequence_dataset import WINDOW_MAX_GAP_SECONDS, build_sequence_windows
+from tests.configs import EXAMPLE_YAML
 
 # --- A01.1: a reply is applied only to the tick that asked for it ----------
 
@@ -555,7 +556,7 @@ def test_a_started_child_acknowledges_readiness(tmp_path: Path) -> None:
 
     from src.config import CanaryConfig
 
-    config = CanaryConfig.from_yaml(Path(__file__).resolve().parents[1] / "canary.example.yaml")
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     config.daemon.models_dir = tmp_path  # nothing to load: a fast, honest start
     worker = InferenceWorker(config)
     assert worker.start() is True

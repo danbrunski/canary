@@ -45,7 +45,9 @@ from src.paths import REPO_ROOT
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
 from src.vehicle.tune_revisions import TuneRevision, TuneRevisionRegistry
+from tests.app import auth_headers
 from tests.app_context import bare_context
+from tests.configs import EXAMPLE_YAML
 from tests.dyno_builders import (
     MOUNT_OFFSET_DEG,
     PAIR,
@@ -689,14 +691,14 @@ def test_the_dyno_budget_is_sized_from_the_measured_rate() -> None:
 
 # --------------------------------------------------------------------------- route
 
-AUTH = {"Authorization": "Bearer secret"}
+AUTH = auth_headers()
 
 
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     """The workbench routes on the example config, a thread standing in for
     the spawn child (the spawn path is test_workbench_analysis's)."""
-    config = CanaryConfig.from_yaml(Path("canary.example.yaml"))
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     storage = tmp_path / "storage"
     storage.mkdir()
     config = config.model_copy(

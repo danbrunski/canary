@@ -8,9 +8,7 @@ from pathlib import Path
 import scripts.autotag as autotag_cli
 from src.storage.parquet_writer import write_records_to_parquet  # noqa: E402
 from src.telemetry import TelemetryRecord  # noqa: E402
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+from tests.configs import EXAMPLE_YAML
 
 
 def _write_gps_session(root: Path, *, name: str = "2026-05-20T120000") -> Path:

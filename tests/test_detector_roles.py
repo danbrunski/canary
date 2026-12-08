@@ -25,10 +25,9 @@ from src.alerts.events import AnomalyEvent
 from src.config import CanaryConfig, DetectorRolesConfig, FusionConfig
 from src.models.fusion import FusionScorer, isolation_forest_source, lstm_source
 from src.models.inference import SequenceInferenceResult
+from src.paths import REPO_ROOT
 from tests.configs import example_config, isolated_from_yaml
 from tests.fakes import lstm_result
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # ---------------------------------------------------------------------------
 # Fixtures

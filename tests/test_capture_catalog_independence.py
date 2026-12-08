@@ -52,13 +52,12 @@ from src.decode.dids import (
     plan_memory_reads,
     select_memory_channels,
 )
+from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
 from tests.capture_builders import XTERRA_MODE06, activate_default_profile
 from tests.capture_round_fakes import FakeClock, ScriptedEcu, install_clock
 
-CATALOG_PATH = (
-    Path(__file__).resolve().parents[1] / "data" / "nissan-xterra-2008" / "capture_profiles.yaml"
-)
+CATALOG_PATH = REPO_ROOT / "data" / "nissan-xterra-2008" / "capture_profiles.yaml"
 TRACKED = CaptureProfileCatalog.model_validate(load_yaml(CATALOG_PATH.read_text()))
 _DEFAULT = TRACKED.by_name("default")
 _TUNING = TRACKED.by_name("tuning")

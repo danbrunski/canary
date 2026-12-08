@@ -54,7 +54,7 @@ def test_fingerprint_runs_the_models_featurization(
         return real(wide, config, **kwargs)
 
     monkeypatch.setattr(fingerprint, "featurize_wide_frame", spy)
-    config = example_config(Path("canary.example.yaml"))
+    config = example_config()
     stats = fingerprint.compute_fingerprint(_idle_session(tmp_path), config)
     assert len(calls) == 1
     assert "behavior_models" in calls[0]

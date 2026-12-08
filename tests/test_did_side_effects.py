@@ -35,17 +35,17 @@ from src.decode.dids import (
     pollable_did_names,
     side_effect_dids,
 )
+from tests.configs import EXAMPLE_YAML
 from tools import did_log
 from tools.did_log import LogTransport
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 FIRST_FLAGGED = 0x120B
 CAN = CanBusConfig(interface="virtual", channel="test", bitrate=500000)
 
 
 @pytest.fixture
 def config() -> CanaryConfig:
-    return CanaryConfig.from_yaml(REPO_ROOT / "canary.example.yaml")
+    return CanaryConfig.from_yaml(EXAMPLE_YAML)
 
 
 def test_the_catalog_marks_0x120b_as_changing_ecu_state() -> None:

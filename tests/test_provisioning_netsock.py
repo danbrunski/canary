@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 
+from src.paths import REPO_ROOT
 from src.provisioning import netsock, service
 from src.provisioning.netsock import (
     KIND_UNAUTHORIZED,
@@ -547,9 +548,7 @@ def test_cancel_on_signals_cancels_the_task() -> None:
 
 
 def test_the_unit_names_the_socket_and_does_not_require_bluetooth() -> None:
-    unit = (
-        Path(__file__).resolve().parents[1] / "systemd" / "canary-provision.service"
-    ).read_text()
+    unit = (REPO_ROOT / "systemd" / "canary-provision.service").read_text()
     assert "CANARY_NETWORK_SOCKET=/run/canary/network.sock" in unit
     assert "Requires=bluetooth" not in unit  # a Requires= would stop the socket with BlueZ
     assert "Wants=bluetooth.service" in unit

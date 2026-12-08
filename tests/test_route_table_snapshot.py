@@ -31,9 +31,9 @@ from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, APIWebSocketRoute
 
 from src.config import CanaryConfig
+from tests.configs import EXAMPLE_YAML
 
 SNAPSHOT = Path(__file__).parent / "fixtures" / "route_table_snapshot.json"
-EXAMPLE_YAML = Path(__file__).resolve().parents[1] / "canary.example.yaml"
 
 
 def _calls(dependant: Dependant) -> Iterator[Callable[..., Any]]:

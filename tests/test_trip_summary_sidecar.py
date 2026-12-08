@@ -17,13 +17,7 @@ from src.analysis.trip_summary_sidecar import (
 from src.config import CanaryConfig
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
-
-
-def _config() -> CanaryConfig:
-    return CanaryConfig.from_yaml(EXAMPLE_YAML)
+from tests.configs import EXAMPLE_YAML
 
 
 def _write_driving_session(root: Path, name: str) -> Path:
@@ -48,12 +42,12 @@ def test_compute_trip_summary_raises_without_telemetry(tmp_path: Path) -> None:
     session = tmp_path / "2026-07-19T120000"
     session.mkdir()
     with pytest.raises(FileNotFoundError):
-        compute_trip_summary(session, _config())
+        compute_trip_summary(session, CanaryConfig.from_yaml(EXAMPLE_YAML))
 
 
 def test_compute_trip_summary_reads_real_channels(tmp_path: Path) -> None:
     session = _write_driving_session(tmp_path, "2026-07-19T120000")
-    summary = compute_trip_summary(session, _config())
+    summary = compute_trip_summary(session, CanaryConfig.from_yaml(EXAMPLE_YAML))
     assert summary.duration_s > 0
     assert summary.distance_km is not None and summary.distance_km > 0
     assert summary.fuel_used_l is not None and summary.fuel_used_l > 0
@@ -62,7 +56,7 @@ def test_compute_trip_summary_reads_real_channels(tmp_path: Path) -> None:
 
 def test_write_trip_summary_is_atomic_tmp_rename(tmp_path: Path) -> None:
     session = _write_driving_session(tmp_path, "2026-07-19T120000")
-    summary = compute_trip_summary(session, _config())
+    summary = compute_trip_summary(session, CanaryConfig.from_yaml(EXAMPLE_YAML))
     path = write_trip_summary(session, summary)
     assert path == session / TRIP_SUMMARY_FILENAME
     # No leftover .tmp file after the rename.
@@ -81,7 +75,7 @@ def test_get_or_compute_trip_summary_computes_once_then_caches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = _write_driving_session(tmp_path, "2026-07-19T120000")
-    config = _config()
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
 
     import src.analysis.trip_summary_sidecar as sidecar_mod
 
@@ -109,7 +103,9 @@ def test_get_or_compute_trip_summary_computes_once_then_caches(
 
 
 def test_get_or_compute_trip_summary_returns_none_for_missing_session(tmp_path: Path) -> None:
-    assert get_or_compute_trip_summary(tmp_path / "nope", _config()) is None
+    assert (
+        get_or_compute_trip_summary(tmp_path / "nope", CanaryConfig.from_yaml(EXAMPLE_YAML)) is None
+    )
 
 
 def test_read_trip_summary_returns_none_when_absent(tmp_path: Path) -> None:

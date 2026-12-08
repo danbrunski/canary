@@ -69,7 +69,9 @@ from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
 from src.vehicle.tune_revisions import load_tune_revisions
 from src.yaml_load import load_yaml
+from tests.app import auth_headers
 from tests.app_context import bare_context
+from tests.configs import EXAMPLE_YAML
 
 BINDINGS = Path("data/bindings.yaml")
 DIDS = Path("data/dids.yaml")
@@ -79,7 +81,7 @@ X = "mem:ECM_FUEL_TARGET_MAP_X_TRACE"
 Y = "mem:ECM_ENGINE_SPEED_RAM"
 X_AXIS = [8.0, 12.0, 16.0]
 Y_AXIS = [1200.0, 2000.0, 2800.0]
-AUTH = {"Authorization": "Bearer secret"}
+AUTH = auth_headers()
 #: The catalog decode the X trace is stored under (``data/dids.yaml``).
 X_STORED_SCALE = 0.250859
 #: The shipped Target AFR axes (``afr_calibration.yaml``, every revision).
@@ -640,7 +642,7 @@ def _profile(tmp_path: Path, *, verified: bool) -> Path:
 
 
 def _config(tmp_path: Path, *, verified: bool) -> CanaryConfig:
-    config = CanaryConfig.from_yaml(Path("canary.example.yaml"))
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     profile = _profile(tmp_path, verified=verified)
     storage = tmp_path / "storage"
     storage.mkdir(exist_ok=True)

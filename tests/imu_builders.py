@@ -129,7 +129,7 @@ def config() -> CanaryConfig:
     """The example config with the accel-gated modes placed ahead of the speed
     bands (the example lists them after ``city``/``highway``, which claim every
     moving row first)."""
-    data = example_config(Path("canary.example.yaml")).model_dump()
+    data = example_config().model_dump()
     data["preprocessing"]["operating_modes"] = {
         "launch": {"speed_max": 30, "accel_lon_min": 0.3},
         "hard_brake": {"speed_min": 1, "accel_lon_min": 0.4},

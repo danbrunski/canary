@@ -9,12 +9,13 @@ rests on, with synthetic edges whose answer is known by construction.
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
 from types import ModuleType
 
 import pytest
 
-DECODER = Path(__file__).resolve().parents[1] / "hardware/canary-hat-firmware/kline_decode.py"
+from src.paths import REPO_ROOT
+
+DECODER = REPO_ROOT / "hardware/canary-hat-firmware/kline_decode.py"
 BIT_NS = 1e9 / 10400
 
 

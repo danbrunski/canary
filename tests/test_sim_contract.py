@@ -14,7 +14,6 @@ mutating that real file in memory until the schema refuses it by name:
 from __future__ import annotations
 
 import copy
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -35,9 +34,10 @@ from src.analysis.sim_contract import (
     load_contract,
     score_group,
 )
+from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
 
-PROFILE = Path(__file__).resolve().parents[1] / "data" / "nissan-xterra-2008"
+PROFILE = REPO_ROOT / "data" / "nissan-xterra-2008"
 SHA_A = "a" * 64
 SHA_B = "b" * 64
 

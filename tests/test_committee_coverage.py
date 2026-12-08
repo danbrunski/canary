@@ -17,11 +17,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from src.paths import REPO_ROOT
 from src.plausibility.offline import Injection, SessionStream
+from tests.configs import EXAMPLE_YAML
 
-REPO = Path(__file__).resolve().parents[1]
-DRIVE_SLICE = REPO / "tests" / "fixtures" / "ground_truth" / "drive-slice"
-CONFIG = REPO / "canary.example.yaml"
+DRIVE_SLICE = REPO_ROOT / "tests" / "fixtures" / "ground_truth" / "drive-slice"
+CONFIG = EXAMPLE_YAML
 KINDS = ("spike", "drift", "dropout", "stuck", "scale")
 
 

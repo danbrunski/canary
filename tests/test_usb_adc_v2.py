@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import random
 from collections.abc import Iterable
-from pathlib import Path
 
 import pytest
 
@@ -23,10 +22,10 @@ from src.collection.usb_adc_collector import (
     parse_sequence,
 )
 from src.decode.analog_sensors import load_analog_sensor_catalog
+from src.paths import REPO_ROOT
 from src.telemetry import TelemetryRecord
 
-REPO = Path(__file__).resolve().parents[1]
-CATALOG = load_analog_sensor_catalog(REPO / "data/usb_adc_sensors.yaml")
+CATALOG = load_analog_sensor_catalog(REPO_ROOT / "data/usb_adc_sensors.yaml")
 INFO = FirmwareInfo(version=2, rate_hz=503.905, group_delay_s=0.015864)
 
 

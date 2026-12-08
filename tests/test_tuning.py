@@ -22,6 +22,7 @@ from src.alerts.tuning import (
 from src.config import CanaryConfig
 from src.dashboard.api import create_app
 from src.models.inference import SequenceInferenceResult
+from tests.app import auth_headers, make_app_client
 from tests.configs import isolated_config
 from tests.fakes import lstm_result
 
@@ -234,35 +235,23 @@ def test_emitter_applies_tuner(tmp_path: Path) -> None:
 
 
 def _client(tmp_path: Path) -> tuple[TestClient, AlertTuner, CanaryConfig]:
-    storage = tmp_path / "storage"
-    (storage / "2026-05-17T120000").mkdir(parents=True)
+    (tmp_path / "storage" / "2026-05-17T120000").mkdir(parents=True)
     config = isolated_config(
         tmp_path,
-        storage=storage,
         daemon={
             "tuning_config": tmp_path / "tuning.yaml",
             "tuning_audit": tmp_path / "tuning_audit.jsonl",
         },
     )
     tuner = AlertTuner(TuningConfig())
-    app = create_app(
-        config,
-        anomalies_dir=tmp_path / "anomalies",
-        control_token="secret",
-        alert_tuner=tuner,
-    )
-    return TestClient(app), tuner, config
-
-
-def _auth() -> dict[str, str]:
-    return {"Authorization": "Bearer secret"}
+    return make_app_client(tmp_path, config=config, alert_tuner=tuner), tuner, config
 
 
 def test_tuning_api_get_post_mutates_live_tuner(tmp_path: Path) -> None:
     client, tuner, config = _client(tmp_path)
     assert client.get("/control/tuning").status_code == 401
 
-    got = client.get("/control/tuning", headers=_auth())
+    got = client.get("/control/tuning", headers=auth_headers())
     assert got.status_code == 200
     assert got.json()["tuning"]["version"] == 1
 
@@ -270,7 +259,9 @@ def test_tuning_api_get_post_mutates_live_tuner(tmp_path: Path) -> None:
         "version": 1,
         "suppression_rules": [{"name": "idle_mute", "operating_mode": "idle"}],
     }
-    resp = client.post("/control/tuning", headers=_auth(), json={"config": new_cfg, "by": "dan"})
+    resp = client.post(
+        "/control/tuning", headers=auth_headers(), json={"config": new_cfg, "by": "dan"}
+    )
     assert resp.status_code == 200
     assert resp.json()["tuning"]["version"] == 2  # auto-bumped
     # Live tuner mutated in place — no restart.
@@ -303,18 +294,18 @@ def test_tuning_estimate_and_revert(tmp_path: Path) -> None:
         "version": 1,
         "suppression_rules": [{"name": "m", "operating_mode": "idle", "max_score": 6.0}],
     }
-    est = client.post("/control/tuning/estimate", headers=_auth(), json={"config": proposed})
+    est = client.post("/control/tuning/estimate", headers=auth_headers(), json={"config": proposed})
     assert est.status_code == 200
     assert est.json()["after"]["would_suppress"] == 1
 
     # Commit it, then revert to v1.
-    client.post("/control/tuning", headers=_auth(), json={"config": proposed})
+    client.post("/control/tuning", headers=auth_headers(), json={"config": proposed})
     assert tuner.config.version == 2
-    rev = client.post("/control/tuning/revert", headers=_auth(), json={"version": 1})
+    rev = client.post("/control/tuning/revert", headers=auth_headers(), json={"version": 1})
     assert rev.status_code == 200
     assert tuner.config.version == 3  # revert is itself a new version
     assert tuner.config.suppression_rules == []
-    bad = client.post("/control/tuning/revert", headers=_auth(), json={"version": 88})
+    bad = client.post("/control/tuning/revert", headers=auth_headers(), json={"version": 88})
     assert bad.status_code == 404
 
 
@@ -327,5 +318,5 @@ def test_tuning_503_when_unconfigured(tmp_path: Path) -> None:
         daemon={"tuning_config": tmp_path / "t.yaml", "tuning_audit": tmp_path / "a.jsonl"},
     )
     app = create_app(config, anomalies_dir=tmp_path / "anomalies", control_token="secret")
-    resp = TestClient(app).get("/control/tuning", headers=_auth())
+    resp = TestClient(app).get("/control/tuning", headers=auth_headers())
     assert resp.status_code == 503

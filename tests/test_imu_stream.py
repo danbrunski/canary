@@ -248,7 +248,7 @@ def test_store_and_no_store_give_the_same_frame(tmp_path: Path, config: CanaryCo
 
 def test_the_value_number_reduction_is_the_same_with_one_part_or_many(tmp_path: Path) -> None:
     session = write_session(tmp_path)
-    resample = resample_config_for(example_config(Path("canary.example.yaml")))
+    resample = resample_config_for(example_config())
     grid_interval_ns(resample)
     one = reduce_numeric_session(session, resample, part_rows=10**9)
     many = reduce_numeric_session(session, resample, part_rows=150)

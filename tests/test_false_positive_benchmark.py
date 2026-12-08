@@ -30,15 +30,13 @@ from src.models.sequence_training import (
     ReconstructionErrorDistribution,
     SequenceThresholdCalibration,
 )
-from src.paths import REPO_ROOT
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
-from tests.configs import example_config
+from tests.configs import EXAMPLE_YAML, example_config
 
 # Torch training: not a commit gate (see the pyproject test tiers).
 pytestmark = [pytest.mark.slow, pytest.mark.ml_training]
 
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
 
 FEATURE_COLUMNS = ("rpm", "speed")
 
@@ -283,7 +281,7 @@ def _write_obd_session(root: Path, name: str, *, rows: int, start_epoch: float) 
 
 def test_run_false_positive_benchmark_end_to_end(tmp_path: Path) -> None:
     _torch()
-    config = example_config(EXAMPLE_YAML)
+    config = example_config()
     train_session = _write_obd_session(tmp_path, "train", rows=120, start_epoch=1_778_500_000.0)
     held_out_session = _write_obd_session(
         tmp_path, "holdout", rows=120, start_epoch=1_778_600_000.0

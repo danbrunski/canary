@@ -11,7 +11,6 @@ from __future__ import annotations
 import copy
 import dataclasses
 import functools
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -56,9 +55,10 @@ from src.analysis.sim_contract import (
     SimContract,
     SimulationRefusalError,
 )
+from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
 
-PROFILE = Path(__file__).resolve().parents[1] / "data" / "nissan-xterra-2008"
+PROFILE = REPO_ROOT / "data" / "nissan-xterra-2008"
 HW = "na_stock_injectors_2026_10"
 
 

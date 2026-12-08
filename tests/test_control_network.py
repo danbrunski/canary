@@ -8,15 +8,14 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from src.config import CanaryConfig
-from src.dashboard.api import create_app
 from src.provisioning.gate import read_window_remaining, write_window
 from src.provisioning.network import RunResult
 from src.provisioning.reader import NetworkStatusReader
+from tests.app import auth_headers, make_app_client
+from tests.configs import EXAMPLE_YAML
 from tests.provisioning_builders import HEALTHY, ReaderFakeRunner
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
-AUTH = {"Authorization": "Bearer secret"}
+AUTH = auth_headers()
 
 
 def _api(
@@ -25,14 +24,13 @@ def _api(
     reader: NetworkStatusReader | None = None,
 ) -> tuple[TestClient, Path]:
     window = window or tmp_path / "provision_window"
-    app = create_app(
-        CanaryConfig.from_yaml(EXAMPLE_YAML),
-        anomalies_dir=tmp_path / "anomalies",
-        control_token="secret",
+    client = make_app_client(
+        tmp_path,
+        config=CanaryConfig.from_yaml(EXAMPLE_YAML),
         provision_window_path=window,
         network_reader=reader,
     )
-    return TestClient(app), window
+    return client, window
 
 
 def test_window_routes_require_the_token(tmp_path: Path) -> None:

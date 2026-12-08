@@ -28,8 +28,6 @@ from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
 from tests.configs import example_config
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-
 
 def _epoch(stamp: str) -> float:
     return datetime.fromisoformat(stamp).replace(tzinfo=UTC).timestamp()
@@ -68,7 +66,7 @@ def _record(
 
 @pytest.fixture
 def config() -> CanaryConfig:
-    return example_config(REPO_ROOT / "canary.example.yaml")
+    return example_config()
 
 
 @pytest.fixture

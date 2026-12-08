@@ -43,13 +43,13 @@ from src.analysis.fuel_plant import plant_qualification
 from src.analysis.rom_image import revision_match, sha256_hex
 from src.analysis.rom_levers import Blocker, LeverClassification, LeverEntry, OutputBlockers
 from src.analysis.sim_montecarlo import load_sim_kit
+from src.paths import REPO_ROOT
 from src.vehicle.tune_revisions import load_tune_revisions
 from tests.rom_fixtures import PROFILE
 from tests.sim_builders import FC_EDIT, K_EDIT, build_kit_and_image
 from tools import rom_sim
 
-REPO = Path(__file__).resolve().parents[1]
-STATIC = REPO / "src" / "dashboard" / "static"
+STATIC = REPO_ROOT / "src" / "dashboard" / "static"
 FIXTURE = STATIC / "src" / "test" / "romLevers.fixture.json"
 REVISION = "synthetic-w09"
 REGISTRY = """\
@@ -334,7 +334,7 @@ def _front_end_sources() -> list[Path]:
         and not re.search(r"(\.test\.|/test/)", path.as_posix())
         and re.search(r"rom(editor|sim)", path.as_posix().lower())
     ]
-    return [REPO / "src" / "analysis" / "rom_editor.py", *page]
+    return [REPO_ROOT / "src" / "analysis" / "rom_editor.py", *page]
 
 
 def test_no_front_end_source_carries_a_classifier_string_of_its_own() -> None:
@@ -351,7 +351,7 @@ def test_no_front_end_source_carries_a_classifier_string_of_its_own() -> None:
     sources = _front_end_sources()
     assert len(sources) > 5, sources
     found = {
-        f"{path.relative_to(REPO)}: {phrase}"
+        f"{path.relative_to(REPO_ROOT)}: {phrase}"
         for path in sources
         for phrase in phrases
         if phrase in path.read_text()

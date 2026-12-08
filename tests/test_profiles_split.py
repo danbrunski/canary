@@ -39,11 +39,12 @@ import src.vehicle.profiles as profiles
 from src.config import CanaryConfig
 from src.paths import REPO_ROOT
 from src.vehicle.profiles import VehicleProfile, read_registry_file, rescope_like, scope_config
+from tests.configs import EXAMPLE_YAML
 
 REPO = REPO_ROOT
 GOLDEN = Path(__file__).parent / "fixtures" / "scope_config_golden.json"
 EXAMPLES = {
-    "example": REPO / "canary.example.yaml",
+    "example": EXAMPLE_YAML,
     "pi": REPO / "canary.pi.example.yaml",
     "dev": REPO / "canary.dev.example.yaml",
     "sim": REPO / "canary.sim.example.yaml",

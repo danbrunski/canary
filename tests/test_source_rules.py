@@ -300,13 +300,51 @@ def _remap_only_http_exception(rel: str, text: str) -> list[Hit]:
     return sorted(hits)
 
 
-#: ``EXAMPLE_YAML = ...`` / ``EXAMPLE_YAML: Path = ...`` in column 0: module level.
-_EXAMPLE_YAML_ASSIGNMENT = re.compile(r"^EXAMPLE_YAML\s*(?::[^=\n]+)?=(?!=)", re.MULTILINE)
-#: ``Path(__file__)`` then any ``.resolve()`` / ``.absolute()`` calls, then ``.parents[1]``,
-#: possibly spread over lines inside parentheses.
-_FILE_PARENTS_ONE = re.compile(
-    r"Path\(\s*__file__\s*\)(?:\s*\.\s*\w+\(\s*\))*\s*\.\s*parents\s*\[\s*1\s*\]"
+#: ``EXAMPLE_YAML = ...`` / ``EXAMPLE_YAML: Path = ...`` in column 0 (module level), or the path
+#: spelled out: ``<repo root> / "canary.example.yaml"`` or the cwd-relative
+#: ``Path("canary.example.yaml")``.
+_EXAMPLE_YAML_ASSIGNMENT = re.compile(
+    r"^EXAMPLE_YAML\s*(?::[^=\n]+)?=(?!=)"
+    r"""|\b(?:REPO_ROOT|REPO)\s*/\s*["']canary\.example\.yaml["']"""
+    r"""|\bPath\(\s*["']canary\.example\.yaml["']\s*\)""",
+    re.MULTILINE,
 )
+#: ``Path(__file__)`` then any ``.resolve()`` / ``.absolute()`` calls, then ``.parents[1]`` or
+#: ``.parent.parent`` (the same directory), possibly spread over lines inside parentheses.
+_FILE_PARENTS_ONE = re.compile(
+    r"Path\(\s*__file__\s*\)(?:\s*\.\s*\w+\(\s*\))*\s*"
+    r"(?:\.\s*parents\s*\[\s*1\s*\]|\.\s*parent\s*\.\s*parent\b)"
+)
+
+
+#: ``{"Authorization": "Bearer secret"}``, either quote style: the default control token's header.
+_BEARER_SECRET_HEADER = re.compile(r"""["']Authorization["']\s*:\s*["']Bearer secret["']""")
+
+#: What a zero-argument function returns when it only loads the example config: the spellings
+#: 26 test files used (R30.8) -- ``example_config()``, ``example_config(EXAMPLE_YAML)``,
+#: ``CanaryConfig.from_yaml(EXAMPLE_YAML)`` and any of them over a literal
+#: ``canary.example.yaml`` path.
+_EXAMPLE_CONFIG_LOAD = re.compile(
+    r"(?:example_config|CanaryConfig\.from_yaml)\((?:EXAMPLE_YAML|.*canary\.example\.yaml.*)?\)"
+)
+
+
+def _example_config_wrapper(rel: str, text: str) -> list[Hit]:
+    """A module-level ``def f():`` whose whole body is ``return <load of the example config>``."""
+    tree = _parse(text)
+    hits: list[Hit] = []
+    for node in tree.body if tree else ():
+        if (
+            isinstance(node, ast.FunctionDef)
+            and not node.args.args
+            and not node.args.kwonlyargs
+            and len(node.body) == 1
+            and isinstance(node.body[0], ast.Return)
+            and node.body[0].value is not None
+            and _EXAMPLE_CONFIG_LOAD.fullmatch(ast.unparse(node.body[0].value))
+        ):
+            hits.append((node.lineno, f"def {node.name}(): return <the example config>"))
+    return hits
 
 
 _SCOPE_CONFIG_CALL = re.compile(r"\bscope_config\(")
@@ -620,280 +658,122 @@ RULES: tuple[Rule, ...] = (
     Rule(
         name="tests-redefine-example-yaml",
         why=(
-            "tests/configs.py exports EXAMPLE_YAML; 63 files defined their own in five spellings "
-            "(R30.8). Import it from tests.configs, or use the example_config fixture"
+            "tests/configs.py exports EXAMPLE_YAML; 60 files defined their own in five spellings "
+            "and 41 spelled the path out again or read it from the working directory (R30.8, "
+            "closed at zero). Import it from tests.configs, or use the example_config fixture"
         ),
         roots=("tests",),
         suffixes=(".py",),
-        find=_located(_EXAMPLE_YAML_ASSIGNMENT, "EXAMPLE_YAML = ..."),
-        exempt=lambda rel: rel == "tests/configs.py",
+        find=_located(
+            _EXAMPLE_YAML_ASSIGNMENT, "EXAMPLE_YAML = ... / the example path spelled out"
+        ),
+        exempt=lambda rel: rel in ("tests/configs.py", "tests/test_source_rules.py"),
         allowed={
-            **_grant(
-                "defines its own EXAMPLE_YAML instead of importing tests.configs.EXAMPLE_YAML; "
-                "moves to the example_config fixture (R30.8)",
-                {
-                    "tests/test_alert_budget.py": 1,
-                    "tests/test_autotag_script.py": 1,
-                    "tests/test_benchmark_live_pipeline.py": 1,
-                    "tests/test_capture_profiles.py": 1,
-                    "tests/test_change_only_can_storage.py": 1,
-                    "tests/test_config.py": 1,
-                    "tests/test_control_can_activity.py": 1,
-                    "tests/test_control_classification.py": 1,
-                    "tests/test_control_network.py": 1,
-                    "tests/test_control_network_wifi.py": 1,
-                    "tests/test_control_obd_request.py": 1,
-                    "tests/test_control_passive.py": 1,
-                    "tests/test_control_power.py": 1,
-                    "tests/test_control_trends.py": 1,
-                    "tests/test_control_trigger_poll.py": 1,
-                    "tests/test_control_update_routes.py": 1,
-                    "tests/test_decoded_mode_signals.py": 1,
-                    "tests/test_detector_evaluation_golden.py": 1,
-                    "tests/test_did_decode.py": 1,
-                    "tests/test_digest.py": 1,
-                    "tests/test_evaluate_detectors_default_profile.py": 1,
-                    "tests/test_evaluate_detectors_script.py": 1,
-                    "tests/test_evaluation_detectors.py": 1,
-                    "tests/test_evaluation_summaries.py": 1,
-                    "tests/test_false_positive_benchmark.py": 1,
-                    "tests/test_feature_policy.py": 1,
-                    "tests/test_fingerprint.py": 1,
-                    "tests/test_fingerprint_script.py": 1,
-                    "tests/test_kline_actions.py": 1,
-                    "tests/test_label_sessions_script.py": 1,
-                    "tests/test_lstm_autoencoder.py": 1,
-                    "tests/test_lstm_inference.py": 1,
-                    "tests/test_lstm_training.py": 1,
-                    "tests/test_main.py": 1,
-                    "tests/test_manifest_producibility.py": 1,
-                    "tests/test_pairing_routes.py": 1,
-                    "tests/test_parked_state.py": 1,
-                    "tests/test_preprocessing_loader.py": 1,
-                    "tests/test_preprocessing_segmenter.py": 1,
-                    "tests/test_profile_capture.py": 1,
-                    "tests/test_profiles.py": 1,
-                    "tests/test_replay_script.py": 1,
-                    "tests/test_resample_config_construction.py": 1,
-                    "tests/test_retrain_script.py": 1,
-                    "tests/test_route_table_snapshot.py": 1,
-                    "tests/test_scripts_cli.py": 1,
-                    "tests/test_sequence_autoencoder_training.py": 1,
-                    "tests/test_sequence_bakeoff.py": 1,
-                    "tests/test_sequence_dataset.py": 1,
-                    "tests/test_sequence_detector_control.py": 1,
-                    "tests/test_sequence_registry.py": 1,
-                    "tests/test_session_classifier.py": 1,
-                    "tests/test_storage_catalog.py": 1,
-                    "tests/test_synthetic_fault_eval.py": 1,
-                    "tests/test_train_lstm.py": 1,
-                    "tests/test_train_tcn.py": 1,
-                    "tests/test_trip_report_script.py": 1,
-                    "tests/test_trip_summary_sidecar.py": 1,
-                    "tests/test_twin_profile.py": 1,
-                    "tests/test_vehicle_log_script.py": 1,
-                },
+            "tests/test_plausibility.py": (
+                1,
+                "a script string handed to a subprocess that runs with cwd=REPO_ROOT; it cannot "
+                "import tests.configs (R30.8)",
             ),
         },
-        bad="EXAMPLE_YAML = REPO / 'canary.example.yaml'\n",
-        good="from tests.configs import EXAMPLE_YAML\ndef f():\n    EXAMPLE_YAML = 1\n",
+        bad=(
+            "EXAMPLE_YAML = REPO / 'canary.example.yaml'\n"
+            'def f():\n    return load(REPO_ROOT / "canary.example.yaml")\n'
+            "def g():\n    return load(Path('canary.example.yaml'))\n"
+        ),
+        good=(
+            "from tests.configs import EXAMPLE_YAML\ndef f():\n    EXAMPLE_YAML = 1\n"
+            "def g():\n    return load(REPO_ROOT / 'canary.pi.example.yaml')\n"
+        ),
     ),
     Rule(
         name="tests-recompute-repo-root",
         why=(
-            "176 test files recomputed the repo root from Path(__file__) (R30.8); "
+            "171 test files recomputed the repo root from Path(__file__) (R30.8, closed at zero); "
             "src.paths.REPO_ROOT exists. Import it, or use the repo_root fixture"
         ),
         roots=("tests",),
         suffixes=(".py",),
-        find=_located(_FILE_PARENTS_ONE, "Path(__file__)...parents[1]"),
-        allowed={
-            **_grant(
-                "recomputes the repo root from Path(__file__) instead of src.paths.REPO_ROOT "
-                "/ a repo_root fixture (R30.8)",
-                {
-                    "tests/configs.py": 1,
-                    "tests/ecu_twin_vectors.py": 1,
-                    "tests/repo_guard.py": 1,
-                    "tests/rom_fixtures.py": 1,
-                    "tests/test_air_charge.py": 1,
-                    "tests/test_air_charge_private_rom.py": 1,
-                    "tests/test_alert_budget.py": 1,
-                    "tests/test_artifact_lineage.py": 1,
-                    "tests/test_autotag_script.py": 1,
-                    "tests/test_behavior_lifecycle.py": 1,
-                    "tests/test_behavior_models.py": 3,
-                    "tests/test_behavior_serving_contracts.py": 1,
-                    "tests/test_behavior_validation_boundaries.py": 1,
-                    "tests/test_behavior_validation_golden.py": 1,
-                    "tests/test_broadcast_correlate.py": 1,
-                    "tests/test_budget_level.py": 3,
-                    "tests/test_bus_tool.py": 1,
-                    "tests/test_canary_token_script.py": 1,
-                    "tests/test_capture_catalog_independence.py": 1,
-                    "tests/test_capture_profile_preview_parity.py": 1,
-                    "tests/test_capture_profiles.py": 1,
-                    "tests/test_cold_start_imports.py": 1,
-                    "tests/test_committee_checks.py": 1,
-                    "tests/test_committee_coverage.py": 1,
-                    "tests/test_committee_producers.py": 1,
-                    "tests/test_committees_live.py": 1,
-                    "tests/test_config.py": 1,
-                    "tests/test_config_boundaries.py": 1,
-                    "tests/test_config_golden.py": 1,
-                    "tests/test_control_can_activity.py": 1,
-                    "tests/test_control_classification.py": 1,
-                    "tests/test_control_network.py": 1,
-                    "tests/test_control_network_wifi.py": 1,
-                    "tests/test_control_obd_request.py": 1,
-                    "tests/test_control_passive.py": 1,
-                    "tests/test_control_power.py": 1,
-                    "tests/test_control_trends.py": 1,
-                    "tests/test_control_trigger_poll.py": 1,
-                    "tests/test_control_update_routes.py": 1,
-                    "tests/test_control_updater.py": 1,
-                    "tests/test_daemon_restart_guard.py": 1,
-                    "tests/test_daemon_shutdown_deadline.py": 1,
-                    "tests/test_dashboard_scheduler_fixture.py": 1,
-                    "tests/test_data_drive_script.py": 1,
-                    "tests/test_decode_uprev_flash.py": 1,
-                    "tests/test_decoded_mode_signals.py": 1,
-                    "tests/test_decoded_rows_never_stored.py": 1,
-                    "tests/test_default_profile_b08_context.py": 1,
-                    "tests/test_derived_inputs_declared.py": 1,
-                    "tests/test_detector_evaluation_boundaries.py": 1,
-                    "tests/test_detector_evaluation_golden.py": 1,
-                    "tests/test_detector_roles.py": 1,
-                    "tests/test_diagnostic_discovery.py": 1,
-                    "tests/test_did_decode.py": 1,
-                    "tests/test_did_side_effects.py": 1,
-                    "tests/test_digest.py": 1,
-                    "tests/test_dyno.py": 1,
-                    "tests/test_dyno_boundaries.py": 1,
-                    "tests/test_dyno_golden.py": 1,
-                    "tests/test_dyno_inputs.py": 1,
-                    "tests/test_ecu_application_model.py": 1,
-                    "tests/test_ecu_calibration_id.py": 1,
-                    "tests/test_ecu_overrides.py": 1,
-                    "tests/test_ecu_state_models.py": 1,
-                    "tests/test_ecu_twin_contract.py": 1,
-                    "tests/test_ecu_twin_state_vectors.py": 1,
-                    "tests/test_engine_dynamics.py": 1,
-                    "tests/test_epoch_seconds_conversion.py": 1,
-                    "tests/test_evaluate_detectors_default_profile.py": 1,
-                    "tests/test_evaluate_detectors_script.py": 1,
-                    "tests/test_evaluation_detectors.py": 1,
-                    "tests/test_evaluation_summaries.py": 1,
-                    "tests/test_feature_pipeline_boundaries.py": 1,
-                    "tests/test_feature_pipeline_golden.py": 1,
-                    "tests/test_feature_pipeline_incremental.py": 1,
-                    "tests/test_feature_policy.py": 1,
-                    "tests/test_fingerprint.py": 1,
-                    "tests/test_fingerprint_script.py": 1,
-                    "tests/test_fuel_comp_fit.py": 1,
-                    "tests/test_hat_adc.py": 1,
-                    "tests/test_imu_collector.py": 1,
-                    "tests/test_install_pi_script.py": 1,
-                    "tests/test_kline_actions.py": 1,
-                    "tests/test_kline_decode.py": 1,
-                    "tests/test_label_sessions_script.py": 1,
-                    "tests/test_lambda_delivery_live.py": 1,
-                    "tests/test_layering.py": 1,
-                    "tests/test_llm_assist_import_isolation.py": 1,
-                    "tests/test_lstm_autoencoder.py": 1,
-                    "tests/test_main.py": 1,
-                    "tests/test_manifest_producibility.py": 1,
-                    "tests/test_memory_burst_planner.py": 1,
-                    "tests/test_memory_catalog_injector.py": 1,
-                    "tests/test_memory_catalog_knock_lambda.py": 1,
-                    "tests/test_memory_catalog_timing_chain.py": 1,
-                    "tests/test_memory_channels.py": 1,
-                    "tests/test_memory_rate_weights.py": 1,
-                    "tests/test_memory_relations.py": 1,
-                    "tests/test_migrate_channel_names.py": 1,
-                    "tests/test_pairing_routes.py": 1,
-                    "tests/test_paths.py": 1,
-                    "tests/test_physical_drives.py": 1,
-                    "tests/test_plausibility.py": 1,
-                    "tests/test_plausibility_live_alerts.py": 1,
-                    "tests/test_prepare_image.py": 1,
-                    "tests/test_preprocessing_boundaries.py": 1,
-                    "tests/test_preprocessing_loader.py": 1,
-                    "tests/test_preprocessing_segmenter.py": 1,
-                    "tests/test_process_state_reset.py": 1,
-                    "tests/test_profile_capture.py": 1,
-                    "tests/test_profile_edit.py": 1,
-                    "tests/test_profiles.py": 1,
-                    "tests/test_provisioning_netsock.py": 1,
-                    "tests/test_recipe_boundaries.py": 1,
-                    "tests/test_replay_script.py": 1,
-                    "tests/test_resample_config_construction.py": 1,
-                    "tests/test_restart_canary_script.py": 1,
-                    "tests/test_retrain_script.py": 2,
-                    "tests/test_role_gate.py": 1,
-                    "tests/test_rom_edit_spec.py": 1,
-                    "tests/test_rom_editor.py": 2,
-                    "tests/test_rom_effects.py": 1,
-                    "tests/test_rom_extent.py": 1,
-                    "tests/test_rom_levers.py": 1,
-                    "tests/test_rom_levers_parity.py": 1,
-                    "tests/test_rom_library_api.py": 1,
-                    "tests/test_rom_sim_cli.py": 1,
-                    "tests/test_rom_targets.py": 1,
-                    "tests/test_route_table_snapshot.py": 1,
-                    "tests/test_scoring_continuity.py": 1,
-                    "tests/test_script_cli_snapshot.py": 1,
-                    "tests/test_script_imports.py": 1,
-                    "tests/test_scripts_cli.py": 1,
-                    "tests/test_sensor_can.py": 1,
-                    "tests/test_sequence_autoencoder_training.py": 1,
-                    "tests/test_sequence_bakeoff.py": 1,
-                    "tests/test_sequence_cadence.py": 1,
-                    "tests/test_sequence_calibration.py": 1,
-                    "tests/test_sequence_dataset.py": 1,
-                    "tests/test_sequence_detector_control.py": 1,
-                    "tests/test_sequence_feature_set.py": 1,
-                    "tests/test_sequence_registry.py": 1,
-                    "tests/test_sequence_scoring.py": 1,
-                    "tests/test_session_classifier.py": 1,
-                    "tests/test_sim_cells.py": 1,
-                    "tests/test_sim_contract.py": 1,
-                    "tests/test_sim_design.py": 1,
-                    "tests/test_sim_montecarlo.py": 1,
-                    "tests/test_sim_report.py": 1,
-                    "tests/test_startup_timeline.py": 1,
-                    "tests/test_storage_catalog.py": 1,
-                    "tests/test_supply_voltage.py": 1,
-                    "tests/test_time_lookup.py": 1,
-                    "tests/test_timing_compare.py": 1,
-                    "tests/test_torque_plant.py": 1,
-                    "tests/test_train_lstm.py": 1,
-                    "tests/test_train_sequence_columns.py": 1,
-                    "tests/test_train_tcn.py": 1,
-                    "tests/test_trainability.py": 1,
-                    "tests/test_trip_report_script.py": 1,
-                    "tests/test_trip_summary_sidecar.py": 1,
-                    "tests/test_twin_command_change.py": 1,
-                    "tests/test_twin_profile.py": 1,
-                    "tests/test_twin_runner.py": 1,
-                    "tests/test_update_canary_script.py": 1,
-                    "tests/test_update_runner.py": 1,
-                    "tests/test_usb_adc.py": 1,
-                    "tests/test_usb_adc_firmware_filter.py": 1,
-                    "tests/test_usb_adc_v2.py": 1,
-                    "tests/test_vehicle_log_script.py": 1,
-                    "tests/test_yaml_load.py": 1,
-                },
-            ),
-        },
+        find=_located(_FILE_PARENTS_ONE, "Path(__file__)...parents[1] / .parent.parent"),
+        allowed={},
         bad=(
             "REPO = Path(__file__)"
             ".resolve().parents[1]\n"
             "ROOT = (\n    Path(__file__)\n    .resolve()\n    .parents[1]\n)\n"
+            "DATA = Path(__file__).resolve()"
+            ".parent.parent / 'data'\n"
         ),
         good=(
             "from src.paths import REPO_ROOT\n"
             "here = Path(__file__).resolve().parents[0]\nother = Path(x).parents[1]\n"
+        ),
+    ),
+    Rule(
+        name="tests-define-auth-headers",
+        why=(
+            "16 test files kept their own _auth() and 30 more spelled the header out: "
+            '{"Authorization": "Bearer secret"} (R30.8, closed at zero). Use '
+            "tests.app.auth_headers(), which carries the token make_app_client() serves with"
+        ),
+        roots=("tests",),
+        suffixes=(".py",),
+        find=_regex_finder(_BEARER_SECRET_HEADER.pattern),
+        exempt=lambda rel: rel in ("tests/app.py", "tests/test_source_rules.py"),
+        allowed={},
+        bad=(
+            'def _auth():\n    return {"Authorization": "Bearer secret"}\n'
+            "h = {'Authorization': 'Bearer secret'}\n"
+        ),
+        good=(
+            "from tests.app import auth_headers\n"
+            'h = {"Authorization": f"Bearer {token}"}\n'
+            'assert request.headers["authorization"] == "Bearer secret"\n'
+        ),
+    ),
+    Rule(
+        name="tests-wrap-the-example-config",
+        why=(
+            "26 test files defined a function that only loads canary.example.yaml (R30.8). "
+            "Call tests.configs.example_config() (profiles off) or take the example_config "
+            "fixture; a per-file @pytest.fixture named config over it is allowed where it "
+            "stands, never a new one"
+        ),
+        roots=("tests",),
+        suffixes=(".py",),
+        find=_example_config_wrapper,
+        exempt=lambda rel: rel in ("tests/configs.py", "tests/conftest.py"),
+        allowed={
+            **_grant(
+                "a per-file `config` fixture over the example config; the tests take it by "
+                "that name, so it stays until they take example_config (R30.8)",
+                {
+                    "tests/test_batched_timing_parity.py": 1,
+                    "tests/test_behavior_lifecycle.py": 1,
+                    "tests/test_behavior_serving_contracts.py": 1,
+                    "tests/test_benchmark_live_pipeline.py": 1,
+                    "tests/test_change_only_can_storage.py": 1,
+                    "tests/test_decoded_mode_signals.py": 1,
+                    "tests/test_did_side_effects.py": 1,
+                    "tests/test_feature_pipeline.py": 1,
+                    "tests/test_feature_pipeline_incremental.py": 1,
+                    "tests/test_imu_live.py": 1,
+                    "tests/test_live_feature_source_reset.py": 1,
+                    "tests/test_parked_state.py": 1,
+                    "tests/test_physical_drives.py": 1,
+                    "tests/test_preprocessing_live.py": 1,
+                    "tests/test_session_deviations.py": 1,
+                    "tests/test_wide_row_ring.py": 1,
+                },
+            ),
+        },
+        bad=(
+            "def _config() -> CanaryConfig:\n    return example_config(EXAMPLE_YAML)\n"
+            "def other():\n    return example_config()\n"
+            "def third():\n    return CanaryConfig.from_yaml(EXAMPLE_YAML)\n"
+        ),
+        good=(
+            "def f():\n    return example_config(other_path)\n"
+            "def g(tmp_path):\n    return example_config()\n"
+            "def h():\n    config = example_config()\n    return config\n"
         ),
     ),
     Rule(

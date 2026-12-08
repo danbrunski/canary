@@ -35,6 +35,7 @@ from src.preprocessing.derived_store import (
 from src.preprocessing.loader import read_session
 from src.preprocessing.resampler import ResampleConfig
 from src.preprocessing.session_decode import reduce_session
+from tests.configs import EXAMPLE_YAML
 
 DRIVE_SLICE = Path("tests/fixtures/ground_truth/drive-slice/telemetry-00000.parquet")
 DID_HEX = "1206"
@@ -524,7 +525,7 @@ def test_the_value_number_chain_reads_the_store_and_matches_raw(
     from src.preprocessing.segmenter import segment_operating_modes
 
     monkeypatch.delenv(DERIVED_DIR_ENV, raising=False)
-    config = CanaryConfig.from_yaml(Path("canary.example.yaml"))
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     resample = resample_config_for(config)
     session = _imu_session(tmp_path / "sessions")
 
@@ -592,7 +593,7 @@ def test_without_a_store_the_value_number_chain_reads_one_part_at_a_time(
 
     monkeypatch.setattr(session_reader, "_read_numeric_chunks", counted)
     frame = session_pipeline.resample_and_segment(
-        [session], CanaryConfig.from_yaml(Path("canary.example.yaml")), value="value_number"
+        [session], CanaryConfig.from_yaml(EXAMPLE_YAML), value="value_number"
     )
     assert not frame.empty
     assert sum(reads) == total

@@ -16,7 +16,6 @@ import subprocess
 import sys
 import textwrap
 import typing
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -57,6 +56,7 @@ from src.analysis.sim_montecarlo import (
 )
 from src.decode.air_charge import rpm_load_lookup
 from src.decode.ecm_lookup import lookup_2d
+from src.paths import REPO_ROOT
 from tests.rom_fixtures import PROFILE
 from tests.sim_builders import (
     CRUISE,
@@ -933,7 +933,7 @@ def test_aggregating_cells_imports_nothing_that_talks_to_the_ecu() -> None:
         [sys.executable, "-c", script],
         capture_output=True,
         text=True,
-        cwd=Path(__file__).resolve().parents[1],
+        cwd=REPO_ROOT,
         check=True,
         timeout=300,
     )

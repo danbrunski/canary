@@ -372,7 +372,7 @@ def drive_slice_frame() -> pd.DataFrame:
     )
     from src.preprocessing.resampler import resample_config_for
 
-    config = example_config(Path("canary.example.yaml"))
+    config = example_config()
     resampled = _decode_session_to_resampled(
         DRIVE_SLICE,
         load_bindings(Path("data/bindings.yaml")),
@@ -408,7 +408,7 @@ def test_every_tick_of_a_real_drive_slice(drive_slice_frame: pd.DataFrame, ticks
 def config() -> CanaryConfig:
     """The example config with a short segmenter lookback, so the ring
     buffer (``max(2 x window, lookback) x hz``) fills and evicts in 60 ticks."""
-    config = example_config(Path("canary.example.yaml"))
+    config = example_config()
     preprocessing = config.preprocessing.model_copy(update={"idle_transient_lookback_seconds": 40})
     return config.model_copy(update={"preprocessing": preprocessing})
 

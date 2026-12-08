@@ -38,6 +38,7 @@ from src.decode.dids import load_did_map
 from src.preprocessing.loader import read_session
 from src.storage.broadcast_storage import ChangeOnlyStorageError, change_only_copy
 from src.yaml_load import load_yaml
+from tests.configs import EXAMPLE_YAML
 
 BINDINGS_PATH = Path("data/bindings.yaml")
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "ground_truth"
@@ -289,7 +290,7 @@ def test_segmenter_fallback_reproduces_mode01_labels() -> None:
     from src.preprocessing.resampler import ResampleConfig
 
     case = EXPECTATIONS["segmenter_fallback"]
-    config = CanaryConfig.from_yaml(Path("canary.example.yaml"))
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     resampled = _decode_session_to_resampled(
         SESSION,
         load_bindings(BINDINGS_PATH),

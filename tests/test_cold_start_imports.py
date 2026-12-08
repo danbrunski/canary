@@ -18,14 +18,12 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 import yaml
 
+from src.paths import REPO_ROOT
 from tests.configs import daemon_test_config
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
 
 #: What the daemon runs on the main thread before the collector tasks do: the
 #: CLI entry point, the daemon facade, the collectors, and ``build_components``

@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -36,11 +35,12 @@ from src.collection.obd_scheduler import (
 )
 from src.collection.obd_scheduler.cadence import _request_rate_hz
 from src.config import CanaryConfig, CollectionConfig
+from src.paths import REPO_ROOT
 from tests.capture_builders import activate_default_profile
+from tests.configs import EXAMPLE_YAML
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = REPO_ROOT / "src/dashboard/static/src/test/fixtures/windowedDidScheduler.json"
-EXAMPLE = CanaryConfig.from_yaml(REPO_ROOT / "canary.example.yaml")
+EXAMPLE = CanaryConfig.from_yaml(EXAMPLE_YAML)
 
 #: The channels kept in the slice: one windowed DID and one Mode 01 PID.
 KEPT = {"DID_1208", "RPM"}

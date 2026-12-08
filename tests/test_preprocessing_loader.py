@@ -23,9 +23,7 @@ from src.preprocessing.resampler import ResampleConfig, resample_wide
 from src.preprocessing.segmenter import segment_operating_modes
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+from tests.configs import EXAMPLE_YAML
 
 
 def _write_session(

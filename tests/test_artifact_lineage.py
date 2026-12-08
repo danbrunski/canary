@@ -43,12 +43,12 @@ from src.analysis.artifact_lineage import (
     trim_qualification,
 )
 from src.analysis.compare import PairingPolicy, compare_channels
+from src.paths import REPO_ROOT
 from src.signals.derived import DERIVED_CHANNEL_INPUTS, DERIVED_CHANNEL_OPTIONAL_INPUTS
 from src.yaml_load import load_yaml
 
-REPO = Path(__file__).resolve().parents[1]
-ALIASES = load_observation_aliases(REPO / "data/nissan-xterra-2008/observation_aliases.yaml")
-SPEED_SLICE = REPO / "tests/fixtures/ground_truth/did-speed-slice"
+ALIASES = load_observation_aliases(REPO_ROOT / "data/nissan-xterra-2008/observation_aliases.yaml")
+SPEED_SLICE = REPO_ROOT / "tests/fixtures/ground_truth/did-speed-slice"
 
 BEFORE = datetime(2026, 10, 1, tzinfo=UTC)
 CORRECTED = datetime(2026, 10, 4, 22, 16, tzinfo=UTC)
@@ -428,7 +428,7 @@ def compute(out):
     }
 
     # On today's source every literal declaration matches the imported one.
-    current = parse_derived_definitions((REPO / "src/signals/derived.py").read_text())
+    current = parse_derived_definitions((REPO_ROOT / "src/signals/derived.py").read_text())
     assert current["derived:TOTAL_TRIM_B1"] == NOW_DERIVED["derived:TOTAL_TRIM_B1"]
     assert all(NOW_DERIVED[name] == groups for name, groups in current.items())
 
@@ -528,7 +528,7 @@ def test_every_trim_channel_in_the_catalogs_declares_its_claim() -> None:
     """Claims are data; this keeps a new trim PID or DID from going unchecked."""
     from src.analysis.artifact_lineage import MODE01_PIDS
 
-    dids = load_yaml((REPO / "data/dids.yaml").read_text())["dids"]
+    dids = load_yaml((REPO_ROOT / "data/dids.yaml").read_text())["dids"]
     names = [f"did:{e['name']}" for e in dids if "FUEL_TRIM" in e["name"]]
     names += [f"obd:{n}" for n in MODE01_PIDS if "FUEL_TRIM" in n]
     assert names
@@ -537,7 +537,7 @@ def test_every_trim_channel_in_the_catalogs_declares_its_claim() -> None:
 
 def test_shipped_aliases_agree_with_the_current_catalog() -> None:
     """Every DID in a shared register exists, and its unit matches the register."""
-    dids = {e["did"]: e for e in load_yaml((REPO / "data/dids.yaml").read_text())["dids"]}
+    dids = {e["did"]: e for e in load_yaml((REPO_ROOT / "data/dids.yaml").read_text())["dids"]}
     units = {"road_speed": "km/h"}
     for register in ALIASES.registers:
         for kind, value in register.identities:
@@ -583,7 +583,7 @@ def test_the_ledger_names_both_sides_of_the_correction() -> None:
 
 def _has_history() -> bool:
     shallow = subprocess.run(
-        ["git", "-C", str(REPO), "rev-parse", "--is-shallow-repository"],
+        ["git", "-C", str(REPO_ROOT), "rev-parse", "--is-shallow-repository"],
         capture_output=True,
         text=True,
         check=False,
@@ -594,7 +594,7 @@ def _has_history() -> bool:
 @pytest.mark.skipif(not _has_history(), reason="needs full git history (CI checks out shallow)")
 def test_committed_history_reproduces_the_october_correction() -> None:
     """Known answer from git: the name moved from 0x1102 to 0x1125 at c897a62."""
-    history = load_catalog_history(REPO, since=datetime(2026, 10, 1, tzinfo=UTC))
+    history = load_catalog_history(REPO_ROOT, since=datetime(2026, 10, 1, tzinfo=UTC))
 
     before = history.at(datetime(2026, 10, 4, 12, tzinfo=UTC))
     after = history.at(datetime(2026, 10, 4, 23, tzinfo=UTC))

@@ -12,7 +12,9 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "data_drive.sh"
+from src.paths import REPO_ROOT
+
+SCRIPT = REPO_ROOT / "scripts" / "data_drive.sh"
 NVME = "setup\t/dev/sda\tP300SERIAL\t476.9G usb M.2 P300 512GB, blank: will be formatted\n"
 LABELLED = "adopt\t/dev/sdb1\tSSD2\t1T usb Other SSD, labelled canary-data\n"
 

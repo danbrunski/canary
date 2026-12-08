@@ -10,6 +10,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from tests.configs import EXAMPLE_YAML
+
 torch = pytest.importorskip("torch")
 
 from src.columns import (  # noqa: E402
@@ -243,11 +245,9 @@ _TRAINING = [
 
 
 def _tiny_lstm_config() -> Any:
-    from pathlib import Path
-
     from src.config import CanaryConfig
 
-    example = Path(__file__).resolve().parents[1] / "canary.example.yaml"
+    example = EXAMPLE_YAML
     return CanaryConfig.from_yaml(example).models.lstm_autoencoder.model_copy(
         update={
             "sequence_length": SEQ,

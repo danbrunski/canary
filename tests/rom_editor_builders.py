@@ -15,9 +15,10 @@ from fastapi import FastAPI
 from src.config import CanaryConfig
 from src.dashboard.routes.rom_editor import register_rom_editor_routes
 from src.dashboard.routes.rom_library import register_rom_library_routes
+from tests.app import auth_headers
 from tests.app_context import bare_context
 
-AUTH = {"Authorization": "Bearer secret"}
+AUTH = auth_headers()
 
 
 OCTET = {**AUTH, "Content-Type": "application/octet-stream"}

@@ -27,13 +27,13 @@ import pyarrow.parquet as pq
 import pytest
 import yaml
 
+from src.paths import REPO_ROOT
 from src.telemetry import TelemetryRecord
 from src.yaml_load import load_yaml
 from tests.capture_builders import activate_default_profile
 from tests.configs import example_config
 
-REPO = Path(__file__).resolve().parents[1]
-SLICE = REPO / "tests" / "fixtures" / "replay" / "decoded-slice" / "telemetry-00000.parquet"
+SLICE = REPO_ROOT / "tests" / "fixtures" / "replay" / "decoded-slice" / "telemetry-00000.parquet"
 #: The fixture's source session, so every copy reads under the same name.
 NAME = "2026-09-10T142711"
 ON_READ = [
@@ -196,7 +196,7 @@ def test_the_value_number_chain_decodes_on_read(copies: dict[str, Path], copy: s
     from src.analysis.fingerprint import compute_fingerprint
     from src.preprocessing.loader import resample_and_segment
 
-    config = example_config(REPO / "canary.example.yaml")
+    config = example_config()
     stored = resample_and_segment([copies["stored"]], config)
     other = resample_and_segment([copies[copy]], config)
     assert _decoded_channels(stored.columns) == ON_READ
@@ -216,7 +216,7 @@ def test_the_derived_numeric_frame_decodes_on_read_and_versions_by_the_catalog(
     from src.preprocessing.loader import resample_and_segment
     from src.preprocessing.resampler import resample_config_for
 
-    config = example_config(REPO / "canary.example.yaml")
+    config = example_config()
     resample = resample_config_for(config)
     in_memory = resample_and_segment([copies["stored"]], config)
     with use_store(tmp_path / "derived"):
@@ -228,7 +228,7 @@ def test_the_derived_numeric_frame_decodes_on_read_and_versions_by_the_catalog(
     store = DerivedStore(tmp_path / "derived")
     assert store.load_numeric(copies["stripped"], resample)[1].status == "reused"
 
-    catalog = load_yaml((REPO / "data" / "bindings.yaml").read_text())
+    catalog = load_yaml((REPO_ROOT / "data" / "bindings.yaml").read_text())
     for signal in catalog["signals"]:
         if signal["name"] == "ECM_RPM":
             signal["byte_start"] = 0
@@ -248,7 +248,7 @@ def test_a_binding_edit_reaches_old_and_new_sessions_alike(
     from src.decode import on_read
     from src.preprocessing.loader import read_session
 
-    catalog = load_yaml((REPO / "data" / "bindings.yaml").read_text())
+    catalog = load_yaml((REPO_ROOT / "data" / "bindings.yaml").read_text())
     for signal in catalog["signals"]:
         if signal["name"] == "ECM_RPM":
             signal["byte_start"] = 0
@@ -286,11 +286,13 @@ def test_plausibility_streams_decode_every_decoded_sample(copies: dict[str, Path
     )
     from src.plausibility.offline import load_stream
 
-    config = example_config(REPO / "canary.example.yaml")
-    bindings = load_bindings(REPO / "data" / "bindings.yaml")
-    did_map = load_did_map(REPO / "data" / "dids.yaml")
+    config = example_config()
+    bindings = load_bindings(REPO_ROOT / "data" / "bindings.yaml")
+    did_map = load_did_map(REPO_ROOT / "data" / "dids.yaml")
     catalog = resolve_limits(
-        load_plausibility_profile(REPO / "data" / "nissan-xterra-2008" / PLAUSIBILITY_FILENAME),
+        load_plausibility_profile(
+            REPO_ROOT / "data" / "nissan-xterra-2008" / PLAUSIBILITY_FILENAME
+        ),
         bindings=bindings,
         did_map=did_map,
         operating_modes=config.preprocessing.operating_modes,
@@ -433,8 +435,8 @@ def test_a_saved_catalog_carrying_broadcast_decode_loads_and_says_so(
     per process; the conftest reset makes each test a fresh process here)."""
     from src.collection.capture_profiles import CaptureProfileSources, load_capture_profiles
 
-    config = example_config(REPO / "canary.example.yaml")
-    saved = load_yaml((REPO / "data" / "capture_profiles.yaml").read_text())
+    config = example_config()
+    saved = load_yaml((REPO_ROOT / "data" / "capture_profiles.yaml").read_text())
     for profile in saved["profiles"]:
         profile["broadcast_decode"] = True
     path = tmp_path / "capture_profiles.yaml"

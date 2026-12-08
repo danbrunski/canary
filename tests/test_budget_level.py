@@ -35,6 +35,7 @@ from src.models.sequence_calibration import (
     SequenceThresholdCalibration,
 )
 from src.models.sequence_scoring import SequenceScoringRule
+from tests.configs import EXAMPLE_YAML
 
 GATE = PersistenceSpec(required=3, window=None, window_seconds=None)
 COLUMNS = ("obd:RPM", "obd:RPM__mean", "obd:SPEED", "obd:SPEED__mean")
@@ -304,7 +305,7 @@ def test_the_served_engine_meets_the_budget_on_the_holdout_after_the_level(
     from src.preprocessing.normalization import ZScoreScaler
     from tests.configs import example_config
 
-    config = example_config(Path(__file__).resolve().parents[1] / "canary.example.yaml")
+    config = example_config()
     # 4 alerts per engine-hour needs only 0.25 engine-h to resolve: the same
     # rule as the declared 1/h on a quarter of the rows (test runtime).
     budget = 4.0
@@ -437,7 +438,7 @@ def _retrain_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str,
 def _retrain_argv(tmp_path: Path, setup: dict[str, Any], *extra: str) -> list[str]:
     return [
         "--config",
-        str(Path(__file__).resolve().parents[1] / "canary.example.yaml"),
+        str(EXAMPLE_YAML),
         "--sessions-root",
         str(setup["root"]),
         "--all",
@@ -617,7 +618,7 @@ def test_the_levels_drives_still_score_the_if_and_refuse_an_alert_role_sequence_
     from tests.builders import IFConfig
     from tests.configs import example_config
 
-    example = Path(__file__).resolve().parents[1] / "canary.example.yaml"
+    example = EXAMPLE_YAML
     config = example_config(example)
     # The harness counts alarms by the publishing config's roles: both alert.
     roles = "  roles:\n    isolation_forest: evidence\n    sequence: evidence\n"

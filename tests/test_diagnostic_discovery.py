@@ -20,7 +20,6 @@ from pathlib import Path
 
 import can
 import pytest
-from fastapi.testclient import TestClient
 
 from src.collection import discovery as discovery_registry
 from src.collection import tuning_profile
@@ -46,7 +45,7 @@ from src.collection.request_eligibility import (
     matrix_rows,
 )
 from src.config import CanaryConfig, CanBusConfig
-from src.dashboard.api import create_app
+from tests.app import auth_headers, make_app_client
 from tests.capture_builders import activate_default_profile
 from tests.capture_round_fakes import (
     SUPPORT_GROUPS,
@@ -56,8 +55,8 @@ from tests.capture_round_fakes import (
     install_clock,
     support_bits,
 )
+from tests.configs import EXAMPLE_YAML
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 LATENCY = 0.005
 #: Mode 01 support: group 0x00 claims RPM/SPEED/ENGINE_LOAD/COOLANT and
 #: continues; group 0x20 claims FUEL_LEVEL and stops.
@@ -733,10 +732,9 @@ def test_readings_carry_responder_provenance(clock: FakeClock, runtime_reset: ob
 
 
 def test_reset_discovery_control_route(tmp_path: Path, registry_reset: object) -> None:
-    config = CanaryConfig.from_yaml(REPO_ROOT / "canary.example.yaml")
-    app = create_app(config, anomalies_dir=tmp_path / "anomalies", control_token="secret")
-    client = TestClient(app)
-    headers = {"Authorization": "Bearer secret"}
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
+    client = make_app_client(tmp_path, config=config)
+    headers = auth_headers()
     assert client.post("/control/obd_discovery/reset").status_code == 401
     before = client.get("/control/obd_discovery", headers=headers).json()["obd_discovery"]
     resp = client.post("/control/obd_discovery/reset", headers=headers)

@@ -53,12 +53,12 @@ from src.decode.bindings import load_bindings
 from src.decode.dids import load_repo_did_map
 from src.features import feature_perturbation, feature_workers
 from src.features import feature_pipeline as fp
+from src.paths import REPO_ROOT
 from src.vehicle.profiles import resolve_profile_for_tooling, scope_config
 from tests.configs import EXAMPLE_YAML
 
-REPO = Path(__file__).resolve().parents[1]
-SLICE = REPO / "tests" / "fixtures" / "ground_truth" / "drive-slice"
-PROFILE_DIR = REPO / "data" / "nissan-xterra-2008"
+SLICE = REPO_ROOT / "tests" / "fixtures" / "ground_truth" / "drive-slice"
+PROFILE_DIR = REPO_ROOT / "data" / "nissan-xterra-2008"
 GOLDEN = Path(__file__).parent / "fixtures" / "feature_pipeline_golden.json"
 
 #: Channels the committed slice did not poll, added (seeded) so the derived
@@ -167,7 +167,7 @@ def canon(value: Any) -> Any:
 
 
 def _relative(text: str) -> str:
-    return text.replace(str(REPO) + "/", "").replace(str(REPO), ".")
+    return text.replace(str(REPO_ROOT) + "/", "").replace(str(REPO_ROOT), ".")
 
 
 def _without_machine_paths(spec: dict[str, Any]) -> dict[str, Any]:
@@ -402,7 +402,7 @@ def compute(tmp: Path) -> dict[str, Any]:
     """Everything pinned, from the code under test (through the old facade)."""
     config = _scoped()
     did_map = load_repo_did_map()
-    bindings = load_bindings(REPO / "data" / "bindings.yaml")
+    bindings = load_bindings(REPO_ROOT / "data" / "bindings.yaml")
     behavior = load_behavior_models(PROFILE_DIR / "behavior_models.yaml")
     frame = _wide(config)
     out: dict[str, Any] = {"input": canon_frame(frame)}

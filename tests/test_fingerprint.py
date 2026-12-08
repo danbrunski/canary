@@ -20,7 +20,6 @@ from src.behavior.behavior_models import (
     BehaviorModels,
     PolynomialFit,
 )
-from src.config import CanaryConfig
 from src.storage.parquet_writer import write_records_to_parquet
 from src.storage.session_products import (
     FINGERPRINT_FILENAME,
@@ -31,13 +30,6 @@ from src.storage.session_products import (
 from src.telemetry import TelemetryRecord
 from tests.builders import write_rich_session
 from tests.configs import example_config
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
-
-
-def _config() -> CanaryConfig:
-    return example_config(EXAMPLE_YAML)
 
 
 def _write_warm_start_session(root: Path, *, name: str = "2026-05-20T130000") -> Path:
@@ -65,7 +57,7 @@ def rich_session(tmp_path: Path) -> Path:
 
 
 def test_warmup_time_constant(rich_session: Path) -> None:
-    stats = compute_fingerprint(rich_session, _config())
+    stats = compute_fingerprint(rich_session, example_config())
     assert "warmup_time_constant_s" in stats
     # Coolant (20 + 1.667*(i-5)) crosses 80C at i=41 -> ~41s from the first
     # (cold) sample at i=0. Raw-column-based, unaffected by mode dwell.
@@ -73,7 +65,7 @@ def test_warmup_time_constant(rich_session: Path) -> None:
 
 
 def test_idle_at_operating_temp_stats(rich_session: Path) -> None:
-    stats = compute_fingerprint(rich_session, _config())
+    stats = compute_fingerprint(rich_session, example_config())
     # Mode-dwell hysteresis lets a couple of highway rows (rpm=2200,
     # maf=15, load=45) bleed into the tail of the ~80-row idle window
     # before the segmenter fully commits to the mode switch — tolerate
@@ -86,7 +78,7 @@ def test_idle_at_operating_temp_stats(rich_session: Path) -> None:
 
 
 def test_fuel_trim_stats_idle_and_cruise(rich_session: Path) -> None:
-    stats = compute_fingerprint(rich_session, _config())
+    stats = compute_fingerprint(rich_session, example_config())
     assert stats["stft_mean_idle"] == pytest.approx(0.5, abs=0.2)  # mean(2.0, -1.0)
     assert stats["ltft_mean_idle"] == pytest.approx(0.5, abs=0.2)  # mean(3.0, -2.0)
     assert stats["trim_combined_mean_idle"] == pytest.approx(1.0, abs=0.4)  # mean(5.0, -3.0)
@@ -99,14 +91,14 @@ def test_fuel_trim_stats_idle_and_cruise(rich_session: Path) -> None:
 
 
 def test_cranking_duration_and_voltage(rich_session: Path) -> None:
-    stats = compute_fingerprint(rich_session, _config())
+    stats = compute_fingerprint(rich_session, example_config())
     assert stats["cranking_duration_s"] == pytest.approx(5.0)
     assert stats["voltage_at_crank_v"] == pytest.approx(10.5)
     assert stats["voltage_at_idle_v"] == pytest.approx(14.2)
 
 
 def test_bank_balance_stats(rich_session: Path) -> None:
-    stats = compute_fingerprint(rich_session, _config())
+    stats = compute_fingerprint(rich_session, example_config())
     # STFT bank balance is time-smoothed; both banks and both phases are
     # constant, so the smoothed mean still lands on the raw difference.
     assert "bank_balance_mean:stft" in stats
@@ -116,14 +108,14 @@ def test_bank_balance_stats(rich_session: Path) -> None:
 
 
 def test_committee_residual_stat(rich_session: Path) -> None:
-    stats = compute_fingerprint(rich_session, _config())
+    stats = compute_fingerprint(rich_session, example_config())
     assert stats["committee_residual_mean:speed_source_divergence"] == pytest.approx(5.0)
 
 
 def test_misfire_count_stat_is_the_session_ending_count(rich_session: Path) -> None:
     """Task 3.2 — the Mode 06 counter is cumulative within a drive, so the
     fingerprint stat is the session's max observed value, per cylinder."""
-    stats = compute_fingerprint(rich_session, _config())
+    stats = compute_fingerprint(rich_session, example_config())
     assert stats["misfire_count_cyl:1"] == pytest.approx(5.0)
     # No MISFIRE_COUNT_CYL2 reading exists this session — no stat key either.
     assert "misfire_count_cyl:2" not in stats
@@ -149,8 +141,10 @@ def test_behavior_deviation_stat(tmp_path: Path, rich_session: Path) -> None:
     models_path = tmp_path / "behavior_models.yaml"
     models_path.write_text(yaml.safe_dump(models.model_dump(mode="json")))
 
-    config = _config().model_copy(
-        update={"daemon": _config().daemon.model_copy(update={"behavior_models": models_path})}
+    config = example_config().model_copy(
+        update={
+            "daemon": example_config().daemon.model_copy(update={"behavior_models": models_path})
+        }
     )
     stats = compute_fingerprint(rich_session, config)
     assert "behavior_deviation_abs_mean:rpm_constant_750" in stats
@@ -159,7 +153,7 @@ def test_behavior_deviation_stat(tmp_path: Path, rich_session: Path) -> None:
 
 def test_warmup_and_cranking_omitted_without_cold_start(tmp_path: Path) -> None:
     session = _write_warm_start_session(tmp_path)
-    stats = compute_fingerprint(session, _config())
+    stats = compute_fingerprint(session, example_config())
     assert "warmup_time_constant_s" not in stats
     assert "cranking_duration_s" not in stats
     assert "voltage_at_crank_v" not in stats
@@ -193,7 +187,7 @@ def test_voltage_at_crank_omitted_when_rpm_merely_lags(tmp_path: Path) -> None:
     lagged voltage by a few resampled ticks, e.g. round-robin OBD polling)
     must not emit a fabricated ``voltage_at_crank_v``."""
     session = _write_lagged_rpm_session(tmp_path)
-    stats = compute_fingerprint(session, _config())
+    stats = compute_fingerprint(session, example_config())
     assert "voltage_at_crank_v" not in stats
     assert stats["voltage_at_idle_v"] == pytest.approx(14.2)
 
@@ -243,7 +237,7 @@ def test_cat_efficiency_stats_separate_healthy_from_degraded_bank(tmp_path: Path
     score much closer to 1 than bank 2's downstream, which mirrors the
     fast upstream toggle (no damping at all)."""
     session = _write_o2_session(tmp_path)
-    stats = compute_fingerprint(session, _config())
+    stats = compute_fingerprint(session, example_config())
     assert stats["cat_efficiency_mean:b1"] > 0.5
     assert stats["cat_efficiency_mean:b2"] < 0.3
     assert stats["cat_efficiency_mean:b1"] > stats["cat_efficiency_mean:b2"]
@@ -255,7 +249,7 @@ def test_o2_downstream_switch_rate_and_asymmetry(tmp_path: Path) -> None:
     the engineered 20:5 = 4.0 (undercounted slightly by the run-duration
     convention, see ``_o2_run_durations``)."""
     session = _write_o2_session(tmp_path)
-    stats = compute_fingerprint(session, _config())
+    stats = compute_fingerprint(session, example_config())
     assert stats["o2_downstream_switch_rate_hz:b1"] == pytest.approx(12.0 / 149.0, rel=0.2)
     assert stats["o2_downstream_response_asymmetry:b1"] == pytest.approx(4.75, rel=0.3)
     # Bank 2 downstream toggles every sample (same as upstream) — a much
@@ -267,7 +261,7 @@ def test_o2_upstream_wideband_lambda_noise_and_bias_at_idle(tmp_path: Path) -> N
     """Task 4.5 — the whole session is steady idle; lambda alternates
     +/-0.02 around stoich (1.0), so bias ~ 0 and noise ~ 0.02."""
     session = _write_o2_session(tmp_path)
-    stats = compute_fingerprint(session, _config())
+    stats = compute_fingerprint(session, example_config())
     assert stats["o2_upstream_wideband_lambda_bias_idle"] == pytest.approx(0.0, abs=0.005)
     assert stats["o2_upstream_wideband_lambda_noise_idle"] == pytest.approx(0.02, rel=0.2)
 
@@ -275,7 +269,7 @@ def test_o2_upstream_wideband_lambda_noise_and_bias_at_idle(tmp_path: Path) -> N
 def test_cat_and_o2_stats_omitted_without_o2_sensors(rich_session: Path) -> None:
     """The rich fixture never polls any O2 PID — none of the Task 4.4/4.5
     stats should appear (absent-input gating, not zero-filled)."""
-    stats = compute_fingerprint(rich_session, _config())
+    stats = compute_fingerprint(rich_session, example_config())
     for key in stats:
         assert not key.startswith("cat_efficiency_mean:")
         assert not key.startswith("o2_downstream_")
@@ -286,11 +280,11 @@ def test_raises_on_missing_parquet(tmp_path: Path) -> None:
     session = tmp_path / "missing"
     session.mkdir()
     with pytest.raises(FileNotFoundError):
-        compute_fingerprint(session, _config())
+        compute_fingerprint(session, example_config())
 
 
 def test_write_read_round_trip(tmp_path: Path, rich_session: Path) -> None:
-    stats = compute_fingerprint(rich_session, _config())
+    stats = compute_fingerprint(rich_session, example_config())
     path = write_fingerprint(rich_session, stats)
     assert path == rich_session / FINGERPRINT_FILENAME
 

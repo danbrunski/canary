@@ -81,15 +81,16 @@ from src.config import (
 )
 from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
+from tests.configs import EXAMPLE_YAML
 
 GOLDEN = Path(__file__).parent / "fixtures" / "config_golden.json"
-REPO = Path(__file__).resolve().parents[1]
+
 SCRATCH_ROOT = Path("/golden-tmp")
 EXAMPLES = {
-    "example": REPO / "canary.example.yaml",
-    "pi": REPO / "canary.pi.example.yaml",
-    "dev": REPO / "canary.dev.example.yaml",
-    "sim": REPO / "canary.sim.example.yaml",
+    "example": EXAMPLE_YAML,
+    "pi": REPO_ROOT / "canary.pi.example.yaml",
+    "dev": REPO_ROOT / "canary.dev.example.yaml",
+    "sim": REPO_ROOT / "canary.sim.example.yaml",
 }
 TYPO = "zz_typo"
 
@@ -860,7 +861,7 @@ _IMPORT_PROBE = (
 
 def _fresh_python(code: str, *, cwd: Path) -> str:
     """Stdout of ``code`` run in a new interpreter that can import ``src``."""
-    env = {**os.environ, "PYTHONPATH": str(REPO)}
+    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT)}
     return subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=cwd, env=env
     ).stdout
@@ -869,7 +870,7 @@ def _fresh_python(code: str, *, cwd: Path) -> str:
 def loaded_by_importing_config() -> dict[str, list[str]]:
     """Top-level third-party modules and ``src`` modules a fresh interpreter has
     after ``import src.config`` (and nothing else)."""
-    out = _fresh_python(_IMPORT_PROBE, cwd=REPO)
+    out = _fresh_python(_IMPORT_PROBE, cwd=REPO_ROOT)
     probed = json.loads(out)
     namespace = {n.split(".")[0] for n in probed["namespace"]}
     modules = [m for m in probed["modules"] if m.split(".")[0] not in namespace]

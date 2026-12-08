@@ -47,9 +47,10 @@ from src.models.inference import (
     require_budget_cadence,
     served_windows,
 )
+from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
+from tests.configs import EXAMPLE_YAML
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = (
     "canary.example.yaml",
     "canary.pi.example.yaml",
@@ -60,7 +61,7 @@ EXAMPLES = (
 
 def _example(**models: Any) -> dict[str, Any]:
 
-    data = load_yaml((REPO_ROOT / "canary.example.yaml").read_text())
+    data = load_yaml((EXAMPLE_YAML).read_text())
     data["models"].update(models)
     return cast(dict[str, Any], data)
 
@@ -520,7 +521,7 @@ def test_a_real_drive_scores_identically_on_the_ticks_the_cadence_scores(
     from src.models.inference import SequenceInferenceEngine, SequenceInferenceResult
     from src.vehicle.profiles import resolve_profile_for_tooling, scope_config
 
-    config = CanaryConfig.from_yaml(REPO_ROOT / "canary.example.yaml")
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     config = scope_config(config, resolve_profile_for_tooling(config, None))
     trained = load_sequence_artifact(artifact)
     features = build_feature_frame(

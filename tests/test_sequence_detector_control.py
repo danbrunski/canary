@@ -14,10 +14,8 @@ from src.control.sequence_detector import (
     SequenceDetectorController,
     SequenceDetectorUnavailableError,
 )
-from src.dashboard.api import create_app
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+from tests.app import auth_headers, make_app_client
+from tests.configs import EXAMPLE_YAML
 
 
 def _components(tmp_path: Path, *, active: str = "lstm_autoencoder") -> Any:
@@ -96,17 +94,7 @@ def _client(tmp_path: Path) -> TestClient:
     comp = _components(tmp_path)
     controller = SequenceDetectorController(comp)
     config = comp.config
-    app = create_app(
-        config,
-        anomalies_dir=tmp_path / "anomalies",
-        sequence_detector_controller=controller,
-        control_token="secret",
-    )
-    return TestClient(app)
-
-
-def _auth() -> dict[str, str]:
-    return {"Authorization": "Bearer secret"}
+    return make_app_client(tmp_path, config=config, sequence_detector_controller=controller)
 
 
 def test_status_endpoint_includes_sequence_detector_block(tmp_path: Path) -> None:
@@ -120,7 +108,9 @@ def test_post_switches_active_backbone(tmp_path: Path) -> None:
     # The real switch loads the target backbone, which requires torch.
     pytest.importorskip("torch")
     client = _client(tmp_path)
-    response = client.post("/control/sequence-detector", json={"backbone": "tcn"}, headers=_auth())
+    response = client.post(
+        "/control/sequence-detector", json={"backbone": "tcn"}, headers=auth_headers()
+    )
     assert response.status_code == 200
     assert response.json()["sequence_detector"]["active"] == "tcn_autoencoder"
     # The change is visible on the next /status read.
@@ -135,6 +125,6 @@ def test_post_requires_auth(tmp_path: Path) -> None:
 def test_post_rejects_unknown_backbone(tmp_path: Path) -> None:
     client = _client(tmp_path)
     response = client.post(
-        "/control/sequence-detector", json={"backbone": "bogus"}, headers=_auth()
+        "/control/sequence-detector", json={"backbone": "bogus"}, headers=auth_headers()
     )
     assert response.status_code == 422  # rejected by the request schema's Literal

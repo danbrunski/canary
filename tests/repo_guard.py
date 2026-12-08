@@ -32,8 +32,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-REPO = Path(__file__).resolve().parents[1]
-GUARDED_ROOTS: tuple[Path, ...] = (REPO / "data", REPO / "models")
+from src.paths import REPO_ROOT
+
+GUARDED_ROOTS: tuple[Path, ...] = (REPO_ROOT / "data", REPO_ROOT / "models")
 _ROOT_STRINGS = tuple(str(root) for root in GUARDED_ROOTS)
 _ROOT_PREFIXES = tuple(root + os.sep for root in _ROOT_STRINGS)
 
@@ -60,7 +61,7 @@ _EVENTS = frozenset(
 _WRITE_MODE_CHARS = frozenset("wax+")
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
 #: Control state and model artifacts are gitignored, so the snapshot walks them.
-_WALKED = (REPO / "data" / "control", REPO / "models")
+_WALKED = (REPO_ROOT / "data" / "control", REPO_ROOT / "models")
 
 
 class RepoTreeWriteError(PermissionError):
@@ -198,7 +199,7 @@ def _git_files(*args: str) -> list[str]:
     try:
         out = subprocess.run(
             ["git", "ls-files", "-z", *args, "--", "data", "models"],
-            cwd=REPO,
+            cwd=REPO_ROOT,
             capture_output=True,
             text=True,
             check=True,
@@ -215,12 +216,12 @@ def snapshot() -> dict[str, tuple[int, int]]:
     for root in _WALKED:
         if root.is_dir():
             names.update(
-                path.relative_to(REPO).as_posix() for path in root.rglob("*") if path.is_file()
+                path.relative_to(REPO_ROOT).as_posix() for path in root.rglob("*") if path.is_file()
             )
     state: dict[str, tuple[int, int]] = {}
     for name in names:
         try:
-            info = (REPO / name).stat()
+            info = (REPO_ROOT / name).stat()
         except OSError:
             continue
         state[name] = (info.st_mtime_ns, info.st_size)

@@ -23,11 +23,11 @@ from typing import Any, Literal
 import yaml
 
 from src.config import CanaryConfig, VehicleParameters, _daemon_path_fields, rebase_state_paths
+from src.paths import REPO_ROOT
 from src.vehicle.profiles import VehicleProfile, scope_config
 from src.yaml_load import load_yaml
 
-REPO = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO / "canary.example.yaml"
+EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
 
 #: The smallest config the daemon, the dashboard and the CLIs accept: the
 #: shape 13 per-file ``_CONFIG_YAML`` copies shared -- IF enabled, LSTM

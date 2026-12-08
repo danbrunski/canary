@@ -12,7 +12,6 @@ tests below hold each *delivered* claim to the code that delivers it.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -23,6 +22,7 @@ from src.collection.gps_nmea import GpsReading
 from src.collection.imu_collector import ACCEL_CHANNELS, GYRO_CHANNELS
 from src.collection.obd_registry import PID_DECODERS
 from src.decode.bindings import load_bindings
+from src.paths import REPO_ROOT
 from src.preprocessing.imu_decimation import IMU_TICK_COLUMNS
 from src.preprocessing.imu_live import LiveImuFrame
 from src.signals.committees import (
@@ -40,8 +40,6 @@ from src.signals.committees import (
     check_committee_producers,
 )
 from src.trainability import source_exclusion_reason
-
-REPO = Path(__file__).resolve().parents[1]
 
 
 def _committee_channels() -> set[str]:
@@ -148,7 +146,7 @@ def test_a_profile_cannot_condition_on_an_undelivered_channel() -> None:
 def test_the_vehicle_profile_configures_only_delivered_channels() -> None:
     from src.signals.committees import load_committee_profile
 
-    load_committee_profile(REPO / "data" / "nissan-xterra-2008" / "committees.yaml")
+    load_committee_profile(REPO_ROOT / "data" / "nissan-xterra-2008" / "committees.yaml")
 
 
 # ---------------------------------------------------------------------------
@@ -207,7 +205,7 @@ def _live_imu_channels() -> set[str]:
 
 def test_each_delivered_producer_claim_holds() -> None:
     pids = {name for name, _decoder in PID_DECODERS.values()}
-    bindings = {s.name for s in load_bindings(REPO / "data" / "bindings.yaml").signals}
+    bindings = {s.name for s in load_bindings(REPO_ROOT / "data" / "bindings.yaml").signals}
     gps = _gps_channels()
     imu_raw = {f"imu:{c}" for c in (*ACCEL_CHANNELS, *GYRO_CHANNELS)}
     live_imu = _live_imu_channels()

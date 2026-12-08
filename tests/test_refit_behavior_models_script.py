@@ -18,6 +18,7 @@ from src.analysis.behavior_validation import ValidationContext
 from src.analysis.recipes.catalog import default_recipes
 from src.analysis.refit import refit_all
 from src.yaml_load import load_yaml
+from tests.configs import EXAMPLE_YAML
 
 
 def _frame(session_name: str = "2026-05-13T120000", seed: int = 0) -> pd.DataFrame:
@@ -404,7 +405,7 @@ def test_main_no_sessions_returns_error_code(
 def _write_config_with_ledger(tmp_path: Path, ledger_path: Path) -> Path:
     import yaml
 
-    data = load_yaml(Path("canary.example.yaml").read_text())
+    data = load_yaml(EXAMPLE_YAML.read_text())
     data["daemon"] = {"vehicle_ledger": str(ledger_path)}
     # Disable profile scoping so `scoped.daemon.vehicle_ledger` in the CLI
     # resolves to exactly `ledger_path` — the test writes/asserts against

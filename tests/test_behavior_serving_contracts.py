@@ -65,6 +65,7 @@ from src.daemon.inference import BehaviorDetector, _BehaviorResidual
 from src.decode.dids import load_repo_did_map
 from src.features.feature_pipeline import featurize_wide_frame
 from src.features.live import LiveFeatureSource, build_prepared_live_tick
+from src.paths import REPO_ROOT
 from src.telemetry import TelemetryRecord
 from tests.configs import example_config
 
@@ -73,7 +74,7 @@ T0 = datetime(2026, 9, 21, 12, 0, tzinfo=UTC)
 
 @pytest.fixture
 def config() -> CanaryConfig:
-    return example_config(Path("canary.example.yaml"))
+    return example_config()
 
 
 def _steady_model(**overrides: Any) -> BehaviorModel1D:
@@ -250,9 +251,7 @@ def test_empty_local_ranges_keep_every_existing_contract_fingerprint() -> None:
             }
         )
     )
-    shipped = load_behavior_models(
-        Path(__file__).resolve().parents[1] / "data/nissan-xterra-2008/behavior_models.yaml"
-    )
+    shipped = load_behavior_models(REPO_ROOT / "data/nissan-xterra-2008/behavior_models.yaml")
     for model in shipped.models:
         if model.evidence is not None:
             assert model.evidence.contract_fingerprint == contract_fingerprint(model), model.name

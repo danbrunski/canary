@@ -31,9 +31,10 @@ import ast
 from functools import cache
 from pathlib import Path
 
+from src.paths import REPO_ROOT
 from tests.layers import LAYERS
 
-SRC = Path(__file__).resolve().parents[1] / "src"
+SRC = REPO_ROOT / "src"
 
 
 #: Upward imports that stay. (file relative to src, imported module).

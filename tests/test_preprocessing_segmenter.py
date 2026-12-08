@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pandas as pd
 
 from src.columns import MODE_COLUMN, UNKNOWN_MODE
@@ -14,9 +12,7 @@ from src.preprocessing.segmenter import (
     mode_for_row,
     segment_operating_modes,
 )
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+from tests.configs import EXAMPLE_YAML
 
 
 def _modes() -> dict[str, OperatingModeSpec]:

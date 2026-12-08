@@ -141,7 +141,7 @@ def test_reset_is_a_session_boundary() -> None:
 
 @pytest.fixture
 def config() -> CanaryConfig:
-    return example_config(Path("canary.example.yaml"))
+    return example_config()
 
 
 def test_live_auto_tag_hook_receives_the_decimated_channel(

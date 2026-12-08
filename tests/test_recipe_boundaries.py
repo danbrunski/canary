@@ -34,9 +34,10 @@ from src.analysis.recipe_contract import recipe_serving_spec
 from src.analysis.recipes import NON_PROFILE_MODULES, profile_recipes
 from src.analysis.recipes import catalog as recipe_catalog
 from src.analysis.recipes import shared as shared_catalog
+from src.paths import REPO_ROOT
 from src.signals.derived import STFT_BANK_BALANCE_SMOOTHING_SECONDS
 
-ANALYSIS = Path(__file__).resolve().parents[1] / "src" / "analysis"
+ANALYSIS = REPO_ROOT / "src" / "analysis"
 FIXTURES = Path(__file__).parent / "fixtures"
 XTERRA = "nissan-xterra-2008"
 

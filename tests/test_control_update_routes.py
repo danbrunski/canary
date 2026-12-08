@@ -20,11 +20,10 @@ from src.control.updater import (
     write_request,
     write_status,
 )
-from src.dashboard.api import create_app
+from tests.app import auth_headers, make_app_client
+from tests.configs import EXAMPLE_YAML
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
-AUTH = {"Authorization": "Bearer secret"}
+AUTH = auth_headers()
 _ROUTE_HEADER = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"
 _DEFAULT_ROUTE = _ROUTE_HEADER + "wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\n"
 
@@ -48,13 +47,9 @@ def _paths(tmp_path: Path, *, run_dir: Path | None = None) -> UpdatePaths:
 
 
 def _client(paths: UpdatePaths, tmp_path: Path) -> TestClient:
-    app = create_app(
-        CanaryConfig.from_yaml(EXAMPLE_YAML),
-        anomalies_dir=tmp_path / "anomalies",
-        control_token="secret",
-        update_paths=paths,
+    return make_app_client(
+        tmp_path, config=CanaryConfig.from_yaml(EXAMPLE_YAML), update_paths=paths
     )
-    return TestClient(app)
 
 
 @pytest.fixture

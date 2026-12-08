@@ -28,18 +28,17 @@ import json
 import re
 import subprocess
 import sys
-from pathlib import Path
 from typing import Any, Literal
 
 import pytest
 from pydantic import Field
 
 from src.decode import ecm_lookup
+from src.paths import REPO_ROOT
 from src.strict_model import StrictModel
 from tests import ecu_twin_vectors as vectors
 
-REPO = Path(__file__).resolve().parents[1]
-RUST_SRC = REPO / "rust" / "ecu_twin_core" / "src"
+RUST_SRC = REPO_ROOT / "rust" / "ecu_twin_core" / "src"
 
 #: The pure kernels: computable from supplied values with no I/O.
 KERNEL_MODULES = (
@@ -252,7 +251,7 @@ def test_the_kernels_import_nothing_but_each_other_and_the_standard_library() ->
         text=True,
         check=True,
         timeout=120,
-        cwd=REPO,
+        cwd=REPO_ROOT,
     )
     loaded = json.loads(out.stdout)
     offending = [m for m in loaded if m.startswith(FORBIDDEN_PREFIXES)]
@@ -264,7 +263,7 @@ def test_the_kernels_import_nothing_but_each_other_and_the_standard_library() ->
 @pytest.mark.parametrize("module", KERNEL_MODULES)
 def test_each_kernel_module_imports_only_kernels_statically(module: str) -> None:
     """The same, statically, so a function-level import cannot hide one."""
-    path = REPO / (module.replace(".", "/") + ".py")
+    path = REPO_ROOT / (module.replace(".", "/") + ".py")
     tree = ast.parse(path.read_text())
     for node in ast.walk(tree):
         names: list[str] = []

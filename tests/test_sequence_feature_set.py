@@ -15,9 +15,9 @@ from src.models.sequence_feature_set import (
     load_vehicle_sequence_roles,
     resolve_feature_set,
 )
+from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 XTERRA_ROLES = REPO_ROOT / "data" / "nissan-xterra-2008" / "sequence_roles.yaml"
 GROUND_TRUTH = REPO_ROOT / "tests" / "fixtures" / "ground_truth" / "expectations.yaml"
 # The 2026-09-20 artifact's schema columns, committed (T01.34). The test used

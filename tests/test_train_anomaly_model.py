@@ -31,7 +31,7 @@ from src.features.feature_pipeline import (
 )
 from src.storage.parquet_writer import TELEMETRY_SCHEMA
 from src.yaml_load import load_yaml
-from tests.configs import example_config
+from tests.configs import EXAMPLE_YAML, example_config
 
 # ---------------------------------------------------------------------------
 # Synthetic Parquet session + bindings fixtures
@@ -105,7 +105,7 @@ signals:
 
 
 def _config() -> CanaryConfig:
-    config = example_config(Path("canary.example.yaml"))
+    config = example_config()
     # These tests train on small synthetic sessions (a couple hundred rows
     # after resampling + rolling-window warmup) — comfortably under the
     # production min_samples_per_mode floor (Task 2.2). Lower it so the
@@ -515,7 +515,7 @@ def _one_drive_config(tmp_path: Path) -> str:
     CLI tests train on one synthetic session."""
     import yaml
 
-    raw = load_yaml(Path("canary.example.yaml").read_text())
+    raw = load_yaml(EXAMPLE_YAML.read_text())
     block = raw["models"]["isolation_forest"]
     block["min_training_drives_per_mode"] = 1
     block["min_calibration_drives_per_mode"] = 1

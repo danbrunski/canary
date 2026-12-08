@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-from pathlib import Path
 
 import can
 import pytest
@@ -25,10 +24,11 @@ from src.decode.sensor_can import (
     decode_frame,
     load_sensor_can_catalog,
 )
+from src.paths import REPO_ROOT
 from src.telemetry import TelemetryRecord
+from tests.configs import EXAMPLE_YAML
 
-REPO = Path(__file__).resolve().parents[1]
-CATALOG = load_sensor_can_catalog(REPO / "data/sensor_can_signals.yaml")
+CATALOG = load_sensor_can_catalog(REPO_ROOT / "data/sensor_can_signals.yaml")
 AEM_ID = 0x000A0301
 
 
@@ -152,7 +152,7 @@ def test_frame_time_is_the_receive_stamp() -> None:
 
 
 def test_sensor_bus_is_off_unless_enabled() -> None:
-    config = CanaryConfig.from_yaml(REPO / "canary.example.yaml")
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     assert config.hardware.sensor_can.enabled is False
     assert _sensor_collectors(config, ReconnectPolicy()) == []
     enabled = config.model_copy(

@@ -46,8 +46,8 @@ from src.paths import DATA_DIR
 from src.telemetry import TelemetryRecord
 from src.yaml_load import load_yaml
 from tests.ads8688a_fake import AbsentBus, FakeAds8688a
+from tests.configs import EXAMPLE_YAML
 
-REPO = Path(__file__).resolve().parents[1]
 BOARD_PATH = DATA_DIR / "hat_adc_rev2_1.yaml"
 BOARD = load_hat_adc_board(BOARD_PATH)
 REV21 = resolve_hat_revision("2.1")
@@ -574,7 +574,7 @@ def test_the_vin_probe_asks_the_fitted_revisions_adc(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(
         supply_voltage_collector, "read_supply_once", lambda c: asked.append("ads1015")
     )
-    config = CanaryConfig.from_yaml(REPO / "canary.example.yaml").hardware
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML).hardware
     on = SupplyVoltageConfig(enabled=True)
     supply_sense.read_supply_once(
         config.model_copy(update={"supply_voltage": on, "hat_revision": "2.1"})
@@ -591,7 +591,7 @@ def test_the_vin_probe_asks_the_fitted_revisions_adc(monkeypatch: pytest.MonkeyP
 
 
 def _hardware(**update: object) -> CanaryConfig:
-    config = CanaryConfig.from_yaml(REPO / "canary.example.yaml")
+    config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     return config.model_copy(update={"hardware": config.hardware.model_copy(update=update)})
 
 
@@ -605,7 +605,7 @@ def test_hat_adc_on_a_rev_2_0_board_is_refused_with_a_reason(
 
 
 def test_two_instruments_may_not_write_one_channel() -> None:
-    base = CanaryConfig.from_yaml(REPO / "canary.example.yaml").hardware
+    base = CanaryConfig.from_yaml(EXAMPLE_YAML).hardware
     usb = base.usb_adc.model_copy(update={"enabled": True})
     config = _hardware(hat_adc=HatAdcConfig(enabled=True), hat_revision="2.1", usb_adc=usb)
     with pytest.raises(ValueError, match=r"\['FUEL_PRESSURE'\].*hardware.usb_adc"):
@@ -673,7 +673,7 @@ def _gate_hardware(rev: str, *, gain_trim: float | None, tmp_path: Path):  # typ
     raw["supply"]["gain_trim"] = gain_trim
     board = tmp_path / "board.yaml"
     board.write_text(yaml.safe_dump(raw))
-    base = CanaryConfig.from_yaml(REPO / "canary.example.yaml").hardware
+    base = CanaryConfig.from_yaml(EXAMPLE_YAML).hardware
     return base.model_copy(
         update={
             "hat_revision": rev,

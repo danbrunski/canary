@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from src.collection.vehicle_probe import probe_vehicle_info
 from src.config import CanaryConfig, DaemonConfig, ProfilesConfig, VehicleParameters
 from src.dashboard.api import create_app
-from src.paths import CONTROL_DIR
+from src.paths import CONTROL_DIR, REPO_ROOT
 from src.vehicle.profiles import (
     VehicleInfoProbe,
     VehicleProfile,
@@ -27,9 +27,8 @@ from src.vehicle.profiles import (
 from src.vehicle.profiles.scope import _scope_file
 from src.vehicle.vehicle_ledger import VehicleLedgerStore
 from src.yaml_load import load_yaml
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
+from tests.app import auth_headers
+from tests.configs import EXAMPLE_YAML
 
 
 def _base_config(tmp_path: Path, *, obd_source: str = "disabled") -> CanaryConfig:
@@ -638,14 +637,10 @@ def _api(tmp_path: Path) -> tuple[TestClient, CanaryConfig]:
     return TestClient(app), config
 
 
-def _auth() -> dict[str, str]:
-    return {"Authorization": "Bearer secret"}
-
-
 def test_get_profiles_requires_auth_and_marks_active(tmp_path: Path) -> None:
     client, _config = _api(tmp_path)
     assert client.get("/control/profiles").status_code == 401
-    body = client.get("/control/profiles", headers=_auth()).json()
+    body = client.get("/control/profiles", headers=auth_headers()).json()
     assert body["active_slug"] == "nissan-xterra-2008"
     assert body["count"] == 2
     assert {p["slug"] for p in body["profiles"]} == {"nissan-xterra-2008", "work-truck"}
@@ -656,7 +651,7 @@ def test_post_profile_name_persists(tmp_path: Path) -> None:
     resp = client.post(
         "/control/profiles/nissan-xterra-2008/name",
         json={"name": "2008 Xterra"},
-        headers=_auth(),
+        headers=auth_headers(),
     )
     assert resp.status_code == 200
     assert resp.json()["profile"]["name"] == "2008 Xterra"
@@ -666,5 +661,5 @@ def test_post_profile_name_persists(tmp_path: Path) -> None:
 
 def test_post_profile_name_unknown_slug_404(tmp_path: Path) -> None:
     client, _config = _api(tmp_path)
-    resp = client.post("/control/profiles/nope/name", json={"name": "x"}, headers=_auth())
+    resp = client.post("/control/profiles/nope/name", json={"name": "x"}, headers=auth_headers())
     assert resp.status_code == 404

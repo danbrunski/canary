@@ -16,6 +16,7 @@ import pytest
 from _pytest.mark.expression import Expression
 
 from src.config import CanaryConfig
+from src.paths import REPO_ROOT
 from tests import repo_guard
 from tests.repo_guard import GUARD, RepoTreeGuard
 
@@ -332,6 +333,23 @@ def daemon_config(tmp_path: Path) -> CanaryConfig:
     from tests.configs import daemon_test_config
 
     return daemon_test_config(tmp_path)
+
+
+@pytest.fixture
+def example_config() -> CanaryConfig:
+    """``canary.example.yaml`` as a single-vehicle config (profiles off): the one
+    loader (``tests.configs.example_config``) behind the 20 per-file copies of a
+    function that only loaded it (R30.8). Fresh per test, so a test may mutate it."""
+    from tests.configs import example_config as load_example_config
+
+    return load_example_config()
+
+
+@pytest.fixture
+def repo_root() -> Path:
+    """The checkout root (``src.paths.REPO_ROOT``), for a test that reads a repo
+    file and would otherwise recompute it from ``Path(__file__)`` (R30.8)."""
+    return REPO_ROOT
 
 
 @pytest.fixture

@@ -26,6 +26,7 @@ from src.features.feature_pipeline import (
     feature_policy_exclusions,
     featurize_wide_frame,
 )
+from src.paths import REPO_ROOT
 from src.preprocessing.channel_units import append_did_views, channel_units_for
 from src.signals.afr import append_afr_channels, load_afr_calibration
 from src.signals.committees import COMMITTEES, append_committee_residuals
@@ -47,9 +48,8 @@ from src.trainability import SOURCE_NOT_TRAINABLE, source_exclusion_reason
 from src.vehicle.tune_revisions import load_tune_revisions
 from tests.configs import example_config
 
-REPO = Path(__file__).resolve().parents[1]
-TELEMETRY_PY = REPO / "src" / "telemetry.py"
-XTERRA = REPO / "data" / "nissan-xterra-2008"
+TELEMETRY_PY = REPO_ROOT / "src" / "telemetry.py"
+XTERRA = REPO_ROOT / "data" / "nissan-xterra-2008"
 ROWS = 240
 
 #: These frames test channel inputs, not the speed scale (M01.2).
@@ -264,7 +264,7 @@ def test_every_derived_channel_the_pipeline_emits_declares_its_inputs() -> None:
 
 
 def test_external_sensors_and_their_derived_channels_yield_no_feature() -> None:
-    config = example_config(REPO / "canary.example.yaml")
+    config = example_config()
     wide = _session_frame(_external_sensor_channels())
     featurized = featurize_wide_frame(
         wide, config, behavior_models=None, did_map=load_repo_did_map()
@@ -302,7 +302,7 @@ def test_committee_channels_leave_the_trained_feature_list_unchanged() -> None:
         committee_channel_reason,
     )
 
-    config = example_config(REPO / "canary.example.yaml")
+    config = example_config()
     wide = _session_frame(_external_sensor_channels())
     featurized = featurize_wide_frame(
         wide, config, behavior_models=None, did_map=load_repo_did_map()

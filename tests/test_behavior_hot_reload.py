@@ -59,7 +59,7 @@ async def test_poll_picks_up_new_yaml_without_restart(tmp_path: Path, yaml_path:
     reference within one poll interval.
     """
 
-    config = example_config(Path("canary.example.yaml"))
+    config = example_config()
     live_source = LiveFeatureSource(
         config=config,
         behavior_models=_models("coolant_warmup", operating_mode=None),
@@ -101,7 +101,7 @@ async def test_poll_picks_up_new_yaml_without_restart(tmp_path: Path, yaml_path:
 async def test_poll_keeps_previous_models_on_load_error(tmp_path: Path) -> None:
     """A corrupted YAML doesn't blank the in-memory models — log + retry."""
 
-    config = example_config(Path("canary.example.yaml"))
+    config = example_config()
     original = _models("coolant_warmup", operating_mode="warmup")
     live_source = LiveFeatureSource(config=config, behavior_models=original)
     yaml_path = tmp_path / "behavior_models.yaml"
@@ -137,7 +137,7 @@ async def test_hot_reloaded_cold_start_contract_cannot_qualify_mid_drive(tmp_pat
     )
     from src.telemetry import TelemetryRecord
 
-    config = example_config(Path("canary.example.yaml"))
+    config = example_config()
     live_source = LiveFeatureSource(
         config=config, behavior_models=_models("coolant_warmup", operating_mode=None)
     )

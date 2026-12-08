@@ -33,9 +33,9 @@ from pathlib import Path
 
 import pytest
 
+from src.paths import REPO_ROOT
 from tests.layers import LAYERS
 
-REPO = Path(__file__).resolve().parents[1]
 A = "src.analysis."
 FACADE = f"{A}behavior_validation"
 
@@ -181,7 +181,7 @@ SPLIT_NAMES = (
 
 
 def _path(module: str) -> Path:
-    return REPO / (module.replace(".", "/") + ".py")
+    return REPO_ROOT / (module.replace(".", "/") + ".py")
 
 
 def _package(module: str) -> str:
@@ -235,8 +235,8 @@ def _files() -> dict[str, str]:
 def _facade_importers(roots: tuple[str, ...]) -> list[str]:
     offenders = []
     for root in roots:
-        for path in sorted((REPO / root).rglob("*.py")):
-            rel = path.relative_to(REPO)
+        for path in sorted((REPO_ROOT / root).rglob("*.py")):
+            rel = path.relative_to(REPO_ROOT)
             module = ".".join(rel.with_suffix("").parts)
             if module == FACADE:
                 continue

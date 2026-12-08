@@ -38,6 +38,7 @@ from src.analysis.dyno_inputs import (
     matched_kernels,
     read_motion_inputs,
 )
+from src.paths import REPO_ROOT
 from src.preprocessing.imu_session import (
     ImuFrameInputs,
     ImuFrameSidecar,
@@ -51,8 +52,6 @@ from src.signals.committees import STANDARD_GRAVITY as G
 from src.signals.committees import load_committee_profile
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
-
-REPO = Path(__file__).resolve().parents[1]
 
 T0 = pd.Timestamp("2026-09-26T12:00:00Z")
 START = T0 + pd.Timedelta(seconds=2)
@@ -413,7 +412,7 @@ def test_motion_sources_schema_refuses_gps_and_duplicates() -> None:
 
 
 def test_committed_xterra_speed_ratios_are_measured_and_agree_with_committees() -> None:
-    profile = load_dyno_profile(REPO / "data" / "nissan-xterra-2008" / DYNO_FILENAME)
+    profile = load_dyno_profile(REPO_ROOT / "data" / "nissan-xterra-2008" / DYNO_FILENAME)
     assert profile is not None and profile.motion_sources is not None
     speed = {s.channel: s for s in profile.motion_sources.speed}
     # 0x2D1 is its own measurement, not the 0x6F7/PID figure it was once
@@ -422,7 +421,9 @@ def test_committed_xterra_speed_ratios_are_measured_and_agree_with_committees() 
     assert speed["decoded:VEHICLE_SPEED_2D1"].ratio_to_gps == pytest.approx(0.932, abs=0.002)
     # A channel both files state has one ratio: the committee's and the
     # dyno's cannot drift apart.
-    committees = load_committee_profile(REPO / "data" / "nissan-xterra-2008" / "committees.yaml")
+    committees = load_committee_profile(
+        REPO_ROOT / "data" / "nissan-xterra-2008" / "committees.yaml"
+    )
     relations = committees.committees["SPEED_SOURCE_DIVERGENCE"]
     assert relations.reference == "gps:speed"
     shared = [r for r in relations.relations if r.member in speed]

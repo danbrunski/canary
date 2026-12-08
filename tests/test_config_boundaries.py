@@ -39,9 +39,10 @@ from types import ModuleType
 
 import pytest
 
+from src.paths import REPO_ROOT
 from tests.layers import LAYERS
 
-SRC = Path(__file__).resolve().parents[1] / "src"
+SRC = REPO_ROOT / "src"
 PACKAGE = SRC / "config"
 FACADE = "src.config"
 

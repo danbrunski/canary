@@ -24,13 +24,11 @@ import pytest
 
 from src.columns import SESSION_COLUMN, TIMESTAMP_COLUMN
 from src.config import CanaryConfig
+from src.paths import REPO_ROOT
 from src.preprocessing.resampler import ResampleConfig, resample_config_for
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
 from tests.configs import example_config
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_YAML = REPO_ROOT / "canary.example.yaml"
 
 #: Files allowed to construct ``ResampleConfig`` directly, and why. Anything
 #: else must go through ``resample_config_for``.
@@ -105,7 +103,7 @@ def test_the_scan_catches_a_direct_construction(tmp_path: Path) -> None:
 
 @pytest.fixture
 def tuned() -> CanaryConfig:
-    base = example_config(EXAMPLE_YAML)
+    base = example_config()
     return base.model_copy(
         update={
             "preprocessing": base.preprocessing.model_copy(
