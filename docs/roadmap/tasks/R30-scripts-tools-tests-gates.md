@@ -819,7 +819,7 @@ they started.
     `tests/test_source_rules.py` (64), `tests/test_layering.py`,
     `tests/test_test_scaffolding.py` (23) pass.
 
-- [~] **R30.10 The shell gates state one rule three ways and describe a gate
+- [x] **R30.10 The shell gates state one rule three ways and describe a gate
   that no longer exists.**
   - "Documentation only" is a case-glob in `git-hooks/pre-commit` and a
     regex in `pre-push` and `push.sh`; the two grammars differ.
@@ -869,8 +869,12 @@ they started.
       adds no finding beyond those already at HEAD.
     - **Not done by the implementer:** the `scripts/push.sh` run on a
       documentation-only and a code commit (the orchestrator commits and pushes).
-  - Land with a `scripts/push.sh` run on a documentation-only and a code
-    commit. (Left to the orchestrator.)
+  - [x] Land with a `scripts/push.sh` run on a documentation-only and a code
+    commit. **Done 2026-12-08.** Code: `3630af8b` itself went through the new
+    `push.sh` (gate green, 13,364 passed, pushed), as did `99f00065`,
+    `d4bb8d4a`, `72b56ef7`, `4309ee17` and `33243def` after it. Documentation:
+    the commit that ticks this box touches only this file and was pushed with
+    `scripts/push.sh` through the new `range_is_documentation_only`.
 
 - [x] **R30.11 `scripts/install_pi.sh` is 1,058 linear lines with one
   265-line `if`.** Three functions; sections for hostname, wired link,
