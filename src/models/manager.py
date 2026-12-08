@@ -33,7 +33,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Generic, TypeVar
+from typing import Any
 
 from src.models.manifest import (
     FeatureSpecValidationError,
@@ -46,11 +46,9 @@ from src.models.manifest import (
 
 log = logging.getLogger(__name__)
 
-T = TypeVar("T")
-
 
 @dataclass(frozen=True)
-class LoadedModel(Generic[T]):
+class LoadedModel[T]:
     """A model bundle the manager is serving.
 
     ``artifact_path`` / ``manifest_path`` are tracked so ``poll`` can detect
@@ -112,7 +110,7 @@ def _embedded_artifact_version(artifact: Any) -> str | None:
     return str(version) if version is not None else None
 
 
-class ModelManager(Generic[T]):
+class ModelManager[T]:
     """Watches an artifact path, hot-swaps when a newer compatible manifest lands."""
 
     def __init__(

@@ -37,10 +37,7 @@ from collections.abc import Callable, Hashable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any, Generic, NamedTuple, TypeVar
-
-R = TypeVar("R")
-K = TypeVar("K", bound=Hashable)
+from typing import IO, Any, NamedTuple
 
 
 def append_jsonl_line(path: Path, payload: dict[str, Any], *, sort_keys: bool = True) -> None:
@@ -265,7 +262,7 @@ class TailIndex:
         return bool(handle.read(len(self._tail)) == self._tail)
 
 
-def latest_by_key(records: Iterable[R], key: Callable[[R], K]) -> dict[K, R]:
+def latest_by_key[R, K: Hashable](records: Iterable[R], key: Callable[[R], K]) -> dict[K, R]:
     """Collapse an append-only sequence to the latest record per ``key``.
 
     Walking in write order and overwriting on each match is exactly "a later
@@ -280,7 +277,7 @@ def latest_by_key(records: Iterable[R], key: Callable[[R], K]) -> dict[K, R]:
     return latest
 
 
-class JsonlStore(Generic[R]):
+class JsonlStore[R]:
     """Append-only JSONL store: append+flush, tolerant re-read, no schema.
 
     Callers that need a "latest per key" view build it themselves with

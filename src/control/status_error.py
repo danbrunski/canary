@@ -28,16 +28,14 @@ raised in the workbench's spawn child arrives with its status and body.
 
 from __future__ import annotations
 
-from typing import Any, Generic, TypeVar
+from typing import Any
 
 from src.refusal import rebuild_exception
 
+
 #: What a subclass's body is: a dict (``{"error": ..., "message": ...}``), a
 #: sentence, or either.
-Detail = TypeVar("Detail", bound="str | dict[str, Any]")
-
-
-class StatusError(Exception, Generic[Detail]):
+class StatusError[Detail: str | dict[str, Any]](Exception):
     """A refusal that is an HTTP answer. ``status`` is the code the route
     answers with; ``detail`` its body, which the app handler puts under the
     JSON key ``"detail"``, as ``HTTPException`` does."""

@@ -189,10 +189,7 @@ class BusReconnector:
         return RebuildOutcome.REBUILT, bus
 
 
-ResourceT = TypeVar("ResourceT")
-
-
-async def run_with_reconnect(
+async def run_with_reconnect[ResourceT](
     attempt: Callable[[Callable[[ResourceT], None]], Awaitable[None]],
     *,
     stop_event: asyncio.Event,

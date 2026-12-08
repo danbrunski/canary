@@ -24,7 +24,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -60,10 +60,8 @@ if TYPE_CHECKING:
     from src.daemon.health import HealthMonitor
     from src.daemon.inference_metrics import InferenceTimingRecorder
 
-_T = TypeVar("_T")
 
-
-def _require(component: _T | None, name: str, *, detail: str | None = None) -> _T:
+def _require[T](component: T | None, name: str, *, detail: str | None = None) -> T:
     """Null-guard a controller/store dependency: 503 when it wasn't wired up.
 
     Collapses the identical ``if x is None: raise HTTPException(503, ...)``

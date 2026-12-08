@@ -30,9 +30,7 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import BrokenExecutor, Executor, ProcessPoolExecutor
 from dataclasses import dataclass, field
-from typing import Any, TypeVar
-
-_T = TypeVar("_T")
+from typing import Any
 
 log = logging.getLogger(__name__)
 
@@ -336,15 +334,15 @@ async def _claim_analysis(holder: str, *, wait: float) -> None:
         await asyncio.sleep(min(SLOT_POLL_SECONDS, remaining))
 
 
-async def run_in_child(
-    call: Callable[[], _T],
+async def run_in_child[T](
+    call: Callable[[], T],
     *,
     timeout: float,
     holder: str,
     executor: Executor | None = None,
     slot_wait: float = 0.0,
-    in_process_call: Callable[[], _T] | None = None,
-) -> _T:
+    in_process_call: Callable[[], T] | None = None,
+) -> T:
     """Run ``call`` in a single-use ``spawn`` child, bounded by ``timeout``.
 
     The one way to run a whole-session computation off the loop. In order:

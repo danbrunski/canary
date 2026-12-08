@@ -535,8 +535,34 @@ they started.
     `ignore = ["UP040", "UP046", "UP047"]` in `[tool.ruff.lint]`, with the
     reason beside it. `ruff check .` under py312 adds no finding beyond the
     three ignored rules.
-  - [ ] Generics sweep: convert the 23 UP040/UP046/UP047 sites by hand in one
+  - [x] Generics sweep: convert the 23 UP040/UP046/UP047 sites by hand in one
     reviewed commit, then drop the `ignore`.
+    **Done 2026-12-08 (uncommitted, for review):** all 23 sites are PEP 695
+    (`class X[T]:`, `def f[T](...)`, `type A = ...`) in 16 files; none kept
+    with a `noqa`. The `ignore` and its comment are gone from `pyproject.toml`.
+    Module-level `TypeVar`s left unused were deleted; bounds kept
+    (`Detail: str | dict[str, Any]`, `M: BaseModel`, `FrameT: ReceivedFrame`,
+    `K: Hashable`, `F: Callable[..., Any]`). `BusT`/`ArgT` (`reconnect.py`
+    `rebuild`, a method of a non-generic dataclass) and `_BlockContra`
+    (contravariant `Protocol`, `nonvolatile_write.py`) are not flagged and
+    stay `TypeVar`. `_PreparedDetector`'s `_Job`/`_Computed` became `Job`/
+    `Computed` (UP049 refuses a leading underscore). Alias runtime check: the
+    three `type` aliases (`Descriptor`, `ValueDescriptor`, `StreamDescriptor`)
+    are used only in annotations (`rg` over `src` and `tests`), never in
+    `isinstance`/`get_args`/`match`/a call. No `__orig_bases__`/`get_origin`
+    use anywhere; `LoadedModel` and `Exchange` are dataclasses, not pydantic.
+    Evidence: `ruff check .` -> All checks passed (no `ignore`); `ruff format
+    --check .` -> 1506 files already formatted; bare `mypy` -> Success: no
+    issues found in 1456 source files; 166 test files covering the touched
+    modules plus `test_exceptions_pickle.py` and `test_layering.py`
+    (`-m "not integration and not slow"`) -> 4280 passed, 1 skipped, 1 failed
+    (`test_capture_finalize.py::test_the_real_child_process_scores_like_the_inline_recompute`
+    passes alone, a load flake on a 17-load machine); `src/models/` is in
+    `scripts/ml_paths.txt`, so `pytest -m ml_training` on
+    `test_lstm_inference.py`, `test_ml_tier_workers.py`, `test_budget_level.py`
+    -> 22 passed (no `ml_training` test names `ModelManager`); slow tier on
+    `test_capture_request_ledger.py` and `test_channels_raw_read.py` -> 17
+    passed (the wider slow set timed out at 570 s on the loaded machine).
 
 - [x] **R30.7 Dead or one-shot tools.**
   - `tools/decode_uprev_rom_research.py` (116 lines, untyped, untested, no

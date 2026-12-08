@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal, TypeAlias
+from typing import Literal
 
 from src.collection.kline import protocol as kline
 
@@ -32,7 +32,7 @@ STREAM_RESPONSE_PREFIX = bytes.fromhex("66")
 STREAM_DATA_PREFIX = bytes.fromhex("6181")
 MEMORY_BYTE_DESCRIPTOR = 0x83
 
-StreamDescriptor: TypeAlias = tuple[Literal["did", "memory_byte"], int]
+type StreamDescriptor = tuple[Literal["did", "memory_byte"], int]
 
 
 class UprvProtocolError(ValueError):

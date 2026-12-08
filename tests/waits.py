@@ -19,9 +19,6 @@ import asyncio
 import threading
 import time
 from collections.abc import Awaitable, Callable
-from typing import Generic, TypeVar
-
-T = TypeVar("T")
 
 #: How long a condition wait may take before the test is declared hung.
 #: Deliberately far above any healthy run under load. The slowest measured
@@ -47,7 +44,7 @@ async def wait_until(
         await asyncio.sleep(poll_seconds)
 
 
-async def settle(awaitable: Awaitable[T]) -> T:
+async def settle[T](awaitable: Awaitable[T]) -> T:
     """Await a task/event/queue read that the test has already made due.
 
     ``asyncio.wait_for`` with the hang guard: the awaited thing finishing is
@@ -61,7 +58,7 @@ def hang_guard_deadline() -> float:
     return time.monotonic() + HANG_GUARD_SECONDS
 
 
-class StopWhen(Generic[T]):
+class StopWhen[T]:
     """An ``on_reading`` sink that sets ``stop`` once ``done(items)`` holds.
 
     Pairs with :func:`hang_guard_deadline`: the loop ends on the condition the

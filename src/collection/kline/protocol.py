@@ -35,7 +35,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TypeAlias
 
 SID_START_DIAGNOSTIC_SESSION = 0x10
 #: Clears a module's stored codes. Sent only as a vehicle profile records the
@@ -319,8 +318,8 @@ class IncludeDescriptor:
     local_id: int
 
 
-Descriptor: TypeAlias = DidDescriptor | MemoryByteDescriptor | IncludeDescriptor
-ValueDescriptor: TypeAlias = DidDescriptor | MemoryByteDescriptor
+type Descriptor = DidDescriptor | MemoryByteDescriptor | IncludeDescriptor
+type ValueDescriptor = DidDescriptor | MemoryByteDescriptor
 
 
 def encode_descriptors(descriptors: Sequence[Descriptor]) -> bytes:

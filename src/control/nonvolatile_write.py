@@ -28,7 +28,6 @@ from src.timefmt import parse_iso_utc
 from src.vehicle_state import VehicleState, engine_running_evidence
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-_Block = TypeVar("_Block")
 _BlockContra = TypeVar("_BlockContra", contravariant=True)
 
 
@@ -541,13 +540,13 @@ def authorize_nonvolatile_write(
     return NonvolatileWriteGuard(policy=policy, audit=audit, monotonic=monotonic).authorize(request)
 
 
-def execute_authorized_blocks(
+def execute_authorized_blocks[Block](
     authorization: Authorization,
     *,
     image_sha256: str,
     ecu: str,
-    blocks: Iterable[_Block],
-    write_block: AuthorizedBlockWriter[_Block],
+    blocks: Iterable[Block],
+    write_block: AuthorizedBlockWriter[Block],
 ) -> int:
     """Guarded skeleton for a future transport; performs no bus I/O itself."""
     guard = authorization._guard

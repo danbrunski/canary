@@ -63,7 +63,7 @@ import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Any, Literal, TypeVar, cast
+from typing import Any, Literal, cast
 
 import numpy as np
 import pandas as pd
@@ -166,8 +166,6 @@ from src.analysis.twin_runner import (
 )
 from src.artifact_hash import sha256_json
 from src.session import SYNTHETIC_SESSION_PREFIX
-
-_F = TypeVar("_F", bound=Callable[..., Any])
 
 #: Bump when what a result means changes. 2: BFS is computed per ROM at its
 #: steady fixed point, and closed-loop points run at the trim's fixed point.
@@ -1308,7 +1306,7 @@ def output_reasons(
     return out
 
 
-def refusing_as_simulation(fn: _F) -> _F:
+def refusing_as_simulation[F: Callable[..., Any]](fn: F) -> F:
     """Only the simulator's refusal type leaves a paired entry point: a twin
     runner refusal on the paired path (``stage_order``'s ``node_undeclared``,
     ``stage_role_changed``, ``kernel_mismatch``, a stated stage's own) is
@@ -1322,7 +1320,7 @@ def refusing_as_simulation(fn: _F) -> _F:
         except TwinRunnerRefusalError as exc:
             raise SimulationRefusalError(exc.reason, exc.message) from exc
 
-    return cast(_F, wrapper)
+    return cast(F, wrapper)
 
 
 @refusing_as_simulation

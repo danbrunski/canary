@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Generic, Protocol, TypeVar
+from typing import Any, Protocol
 
 from src.alerts.emitter import EmitterCounters
 from src.alerts.tuning import AlertTuner
@@ -24,9 +24,6 @@ from src.timefmt import format_timestamp
 #: The detectors keep the logger name they had inside ``src.daemon.inference``,
 #: so log filters and journal greps written against it still match.
 log = logging.getLogger("src.daemon.inference")
-
-_Job = TypeVar("_Job")
-_Computed = TypeVar("_Computed")
 
 
 def _persistence_sustained(
@@ -147,19 +144,19 @@ class TickContext:
     capture_profile_allows: bool = True
 
 
-class _PreparedDetector(Generic[_Job, _Computed]):
+class _PreparedDetector[Job, Computed]:
     """``tick`` for a detector split into prepare (loop) → compute (worker) →
     apply (loop) (C08.4). IF and the sequence detector carried identical
     copies of this method (R03.9)."""
 
-    def prepare(self, row: Any, ctx: TickContext) -> _Job | None:
+    def prepare(self, row: Any, ctx: TickContext) -> Job | None:
         raise NotImplementedError
 
     @staticmethod
-    def compute(job: _Job) -> _Computed:
+    def compute(job: Job) -> Computed:
         raise NotImplementedError
 
-    def apply(self, computed: _Computed, ctx: TickContext) -> list[FusionSource]:
+    def apply(self, computed: Computed, ctx: TickContext) -> list[FusionSource]:
         raise NotImplementedError
 
     def tick(self, row: Any, ctx: TickContext) -> list[FusionSource]:

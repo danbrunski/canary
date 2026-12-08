@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Container, Sequence
 from dataclasses import dataclass
-from typing import Generic, Protocol, TypeVar
+from typing import Protocol
 
 DEFAULT_REQUEST_ID = 0x7DF
 DEFAULT_RESPONSE_ID_MIN = 0x7E8
@@ -540,11 +540,8 @@ class ReceivedFrame(Protocol):
     def data(self) -> bytearray | bytes: ...
 
 
-FrameT = TypeVar("FrameT", bound=ReceivedFrame)
-
-
 @dataclass(frozen=True)
-class Exchange(Generic[FrameT]):
+class Exchange[FrameT: ReceivedFrame]:
     """How one request/response exchange ended.
 
     ``response`` on a positive answer; ``negative_response_code`` on a
@@ -586,7 +583,7 @@ def expected_responder(
     return None if request_id == DEFAULT_REQUEST_ID else request_id + 8
 
 
-def await_response(
+def await_response[FrameT: ReceivedFrame](
     recv: Callable[[float], FrameT | None],
     send_flow_control: Callable[[int], None],
     assembler: IsoTpResponseAssembler,

@@ -16,7 +16,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any, Generic, TypeVar
+from typing import IO, Any
 
 import yaml
 from pydantic import BaseModel, ValidationError
@@ -31,9 +31,6 @@ def load_yaml(stream: str | bytes | IO[str] | IO[bytes]) -> Any:
     return yaml.load(stream, Loader=SAFE_LOADER)  # noqa: S506 - a safe loader
 
 
-M = TypeVar("M", bound=BaseModel)
-
-
 class YamlModelError(ValueError):
     """A YAML file that did not load into its model; the message names the file.
 
@@ -45,7 +42,7 @@ class YamlModelError(ValueError):
 
 
 @dataclass(frozen=True)
-class LoadedModel(Generic[M]):
+class LoadedModel[M: BaseModel]:
     """A model read from a file, and the sha256 of the bytes it was read from.
 
     ``sha256`` is the provenance a caller records ("validated against this
@@ -78,7 +75,7 @@ def clear_yaml_model_cache() -> None:
         _model_cache.clear()
 
 
-def _parse(path: Path, raw_bytes: bytes, model: type[M]) -> LoadedModel[M]:
+def _parse[M: BaseModel](path: Path, raw_bytes: bytes, model: type[M]) -> LoadedModel[M]:
     try:
         document = load_yaml(raw_bytes)
     except yaml.YAMLError as exc:
@@ -93,7 +90,7 @@ def _parse(path: Path, raw_bytes: bytes, model: type[M]) -> LoadedModel[M]:
     return LoadedModel(validated, hashlib.sha256(raw_bytes).hexdigest())
 
 
-def load_yaml_model(path: Path, model: type[M]) -> LoadedModel[M]:
+def load_yaml_model[M: BaseModel](path: Path, model: type[M]) -> LoadedModel[M]:
     """Read ``path`` once, parse it with :func:`load_yaml`, validate it as ``model``.
 
     * A parse or validation error raises :class:`YamlModelError` naming

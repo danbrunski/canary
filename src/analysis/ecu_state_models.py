@@ -38,7 +38,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Generic, Literal, TypeVar
+from typing import Literal
 
 from src.decode.ecm_lookup import (
     FRACTION_BITS,
@@ -85,11 +85,8 @@ class Checkpoint:
     acquired_at: float
 
 
-T = TypeVar("T")
-
-
 @dataclass(frozen=True)
-class Step(Generic[T]):
+class Step[T]:
     """One evaluated cycle: the value, or ``None`` and the reason it is
     unevaluable."""
 

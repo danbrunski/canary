@@ -30,11 +30,9 @@ import threading
 import time
 from collections.abc import Callable, Hashable, Sequence
 from pathlib import Path
-from typing import Generic, NamedTuple, TypeVar
+from typing import NamedTuple
 
 from src.yaml_load import RACY_WINDOW_NS
-
-T = TypeVar("T")
 
 
 class FileStamp(NamedTuple):
@@ -62,7 +60,7 @@ def file_stamp(path: Path) -> FileStamp | None:
 _Entry = tuple[tuple[FileStamp | None, ...], object, int]
 
 
-class StampedCache(Generic[T]):
+class StampedCache[T]:
     """Values keyed by a caller's ``scope`` and validated by file stamps.
 
     ``scope`` names *what* is cached (a models directory, a pair of paths);
