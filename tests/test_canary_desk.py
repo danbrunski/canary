@@ -11,6 +11,7 @@ import json
 import os
 import queue
 import re
+import shutil
 import signal
 import socket
 import stat
@@ -510,28 +511,73 @@ def test_waiting_has_a_stated_timeout(tmp_path: Path) -> None:
 # -- the real daemon ------------------------------------------------------------------------
 
 SCRIPT = REPO_ROOT / "scripts" / "canary_desk.py"
-#: Where a run would leave a trace in the checkout. The frontend tree is another
-#: session's territory and ``__pycache__`` is the interpreter's.
-CHECKOUT_PATHS = [
-    ".",
-    ":(exclude)src/dashboard/static",
-    ":(exclude)docs",
-    ":(exclude,glob)**/__pycache__/**",
-    ":(exclude,glob)**/.pytest_cache/**",
-    ":(exclude,glob)**/.ruff_cache/**",
-    ":(exclude,glob)**/.mypy_cache/**",
-]
+#: What the pinned copy leaves out: nothing the launcher or its daemon reads, and
+#: most of the 177 MB (the docs, the board datasheets, the tests). The frontend
+#: tree is another session's territory; only its built ``dist/`` is linked in, so
+#: the daemon can serve the page. The daemon does read ``hardware/`` (the HAT
+#: revision table), so only that folder's datasheets are left out.
+PINNED_COPY_SKIPS = (
+    "docs/",
+    "tests/",
+    ".claude/",
+    ".agents/",
+    ".codex/",
+    "src/dashboard/static/",
+)
 
 
-def checkout_listing() -> set[str]:
-    out = subprocess.run(
-        ["git", "status", "--porcelain", "--ignored", "-uall", "--", *CHECKOUT_PATHS],
+def pin_checkout(into: Path) -> Path:
+    """A copy of the checkout, as it is now, for the launcher to run in.
+
+    The test asks whether a launch writes into the checkout it runs from. Asked
+    of the shared working tree, any other session's edit during the run reads as
+    the launcher's write (T01.35: ``?? src/features/bus_freshness.py`` and a
+    skill file, neither of them the launcher's). The copy is the tracked and the
+    untracked-but-not-ignored files (so this session's own uncommitted edits are
+    what runs), with ``.venv`` and the built dashboard linked rather than copied.
+    Nothing else touches the copy.
+    """
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         cwd=REPO_ROOT,
         capture_output=True,
-        text=True,
         check=True,
     ).stdout
-    return set(out.splitlines())
+    for name in sorted(set(listed.decode().split("\0")) - {""}):
+        source = REPO_ROOT / name
+        if (
+            name.startswith(PINNED_COPY_SKIPS)
+            or "/datasheets/" in name
+            or not (source.exists() or source.is_symlink())
+        ):
+            continue
+        target = into / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_symlink():
+            target.symlink_to(os.readlink(source))
+        else:
+            shutil.copy2(source, target)
+    (into / ".venv").symlink_to(REPO_ROOT / ".venv", target_is_directory=True)
+    dist = into / "src" / "dashboard" / "static" / "dist"
+    dist.parent.mkdir(parents=True, exist_ok=True)
+    dist.symlink_to(desk.STATIC_DIR / "dist", target_is_directory=True)
+    return into
+
+
+def checkout_listing(root: Path) -> dict[str, tuple[int, int]]:
+    """Every file under the pinned copy as ``{path: (size, mtime_ns)}``, so a new,
+    resized or rewritten file shows. ``__pycache__`` is the interpreter's and the
+    two symlinks (``.venv``, the dashboard's ``dist``) are the real tree's."""
+    listing: dict[str, tuple[int, int]] = {}
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d != "__pycache__" and not (Path(folder) / d).is_symlink()]
+        for name in files:
+            path = Path(folder) / name
+            if path.is_symlink():
+                continue
+            info = path.stat()
+            listing[str(path.relative_to(root))] = (info.st_size, info.st_mtime_ns)
+    return listing
 
 
 def pid_alive(pid: int) -> bool:
@@ -568,8 +614,12 @@ def get(url: str, token: str | None = None) -> tuple[int, bytes]:
 
 @pytest.fixture
 def launcher(tmp_path: Path) -> Iterator[dict[str, Any]]:
-    """The real script, isolated: temp state, a free port, no browser, no build.
+    """The real script, isolated: temp state, a free port, no browser, no build,
+    and run from a pinned copy of the checkout (:func:`pin_checkout`).
     Whatever happens, the launcher and its daemon are gone afterwards."""
+    if not (desk.STATIC_DIR / "dist" / "index.html").is_file():
+        pytest.skip("the dashboard bundle is not built (pnpm build)")
+    checkout = pin_checkout(tmp_path / "checkout")
     folder = tmp_path / "roms"
     folder.mkdir()
     (folder / "synthetic.bin").write_bytes(synthetic_image())
@@ -579,7 +629,8 @@ def launcher(tmp_path: Path) -> Iterator[dict[str, Any]]:
     proc = subprocess.Popen(
         [
             sys.executable,
-            str(SCRIPT),
+            str(checkout / "scripts" / "canary_desk.py"),
+            "--no-bootstrap",
             "--state-dir",
             str(state),
             "--rom-dir",
@@ -611,6 +662,7 @@ def launcher(tmp_path: Path) -> Iterator[dict[str, Any]]:
         "lines": lines,
         "port": port,
         "state": state,
+        "checkout": checkout,
         "daemon_pid": None,
     }
     try:
@@ -631,9 +683,8 @@ def launcher(tmp_path: Path) -> Iterator[dict[str, Any]]:
 def test_the_launcher_serves_the_dashboard_and_leaves_the_checkout_alone(
     launcher: dict[str, Any],
 ) -> None:
-    if not (desk.STATIC_DIR / "dist" / "index.html").is_file():
-        pytest.skip("the dashboard bundle is not built (pnpm build)")
-    before = checkout_listing()
+    checkout: Path = launcher["checkout"]
+    before = checkout_listing(checkout)
     proc: subprocess.Popen[str] = launcher["proc"]
     deadline = time.monotonic() + 150
     output = "".join(read_until(launcher["lines"], "Ctrl+C stops it", deadline))
@@ -666,7 +717,9 @@ def test_the_launcher_serves_the_dashboard_and_leaves_the_checkout_alone(
         time.sleep(0.2)
     assert not pid_alive(launcher["daemon_pid"]), "Ctrl+C left the daemon running"
 
-    assert checkout_listing() == before, "the run changed the checkout"
+    after = checkout_listing(checkout)
+    changed = sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
+    assert not changed, f"the run changed the checkout it ran from: {changed}"
     state: Path = launcher["state"]
     assert (state / "control" / "rom_library").is_dir()
     assert stat.S_IMODE(desk.token_path(state).stat().st_mode) == 0o600

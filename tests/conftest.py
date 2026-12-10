@@ -86,6 +86,21 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 ML_TRAINING_MAX_WORKERS = 4
 
 
+def _selects_only(markexpr: str, marker: str) -> bool:
+    """True when ``-m`` keeps tests marked ``marker`` but drops unmarked ones."""
+    if not markexpr.strip():
+        return False
+
+    def only_marker(name: str, /, **_: str | int | bool | None) -> bool:
+        return name == marker
+
+    def unmarked(name: str, /, **_: str | int | bool | None) -> bool:
+        return False
+
+    expression = Expression.compile(markexpr)
+    return expression.evaluate(only_marker) and not expression.evaluate(unmarked)
+
+
 def selects_ml_training_tier(markexpr: str) -> bool:
     """True when ``-m`` keeps ``ml_training`` tests but drops unmarked ones.
 
@@ -93,25 +108,86 @@ def selects_ml_training_tier(markexpr: str) -> bool:
     or slow"``), where every worker trains. A run that keeps everything
     (``-m ""``) spreads the few torch tests among thousands of light ones.
     """
-    if not markexpr.strip():
-        return False
+    return _selects_only(markexpr, "ml_training")
 
-    def only_ml_training(name: str, /, **_: str | int | bool | None) -> bool:
-        return name == "ml_training"
 
-    def unmarked(name: str, /, **_: str | int | bool | None) -> bool:
-        return False
+def selects_slow_tier(markexpr: str) -> bool:
+    """True when ``-m`` keeps ``slow`` tests but drops unmarked ones (``-m slow``).
 
-    expression = Expression.compile(markexpr)
-    return expression.evaluate(only_ml_training) and not expression.evaluate(unmarked)
+    Every worker then runs only the heavy tests. ``-m ""`` and the default
+    selection spread the ~420 slow tests among ~13,000 light ones, so a worker
+    rarely holds two of them at once; those runs keep every core.
+    """
+    return _selects_only(markexpr, "slow")
+
+
+#: What one worker of the ``slow`` tier costs, for sizing ``-n auto`` (T01.36).
+#: Measured 2026-12-10 on this 15 GB, 12-core laptop beside other sessions
+#: (load 17 mean, 28 max), by a sampler summing each worker's process tree from
+#: /proc every 2 s:
+#:
+#: * ``pytest -m slow -n 6``, first 18 minutes (stopped there when free memory
+#:   fell to 0.6 GB): the six trees together peaked at 7.1 GB and averaged
+#:   4.6 GB, 1.2 GB a worker at the worst moment. The largest xdist worker
+#:   process was 1.16 GB, the largest tree 2.26 GB.
+#: * ``pytest -m slow`` at the 2 workers this hook then resolved, to the end
+#:   (569 tests, 57 min): each worker process reached 1.9 GB, a tree (the
+#:   worker plus the scoring and harness subprocesses its test spawns) 2.4 GB,
+#:   the two together 4.1 GB at most.
+#:
+#: A worker's footprint grows with the tests it has run, so fewer workers cost
+#: more each (1.2 GB at six, 1.9 GB at two) and 2 GB is the one worst case
+#: seen. Twelve workers at 1.2 GB are 14 GB, all of this machine's RAM: the
+#: kernel's OOM killer took one worker in each of two by-hand ``pytest -m
+#: slow`` runs (journal, 2026-11-12) while another session's gate ran beside
+#: them. The budget is divided into ``MemAvailable`` at start, not total RAM,
+#: so a second session's gate running beside this one shrinks the pool instead
+#: of exhausting the box: 6 workers on a quiet laptop (13 GB free), 4 beside a
+#: gate, 2 when the box is already full.
+SLOW_TIER_WORKER_MB = 2000
+#: Never fewer than this, however little memory is free: the tier is about 420
+#: tests at a second or more each, and one worker would be a serial run of it
+#: with xdist's overhead on top. Two still fit in the ~3 GB that is left when
+#: another session's gate holds most of the box.
+SLOW_TIER_MIN_WORKERS = 2
+
+
+def available_memory_mb() -> int | None:
+    """``MemAvailable`` in MB from ``/proc/meminfo``, or ``None`` where it is not
+    readable (no cap is better than a wrong one)."""
+    try:
+        with open("/proc/meminfo", encoding="ascii") as meminfo:
+            for line in meminfo:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
+def slow_tier_workers(available_mb: int | None, cores: int) -> int:
+    """The ``-n auto`` size for the ``slow`` tier: every core the free memory can
+    feed at :data:`SLOW_TIER_WORKER_MB` each, never below
+    :data:`SLOW_TIER_MIN_WORKERS` (nor above ``cores``)."""
+    if available_mb is None:
+        return cores
+    fits = max(SLOW_TIER_MIN_WORKERS, available_mb // SLOW_TIER_WORKER_MB)
+    return max(1, min(cores, fits))
 
 
 def pytest_xdist_auto_num_workers(config: pytest.Config) -> int | None:
     if os.environ.get("PYTEST_XDIST_AUTO_NUM_WORKERS"):
         return None
-    if not selects_ml_training_tier(config.option.markexpr):
-        return None
-    return min(ML_TRAINING_MAX_WORKERS, len(os.sched_getaffinity(0)))
+    markexpr = config.option.markexpr
+    workers = len(os.sched_getaffinity(0))
+    capped = False
+    if selects_ml_training_tier(markexpr):
+        workers = min(workers, ML_TRAINING_MAX_WORKERS)
+        capped = True
+    if selects_slow_tier(markexpr):
+        workers = min(workers, slow_tier_workers(available_memory_mb(), workers))
+        capped = True
+    return workers if capped else None
 
 
 #: The native thread pools an xdist worker sizes from these. torch's OpenMP

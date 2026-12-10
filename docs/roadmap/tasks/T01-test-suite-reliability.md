@@ -1021,7 +1021,7 @@ measurement in hand.
   holds only the 2026-09-24 LSTM manifest, so it could not serve.
   `pytest tests/test_sequence_feature_set.py -m ""`: 7 passed.
 
-- [ ] **T01.35 `tests/test_canary_desk.py::test_the_launcher_serves_the_dashboard_and_leaves_the_checkout_alone`
+- [x] **T01.35 `tests/test_canary_desk.py::test_the_launcher_serves_the_dashboard_and_leaves_the_checkout_alone`
   fails whenever another session edits the tree during the run (2026-11-12).**
   It diffs `git status --porcelain --ignored -uall` over the whole checkout
   (`CHECKOUT_PATHS`, excluding docs and the dashboard) before and after the
@@ -1033,7 +1033,26 @@ measurement in hand.
   Fix: run the launcher against a pinned copy of the checkout
   (`tests/pinned_checkout_harness.py`, as the T01 item that introduced it did),
   so the before/after listing covers a tree nothing else edits.
-- [ ] **T01.36 The `slow` tier's xdist workers are OOM-killed when another
+  - *Fixed 2026-12-10.* `tests/pinned_checkout_harness.py` pins the evaluation
+    harness's key inputs, not a tree, so it could not be reused as it stands.
+    The pattern it stands for, run against inputs nothing else edits, is
+    `pin_checkout` in `tests/test_canary_desk.py`: the `launcher` fixture copies
+    the checkout (`git ls-files --cached --others --exclude-standard`, minus
+    `docs/`, `tests/`, `.claude/`, the agents' folders, the frontend tree and
+    `*/datasheets/`; this session's own uncommitted edits are what runs) into
+    `tmp_path/checkout`, links `.venv` and the built `dist/` in, and starts
+    `checkout/scripts/canary_desk.py --no-bootstrap` there. `checkout_listing`
+    is now `{path: (size, mtime_ns)}` of that copy (`__pycache__` and the two
+    symlinks aside), so a file the launcher or its daemon creates, resizes or
+    rewrites shows by name, and nothing outside the test can. The first copy
+    omitted `hardware/`, and the daemon failed on
+    `hardware/canary-hat-firmware/hat_revisions.json`: only the datasheets are
+    left out now. `pytest tests/test_canary_desk.py -m "" -n0 -k launcher_serves`:
+    1 passed in 45 s at load ~27 with other sessions editing `src/`, `data/`
+    and `tests/` throughout (the failing condition); the file's 59 tests pass
+    (234 passed with `test_layering.py`, `test_source_rules.py`,
+    `test_worker_threads.py` and `test_ml_tier_workers.py`, `-n 4`).
+- [x] **T01.36 The `slow` tier's xdist workers are OOM-killed when another
   session's gate runs beside it (2026-11-12).** It is T01.18's cause in the
   tier T01.18 did not cap: `pytest_xdist_auto_num_workers` caps only
   `ml_training` selections, so `pytest -m slow` still starts one worker per
@@ -1058,6 +1077,55 @@ measurement in hand.
     extend `pytest_xdist_auto_num_workers` to `slow` selections, with a cap
     the measurement justifies. A worker count from `MemAvailable` ÷ measured
     peak would also cover a second session's gate, which a fixed cap does not.
+  - *Fixed 2026-12-10: the slow tier's `-n auto` is `MemAvailable` ÷ 2,000 MB,
+    two workers at least, no more than the cores.* **Measured** by a /proc
+    sampler summing each xdist worker's process tree every 2 s, on this 15 GB,
+    12-core laptop with eight other sessions running (load average mean 17,
+    max 28 during the runs; wall times are therefore not a measurement):
+    - `pytest -m slow -n 6`, stopped by the sampler at 18 minutes and 50 % of
+      the tier (free memory down to 0.6 GB, swap 0.3 GB, almost all of it other
+      sessions'; it stops the run before the OOM killer picks): the six trees
+      peaked at 7.1 GB together and averaged 4.6 GB, 1.2 GB a worker at the
+      worst moment. Largest xdist worker process (`VmHWM`) 1.16 GB, largest
+      tree (worker plus the scoring/harness subprocesses its test spawns)
+      2.26 GB. Twelve workers at that rate are 14 GB of 16, so the two
+      by-hand kills above are this arithmetic plus a second session's gate.
+    - `pytest -m slow` with the new cap, which resolved to `created: 2/2
+      workers` (1.1 GB free at start), to the end: 569 items, 564 passed,
+      2 failed, 3 skipped, 1 xfailed, 57 min. Each worker process reached
+      1.9 GB (`VmHWM`), a tree 2.4 GB, the two together 4.1 GB at most, 2.1 GB
+      on average. A worker's footprint grows with the tests it has run (95
+      tests each at six workers, 285 at two), so 2 GB a worker is the worst
+      case seen, not the mean.
+    - **The cap** (`tests/conftest.py`: `selects_slow_tier`,
+      `slow_tier_workers`, `SLOW_TIER_WORKER_MB`, `SLOW_TIER_MIN_WORKERS`):
+      when `-m` keeps `slow` tests and drops unmarked ones, `-n auto` is
+      `min(cores, max(2, MemAvailable // 2000 MB))`, read from `/proc/meminfo`
+      when xdist resolves `auto` (no `/proc`: no cap). It combines with the
+      `ml_training` cap by `min`. A fixed count would not shrink for a second
+      session's gate, and this does. On this machine: 13 GB free gives 6
+      workers, 9 GB gives 4, a full box gives 2.
+    - **Resolved here, by the hook itself** (`MemAvailable` 224 MB at the time,
+      12 cores): default `-m "not integration and not ml_training"` -> `None`
+      (xdist's rule, 12), the push-gate tier `... and not slow` -> `None` (12),
+      `-m ""` -> `None` (12), `-m slow` -> 2 (`created: 2/2 workers`, a real
+      run), `-m ml_training` -> 4. A bare `pytest` and `-m ""` run the ~420 slow
+      tests among ~13,000 light ones, so no worker holds more than a few at a
+      time; only `-m slow` makes every worker heavy. Not capped.
+    - `tests/test_ml_tier_workers.py` (26 passed): `selects_slow_tier` on 9
+      selections, `slow_tier_workers` on 6 memory/core pairs, the hook's
+      answer for each tier on a stubbed machine, and the
+      `PYTEST_XDIST_AUTO_NUM_WORKERS` override.
+    - **Failures in the full slow run, neither from this work:**
+      `tests/test_slow_tests_list.py::test_every_listed_id_names_an_existing_test`
+      (`tests/slow_tests.txt` lists
+      `test_committee_coverage.py::test_on_the_real_slice_no_committee_reads_rpm_and_speed_is_caught_in_part`,
+      which another session's uncommitted edit to `tests/test_committee_coverage.py`
+      renamed or removed) and
+      `tests/test_sim_timing.py::test_the_timing_slice_gives_the_numbers_it_gave_before_the_move`
+      (its `editor` digests differ; the tree held other sessions' edits to
+      `data/nissan-xterra-2008/*` and `src/`). Neither was chased. The
+      push-gate tier, once at the end: 14072 passed, 4 skipped, 501 s.
 - [x] **T01.37 `tests/test_detector_evaluation_golden.py::test_the_run_matches_the_pinned_one[full]`
   lost 73 of its 74 pinned log lines in a worker that had run
   `tests/test_plausibility.py` first (2026-11-13).** Order-dependent, not a
