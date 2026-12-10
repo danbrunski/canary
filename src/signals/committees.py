@@ -58,9 +58,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+import numpy as np
 import pandas as pd
 from pydantic import Field, model_validator
 
+from src.signals.time_lookup import previous_sample_indices
 from src.strict_model import StrictModel
 from src.timefmt import format_epoch
 from src.yaml_load import load_yaml
@@ -300,7 +302,19 @@ def speed_accel_g(
         return pd.Series(dtype=float, index=speed_kmh.index)
     seconds = (times - times.iloc[0]).dt.total_seconds().to_numpy(dtype=float)
     values = pd.to_numeric(speed_kmh, errors="coerce").to_numpy(dtype=float)
-    out = [math.nan] * len(values)
+    if span_seconds > 0 and np.isfinite(seconds).all() and (np.diff(seconds) >= 0).all():
+        out = _trailing_accel_sorted(seconds, values, span_seconds, max_span_seconds)
+    else:
+        # Unsorted or hole-ridden clocks (NaT, a step back) and a non-positive
+        # span keep the scalar rule they were written against.
+        out = _trailing_accel_scalar(seconds, values, span_seconds, max_span_seconds)
+    return pd.Series(out, index=speed_kmh.index, dtype=float)
+
+
+def _trailing_accel_scalar(
+    seconds: np.ndarray, values: np.ndarray, span_seconds: float, max_span_seconds: float
+) -> np.ndarray:
+    out = np.full(len(values), math.nan)
     start = 0
     for i in range(len(values)):
         # Advance to the newest earlier row still >= span_seconds back.
@@ -315,7 +329,50 @@ def speed_accel_g(
         if math.isnan(delta):
             continue
         out[i] = (delta / 3.6) / elapsed / STANDARD_GRAVITY
-    return pd.Series(out, index=speed_kmh.index, dtype=float)
+    return out
+
+
+def _trailing_accel_sorted(
+    seconds: np.ndarray, values: np.ndarray, span_seconds: float, max_span_seconds: float
+) -> np.ndarray:
+    """:func:`_trailing_accel_scalar` for finite, non-decreasing ``seconds`` and
+    ``span_seconds > 0``, without the per-row loop.
+
+    Row ``i``'s reference is the newest row ``j < i`` with
+    ``seconds[i] - seconds[j] >= span_seconds`` (the scalar pointer only moves
+    forward and that predicate is monotone in ``j`` on a sorted clock, so it
+    lands on exactly that row); no such row leaves the pointer on row 0, whose
+    elapsed time then fails the span test, as it does there. ``previous_sample_indices``
+    finds the row from ``seconds - span``, and the correction loop makes
+    the predicate the scalar loop's own float subtraction rather than its
+    algebraic twin, which can differ by one ulp at the boundary (found by the
+    oracle test on a clock with equal timestamps at the span).
+    """
+    n = len(values)
+    out = np.full(n, math.nan)
+    if n < 2:
+        return out
+    rows = np.arange(n)
+    ref = previous_sample_indices(seconds, seconds - span_seconds, max_age_s=math.inf)
+    ref = np.minimum(ref, rows - 1)
+    ref = np.maximum(ref, 0)
+    # The guess is off by the rows the float rounding straddles (a run of equal
+    # timestamps at the boundary can be several); walk it onto the predicate.
+    while True:
+        too_late = ((seconds - seconds[ref]) < span_seconds) & (ref > 0)
+        nxt = np.minimum(ref + 1, rows - 1)
+        too_early = ((seconds - seconds[nxt]) >= span_seconds) & (nxt > ref)
+        if not (too_late.any() or too_early.any()):
+            break
+        ref = np.where(too_late, ref - 1, np.where(too_early, nxt, ref))
+    elapsed = seconds - seconds[ref]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        delta = values - values[ref]
+        accel = (delta / 3.6) / elapsed / STANDARD_GRAVITY
+    valid = (rows > 0) & (elapsed >= span_seconds) & (elapsed <= max_span_seconds)
+    valid &= ~np.isnan(delta)
+    out[valid] = accel[valid]
+    return out
 
 
 def append_committee_member_transforms(wide: pd.DataFrame, *, copy: bool = True) -> pd.DataFrame:

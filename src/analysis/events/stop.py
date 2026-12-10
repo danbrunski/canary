@@ -8,6 +8,7 @@ for braking-related faults.
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from src.columns import TIMESTAMP_COLUMN
@@ -37,23 +38,26 @@ def detect_stops(
         return []
     speed = pd.to_numeric(segmented[speed_col], errors="coerce").ffill()
     timestamps = pd.to_datetime(segmented[TIMESTAMP_COLUMN], utc=True)
-    is_stopped = (speed <= _STOPPED_SPEED_KPH).fillna(False)
+    is_stopped = (speed <= _STOPPED_SPEED_KPH).fillna(False).to_numpy(dtype=bool)
+    values = speed.to_numpy(dtype=float, na_value=np.nan)
 
     events: list[DetectedEvent] = []
-    n = len(segmented)
-    idx = 0
-    while idx < n:
-        # Find the next stopped-stretch boundary.
-        if not is_stopped.iloc[idx]:
-            idx += 1
-            continue
+    # Every stopped run is [start, end) from one diff over the padded mask; a
+    # run is walked once, never re-scanned from its first row.
+    edges = np.diff(np.concatenate(([False], is_stopped, [False])).astype(np.int8))
+    # Index of the newest row at or before each row whose speed is above the
+    # pre-stop floor (-1: none yet), so a run's pre-stop speed is one lookup.
+    rolling = np.where(values > _MIN_PRE_STOP_SPEED_KPH, np.arange(len(values)), -1)
+    last_rolling = np.maximum.accumulate(rolling)
+    for start, end in zip(np.flatnonzero(edges == 1), np.flatnonzero(edges == -1), strict=True):
+        idx = int(start)
+        run_end = int(end)
         # Pre-stop speed: the most recent above-threshold speed value we saw.
         # Skip the case where the session opens stopped (no prior motion).
-        pre_speed = _last_rolling_speed(speed, idx)
-        if pre_speed is None or pre_speed < _MIN_PRE_STOP_SPEED_KPH:
-            idx = _advance_past_run(is_stopped, idx)
+        before = int(last_rolling[idx - 1]) if idx > 0 else -1
+        if before < 0:
             continue
-        run_end = _advance_past_run(is_stopped, idx)
+        pre_speed = float(values[before])
         duration = (timestamps.iloc[run_end - 1] - timestamps.iloc[idx]).total_seconds()
         if duration >= _MIN_STOP_DURATION_S:
             events.append(
@@ -66,21 +70,4 @@ def detect_stops(
                     },
                 )
             )
-        idx = run_end
     return events
-
-
-def _last_rolling_speed(speed: pd.Series, start_idx: int) -> float | None:
-    """Most recent above-threshold speed in the window leading up to start_idx."""
-    for i in range(start_idx - 1, -1, -1):
-        value = speed.iloc[i]
-        if pd.notna(value) and value > _MIN_PRE_STOP_SPEED_KPH:
-            return float(value)
-    return None
-
-
-def _advance_past_run(is_stopped: pd.Series, start_idx: int) -> int:
-    idx = start_idx
-    while idx < len(is_stopped) and bool(is_stopped.iloc[idx]):
-        idx += 1
-    return idx

@@ -47,7 +47,7 @@ from src.features.session_resampling import (
     decode_session_to_resampled as _decode_session_to_resampled,
 )
 from src.preprocessing.resampler import resample_config_for
-from src.signals.bins import bin_index
+from src.signals.bins import bin_indices
 from src.telemetry import DECODED_SOURCE, SOURCE_SEP, channel_key
 
 
@@ -160,9 +160,11 @@ def _bin_2d_deviations(
     x_edges = np.asarray(x_axis.bin_edges, dtype=float)
     y_edges = np.asarray(y_axis.bin_edges, dtype=float)
     buckets: dict[tuple[int, int], list[float]] = {}
-    for x, y, dev in zip(xs, ys, deviations, strict=True):
-        i = bin_index(x, x_edges)
-        j = bin_index(y, y_edges)
+    # Cells for every sample in one call; ``bin_index`` per sample built a
+    # one-element array each time (R26.10). The sums stay sequential per cell.
+    x_cells = bin_indices(np.asarray(xs, dtype=float), x_edges)
+    y_cells = bin_indices(np.asarray(ys, dtype=float), y_edges)
+    for i, j, dev in zip(x_cells.tolist(), y_cells.tolist(), deviations, strict=True):
         buckets.setdefault((i, j), []).append(dev)
     cells: list[dict[str, Any]] = []
     for (i, j), devs in sorted(buckets.items()):
@@ -195,8 +197,10 @@ def _bin_1d_deviations(
     lo, hi = model.axis.domain
     edges = np.linspace(lo, hi, ONE_D_COMPARISON_CELLS + 1)
     buckets: dict[int, list[float]] = {}
-    for x, dev in zip(xs, deviations, strict=True):
-        buckets.setdefault(bin_index(x, edges), []).append(dev)
+    for i, dev in zip(
+        bin_indices(np.asarray(xs, dtype=float), edges).tolist(), deviations, strict=True
+    ):
+        buckets.setdefault(i, []).append(dev)
     return [
         {
             "x_bin": [float(edges[i]), float(edges[i + 1])],

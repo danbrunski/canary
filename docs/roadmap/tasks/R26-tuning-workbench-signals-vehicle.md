@@ -360,7 +360,7 @@ The cross-cutting copies found here (`_aware`, `_iso`,
     `scripts/ml_paths.txt`: `pytest -m ml_training -n 6` (the whole tier):
     125 passed, 1 skipped.
 
-- [ ] **R26.6 `signals/fsm.py` mixes serve-time limits with a PDF scraper.**
+- [x] **R26.6 `signals/fsm.py` mixes serve-time limits with a PDF scraper.**
   `PhysicalLimit` and `PHYSICAL_LIMITS` are imported by
   `preprocessing/derived_store.py` and `plausibility/limits.py`. The other
   ~400 lines (`clean_param_name`, `extract_param_names`,
@@ -389,6 +389,15 @@ The cross-cutting copies found here (`_aware`, `_iso`,
     `test_source_rules`, `test_derived_store`, `test_plausibility`,
     `test_quality_gate`, `test_cold_start_imports`, `test_rom_editor`: 334
     passed.
+    Re-verified 2026-12-10 (parent box ticked; the sub-item was done and the
+    parent left open): `src/signals/fsm.py` is 169 lines, its only import is
+    `dataclasses`; the only importers of `fsm_extract` are
+    `tools/extract_fsm_signals.py` and `tests/test_fsm.py`, nothing on the
+    serve path (`rg "fsm_extract" src` finds only the module itself and
+    comments). `fsm.py` does not re-export the scraper names, deliberately:
+    no caller imports them from there (`tests/test_fsm.py` already imports
+    `fsm_extract`), and a re-export would make `fsm` import `fsm_extract`,
+    which `test_runtime_dependencies` pins as never loaded at serve time.
 
 - [x] **R26.7 `analysis/digest.py` (1,056 lines) is a memory-admission gate
   plus digest compute.** About 450 lines (`DigestSkipped`, `DigestBudgets`,
@@ -419,7 +428,7 @@ The cross-cutting copies found here (`_aware`, `_iso`,
     `test_cold_start_imports`, and the evidence/droop files below): HEAD
     1,103 passed 3 skipped, HEAD plus this change 1,103 passed 3 skipped.
 
-- [~] **R26.8 `analysis/channels.py` (1,414 lines): reading and alignment
+- [x] **R26.8 `analysis/channels.py` (1,414 lines): reading and alignment
   separate cleanly.** Read plan and narrowing (`raw_read_filters`,
   `SharedSessionRead`); series builders and `read_channels`; alignment
   (`read_aligned`, `align_long`, `as_of_*`), which is pure frame code and is
@@ -464,9 +473,26 @@ The cross-cutting copies found here (`_aware`, `_iso`,
     Not done: the `align_long` filter `long[long["spec"] == name]` once per spec
     (one `groupby("spec")`). That is a change of code, not a move, and would
     break the verbatim comparison above; it is the open sub-item below.
-  - [ ] `align_long` (`channels_align.py`): one `groupby("spec")` in place of
+  - [x] `align_long` (`channels_align.py`): one `groupby("spec")` in place of
     the per-spec `long[long["spec"] == name]` filter, with a test that the
     aligned output is identical.
+    Done 2026-12-10. `by_spec = dict of long.groupby("spec", sort=False,
+    observed=True)`; a requested spec with no rows gets `long.iloc[0:0]`, so
+    its column is built from the same empty frame the boolean filter gave.
+    `tests/test_session_frame_vectorization.py` keeps the old function as an
+    oracle and asserts `assert_frame_equal(check_exact=True)` over 7 argument
+    sets (both `require_all`, `last`/`mean`, `max_staleness`, `with_age`,
+    500 ms/2 s grids) x 4 seeded frames with out-of-order rows, duplicate
+    timestamps and NaN values and one requested spec with no rows; a held
+    (change-only, `AS_OF_ATTR`) spec with a spec asked twice; 0, 1 and 2-row
+    frames; `object` and `category` `spec` columns. Measured on the laptop
+    (machine shared with six other agents, best of 3-5), on the stored
+    `_tuning-2026-08-05T142720` session read for six `obd:` specs (48,984
+    long rows, four of them present): 261.7 ms before, 268.4 ms after, i.e.
+    no change at six specs (the per-spec cost there is the per-cell
+    `groupby("bucket")`, not the filter); the same rows relabelled over 60
+    specs: 2,451 ms before, 1,772 ms after (-28 %). A win only at many specs,
+    so this is a tidy-up with a modest gain, not a hot-path fix.
 
 - [x] **R26.9 `GpsTracker` is daemon state that lives in `analysis/`.**
   733 lines; `observe` runs per telemetry record and `persist` fsyncs. It is
@@ -483,16 +509,52 @@ The cross-cutting copies found here (`_aware`, `_iso`,
     `tests/test_atomic_write.py`'s "os.fsync only in atomic_write" check. The
     class stays in `analysis/`: nothing forced the move.
 
-- [ ] **R26.10 Per-row Python loops on session frames.** Mostly cold; listed
+- [x] **R26.10 Per-row Python loops on session frames.** Mostly cold; listed
   so they are found once.
-  - `signals/committees.speed_accel_g`: a scalar loop over every row, run by
-    `append_committee_member_transforms` in the feature builder (a short
-    window live, whole sessions in training). Vectorize with `searchsorted`;
-    the hole semantics are pinned by `tests/test_committees*`.
-  - `analysis/events/idle_period.py` and `events/stop.py`: per-element
-    `.iloc` in a `range(len(…))` loop. Run-length edges from `np.diff`.
-  - `analysis/session_deviations.py`: scalar `bin_index` per sample, which
-    builds a one-element array each time.
+  Done 2026-12-10, all three sites. Every one keeps its old implementation
+  as an oracle in `tests/test_session_frame_vectorization.py` (95 tests) and
+  asserts exact equality: `assert_series_equal(check_exact=True)` and equal
+  NaN positions for `speed_accel_g`, `==` on the `DetectedEvent` lists for
+  the detectors, `==` on the cell dicts for the deviation bins. Timings are
+  laptop, best of 3 (the machine was shared with six other agents), on the
+  stored `_tuning-2026-08-05T142720` session's `obd:SPEED` rows (17,402
+  rows, 5 idle periods and 5 stops found by both versions) unless noted.
+  - [x] `signals/committees.speed_accel_g`: 58.4 ms -> 20.2 ms for the 17,402
+    rows; 491 ms -> 64 ms for 174,020 rows (a training-sized frame; the
+    remaining time is `pd.to_datetime` and the Series round trip). The
+    scalar pointer's row `i` reference is the newest `j < i` with
+    `seconds[i] - seconds[j] >= span`; on a finite, non-decreasing clock
+    that predicate is monotone in `j`, so `previous_sample_indices` finds it
+    and a fix-up loop walks it onto the loop's own float subtraction (the
+    first oracle run caught a 1-in-800 miss: three equal timestamps straddling
+    the boundary, where `s[i] - span` and `s[i] - s[j] >= span` differ by an
+    ulp). Anything else (a step back, NaT, a non-positive span) takes the
+    kept scalar loop `_trailing_accel_scalar`, so the hole semantics there
+    are the old code, not a re-derivation. Oracle cases: jittery clocks with
+    holes past `max_span` and NaN runs x 6 seeds x 5 span settings, regular
+    clocks with the span an exact multiple of the step (7 steps incl. 1/3),
+    duplicate timestamps and a single instant, 0-5 row frames, unsorted
+    clock and NaT, span 0 and -1, int/string/inf speeds. An offline 3,000-seed
+    stress of the two kernels (boundary-heavy grids, 3 clock offsets) found
+    0 differences. `tests/test_committees*.py` green.
+  - [x] `analysis/events/idle_period.py` and `events/stop.py`: run edges from
+    one `np.diff` over the padded mask. `stop` also loses the O(n) backward
+    scan per stop (`_last_rolling_speed`) for one `np.maximum.accumulate`:
+    idle 189.8 ms -> 18.3 ms, stop 363.2 ms -> 21.5 ms. The helpers
+    `_last_rolling_speed` and `_advance_past_run` are gone (no other caller;
+    the old `pre_speed < 8` branch was unreachable, the lookup is strict `>`).
+    Oracle cases: 12 random drives of 1,500 rows with NaN, boundary speeds
+    (1.0, 1.0001, 8.0, 8.5) and three sample rates (a guard test requires
+    the drives to yield at least 3 events each), 16 named edge drives (one
+    row, NaN-only, all stopped, opens/ends stopped, NaN run inside a stop,
+    leading NaN, ffilled NaN, negative speeds), duplicate timestamps, int and
+    string speed columns, a non-zero-based index, empty and missing column.
+  - [x] `analysis/session_deviations.py`: `bin_indices` over the whole
+    sample array instead of `bin_index` per sample (2D and 1D); the per-cell
+    sum stays a sequential Python sum, so `mean_deviation` is bit-identical.
+    50,000 samples: 2D 3,436 ms -> 45.5 ms, 1D 1,798 ms -> 36.1 ms. Oracle:
+    4 seeds of 600 samples with out-of-range, edge, NaN and +-inf values,
+    empty and single-sample inputs.
 
 - [x] **R26.11 Dead symbols.** Each checked by word-grep over `src`,
   `scripts`, `tools`, `tests` and `docs`:

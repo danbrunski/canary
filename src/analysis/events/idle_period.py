@@ -8,6 +8,7 @@ gating per-mode model training that needs continuous idle data.
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from src.columns import TIMESTAMP_COLUMN
@@ -32,20 +33,13 @@ def detect_idle_periods(
         return []
     speed = pd.to_numeric(segmented[speed_col], errors="coerce")
     timestamps = pd.to_datetime(segmented[TIMESTAMP_COLUMN], utc=True)
-    is_idle = (speed <= _IDLE_SPEED_KPH).fillna(False)
+    is_idle = (speed <= _IDLE_SPEED_KPH).fillna(False).to_numpy(dtype=bool)
 
     events: list[DetectedEvent] = []
-    run_start: int | None = None
-    for idx in range(len(segmented)):
-        if is_idle.iloc[idx]:
-            if run_start is None:
-                run_start = idx
-        else:
-            if run_start is not None:
-                events.extend(_emit(timestamps, run_start, idx))
-                run_start = None
-    if run_start is not None:
-        events.extend(_emit(timestamps, run_start, len(segmented)))
+    # Run edges from one diff over the padded mask: a run is [start, end).
+    edges = np.diff(np.concatenate(([False], is_idle, [False])).astype(np.int8))
+    for start, end in zip(np.flatnonzero(edges == 1), np.flatnonzero(edges == -1), strict=True):
+        events.extend(_emit(timestamps, int(start), int(end)))
     return events
 
 

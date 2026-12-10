@@ -171,8 +171,12 @@ def align_long(
         buckets = _with_held_buckets(long, buckets, held, pd.Timedelta(grid))
     out = pd.DataFrame(index=buckets)
 
+    # One pass over ``spec`` instead of one boolean filter per name (R26.10);
+    # a group keeps its rows in frame order, so the cell aggregates cannot move.
+    by_spec = {key: group for key, group in long.groupby("spec", sort=False, observed=True)}
+    no_rows = long.iloc[0:0]
     for name in names:
-        rows = long[long["spec"] == name]
+        rows = by_spec.get(name, no_rows)
         cell = rows.groupby("bucket", sort=True).agg(value=("value", cell_agg))
         series = cell["value"].reindex(buckets)
         seen = pd.Series(cell.index, index=cell.index).reindex(buckets)
