@@ -1075,3 +1075,90 @@ def test_append_deviation_columns_builds_prerequisites_without_mutating_input() 
     )
     append_deviation_columns(wide, legacy)
     assert list(wide.columns) == before
+
+
+def test_last_row_only_featurization_is_the_whole_frame_one(config: CanaryConfig) -> None:
+    """R27.12 — the live tick (``last_row_only``) evaluates deviations on the
+    rows its feature row reads only; that row and the operating point are the
+    ones the whole-frame deviations give, bit for bit, through warmup, a full
+    181-row buffer and the local-range blip."""
+    from src.features.feature_transform import resolve_feature_config, without_committee_columns
+    from src.preprocessing.features import compute_features_last_row
+
+    local = _local_range_model().model_copy(update={"name": "local_timing"})
+    models = BehaviorModels(schema_version=CURRENT_SCHEMA_VERSION, models=[_steady_model(), local])
+    first = _parity_drive("r27-12", seed=6)
+    second = _parity_drive("r27-12", seed=7, started=T0 + timedelta(seconds=len(first)))
+    wide = pd.concat([first, second], ignore_index=True)
+    wide = _with_gap_flags(wide, ["obd:SPEED", "obd:TIMING_ADVANCE"])
+    wide.loc[70:72, "obd:RPM"] = [950.0, 1100.0, 820.0]
+    assert len(wide) > 181
+    did_map = load_repo_did_map()
+    cfg = resolve_feature_config(config, None)
+    finite = 0
+    for end in (3, 40, 73, 181, len(wide)):
+        buffer = wide.iloc[max(0, end - 181) : end].reset_index(drop=True)
+        whole = featurize_wide_frame(buffer, config, behavior_models=models, did_map=did_map)
+        last = featurize_wide_frame(
+            buffer, config, behavior_models=models, did_map=did_map, last_row_only=True
+        )
+        assert len(last.operating_frame) == 1
+        pd.testing.assert_frame_equal(
+            last.operating_frame, whole.operating_frame.iloc[[-1]], check_exact=True
+        )
+        before = compute_features_last_row(
+            without_committee_columns(whole.operating_frame), config=cfg
+        )
+        pd.testing.assert_frame_equal(last.features, before, check_exact=True)
+        finite += int(np.isfinite(last.features.filter(like="deviation:").to_numpy(float)).sum())
+    assert finite > 0
+
+
+@pytest.mark.parametrize("which", ["tail", "scattered", "first_and_last", "none"])
+def test_only_rows_deviations_are_the_whole_frame_ones(which: str) -> None:
+    """R27.12 — deviations evaluated on some rows only are the whole-frame
+    call's on those rows, bit for bit, though each kept row's ``__roc`` (30 s)
+    and ``context:range_*`` (5 s) look back past the first kept row; every
+    other row reads NaN, flagged stale, and no other column moves."""
+    from src.behavior.behavior_decoder import append_deviation_columns
+
+    local = _local_range_model().model_copy(update={"name": "local_timing"})
+    models = BehaviorModels(schema_version=CURRENT_SCHEMA_VERSION, models=[_steady_model(), local])
+    wide = _with_gap_flags(_parity_drive("r27-12", seed=5), ["obd:SPEED", "obd:TIMING_ADVANCE"])
+    wide.loc[70:72, "obd:RPM"] = [950.0, 1100.0, 820.0]  # a blip the local range refuses
+    n = len(wide)
+    rows = {
+        "tail": np.arange(n - 31, n),
+        "scattered": np.array([0, 4, 6, 33, 34, 71, 90, 140, n - 1]),
+        "first_and_last": np.array([0, n - 1]),
+        "none": np.zeros(0, dtype=np.intp),
+    }[which].astype(np.intp)
+    whole = append_deviation_columns(wide, models, rate_window_seconds=30)
+    some = append_deviation_columns(wide, models, rate_window_seconds=30, only_rows=rows)
+
+    assert list(some.columns) == list(whole.columns)
+    assert (some.dtypes == whole.dtypes).all()
+    deviations = [c for c in whole.columns if str(c).startswith("deviation:")]
+    others = [c for c in whole.columns if c not in deviations]
+    pd.testing.assert_frame_equal(some[others], whole[others], check_exact=True)
+    kept = np.zeros(n, dtype=bool)
+    kept[rows] = True
+    for column in deviations:
+        np.testing.assert_array_equal(some[column].to_numpy()[kept], whole[column].to_numpy()[kept])
+        if column.endswith("__gap"):
+            assert some[column].to_numpy()[~kept].all()
+        else:
+            assert np.isnan(some[column].to_numpy()[~kept]).all()
+    if which == "tail":
+        values = whole[[f"deviation:{m.name}" for m in models.models]].to_numpy()[kept]
+        assert np.isfinite(values).any() and np.isnan(values).any()  # both outcomes kept
+        # The lookback is load-bearing: deviations from the kept rows alone
+        # (their own __roc and local range) are not the whole-frame ones.
+        alone = append_deviation_columns(
+            wide.iloc[rows].reset_index(drop=True), models, rate_window_seconds=30
+        )
+        assert not np.array_equal(
+            alone["deviation:steady_timing"].to_numpy(),
+            whole["deviation:steady_timing"].to_numpy()[kept],
+            equal_nan=True,
+        )

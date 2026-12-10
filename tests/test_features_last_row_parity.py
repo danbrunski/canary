@@ -30,6 +30,7 @@ from src.preprocessing.features import (
     compute_features,
     compute_features_last_row,
     last_row_mismatches,
+    last_row_support,
 )
 from src.telemetry import TelemetryRecord
 from tests.configs import example_config
@@ -191,6 +192,70 @@ def test_empty_and_one_row_frames() -> None:
     assert_last_row_parity(frame)
     empty = frame.iloc[0:0]
     pd.testing.assert_frame_equal(compute_features_last_row(empty), compute_features(empty))
+
+
+def _perturbed(frame: pd.DataFrame, rows: np.ndarray) -> pd.DataFrame:
+    """``frame`` with every value at ``rows`` changed (numbers moved, flags
+    flipped); structural columns kept."""
+    out = frame.copy()
+    for column in out.columns:
+        if column in ("timestamp", "session", "operating_mode"):
+            continue
+        values = out[column].to_numpy(copy=True)
+        if values.dtype == bool:
+            values[rows] = ~values[rows]
+        else:
+            values[rows] = values[rows] * 3 + 1000
+        out[column] = values
+    return out
+
+
+def _support_cases() -> list[pd.DataFrame]:
+    """Irregular spacing, gaps past the window, several sessions (the last one
+    sorted, not positioned, last), unsorted rows, short frames."""
+    cases = []
+    for seed in range(12):
+        rng = np.random.default_rng(100 + seed)
+        n = int(rng.integers(1, 220))
+        frame = _frame(np.cumsum(rng.choice([1.0, 1.0, 1.0, 0.5, 7.0, 45.0], n)), rng=rng)
+        if seed % 3 == 1:
+            other = _frame(np.arange(50.0) + 500.0, session="a", rng=rng)
+            frame = pd.concat([frame, other], ignore_index=True)
+        if seed % 4 == 2:
+            frame = frame.sample(frac=1.0, random_state=seed).reset_index(drop=True)
+        cases.append(frame)
+    return cases
+
+
+@pytest.mark.parametrize(
+    "cfg",
+    [
+        FeatureConfig(window_seconds=30),
+        FeatureConfig(window_seconds=5),
+        FeatureConfig(include_roc=False),
+        FeatureConfig(include_mean=False, include_std=False),
+    ],
+    ids=["30s", "5s", "no-roc", "roc-only"],
+)
+def test_last_row_support_is_every_row_the_last_row_reads(cfg: FeatureConfig) -> None:
+    """R27.12 — changing every value outside :func:`last_row_support` leaves
+    the last row bit-identical; changing the oldest row inside it does not."""
+    for frame in _support_cases():
+        support = last_row_support(frame, config=cfg)
+        base = compute_features_last_row(frame, config=cfg)
+        outside = np.setdiff1d(np.arange(len(frame)), support)
+        pd.testing.assert_frame_equal(
+            compute_features_last_row(_perturbed(frame, outside), config=cfg),
+            base,
+            check_exact=True,
+        )
+        if len(support) > 1:
+            moved = compute_features_last_row(_perturbed(frame, support[:1]), config=cfg)
+            assert not moved.equals(base)
+        # Oldest first, ending at the newest row of the last-sorted session.
+        assert frame["timestamp"].iloc[support].is_monotonic_increasing
+        assert base["timestamp"].iloc[0] == frame["timestamp"].iloc[support[-1]]
+    assert len(last_row_support(_frame(np.arange(1.0)).iloc[0:0])) == 0
 
 
 def test_the_batch_std_residue_depends_on_where_the_frame_starts() -> None:

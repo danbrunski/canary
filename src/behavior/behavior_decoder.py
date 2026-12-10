@@ -26,7 +26,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 import numpy as np
 import pandas as pd
@@ -385,6 +385,7 @@ def append_deviation_columns(
     *,
     output_columns: Mapping[str, str] | None = None,
     rate_window_seconds: int | None = None,
+    only_rows: np.ndarray[Any, np.dtype[np.intp]] | None = None,
 ) -> pd.DataFrame:
     """Append ``deviation:<model_name>`` columns to ``frame`` (Task 4.E.7).
 
@@ -410,29 +411,45 @@ def append_deviation_columns(
     ``None`` means the ``FeatureConfig`` default, the same default
     ``compute_features`` uses). The ``deviation:<name>__gap`` flag is set on
     every row where no deviation was produced, whatever the reason.
+
+    ``only_rows`` (R27.12) — positions of the only rows the caller reads the
+    deviations at; every other row reads NaN, flagged stale, as if no
+    deviation could be produced there. The live tick passes
+    :func:`~src.preprocessing.features.last_row_support`: it keeps one
+    feature row, which reads about the last ``window_seconds`` of its
+    181-row buffer. The context is still built over the whole ``frame``
+    first, so each kept row's ``__roc`` and ``context:range_*`` values see
+    every lookback row they would without it, and eligibility and the surface
+    lookups are row-local (:func:`explain_expected_column` is row for row
+    :func:`explain_expected_value`). A kept row's deviation is therefore the
+    one the whole-frame call gives it, bit for bit
+    (``tests/test_behavior_decoder.py``). ``None`` evaluates every row.
     """
     out = append_behavior_prerequisites(frame, models, rate_window_seconds=rate_window_seconds)
     if out is frame:
         out = frame.copy()  # never mutate the caller's frame
+    scope = out if only_rows is None else out.iloc[only_rows]
     new_columns: dict[str, pd.Series] = {}
     for model in models.models:
         actual_col = (output_columns or {}).get(model.name) or resolve_output_column(model.output)
-        expected, _ = explain_expected_column(out, model)
-        if actual_col in out.columns:
-            actual = pd.to_numeric(out[actual_col], errors="coerce").to_numpy(dtype=float)
+        expected, _ = explain_expected_column(scope, model)
+        if actual_col in scope.columns:
+            actual = pd.to_numeric(scope[actual_col], errors="coerce").to_numpy(dtype=float)
             delta = actual - expected
             stale = ~np.isfinite(delta)
             actual_gap = gap_column(actual_col)
-            if actual_gap in out.columns:
-                stale |= out[actual_gap].astype(object).fillna(True).astype(bool).to_numpy()
+            if actual_gap in scope.columns:
+                stale |= scope[actual_gap].astype(object).fillna(True).astype(bool).to_numpy()
                 delta = np.where(stale, np.nan, delta)
         else:
             log.info(
                 "actual column not present; deviation will be NaN",
                 extra={"model": model.name, "actual_column": actual_col},
             )
-            delta = np.full(len(out), np.nan)
-            stale = np.ones(len(out), dtype=bool)
+            delta = np.full(len(scope), np.nan)
+            stale = np.ones(len(scope), dtype=bool)
+        if only_rows is not None:
+            delta, stale = _scatter_rows(len(out), only_rows, delta, stale)
         column = f"{DEVIATION_COLUMN_PREFIX}{model.name}"
         new_columns[column] = pd.Series(delta, index=out.index, dtype=float)
         new_columns[gap_column(column)] = pd.Series(stale, index=out.index, dtype=bool)
@@ -444,6 +461,21 @@ def append_deviation_columns(
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
+
+
+def _scatter_rows(
+    n_rows: int,
+    rows: np.ndarray[Any, np.dtype[np.intp]],
+    delta: np.ndarray,
+    stale: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """``delta`` / ``stale`` computed on ``rows`` only, placed into
+    ``n_rows``-long columns that read "no deviation" everywhere else."""
+    full_delta = np.full(n_rows, np.nan)
+    full_delta[rows] = delta
+    full_stale = np.ones(n_rows, dtype=bool)
+    full_stale[rows] = stale
+    return full_delta, full_stale
 
 
 def _grade_severity(

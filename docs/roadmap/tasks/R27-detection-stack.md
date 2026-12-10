@@ -710,8 +710,8 @@ not measured.
   builders from five sources, then resolve each channel). The whole-file split
   of `isolation_forest.py` stays declined (R00, R10).
 
-- [~] **R27.12 Dead symbols and small items.** *Partly done 2026-11-13; the
-  rest is judgement or cold, left `[ ]` below.*
+- [x] **R27.12 Dead symbols and small items.** *Partly done 2026-11-13; the
+  last three done 2026-12-10 (laptop; no Pi measurement).*
   - [x] No reference outside their own definition and `__all__`:
     `spec_producibility.load_manifest_feature_columns`,
     `evaluation.DriveDetectorResult`, `preprocessing/derived.reduced_channels`,
@@ -755,19 +755,129 @@ not measured.
     `sequence_autoencoder_training` import) are gone. Same digest bytes
     (`test_lstm_training` asserts manifest and calibration hashes match,
     `sha256:` prefix).
-  - [ ] `append_deviation_columns` over the 181-row buffer: *suspected only*,
-    needs the safe slice derived from the models' `__roc` and `context:range_*`
-    lookbacks and a measurement. Not attempted.
+  - [x] `append_deviation_columns` over the 181-row buffer. *Done 2026-12-10;
+    the live serve output is bit-identical.* Measured first:
+    `2026-10-27T173734` through the live path
+    (`tools/replay_event_diff.drive_session`, 400 s, 221 full-buffer ticks),
+    capturing the frames handed to `append_deviation_columns`: 181 rows × 425
+    columns, the 12 models of `data/nissan-xterra-2008/behavior_models.yaml`
+    (4 one-D, 8 two-D). Per call at HEAD, laptop under load (load average 8;
+    seven agents on the machine): 51 ms median, of which the context
+    (`__roc`, local ranges) 5 ms, `explain_expected_column` 34 ms over the
+    12 models (0.3–6.7 ms each, the 2-D ones dearest), and the rest the
+    per-column inserts. The live tick keeps one feature row, and
+    `compute_features_last_row` reads a deviation column only on that row's
+    mean/std window and its `__roc` partner row: 31 of the 181 rows.
+    - `preprocessing.features.last_row_support(frame, config)`: those rows'
+      positions, from the same session selection (`_last_row_group`), window
+      (`_window_start`) and horizon (`_roc_previous_row`, which
+      `compute_features_last_row` now calls too) helpers, so the two cannot
+      disagree.
+    - `append_deviation_columns(..., only_rows=)`. The safe slice is derived
+      from what the consumer reads; the models' lookbacks need none of their
+      own, because the context is still built over the whole frame first:
+      each kept row's `__roc` (30 s) and `context:range_*` (5 s) values see
+      every row they did. Eligibility and the surface lookups are row-local
+      (the frame and point evaluators are one `_evaluate`; nothing in
+      `behavior_eligibility.py` shifts, rolls or groups). Every other row
+      reads NaN, flagged stale. Slicing the *input* instead would cut those
+      lookbacks; the test below shows it changes the deviations.
+    - `featurize_wide_frame(last_row_only=True)` passes that support plus the
+      frame's last row (`_deviation_rows`). Its `operating_frame` is now that
+      last row only: it was the whole frame, whose earlier rows would now
+      read NaN deviations. The one caller, `build_prepared_live_tick`, reads
+      `iloc[-1]`.
+    - Cost after, the same 23 captured frames, interleaved, 7 repeats each,
+      per-frame medians (load average 12–14): **70.9 → 43.4 ms** (ranges
+      51–239 → 30–153). The rest is not row-limited: the whole-frame context
+      and 24 column inserts into a 425-column frame.
+    - Identity. The 23 captured frames: 17,112 deviation cells on the kept
+      rows, 0 bit mismatches; every other column and the last-row features
+      `check_exact`. **Replay A/B** through the live path
+      (`drive_session`, in-process; a HEAD `7abc77e3` worktree against one
+      with this change applied; the real IF `2026-09-20` and LSTM
+      `2026-09-24` artifacts from `models/`), recording every tick's feature
+      row and operating point as well:
+      - `tests/fixtures/ground_truth/drive-slice`, whole (420 ticks, the
+        buffer full at 181 rows): `tools/replay_event_diff.py diff --rel-tol 0
+        --abs-tol 0`: events identical (2; 942 floats, max |Δ| 0), scores
+        identical (1,202 messages: IF 420, LSTM 391, fused 391; 1,977 floats,
+        max |Δ| 0), counters identical. The two JSON files differ only in
+        `latency_ms`. Feature rows (126,176 cells) and operating points
+        (63,291 values) bit-identical on every tick. The slice carries few
+        behavior inputs (77 finite deviation feature cells), hence the second
+        drive.
+      - `~/canary-data/sessions/nissan-xterra-2008/2026-10-27T173734`, first
+        400 s (401 ticks, 221 with a full buffer): events identical (2; 950
+        floats), scores identical (1,145 messages: IF 401, LSTM 372, fused
+        372; 1,886 floats, max |Δ| 0), counters identical, JSON differing only
+        in `latency_ms`. Feature rows (366,905 cells, 7,572 of them finite
+        deviation features) and operating points (178,973 values, 1,474
+        finite deviations) bit-identical on every tick.
+    - Tests: `tests/test_behavior_serving_contracts.py`
+      `test_only_rows_deviations_are_the_whole_frame_ones` (4: a 31-row tail,
+      scattered rows, first and last, none; a rate gate and a 5 s local range
+      across an rpm blip; it also asserts that slicing the input gives
+      different deviations) and
+      `test_last_row_only_featurization_is_the_whole_frame_one` (buffers of
+      3, 40, 73 and 181 rows, the last after eviction: the operating row and
+      the feature row equal the whole-frame ones `check_exact`; a support
+      three rows short fails it on `deviation:local_timing__mean`).
+      `tests/test_features_last_row_parity.py`
+      `test_last_row_support_is_every_row_the_last_row_reads` (4 configs × 12
+      frames with irregular spacing, gaps, several sessions and shuffled rows:
+      changing every value outside the support leaves the row bit-identical;
+      changing its oldest row moves it).
+    - `tests/fixtures/feature_pipeline_golden.json`: only `last_row_operating`
+      changed (120 rows → 1), recomputed in a HEAD worktree with this change;
+      no other section moved, and that row and `last_row_features` are
+      bit-identical to HEAD's (checked across the two worktrees).
   - [x] `plausibility/limits.j1979_encoding_ranges`: the sweep is now an
     `lru_cache`d private `_j1979_encoding_ranges`; the public function returns
     `dict(...)` of it, so a caller that mutates the result cannot change the
     next call's. Only caller is `resolve_limits`. No test patches
     `MODE01_REGISTRY`. The 75 ms was taken from this item, not re-measured.
-  - [ ] `alerts/emitter.emit_behavior` / `emit_trend` keyword forwarding: the
-    item gives no design (a `**kwargs` forward loses the typed signature, a
-    parameter object changes every caller). Not attempted; judgement call.
-  - [ ] `sequence_dataset._frame_mask_delta` vectorization: item says cold, do
-    it only if the corpus grows. Not attempted.
+  - [x] `alerts/emitter.emit_behavior` / `emit_trend` keyword forwarding.
+    *Done 2026-12-10, behaviour unchanged.* Callers (`rg -n
+    "emit_behavior\(|emit_trend\("` over `src scripts tools tests`):
+    `daemon/detectors/behavior.py`, `control/trends.py`,
+    `tests/test_behavior_detector.py` (3), and two `**kw` test stubs; all pass
+    keywords, none positionally, nothing reads either signature. Neither
+    design the item feared: `BehaviorEventFields` / `TrendEventFields`
+    (`TypedDict`s in `alerts/emitter.py`) and `**fields: Unpack[...]`, forwarded
+    whole to `AnomalyEvent.from_behavior` / `from_trend`. No caller changes,
+    and mypy still checks every keyword and type at each call (a scratch call
+    with `deviaton=` and `direction="up"` gave `call-arg` and `arg-type`) and
+    the forward against the builder's signature. `tests/test_alerts_emitter.py`
+    `test_forwarded_fields_are_the_event_builders_keywords` (2) pins each
+    `TypedDict` to its builder's keyword-only parameters (names, order,
+    annotations, a default exactly where `NotRequired`), and
+    `test_emit_behavior_and_trend_forward_every_field` checks the emitted event
+    equals the builder's with every field set. `events.py` is not touched.
+  - [x] `sequence_dataset._frame_mask_delta` vectorization. *Done 2026-12-10.*
+    Measured on the cached corpus feature frame
+    `data/cache/feature_frames/7461524f….pkl` (12,959 rows × 540 features =
+    7.0 M cells, 12 segments, `arrived_sample`; laptop under load): the
+    per-cell Δt loop took 3.75–4.02 s of `build_sequence_windows`' 5.74 s. Now
+    `_seconds_since_fresh`: one pass down a segment's rows with every column
+    at once, the same additions in the same order, 0.19–0.28 s on that frame
+    and bitwise equal to the loop there. Differencing a running sum at each
+    reset would be faster and is not identical, so it was not used.
+    `tests/test_sequence_dataset.py`
+    `test_delta_is_bit_identical_to_the_per_cell_loop` (16 seeds × both mask
+    rules; the oracle is the old loop verbatim; 0.1 s and 1/3 s steps, ms
+    jitter, repeated and backwards stamps, gaps past the window limit, three
+    sessions, never/always/sometimes-fresh columns, NaN values) and
+    `test_a_cumsum_shortcut_would_not_be_identical`. A cumsum mutant fails 32
+    of 32 oracle cases.
+  - Gates for the three (2026-12-10), in a HEAD `7abc77e3` worktree with this
+    change applied: `ruff check .`, `ruff format --check .`, `mypy src` (702
+    files) clean; the push-gate tier (`-m "not integration and not
+    ml_training and not slow"`) 13,741 passed, 79 skipped; `pytest -m
+    ml_training` (`src/models/`, `src/preprocessing/`) 158 passed, 1 skipped.
+    In the shared tree, the touched test files with `-m ""` plus
+    `test_feature_pipeline_golden`, `test_layering`, `test_source_rules`,
+    `test_behavior_detector`, `test_behavior_decoder`: 404 passed, 1 skipped.
   - [x] Local copies of `src.coerce.optional_str` in
     `models/retraining_policy.py` and `companion/discovery.py`: **not
     copies.** Both are `None if value in (None, "") else str(value)`;

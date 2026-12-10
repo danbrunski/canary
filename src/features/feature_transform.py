@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from src.behavior.behavior_decoder import append_deviation_columns
@@ -21,7 +23,12 @@ from src.config import CanaryConfig, require_profile_scoped
 from src.decode.bindings import Bindings
 from src.decode.dids import DidMap
 from src.preprocessing.channel_units import append_did_views, channel_units_for
-from src.preprocessing.features import FeatureConfig, compute_features, compute_features_last_row
+from src.preprocessing.features import (
+    FeatureConfig,
+    compute_features,
+    compute_features_last_row,
+    last_row_support,
+)
 from src.preprocessing.segmenter import SegmenterConfig, segment_operating_modes
 from src.signals.afr import FlashHistory, append_afr_channels, load_afr_calibration
 from src.signals.committees import append_committee_residuals, committee_channel_reason
@@ -83,7 +90,8 @@ class FeaturizedFrame:
     ``operating_frame`` is the *pre-feature* wide row set after segmentation
     and behavior-deviation columns but before ``compute_features`` — the live
     overlay reads its last row even during the feature-window warmup, so it is
-    returned rather than recomputed.
+    returned rather than recomputed. With ``last_row_only`` it is that last
+    row alone (R27.12).
     ``segmenter_fell_back`` (4.7) is ``True`` when :func:`segment_or_constant`
     used the constant ``"all"`` mode because the segmenter's *inputs* weren't
     present in this frame — every mode-gated surface silently never fires in
@@ -178,10 +186,15 @@ def featurize_wide_frame(
 
     P02.9 — ``last_row_only`` rolls only the row ``compute_features`` would
     emit last (:func:`~src.preprocessing.features.compute_features_last_row`),
-    so ``features`` has at most one row; ``operating_frame`` is unchanged. The
+    so ``features`` has at most one row, and ``operating_frame`` is the
+    frame's last row only (R27.12; it was the whole frame). The
     live tick keeps one row of its ring buffer, and rolling the rest was about
     two fifths of the tick. Same windows, same columns and dtypes; ``__roc``
-    bit-identical, mean/std within that function's declared tolerance.
+    bit-identical, mean/std within that function's declared tolerance. The
+    behavior deviations are evaluated only on the rows that row reads and on
+    the frame's last row (R27.12, :func:`_deviation_rows`), each bit-identical
+    to the whole-frame value; the other rows would read NaN, which is why
+    ``operating_frame`` keeps only its last row.
     """
     require_profile_scoped(config, reader="featurize_wide_frame")
     framed, segmenter_fell_back = segment_or_constant(wide, config, bindings=bindings)
@@ -189,13 +202,30 @@ def featurize_wide_frame(
     cfg = resolve_feature_config(config, feature_config)
     if behavior_models is not None and behavior_models.models:
         framed = append_deviation_columns(
-            framed, behavior_models, rate_window_seconds=cfg.window_seconds
+            framed,
+            behavior_models,
+            rate_window_seconds=cfg.window_seconds,
+            only_rows=_deviation_rows(framed, cfg) if last_row_only else None,
         )
     roll = compute_features_last_row if last_row_only else compute_features
     features = roll(without_committee_columns(framed), config=cfg)
+    if last_row_only and not framed.empty:
+        # R27.12: the earlier rows carry deviations only where the feature row
+        # read them, so they are not returned for anyone to read.
+        framed = framed.iloc[[-1]]
     return FeaturizedFrame(
         features=features, operating_frame=framed, segmenter_fell_back=segmenter_fell_back
     )
+
+
+def _deviation_rows(framed: pd.DataFrame, cfg: FeatureConfig) -> np.ndarray[Any, np.dtype[np.intp]]:
+    """The rows a ``last_row_only`` featurization reads behavior deviations at
+    (R27.12): those :func:`compute_features_last_row` rolls, and the frame's
+    last row, which is the live overlay's operating point."""
+    support = last_row_support(framed, config=cfg)
+    if framed.empty:
+        return support
+    return np.union1d(support, np.array([len(framed) - 1], dtype=np.intp))
 
 
 def resolve_feature_config(

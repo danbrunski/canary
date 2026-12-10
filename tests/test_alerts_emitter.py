@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import inspect
 import math
+import typing
 from pathlib import Path
 from typing import Any, cast
 
 import pandas as pd
 import pytest
 
-from src.alerts.emitter import AnomalyEventEmitter
+from src.alerts.emitter import AnomalyEventEmitter, BehaviorEventFields, TrendEventFields
 from src.alerts.event_logger import AnomalyEventLogger, read_events_dir
 from src.alerts.events import AnomalyEvent
 from src.alerts.notifier import Notifier
@@ -692,3 +694,65 @@ def test_skipped_capture_profile_resets_restores_and_serializes(tmp_path: Path) 
     assert emitter.counters.skipped_capture_profile == 0
     emitter.counters.restore(snapshot)
     assert emitter.counters.skipped_capture_profile == 4
+
+
+@pytest.mark.parametrize(
+    ("fields", "builder"),
+    [
+        (BehaviorEventFields, AnomalyEvent.from_behavior),
+        (TrendEventFields, AnomalyEvent.from_trend),
+    ],
+    ids=["behavior", "trend"],
+)
+def test_forwarded_fields_are_the_event_builders_keywords(fields: Any, builder: Any) -> None:
+    """R27.12 — ``emit_behavior`` / ``emit_trend`` take their keywords as one
+    TypedDict and forward it whole, so the TypedDict must be exactly the
+    builder's keyword-only parameters: same names, same annotations, and a
+    default wherever the field is ``NotRequired``."""
+    hints = typing.get_type_hints(fields, include_extras=True)
+    params = {
+        name: param
+        for name, param in inspect.signature(builder).parameters.items()
+        if param.kind is inspect.Parameter.KEYWORD_ONLY
+    }
+    builder_hints = typing.get_type_hints(builder)
+    assert list(hints) == list(params)
+    for name, hint in hints.items():
+        optional = typing.get_origin(hint) is typing.NotRequired
+        assert (params[name].default is not inspect.Parameter.empty) == optional, name
+        assert (typing.get_args(hint)[0] if optional else hint) == builder_hints[name], name
+
+
+def test_emit_behavior_and_trend_forward_every_field(tmp_path: Path) -> None:
+    """The events built through the emitters equal the builders' own."""
+    emitter = AnomalyEventEmitter(AnomalyEventLogger(tmp_path), min_seconds_between_events=0)
+    behavior: BehaviorEventFields = {
+        "model": "m",
+        "kind": "surface_2d",
+        "channel": "obd:RPM",
+        "timestamp": "2026-12-10T00:00:00Z",
+        "severity_band": "critical",
+        "score": 3.0,
+        "threshold": 1.0,
+        "actual": 2.0,
+        "expected": 1.0,
+        "deviation": 1.0,
+        "operating_mode": "cruise",
+        "override_reason": "accepted",
+    }
+    assert emitter.emit_behavior(**behavior) == AnomalyEvent.from_behavior(**behavior)
+    trend: TrendEventFields = {
+        "stat": "s",
+        "session": "sess",
+        "timestamp": "2026-12-10T00:00:01Z",
+        "latest_value": 1.0,
+        "reference_mean": 0.0,
+        "reference_std": 1.0,
+        "cusum_sh": 6.0,
+        "cusum_sl": 0.0,
+        "cusum_h": 5.0,
+        "direction": "upper",
+        "mann_kendall_trend": "increasing",
+        "mann_kendall_p_value": 0.01,
+    }
+    assert emitter.emit_trend(**trend) == AnomalyEvent.from_trend(**trend)

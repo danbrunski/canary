@@ -28,7 +28,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict, Unpack
 
 import pandas as pd
 
@@ -46,6 +46,48 @@ if TYPE_CHECKING:  # avoid importing torch-touching modules at import time
     from src.signals.committees import CommitteeFlag
 
 log = logging.getLogger(__name__)
+
+
+class BehaviorEventFields(TypedDict):
+    """The keywords :meth:`AnomalyEventEmitter.emit_behavior` takes and hands
+    unchanged to :meth:`AnomalyEvent.from_behavior` (R27.12).
+
+    One list for both: mypy checks each call against it, and checks the
+    forward against ``from_behavior``'s own signature, so a field added on one
+    side and not the other fails ``mypy`` rather than being dropped.
+    ``tests/test_alerts_emitter.py`` pins it to that signature at run time.
+    """
+
+    model: str
+    kind: str
+    channel: str
+    timestamp: str
+    severity_band: str
+    score: float
+    threshold: float
+    actual: float | None
+    expected: float | None
+    deviation: float | None
+    operating_mode: NotRequired[str | None]
+    override_reason: NotRequired[str | None]
+
+
+class TrendEventFields(TypedDict):
+    """The keywords :meth:`AnomalyEventEmitter.emit_trend` hands unchanged to
+    :meth:`AnomalyEvent.from_trend` (R27.12); see :class:`BehaviorEventFields`."""
+
+    stat: str
+    session: str
+    timestamp: str
+    latest_value: float
+    reference_mean: float
+    reference_std: float
+    cusum_sh: float
+    cusum_sl: float
+    cusum_h: float
+    direction: Literal["upper", "lower"]
+    mann_kendall_trend: NotRequired[str | None]
+    mann_kendall_p_value: NotRequired[float | None]
 
 
 @dataclass
@@ -285,22 +327,7 @@ class AnomalyEventEmitter:
         )
         return self._emit(event)
 
-    def emit_behavior(
-        self,
-        *,
-        model: str,
-        kind: str,
-        channel: str,
-        timestamp: str,
-        severity_band: str,
-        score: float,
-        threshold: float,
-        actual: float | None,
-        expected: float | None,
-        deviation: float | None,
-        operating_mode: str | None = None,
-        override_reason: str | None = None,
-    ) -> AnomalyEvent | None:
+    def emit_behavior(self, **fields: Unpack[BehaviorEventFields]) -> AnomalyEvent | None:
         """Emit a behavior/physics residual event (Phase 7.4).
 
         First-class detector, kept alongside the per-source + fused events.
@@ -320,24 +347,10 @@ class AnomalyEventEmitter:
         that suppression is logged instead, same convention as tuning
         suppression (see ``AlertTuner`` debug logging).
         """
-        if severity_band not in ("warning", "critical"):
+        if fields["severity_band"] not in ("warning", "critical"):
             self.counters.suppressed_not_anomaly += 1
             return None
-        event = AnomalyEvent.from_behavior(
-            model=model,
-            kind=kind,
-            channel=channel,
-            timestamp=timestamp,
-            severity_band=severity_band,
-            score=score,
-            threshold=threshold,
-            actual=actual,
-            expected=expected,
-            deviation=deviation,
-            operating_mode=operating_mode,
-            override_reason=override_reason,
-        )
-        return self._emit(event)
+        return self._emit(AnomalyEvent.from_behavior(**fields))
 
     def emit_dtc(
         self,
@@ -397,22 +410,7 @@ class AnomalyEventEmitter:
         )
         return self._emit(event)
 
-    def emit_trend(
-        self,
-        *,
-        stat: str,
-        session: str,
-        timestamp: str,
-        latest_value: float,
-        reference_mean: float,
-        reference_std: float,
-        cusum_sh: float,
-        cusum_sl: float,
-        cusum_h: float,
-        direction: Literal["upper", "lower"],
-        mann_kendall_trend: str | None = None,
-        mann_kendall_p_value: float | None = None,
-    ) -> AnomalyEvent | None:
+    def emit_trend(self, **fields: Unpack[TrendEventFields]) -> AnomalyEvent | None:
         """Emit a sustained-CUSUM-alarm trend event (Task 4.6).
 
         Same low-level path as every other source (tuning + dedupe via
@@ -422,21 +420,7 @@ class AnomalyEventEmitter:
         (``src.control.trends.evaluate_and_alert_trends``) is responsible
         for only calling this once per session per stat in the first place.
         """
-        event = AnomalyEvent.from_trend(
-            stat=stat,
-            session=session,
-            timestamp=timestamp,
-            latest_value=latest_value,
-            reference_mean=reference_mean,
-            reference_std=reference_std,
-            cusum_sh=cusum_sh,
-            cusum_sl=cusum_sl,
-            cusum_h=cusum_h,
-            direction=direction,
-            mann_kendall_trend=mann_kendall_trend,
-            mann_kendall_p_value=mann_kendall_p_value,
-        )
-        return self._emit(event)
+        return self._emit(AnomalyEvent.from_trend(**fields))
 
     def emit_plausibility(self, record: EvidenceRecord) -> AnomalyEvent | None:
         """Emit a confirmed plausibility failure (A05.9).

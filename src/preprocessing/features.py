@@ -284,7 +284,7 @@ def compute_features_last_row(
         # the shift is the whole session's (median spacing), so it is resolved
         # here and handed to :func:`_rate_of_change_block` as one row.
         timestamps = pd.to_datetime(ordered[TIMESTAMP_COLUMN], utc=True)
-        previous = last - _rows_in_window(timestamps, cfg.window_seconds)
+        previous = _roc_previous_row(timestamps, cfg.window_seconds)
         rows = [previous, last] if previous >= 0 else [last]
         pair = ordered.iloc[rows].reset_index(drop=True)
         block = _rate_of_change_block(
@@ -295,15 +295,66 @@ def compute_features_last_row(
     return _with_feature_columns(ordered.iloc[[last]].reset_index(drop=True), columns, new_cols)
 
 
-def _last_row_session(frame: pd.DataFrame) -> tuple[pd.DataFrame, np.ndarray]:
-    """The session :func:`compute_features` emits last, time-ordered (index
-    reset), with its stamps as epoch nanoseconds."""
+def last_row_support(
+    resampled: pd.DataFrame, *, config: FeatureConfig | None = None
+) -> np.ndarray[Any, np.dtype[np.intp]]:
+    """Positions in ``resampled`` of every row whose values
+    :func:`compute_features_last_row` reads, oldest first (R27.12).
+
+    That is the newest row's session, from the earlier of its mean/std
+    window's first row and the row its ``__roc`` differences against, to the
+    newest row. A value column changed only outside these rows cannot change
+    the row :func:`compute_features_last_row` returns, so a caller that builds
+    a column for that function alone (the live tick's behavior deviations)
+    may build it on these rows only. Resolved with the same selection, window
+    and horizon helpers that function uses, so the two cannot disagree.
+    Empty for an empty frame.
+    """
+    cfg = FeatureConfig() if config is None else config
+    if resampled.empty:
+        return np.zeros(0, dtype=np.intp)
+    _require_columns(resampled, [SESSION_COLUMN, TIMESTAMP_COLUMN])
+    keys = resampled[[SESSION_COLUMN, TIMESTAMP_COLUMN]].set_axis(
+        pd.RangeIndex(len(resampled)), axis=0
+    )
+    group = _last_row_group(keys)
+    positions = group.index.to_numpy(dtype=np.intp)
+    ordered = group.reset_index(drop=True)
+    timestamps = pd.to_datetime(ordered[TIMESTAMP_COLUMN], utc=True)
+    last = len(ordered) - 1
+    first = last
+    if cfg.include_mean or cfg.include_std:
+        stamps_ns = timestamps.to_numpy(dtype="datetime64[ns]").view(np.int64)
+        first = min(first, _window_start(stamps_ns, cfg.window_seconds))
+    if cfg.include_roc:
+        previous = _roc_previous_row(timestamps, cfg.window_seconds)
+        if previous >= 0:
+            first = min(first, previous)
+    return positions[first:]
+
+
+def _last_row_group(frame: pd.DataFrame) -> pd.DataFrame:
+    """The session :func:`compute_features` emits last, time-ordered, with
+    ``frame``'s index kept."""
     group = _last_session_group(frame)
     if not group[TIMESTAMP_COLUMN].is_monotonic_increasing:
         group = group.sort_values(TIMESTAMP_COLUMN, kind="stable")
-    ordered = group.reset_index(drop=True)
+    return group
+
+
+def _last_row_session(frame: pd.DataFrame) -> tuple[pd.DataFrame, np.ndarray]:
+    """The session :func:`compute_features` emits last, time-ordered (index
+    reset), with its stamps as epoch nanoseconds."""
+    ordered = _last_row_group(frame).reset_index(drop=True)
     stamps = pd.to_datetime(ordered[TIMESTAMP_COLUMN], utc=True)
     return ordered, stamps.to_numpy(dtype="datetime64[ns]").view(np.int64)
+
+
+def _roc_previous_row(timestamps: pd.Series, window_seconds: int) -> int:
+    """The row the newest of the time-ordered ``timestamps`` is ``__roc``
+    differenced against: the session's median-spacing horizon back, negative
+    when the session is shorter than that."""
+    return len(timestamps) - 1 - _rows_in_window(timestamps, window_seconds)
 
 
 def _window_start(stamps_ns: np.ndarray, window_seconds: int) -> int:

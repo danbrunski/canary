@@ -511,18 +511,31 @@ def _frame_mask_delta(
         if rows.size > 1:
             diffs = (row_times[1:] - row_times[:-1]) / np.timedelta64(1, "s")
             step_seconds[1:] = np.maximum(diffs.astype(np.float64), 0.0)
-        for col_index in range(n_features):
-            col_fresh = mask[rows, col_index] > 0.5
-            acc = 0.0
-            col_delta = np.zeros(rows.size, dtype=np.float64)
-            for local_index in range(rows.size):
-                if col_fresh[local_index]:
-                    acc = 0.0
-                else:
-                    acc += step_seconds[local_index]
-                col_delta[local_index] = acc
-            delta[rows, col_index] = col_delta
+        delta[rows] = _seconds_since_fresh(mask[rows] > 0.5, step_seconds)
     return mask, delta, tuple(fallback)
+
+
+def _seconds_since_fresh(
+    fresh: np.ndarray[Any, np.dtype[np.bool_]],
+    step_seconds: np.ndarray[Any, np.dtype[np.float64]],
+) -> np.ndarray[Any, np.dtype[np.float64]]:
+    """Per cell of one segment (rows x features), seconds since the column
+    was last fresh: 0 on a fresh row, else the previous row's value plus this
+    row's step.
+
+    One pass down the rows, every column at once (R27.12): the same additions
+    in the same order as the per-cell loop it replaced, so bit-identical to it
+    (``tests/test_sequence_dataset.py`` holds that loop as the oracle). A
+    cumulative sum differenced at each reset would be faster and is not
+    identical: ``cumsum[i] - cumsum[r]`` rounds differently from summing the
+    steps after ``r``.
+    """
+    out = np.empty(fresh.shape, dtype=np.float64)
+    acc = np.zeros(fresh.shape[1], dtype=np.float64)
+    for row in range(fresh.shape[0]):
+        acc = np.where(fresh[row], 0.0, acc + step_seconds[row])
+        out[row] = acc
+    return out
 
 
 def resolve_sequence_feature_columns(
