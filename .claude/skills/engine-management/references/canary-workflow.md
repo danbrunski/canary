@@ -10,20 +10,27 @@ here.
 CANary logs, requests, decodes and analyzes, and its ad-hoc request path will
 send any diagnostic service. It does **not** flash a calibration: the operator
 does that with the tuning software (UpRev on the dev vehicle). CANary can view a
-ROM and prepare a hash-bound *offline* edit (`docs/offline-rom-targets.md`), but writing
-it to the ECU is the operator's act. What it offers short of that:
+ROM, edit its tables *offline* and export a checksummed candidate image
+(`docs/offline-rom-targets.md`), but writing it to the ECU is the operator's act. What it
+offers short of that:
 
 - **ROM Editor.** `preview_rom_edit` and `simulate_rom_edit` (`src/analysis/rom_editor.py`,
   `tools/rom_sim.py`) show and simulate an edit before anything is flashed. Which tables are
-  editable comes from the profile's `rom_map.yaml`, not from the code.
+  editable comes from the profile's `rom_map.yaml` (`editable: true`), not from the code, and
+  an edit to a table whose decode is only inferred previews but is never exported. A
+  simulation is a paired Monte Carlo over a stated rpm × load grid: its request has **no
+  defaults** (operating state is stated on every call), it can run for minutes, and it is
+  deferred while a capture records.
 - **Twin and plant.** `get_twin_session_evaluation` (the target twin's evaluation of one
-  stored session), `get_ecu_application_model` (what the ECU application twin implements,
-  observes and assumes, and where its coverage stops) and `tools.fuel_plant_check` (the
-  pulse-chain known answer, then plant identification and held-out evaluation) compare what
-  the ECU's model predicts against what the engine did.
+  stored session; `not_evaluated` until a job has run), `get_ecu_application_model` (what the
+  ECU application twin implements, observes and assumes, and where its coverage stops) and
+  `tools.fuel_plant_check` (the pulse-chain known answer, then plant identification and
+  held-out evaluation; `evaluate` spends each held-out recording once) compare what the ECU's
+  model predicts against what the engine did.
 - **Flash record.** `scripts/decode_uprev_flash.py` verifies and dates a flash from its
-  capture, and `<profile>/tune_revisions.yaml` is the calibration history that
-  `resolve_session_revision` reads.
+  capture (`verified` only when the capture itself proves the ECU holds the new image), and
+  `<profile>/tune_revisions.yaml` is the calibration history that `resolve_session_revision`
+  reads.
 
 Any non-volatile ECU write needs the two conditions in `AGENTS.md`: explicit
 per-operation permission, and `vehicle_state == ignition_only`. So "tuning" here
@@ -47,23 +54,26 @@ one.
 
 | Question | Tool |
 |---|---|
-| What is the engine doing right now, and is it even running? | `get_status`, then read `vehicle_state` first. Nine states: `engine_running`, `ignition_only` (key on, engine off), `engine_off` (CAN fresh, OBD stale), `parked` (both buses asleep on a live battery), `bench` (no vehicle on the port: USB-C or UPS power), `no_data`, `replay`, `passive` (CANary is not transmitting, so stale OBD means "not asking", not "engine off"), `unknown`. `parked` and `bench` are normal, not faults; the OBD collector stays quiet in both. A conclusion drawn without this is unsafe. |
+| What is the engine doing right now, and is it even running? | `get_status`, then read `vehicle_state` first. Nine states: `engine_running` (RPM ≥ 400, from OBD or, when Mode 01 is dark, a fresh broadcast rpm), `ignition_only` (key on, engine off), `engine_off` (CAN fresh, OBD stale), `parked` (both buses asleep on a live 12 V battery), `bench` (both buses silent and no 12 V: no vehicle on the port, the Pi on USB-C or UPS power), `no_data` (both silent and the 12 V sense explains nothing), `replay`, `passive` (CANary is not transmitting, so stale OBD means "not asking", not "engine off"; read `can_freshness_seconds`), `unknown` (trust the raw fields). `parked` and `bench` are normal, not faults; on `bench` the OBD collector does not transmit into an empty bus, and on `parked` it stays quiet when the profile sets `collection.obd_sleeps_with_bus` (the Xterra does). A conclusion drawn without this is unsafe. |
 | Which PIDs does this ECU actually answer? | `get_obd_coverage` |
 | Aligned channels over a past drive | `get_session_timeseries` (use `source:CHANNEL`, e.g. `obd:RPM`). 1 Hz for a whole drive; higher only to resolve a transient. |
 | Arbitrary SQL over the Parquet ring buffer | `query_telemetry` (DuckDB) |
-| A quick look at trims/AFR/timing binned by rpm × airflow | `get_binned_analysis`: value channel, x channel, optional y channel, agg ∈ mean/median/p95/count. It forward-fills onto a display grid, so it is fine for exploring and wrong for a claim (see below). |
-| A dense, fast capture for a specific tuning question | `list_capture_profiles`, then `arm_tuning_capture` (profile + rate/budget); `tag_current_capture` / `record_vehicle_event` for the physical actions. `get_capture_quality` says whether it ran at the rate it was armed for. |
-| "The drive's over, what did we get?" | `get_session_digest`. Its tuning section counts usable WOT, achieved rate, delivery error and cam tracking. |
+| A quick look at trims/AFR/timing binned by rpm × airflow | `get_binned_analysis`: value channel, x channel, optional y channel, agg ∈ mean/median/p95/count. It forward-fills onto a display grid, so it is fine for exploring and wrong for a claim (see below). `decoded:` channels are stored as raw counts: pass `units="engineering"` before reading one as rpm. |
+| A dense, fast capture for a specific tuning question | `list_capture_profiles`, then `arm_tuning_capture` (profile + rate/budget); `tag_current_capture` / `record_vehicle_event` for the physical actions. `arm_tuning_capture` verifies after ~20 s and returns a `verdict` (`pass` / `degraded` / `fail` / `unverified`) with `failing_constraints`; `get_capture_quality` scores the capture against its profile's contract (rate, gaps, complete tuples, persistence) and names the clause that bound. |
+| "The drive's over, what did we get?" | `get_session_digest`. Its tuning section (capture sessions only) counts usable WOT, achieved rate, delivery error and cam tracking. A very long or row-heavy session is refused with `digest_skipped`: that is a fact about the session, not a reason to retry. |
 | Trip-level scalars (distance, economy, 0–60, ¼ mile) | `get_trip_summary` |
 | Stored DTCs and MIL state | `get_dtc` |
 | Another tool (UpRev, a scan tool) needs the ECU to itself | `set_passive_mode` with a TTL, which gates every CANary transmit |
-| Test an analysis without the truck | `start_replay` / `replay_window` over a stored session |
+| Test the live detector pipeline without the truck | `start_replay` (a stored session through the live pipeline, outputs isolated under `_replay-*`; `vehicle_state` reads `replay`) / `replay_window` (an offline job over a window of a stored session). The analysis functions below read a stored session directly and need no replay. |
 
-Two operating rules: **pull a session to the laptop before analyzing it** (no analysis on
-the Pi while it collects: an analysis run on the Pi once cost a 3-minute outage and
-150k dropped records), and **a tuning capture runs for the whole drive**, started at
-`engine_running` and kept to parking, because the driver cannot announce the pulls in
-advance.
+Two operating rules. **Pull a session to the laptop before analyzing it**: no analysis on
+the Pi while it collects (an analysis run on the Pi once cost a 3-minute outage and 150k
+dropped records), and pull as a tar stream, never per-file `rsync`. While a capture records,
+`query_telemetry`, `get_delivery_error`, `compare_tuning_sessions`, `get_binned_analysis` and
+`simulate_rom_edit` refuse with `analysis_deferred` and name the laptop path; a refusal
+`capture_state_unknown` means the daemon would not say whether it is recording. And **a tuning
+capture runs for the whole drive**, started at `engine_running` and kept to parking, because
+the driver cannot announce the pulls in advance.
 
 Capture sessions are written under `_`-prefixed directories so they never
 contaminate the training corpus. That also means **"which session is live"
@@ -80,19 +90,19 @@ retracted findings.
 
 | Job | Call |
 |---|---|
-| Does channel A track channel B? | `src.analysis.compare.compare_channels`. It pairs real same-instant observations itself (`align_pairs`: nothing forward-filled or interpolated), refuses too-few-pairs and barely-moving signals, and reports `scale_verdict` (stable / unstable / unresolvable), not just r². It takes **specs and a session**, not a frame, so a pre-aggregated input is unrepresentable. Then look at the per-sample ratio anyway: the verdict can mislead in either direction. |
+| Does channel A track channel B? | `src.analysis.compare.compare_channels`. It pairs real observations on the acquisition clock itself (`align_pairs`: each used at most once, nothing forward-filled or interpolated) within a `PairingPolicy` you must supply (there is no default separation), refuses too-few-pairs and barely-moving signals, and reports `scale_verdict` (`stable` / `drifting` / `unresolved`, where `unresolved` means the session lacked the dynamic range to say), not just r². It takes **specs and a session**, not a frame, so a pre-aggregated input is unrepresentable. Then look at the per-sample ratio anyway: the verdict can mislead in either direction. |
 | Is a measured scale factor stable or drifting? | `src.analysis.compare.scale_stability` |
 | Is this difference bigger than run-to-run noise? | `src.analysis.noise_floor.significance`. The floor was measured from two same-tune captures, and it **requires a `conditions` argument**: a floor measured at WOT is 16× tighter than one across all conditions, so quoting it against idle turns jitter into a "finding". It refuses when no floor exists. |
-| Commanded vs measured fuelling, banded by rpm | `src.analysis.tuning.delivery_error`. It enforces the closed-loop, DFCO, band-composition and forbidden-axis gates below, and reports how many samples each gate dropped. |
+| Commanded vs measured fuelling at enrichment, banded by rpm | `src.analysis.tuning.delivery_error`. It enforces the closed-loop, DFCO, band-composition and forbidden-axis gates below, pairs a target read with a measured read by acquisition time, and reports how many samples each gate dropped. The caller names the measured source (the ECM's own λ and the A/F-sensor path differ by ~3.8 % at WOT). It refuses a vehicle with no `lambda_delivery.yaml` rather than guessing. |
 | Commanded vs measured λ as a declared relationship | `src.analysis.lambda_delivery`: which commanded source is valid in which regime, the λ/φ convention of each source, and the transport delay, declared per vehicle in `<profile>/lambda_delivery.yaml`. |
-| Same analysis across a flash boundary | `src.analysis.tuning.compare_sessions` |
-| Which calibration was in the ECU for this session? | `src.vehicle.tune_revisions.resolve_session_revision`, over `<profile>/tune_revisions.yaml`. Don't reconstruct it from prose. |
-| Which ROM cell is the ECM actually reading? | `src.analysis.rom_trace`: the ECM's own table coordinates (from RAM trace channels) beside the inferred rpm × load lookup. A disagreement between the two means a wrong axis decode or a wrong load scale. |
+| Same analysis across a flash boundary | `src.analysis.tuning.compare_sessions` (the `compare_tuning_sessions` tool). It refuses the calculated-load channels as an axis, and takes a noise floor only with the `conditions` it was measured under. |
+| Which calibration was in the ECU for this session? | `src.vehicle.tune_revisions.resolve_session_revision`, over `<profile>/tune_revisions.yaml`. It reads the capture's own recorded `tune_revision` first and falls back to the registry; sessions before the first recorded flash resolve to none. Don't reconstruct it from prose. |
+| Which ROM cell is the ECM actually reading? | `src.analysis.rom_trace`: the ECM's own table coordinates (from RAM trace channels) beside the inferred rpm × BFS lookup. A disagreement between the two means a wrong axis decode, a wrong BFS scale or unmodelled interpolation. An axis whose trace mapping is `unverified` in the profile's `rom_viewer.yaml` is refused, not guessed. |
 | Bin anything by anything | `src.analysis.binned_analysis.compute_binned_analysis`. It uses the training pipeline's forward-fill resample, so it describes; it does not pair. |
 | Fit an expected-behavior surface over rpm × load | `src.analysis.surface_2d.fit_grid_binned_mean`: per-cell mean/std/**count**. Empty cells stay empty instead of getting a made-up value. |
 | Derived physics channels (fuel rate, air mass/cycle, bank balances) | `src.signals.derived`: `compute_derived_channels`, `compute_anomaly_signals` |
-| Measured/target AFR reconstruction | `src.signals.afr`: `append_afr_channels` |
-| Closed-loop total trim (STFT + LTFT) per bank over rpm × airflow, per session beside pooled | `src.analysis.workbench.trim_surface` (the surface the dashboard draws). |
+| Measured/target AFR reconstruction | `src.signals.afr` (a package; `append_afr_channels` is the entry point). The target lookup refuses calculated load as the table's load axis. |
+| Closed-loop total trim (STFT + LTFT) per bank over rpm × airflow, per session beside pooled | `src.analysis.workbench.trim_surface` (the surface the dashboard draws), gated to closed loop. |
 
 Before trusting a new analysis chain, run it where the answer is already known.
 `tests/test_analysis_ground_truth.py` runs the real chain over a committed slice

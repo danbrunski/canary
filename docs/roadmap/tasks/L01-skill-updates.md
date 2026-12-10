@@ -353,10 +353,10 @@ engines in general, and the CANary mapping file.
 
 - [~] **L01.23 `references/canary-workflow.md` is two months behind the
   tools.**
-  - `vehicle_state` lists five states. There are nine: add `parked`, `bench`,
+  - [x] `vehicle_state` lists five states. There are nine: add `parked`, `bench`,
     `passive` and `unknown` (`AGENTS.md`). `bench` and `parked` matter here
     because neither is a fault.
-  - "CANary can view a ROM and prepare a hash-bound *offline* Fuel Targets
+  - [x] "CANary can view a ROM and prepare a hash-bound *offline* Fuel Targets
     edit" undersells it. Add the ROM Editor (`preview_rom_edit`,
     `simulate_rom_edit`, `src/analysis/rom_editor.py`, `tools/rom_sim.py`;
     which tables are editable comes from `rom_map.yaml`), the twin and plant
@@ -364,21 +364,27 @@ engines in general, and the CANary mapping file.
     `tools.fuel_plant_check`), and the flash record
     (`scripts/decode_uprev_flash.py`, `tune_revisions.yaml`). Only the operator
     flashes; that sentence stays.
-  - "Rate and staleness": add the acquired-clock rule from L01.12 in its
+  - [x] "Rate and staleness": add the acquired-clock rule from L01.12 in its
     generic form (a round-stamped capture's `timestamp` is a presentation
     stamp; pair on `acquired_at`).
-  - "Getting data": add the two operating rules that are in `AGENTS.md` and
+  - [x] "Getting data": add the two operating rules that are in `AGENTS.md` and
     not here: pull a session to the laptop before analyzing it (no analysis on
     the Pi while it collects), and a tuning capture runs for the whole drive.
-  - The analysis table has no row for the driving dyno (`src/analysis/dyno_*`)
+  - [ ] (waiting on M01) The analysis table has no row for the driving dyno (`src/analysis/dyno_*`)
     or for fuel-pressure evidence (`delivery_evidence`); add them once M01 has
     settled which of their outputs are trustworthy.
-  - The analysis table points at `afr_error_surface` (`src/signals/afr.py`).
+  - [x] The analysis table points at `afr_error_surface` (`src/signals/afr.py`).
     Nothing in `src/`, `scripts/` or `tools/` calls it; the surface the
     dashboard draws is `workbench.trim_surface`. Point the row there, and drop
     the function from the table if R26.5 deletes it. (R26.5 deleted it
     2026-12-08: drop the `afr_error_surface` mention outright.)
-  - Evidence: Five of six bullets done 2026-11-12 in `references/canary-workflow.md`: nine `vehicle_state` values (checked against `AGENTS.md` and `docs/mcp-server.md`), ROM Editor / twin and plant / flash record (tool names and files confirmed to exist: `preview_rom_edit`, `simulate_rom_edit`, `get_twin_session_evaluation`, `get_ecu_application_model`, `tools/fuel_plant_check.py`, `scripts/decode_uprev_flash.py`, `rom_map.yaml`), the acquired-clock rule, the two operating rules, and the `afr_error_surface` row (now points at `workbench.trim_surface`; `afr_error_surface` still exists in `src/signals/afr.py`, so it is flagged as caller-less rather than dropped; drop it if R26.5 deletes it). Remaining: the driving-dyno (`src/analysis/dyno_*`) and `delivery_evidence` rows, which wait on M01.
+  - Evidence: Five of six bullets done 2026-11-12; the dyno / `delivery_evidence` bullet waits on M01 and stays open. Re-checked against code 2026-12-10 (every tool, route, function and file the reference names was `rg`'d to exist and read for what the sentence says), with these corrections to `references/canary-workflow.md`:
+    - Intro and ROM Editor: "prepare a hash-bound offline edit" now says view, edit offline and export a checksummed candidate (`docs/offline-rom-targets.md`; export refused for an `inferred` table); ROM Editor adds `editable: true` in `rom_map.yaml`, simulate's no-default request, minutes-long run and capture deferral (`docs/mcp-server.md` `simulate_rom_edit`, `src/dashboard/routes/rom_editor.py`). Twin and plant: `not_evaluated` until a job has run (`get_twin_session_evaluation`), `fuel_plant_check evaluate` spends each held-out recording. Flash record: `decode_uprev_flash.py` says `verified` only when the capture proves the new image. "Only the operator flashes" kept.
+    - `vehicle_state` row: nine states re-checked against `src/vehicle_state.py` (`VehicleStateName`, `classify_vehicle_state`). Added: broadcast-rpm fallback for `engine_running`, `no_data` meaning, `passive` reads `can_freshness_seconds`. **Corrected:** "the OBD collector stays quiet in `parked`" is true only with `collection.obd_sleeps_with_bus` (default `False`; on for the Xterra).
+    - Getting data: `get_capture_quality` / `arm_tuning_capture` verdict (`pass|degraded|fail|unverified`, `failing_constraints`, `DEFAULT_VERIFY_SECONDS` 20); `get_binned_analysis` `units="engineering"` (decoded channels stored as raw counts); `get_session_digest` `digest_skipped` and capture-only tuning section; **corrected** the replay row ("test an analysis without the truck" was wrong: replay drives the live detector pipeline, the analysis functions read a stored session directly). Operating rules extended with the tar-stream pull and the R29.1 capture guard (`src/mcp_server/capture_guard.py`: `query_telemetry`, `get_behavior_deviations`, `search_anomaly_log`, `get_delivery_error`, `compare_tuning_sessions` refuse `analysis_deferred` / `capture_state_unknown`; `get_binned_analysis` and `simulate_rom_edit` defer through the daemon's `capture_deferral`).
+    - Analysis table: **corrected** `scale_verdict` values (`stable` / `drifting` / `unresolved`, not "unstable / unresolvable"; `ScaleVerdict` in `src/analysis/compare.py`); `compare_channels` pairs on the acquisition clock under a required `PairingPolicy` (no default); `delivery_error` row (enrichment only, acquisition-time pairing, caller names the measured source, refuses with no `lambda_delivery.yaml`); `compare_sessions` refuses the calculated-load family; `resolve_session_revision` reads the capture manifest's `tune_revision` before the registry; **corrected** `rom_trace` lookup is rpm × BFS, not rpm × load (`src/analysis/rom_trace.py` docstring), and an `unverified` axis is refused; `src.signals.afr` is a package (`tests/test_afr_package.py`); `trim_surface` is closed-loop gated. No `afr_error_surface` mention remains (`rg afr_error_surface` hits only `tests/test_afr_package.py` asserting it is gone, and roadmap docs).
+    - Checked and unchanged: the other MCP tool names (each found as a function under `src/mcp_server/`), `noise_floor.significance` (requires `conditions`, refuses with no floor), `surface_2d.fit_grid_binned_mean`, `compute_binned_analysis`, `lambda_delivery`, the gates list, the ground-truth test and fixture paths, `session_started_at` / `latest_session` / `discover_sessions`, the acquired-clock paragraph (`read_channels(..., acquired_time=True)`; `compare_channels` uses it at `compare.py` `align_pairs`). Not added, as tool-author or training plumbing rather than engine-work guidance: `EvidenceEnvelope`, `post_session_pass`, `prepare_training_inputs`, the dashboard polled-read time limits. `set_tuning_mode` and `/control/tuning-mode` are not named (retired).
+    - `.venv/bin/python -m pytest tests/test_source_rules.py -n0`: no rule scans `.claude/`; 116 passed, 2 failed on other sessions' uncommitted files (`tests/test_session_frame_vectorization.py:33` test-imports-test; `src/signals/committees.py:355` hand-written previous-read lookup), neither in this change.
 
 - [x] **L01.24 Trim composition is ECU-specific.** `references/fuel-and-lambda.md`,
   "How big is too big" uses "Total (STFT+LTFT)" and the pulse equation shows a
