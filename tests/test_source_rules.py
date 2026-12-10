@@ -660,6 +660,34 @@ def _nearest_breakpoint_derived(rel: str, text: str) -> list[Hit]:
     return sorted(hits)
 
 
+def _evidence_built_by_hand(rel: str, text: str) -> list[Hit]:
+    """A call of the memory ``Evidence(...)``: a module assembling its own envelope."""
+    if "Evidence(" not in text or "src.evidence" not in text:
+        return []
+    tree = _parse(text)
+    return sorted(
+        (node.lineno, "Evidence(...)")
+        for node in (ast.walk(tree) if tree else ())
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "Evidence"
+    )
+
+
+def _session_window_reread(rel: str, text: str) -> list[Hit]:
+    """A function reading both a session's footer span and its name's start time."""
+    if "session_footer_span" not in text or "session_started_at" not in text:
+        return []
+    tree = _parse(text)
+    hits: list[Hit] = []
+    for node in ast.walk(tree) if tree else ():
+        if isinstance(node, ast.FunctionDef):
+            names = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+            if {"session_footer_span", "session_started_at"} <= names:
+                hits.append((node.lineno, f"def {node.name}"))
+    return sorted(hits)
+
+
 # --- the rules ------------------------------------------------------------
 
 RULES: tuple[Rule, ...] = (
@@ -1651,6 +1679,57 @@ RULES: tuple[Rule, ...] = (
             "from src.decode.ecm_lookup import nearest_breakpoint\n"
             "cell = hit.nearest\n"
             "weight = float(hit.numerator) / float(hit.span)\n"
+        ),
+    ),
+    Rule(
+        name="evidence-built-by-hand",
+        why=(
+            "a tool that mints evidence goes through src.evidence.envelope.EvidenceEnvelope "
+            "(R25.5): six modules each assembled the vehicle, provenance, one source whose "
+            "window was also the validity, the quality block, the label merge and the append, "
+            "and disagreed on details nobody chose (a window read three times, a refusal built "
+            "as a second record). Build the envelope and call record() / unevaluable(); a "
+            "record whose header differs takes dataclasses.replace(envelope, ...)"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_evidence_built_by_hand,
+        exempt=lambda rel: rel.startswith("src/evidence/"),
+        allowed={},
+        bad=(
+            "from src.evidence.records import Evidence\n"
+            "record = Evidence(vehicle=v, provenance=p, conditions=c)\n"
+        ),
+        good=(
+            "from src.evidence.envelope import EvidenceEnvelope\n"
+            "from src.evidence.records import Evidence\n"
+            "assert isinstance(record, Evidence)\n"
+            "envelope.record(result)\n"
+        ),
+    ),
+    Rule(
+        name="session-window-reread",
+        why=(
+            "the window a stored session spans (the footers' first and last timestamp, else the "
+            "start its name carries) is src.evidence.envelope.session_window (R25.5): delivery, "
+            "comparison and twin evidence each read it, with three error messages and one copy "
+            "that skipped the UTC normalisation. Call it instead of reading the footer and the "
+            "name together"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_session_window_reread,
+        exempt=lambda rel: rel == "src/evidence/envelope.py",
+        allowed={},
+        bad=(
+            "def _window(session):\n"
+            "    span = session_footer_span(session)\n"
+            "    return span.first or session_started_at(session.name)\n"
+        ),
+        good=(
+            "from src.evidence.envelope import session_window\n"
+            "def _window(session):\n"
+            "    return session_window(session)\n"
         ),
     ),
 )

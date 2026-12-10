@@ -60,6 +60,7 @@ from typing import Any, Literal
 
 import numpy as np
 
+import src.evidence.envelope as envelope_module
 import src.models.candidate_store as store_module
 import src.models.change_detection as change_module
 from src.analysis.change_evaluation import (
@@ -68,6 +69,7 @@ from src.analysis.change_evaluation import (
     read_session_samples,
 )
 from src.analysis.noise_floor import FloorRefusedError, floor_reference
+from src.evidence.envelope import EvidenceEnvelope
 from src.evidence.ledger import MemoryLedger, MemoryQuery
 from src.evidence.provenance import code_version
 from src.evidence.records import (
@@ -77,11 +79,9 @@ from src.evidence.records import (
     Outcome,
     Prediction,
     Provenance,
-    Quality,
     Quantity,
     Reference,
     Result,
-    SourceRef,
     VehicleIdentity,
 )
 from src.models.adaptive_candidate import invalidating_boundaries, unresolved_alarms
@@ -211,7 +211,9 @@ def _provenance(derived_from: Sequence[str] = ()) -> Provenance:
         producer=TOOL,
         producer_kind="tool",
         version=TOOL_VERSION,
-        code_version=code_version(sys.modules[__name__], change_module, store_module),
+        code_version=code_version(
+            sys.modules[__name__], envelope_module, change_module, store_module
+        ),
         derived_from=tuple(dict.fromkeys(derived_from)),
     )
 
@@ -355,23 +357,16 @@ def _gain_evidence(
     }
     for cell, value in per_cell.items():
         values[f"gain_{cell}"] = Quantity(value=value, unit=unit)
-    evidence = Evidence(
+    return EvidenceEnvelope(
+        ledger=ledger,
+        session=",".join(drive.sessions),
+        window=(_aware(min(b.start for b in blocks)), _aware(max(b.end for b in blocks))),
         vehicle=vehicle,
         provenance=_provenance(),
         conditions=Conditions(regime=regime, vehicle_state="engine_running"),
-        valid_from=_aware(min(b.start for b in blocks)),
-        valid_to=_aware(max(b.end for b in blocks)),
         subject=f"{TOOL}:{residual}:{checkpoint[:16]}:{drive.drive}",
-        sources=(
-            SourceRef(
-                session=",".join(drive.sessions),
-                window_start=_aware(min(b.start for b in blocks)),
-                window_end=_aware(max(b.end for b in blocks)),
-                channels=channels,
-                n_samples=sum(b.n for b in blocks),
-            ),
-        ),
-        input_hashes={
+        channels=channels,
+        inputs={
             "blocks": _blocks_hash(blocks),
             "checkpoint": checkpoint,
             "reference": reference.fingerprint,
@@ -385,21 +380,21 @@ def _gain_evidence(
             "checkpoint": checkpoint,
             "cells": sorted({b.cell for b in blocks}),
         },
-        values=values,
         labels={
             "kind": "candidate_gain",
             "residual": residual,
             "data_origin": drive.data_origin,
             "evidence_class": "engine_response",
         },
-        quality=Quality(
-            n_observations=len(blocks),
-            timestamp_basis="acquired",
-            flags=("synthetic",) if drive.data_origin == "synthetic" else (),
-        ),
-        result=Result(status="evaluated", residual=Quantity(value=gain, unit=unit)),
+        flags=("synthetic",) if drive.data_origin == "synthetic" else (),
+        timestamp_basis="acquired",
+        now=now,
+    ).record(
+        Result(status="evaluated", residual=Quantity(value=gain, unit=unit)),
+        values=values,
+        n=len(blocks),
+        n_samples=sum(b.n for b in blocks),
     )
-    return ledger.append(evidence, now=now).id
 
 
 def _outcome(

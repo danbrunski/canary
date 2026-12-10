@@ -1,0 +1,276 @@
+[
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-212c9e3ad27a5701de60e69a",
+  "recorded_at": "2030-01-01T00:00:00Z",
+  "vehicle": {
+   "profile": "golden",
+   "vin": "1N6AD0ER8GN000000",
+   "program_id": "PROGRAM",
+   "calibration": "ZS44A-new"
+  },
+  "provenance": {
+   "producer": "compare_channels",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2026-08-06T12:00:00Z",
+  "valid_to": "2026-08-06T12:00:59Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "all conditions: every paired sample in the session, unfiltered",
+   "vehicle_state": null,
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "compare_channels:2026-08-06T120000:obd:RPM:obd:SPEED:all conditions: every paired sample in the session, unfiltered:49737697bbb151e3",
+  "incident": "golden:rpm_vs_speed",
+  "sources": [
+   {
+    "session": "2026-08-06T120000",
+    "window_start": "2026-08-06T12:00:00Z",
+    "window_end": "2026-08-06T12:00:59Z",
+    "channels": [
+     "obd:RPM",
+     "obd:SPEED"
+    ],
+    "n_samples": 60,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "session_files": "578ee217a5147f5cb2216b846fa26bae5eb130f62c4082e50b01548a92febd76",
+   "bindings": "ad9ab0e26b7beb6c58b9708df4654e40cf7679c74eca2310a245d9932798ab5d",
+   "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f",
+   "pairs": "ec35d13739e237c4bd13056129396a2153cb432b6056a7ed8c056fde0711f312"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "pairing": {
+    "max_separation_s": 1.0,
+    "reference": "auto",
+    "tie_break": "earlier"
+   },
+   "min_pairs": 30
+  },
+  "values": {
+   "r_squared": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "slope": {
+    "value": 0.9999999999999999,
+    "unit": "rpm/rpm",
+    "uncertainty": null
+   },
+   "offset": {
+    "value": 2.9999999999996647,
+    "unit": "rpm",
+    "uncertainty": null
+   },
+   "residual_bias": {
+    "value": 4.547473508864641e-13,
+    "unit": "rpm",
+    "uncertainty": null
+   },
+   "residual_spread": {
+    "value": 0.0,
+    "unit": "rpm",
+    "uncertainty": null
+   },
+   "difference_bias": {
+    "value": 3.0,
+    "unit": "rpm",
+    "uncertainty": null
+   },
+   "difference_spread": {
+    "value": 0.0,
+    "unit": "rpm",
+    "uncertainty": null
+   },
+   "separation_p95": {
+    "value": 0.0,
+    "unit": "s",
+    "uncertainty": null
+   },
+   "separation_max": {
+    "value": 0.0,
+    "unit": "s",
+    "uncertainty": null
+   },
+   "slope_drift": {
+    "value": 1.7763568394002517e-13,
+    "unit": "%",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "scale_verdict": "stable",
+   "reference": "a",
+   "unit_a": "rpm",
+   "unit_b": "rpm"
+  },
+  "quality": {
+   "n_observations": 60,
+   "timestamp_basis": "stored",
+   "flags": []
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": {
+    "value": 3.0,
+    "unit": "rpm",
+    "uncertainty": 0.0
+   }
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-ade2083a7ca5c603af5db632",
+  "recorded_at": "2030-01-01T00:00:01Z",
+  "vehicle": {
+   "profile": "golden",
+   "vin": "1N6AD0ER8GN000000",
+   "program_id": "PROGRAM",
+   "calibration": "ZS44A-new"
+  },
+  "provenance": {
+   "producer": "compare_channels",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2026-08-07T12:00:00Z",
+  "valid_to": "2026-08-07T12:00:59Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "all conditions: every paired sample in the session, unfiltered",
+   "vehicle_state": null,
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "compare_channels:2026-08-07T120000:obd:RPM:obd:SPEED:all conditions: every paired sample in the session, unfiltered:49737697bbb151e3",
+  "incident": "golden:rpm_vs_speed",
+  "sources": [
+   {
+    "session": "2026-08-07T120000",
+    "window_start": "2026-08-07T12:00:00Z",
+    "window_end": "2026-08-07T12:00:59Z",
+    "channels": [
+     "obd:RPM",
+     "obd:SPEED"
+    ],
+    "n_samples": 0,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "session_files": "578ee217a5147f5cb2216b846fa26bae5eb130f62c4082e50b01548a92febd76",
+   "bindings": "ad9ab0e26b7beb6c58b9708df4654e40cf7679c74eca2310a245d9932798ab5d",
+   "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "pairing": {
+    "max_separation_s": 1.0,
+    "reference": "auto",
+    "tie_break": "earlier"
+   },
+   "min_pairs": 30
+  },
+  "values": {},
+  "labels": {},
+  "quality": {
+   "n_observations": 0,
+   "timestamp_basis": null,
+   "flags": []
+  },
+  "result": {
+   "status": "unevaluable",
+   "reason": "missing_input",
+   "detail": "obd:SPEED: no observations in this session, so there is nothing to pair. The channel was never captured (or does not decode) — this is an unavailable input, not insufficient coverage.",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-a5bb22305de198dc0d6e6efb",
+  "recorded_at": "2030-01-01T00:00:02Z",
+  "vehicle": {
+   "profile": "golden",
+   "vin": "1N6AD0ER8GN000000",
+   "program_id": "PROGRAM",
+   "calibration": "ZS44A-new"
+  },
+  "provenance": {
+   "producer": "compare_channels",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2026-08-08T12:00:00Z",
+  "valid_to": "2026-08-08T12:00:02Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "all conditions: every paired sample in the session, unfiltered",
+   "vehicle_state": null,
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "compare_channels:2026-08-08T120000:obd:RPM:obd:SPEED:all conditions: every paired sample in the session, unfiltered:49737697bbb151e3",
+  "incident": "golden:rpm_vs_speed",
+  "sources": [
+   {
+    "session": "2026-08-08T120000",
+    "window_start": "2026-08-08T12:00:00Z",
+    "window_end": "2026-08-08T12:00:02Z",
+    "channels": [
+     "obd:RPM",
+     "obd:SPEED"
+    ],
+    "n_samples": 0,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "session_files": "578ee217a5147f5cb2216b846fa26bae5eb130f62c4082e50b01548a92febd76",
+   "bindings": "ad9ab0e26b7beb6c58b9708df4654e40cf7679c74eca2310a245d9932798ab5d",
+   "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "pairing": {
+    "max_separation_s": 1.0,
+    "reference": "auto",
+    "tie_break": "earlier"
+   },
+   "min_pairs": 30
+  },
+  "values": {},
+  "labels": {},
+  "quality": {
+   "n_observations": 0,
+   "timestamp_basis": null,
+   "flags": []
+  },
+  "result": {
+   "status": "unevaluable",
+   "reason": "refused",
+   "detail": "obd:RPM vs obd:SPEED: only 3 aligned pairs within 1000 ms (need 30; 3 and 3 observations, 0/0 unmatched). The series may not overlap in time, or the tolerance may be tighter than the slower channel's cadence can meet.",
+   "residual": null
+  }
+ }
+]

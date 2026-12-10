@@ -1,0 +1,523 @@
+[
+ {
+  "schema": "canary-memory/1",
+  "id": "pred-01c5507909a485164431ad7c",
+  "recorded_at": "2027-01-19T22:24:00Z",
+  "vehicle": {
+   "profile": "golden-candidate",
+   "vin": null,
+   "program_id": null,
+   "calibration": "REV"
+  },
+  "provenance": {
+   "producer": "candidate_promotion",
+   "producer_kind": "tool",
+   "version": "1",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2027-01-18T08:29:57Z",
+  "valid_to": null,
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "synthetic: one drive's mean balance residual",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "prediction",
+  "investigation": null,
+  "intervention": null,
+  "quantity": "candidate_gain:balance:2a4ee39b4fb81f76",
+  "direction": "increase",
+  "magnitude": null,
+  "noise_floor": null
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-49a921fa36aac3d39cad6100",
+  "recorded_at": "2027-02-04T08:00:00Z",
+  "vehicle": {
+   "profile": "golden-candidate",
+   "vin": null,
+   "program_id": null,
+   "calibration": "REV"
+  },
+  "provenance": {
+   "producer": "candidate_promotion",
+   "producer_kind": "tool",
+   "version": "1",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2027-01-20T08:00:00Z",
+  "valid_to": "2027-01-20T08:29:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "synthetic: one drive's mean balance residual",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "candidate_promotion:balance:2a4ee39b4fb81f76:e0",
+  "incident": null,
+  "sources": [
+   {
+    "session": "e0",
+    "window_start": "2027-01-20T08:00:00Z",
+    "window_end": "2027-01-20T08:29:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 600,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "blocks": "9e64b2768703cb1adcf264296b983d5d6cdf8d39ced954bea9e71b4b759e4902",
+   "checkpoint": "caeef4a5fd1433ad907301cb6c82843ddcf188f370765f6ccf88658d5c89ad5c",
+   "reference": "9f2d42e64469ab9668b4c53b85362760e9fd69d6a2682972cccedfc500e9a3c2"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "comparison": "paired: the same blocks in the reference's calibrated cells, mean absolute residual of the reference's relation minus the candidate's",
+   "reference": "3684479673d992f52adee5bae1dfb3bd91fa05ad3639e0d5736abaee0ace91b9",
+   "checkpoint": "2a4ee39b4fb81f7659fc2cb7ad6cff10c00afa2581906b9e3909cfe25f0cbe88",
+   "cells": [
+    "idle",
+    "part_load"
+   ]
+  },
+  "values": {
+   "reference_mean_abs_residual": {
+    "value": 0.5734742979074041,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "candidate_mean_abs_residual": {
+    "value": 0.25766657653315295,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "gain": {
+    "value": 0.31580772137425117,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "blocks": {
+    "value": 30.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "gain_idle": {
+    "value": 0.27493610782595373,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "gain_part_load": {
+    "value": 0.3566793349225488,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "kind": "candidate_gain",
+   "residual": "balance",
+   "data_origin": "synthetic",
+   "evidence_class": "engine_response"
+  },
+  "quality": {
+   "n_observations": 30,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "synthetic"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": {
+    "value": 0.31580772137425117,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "out-57413d61f3d58b1d6881ce17",
+  "recorded_at": "2027-02-04T08:00:00Z",
+  "vehicle": {
+   "profile": "golden-candidate",
+   "vin": null,
+   "program_id": null,
+   "calibration": "REV"
+  },
+  "provenance": {
+   "producer": "candidate_promotion",
+   "producer_kind": "tool",
+   "version": "1",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-49a921fa36aac3d39cad6100"
+   ]
+  },
+  "valid_from": "2027-01-20T08:00:00Z",
+  "valid_to": "2027-01-20T08:29:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "synthetic: one drive's mean balance residual",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "outcome",
+  "prediction": "pred-01c5507909a485164431ad7c",
+  "intervention": null,
+  "disposition": "unresolvable",
+  "evidence": [
+   "ev-49a921fa36aac3d39cad6100"
+  ],
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "no condition-matched noise floor for one drive's mean residual: an improvement cannot be told from noise",
+   "residual": {
+    "value": 0.31580772137425117,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-864d2ff72f6774648165a55c",
+  "recorded_at": "2027-02-04T08:00:00Z",
+  "vehicle": {
+   "profile": "golden-candidate",
+   "vin": null,
+   "program_id": null,
+   "calibration": "REV"
+  },
+  "provenance": {
+   "producer": "candidate_promotion",
+   "producer_kind": "tool",
+   "version": "1",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2027-01-21T08:00:00Z",
+  "valid_to": "2027-01-21T08:29:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "synthetic: one drive's mean balance residual",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "candidate_promotion:balance:2a4ee39b4fb81f76:e1",
+  "incident": null,
+  "sources": [
+   {
+    "session": "e1",
+    "window_start": "2027-01-21T08:00:00Z",
+    "window_end": "2027-01-21T08:29:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 600,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "blocks": "9e64b2768703cb1adcf264296b983d5d6cdf8d39ced954bea9e71b4b759e4902",
+   "checkpoint": "caeef4a5fd1433ad907301cb6c82843ddcf188f370765f6ccf88658d5c89ad5c",
+   "reference": "9f2d42e64469ab9668b4c53b85362760e9fd69d6a2682972cccedfc500e9a3c2"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "comparison": "paired: the same blocks in the reference's calibrated cells, mean absolute residual of the reference's relation minus the candidate's",
+   "reference": "3684479673d992f52adee5bae1dfb3bd91fa05ad3639e0d5736abaee0ace91b9",
+   "checkpoint": "2a4ee39b4fb81f7659fc2cb7ad6cff10c00afa2581906b9e3909cfe25f0cbe88",
+   "cells": [
+    "idle",
+    "part_load"
+   ]
+  },
+  "values": {
+   "reference_mean_abs_residual": {
+    "value": 0.6083229403200385,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "candidate_mean_abs_residual": {
+    "value": 0.19130766672167987,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "gain": {
+    "value": 0.41701527359835866,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "blocks": {
+    "value": 30.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "gain_idle": {
+    "value": 0.26657470220803925,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "gain_part_load": {
+    "value": 0.4922355592935183,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "kind": "candidate_gain",
+   "residual": "balance",
+   "data_origin": "synthetic",
+   "evidence_class": "engine_response"
+  },
+  "quality": {
+   "n_observations": 30,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "synthetic"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": {
+    "value": 0.41701527359835866,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "out-5aedf5b747efd14dbb011a3c",
+  "recorded_at": "2027-02-04T08:00:00Z",
+  "vehicle": {
+   "profile": "golden-candidate",
+   "vin": null,
+   "program_id": null,
+   "calibration": "REV"
+  },
+  "provenance": {
+   "producer": "candidate_promotion",
+   "producer_kind": "tool",
+   "version": "1",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-864d2ff72f6774648165a55c"
+   ]
+  },
+  "valid_from": "2027-01-21T08:00:00Z",
+  "valid_to": "2027-01-21T08:29:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "synthetic: one drive's mean balance residual",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "outcome",
+  "prediction": "pred-01c5507909a485164431ad7c",
+  "intervention": null,
+  "disposition": "unresolvable",
+  "evidence": [
+   "ev-864d2ff72f6774648165a55c"
+  ],
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "no condition-matched noise floor for one drive's mean residual: an improvement cannot be told from noise",
+   "residual": {
+    "value": 0.41701527359835866,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-be75e90f48f0687bbdabf221",
+  "recorded_at": "2027-02-04T08:00:00Z",
+  "vehicle": {
+   "profile": "golden-candidate",
+   "vin": null,
+   "program_id": null,
+   "calibration": "REV"
+  },
+  "provenance": {
+   "producer": "candidate_promotion",
+   "producer_kind": "tool",
+   "version": "1",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2027-01-22T08:00:00Z",
+  "valid_to": "2027-01-22T08:29:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "synthetic: one drive's mean balance residual",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "candidate_promotion:balance:2a4ee39b4fb81f76:e2",
+  "incident": null,
+  "sources": [
+   {
+    "session": "e2",
+    "window_start": "2027-01-22T08:00:00Z",
+    "window_end": "2027-01-22T08:29:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 600,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "blocks": "9e64b2768703cb1adcf264296b983d5d6cdf8d39ced954bea9e71b4b759e4902",
+   "checkpoint": "caeef4a5fd1433ad907301cb6c82843ddcf188f370765f6ccf88658d5c89ad5c",
+   "reference": "9f2d42e64469ab9668b4c53b85362760e9fd69d6a2682972cccedfc500e9a3c2"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "comparison": "paired: the same blocks in the reference's calibrated cells, mean absolute residual of the reference's relation minus the candidate's",
+   "reference": "3684479673d992f52adee5bae1dfb3bd91fa05ad3639e0d5736abaee0ace91b9",
+   "checkpoint": "2a4ee39b4fb81f7659fc2cb7ad6cff10c00afa2581906b9e3909cfe25f0cbe88",
+   "cells": [
+    "idle",
+    "part_load"
+   ]
+  },
+  "values": {
+   "reference_mean_abs_residual": {
+    "value": 0.6433867138456508,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "candidate_mean_abs_residual": {
+    "value": 0.27031629304487403,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "gain": {
+    "value": 0.3730704208007768,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "blocks": {
+    "value": 30.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "gain_idle": {
+    "value": 0.3545869769041601,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "gain_part_load": {
+    "value": 0.3972410782040445,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "kind": "candidate_gain",
+   "residual": "balance",
+   "data_origin": "synthetic",
+   "evidence_class": "engine_response"
+  },
+  "quality": {
+   "n_observations": 30,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "synthetic"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": {
+    "value": 0.3730704208007768,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "out-83bf2419bfba8ba467fb6349",
+  "recorded_at": "2027-02-04T08:00:00Z",
+  "vehicle": {
+   "profile": "golden-candidate",
+   "vin": null,
+   "program_id": null,
+   "calibration": "REV"
+  },
+  "provenance": {
+   "producer": "candidate_promotion",
+   "producer_kind": "tool",
+   "version": "1",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-be75e90f48f0687bbdabf221"
+   ]
+  },
+  "valid_from": "2027-01-22T08:00:00Z",
+  "valid_to": "2027-01-22T08:29:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "synthetic: one drive's mean balance residual",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "outcome",
+  "prediction": "pred-01c5507909a485164431ad7c",
+  "intervention": null,
+  "disposition": "unresolvable",
+  "evidence": [
+   "ev-be75e90f48f0687bbdabf221"
+  ],
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "no condition-matched noise floor for one drive's mean residual: an improvement cannot be told from noise",
+   "residual": {
+    "value": 0.3730704208007768,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  }
+ }
+]

@@ -58,17 +58,18 @@ import numpy as np
 import pandas as pd
 from pydantic import ConfigDict, Field, model_validator
 
+import src.evidence.envelope as envelope_module
 import src.models.adaptive_candidate as candidate_module
 import src.models.change_detection as change_module
 from src.analysis.channels import read_channels
 from src.analysis.splits import Drive, chronological_split, group_drives
+from src.evidence.envelope import EvidenceEnvelope
 from src.evidence.ledger import MemoryLedger, MemoryQuery
 from src.evidence.provenance import code_version
 from src.evidence.records import (
     Conditions,
     Evidence,
     Provenance,
-    Quality,
     Quantity,
     Reference,
     Result,
@@ -902,7 +903,9 @@ def _provenance() -> Provenance:
         producer=TOOL,
         producer_kind="tool",
         version=TOOL_VERSION,
-        code_version=code_version(sys.modules[__name__], change_module, candidate_module),
+        code_version=code_version(
+            sys.modules[__name__], envelope_module, change_module, candidate_module
+        ),
     )
 
 
@@ -977,34 +980,36 @@ def freeze_policy(
             f"{str(earlier.policy.get('policy_sha256'))[:16]}; a re-tuned policy needs drives "
             "no earlier policy was evaluated on"
         )
-    record = Evidence(
+    return EvidenceEnvelope(
+        ledger=ledger,
         vehicle=vehicle,
         provenance=_provenance(),
         conditions=Conditions(
             regime=f"{prep.definition.name}: policy selection", vehicle_state=None
         ),
-        valid_from=prep.reference.valid_from,
-        valid_to=prep.reference.valid_to,
+        valid=(prep.reference.valid_from, prep.reference.valid_to),
         subject=(
             f"{POLICY_FROZEN}:{prep.definition.name}:{payload['policy_sha256'][:16]}:"
             f"{prep.reference.fingerprint[:16]}"
         ),
         sources=_sources(seen, prep.definition),
-        input_hashes={
+        inputs={
             "policy": payload["policy_sha256"],
             "change_residuals": prep.residuals_sha256,
             "samples": _drive_hash(seen),
         },
         policy=payload,
+        labels={"kind": POLICY_FROZEN, "selected": prep.selected, "residual": prep.definition.name},
+        timestamp_basis="acquired",
+        now=now,
+    ).record(
+        Result(status="evaluated"),
         values={
             "test_drives": Quantity(value=float(len(prep.folds["test"])), unit="1"),
             "tuning_candidates": Quantity(value=float(len(prep.tuning)), unit="1"),
         },
-        labels={"kind": POLICY_FROZEN, "selected": prep.selected, "residual": prep.definition.name},
-        quality=Quality(n_observations=len(seen), timestamp_basis="acquired"),
-        result=Result(status="evaluated"),
+        n=len(seen),
     )
-    return ledger.append(record, now=now).id
 
 
 def _check_frozen(ledger: MemoryLedger, prep: Preparation, record_id: str) -> None:
@@ -1254,50 +1259,46 @@ def mint_change_report(
         tail = "observed" if run.shift is None else f"synthetic:{run.shift}"
         if ramp is not None:
             tail += f":{ramp}"
-        evidence = Evidence(
+        return EvidenceEnvelope(
+            ledger=ledger,
             vehicle=vehicle,
             provenance=linked,
             conditions=conditions,
-            valid_from=datetime.fromtimestamp(float(drive.t[0]), UTC),
-            valid_to=datetime.fromtimestamp(float(drive.t[-1]), UTC),
+            valid=(
+                datetime.fromtimestamp(float(drive.t[0]), UTC),
+                datetime.fromtimestamp(float(drive.t[-1]), UTC),
+            ),
             subject=f"{TOOL}:{definition.name}:{ref.fingerprint[:16]}:{run.drive}:{tail}",
             sources=_sources([drive], definition),
-            input_hashes={
+            inputs={
                 "samples": _drive_hash([drive]),
                 "change_residuals": prep.residuals_sha256,
             },
             policy=policy,
-            values=values,
             labels=labels,
-            quality=Quality(
-                n_observations=run.evaluated_blocks,
-                timestamp_basis="acquired",
-                flags=("synthetic",) if run.shift is not None else (),
-            ),
-            result=result,
-        )
-        return ledger.append(evidence, now=now).id
+            flags=("synthetic",) if run.shift is not None else (),
+            timestamp_basis="acquired",
+            now=now,
+        ).record(result, values=values, n=run.evaluated_blocks)
 
     for run in report.observed:
         ids["observed"].append(record_run(run))
         drive = prep.drives[run.drive]
         for event in run.events:
-            alarm = Evidence(
+            alarm_id = EvidenceEnvelope(
+                ledger=ledger,
                 vehicle=vehicle,
                 provenance=linked,
                 conditions=conditions,
-                valid_from=datetime.fromtimestamp(event.estimated_onset, UTC),
-                valid_to=datetime.fromtimestamp(event.last_alarm, UTC),
+                valid=(
+                    datetime.fromtimestamp(event.estimated_onset, UTC),
+                    datetime.fromtimestamp(event.last_alarm, UTC),
+                ),
                 subject=f"change_alarm:{definition.name}:{event.alarm_id}",
                 incident=f"change:{definition.name}",
                 sources=_sources([drive], definition),
-                input_hashes={"samples": _drive_hash([drive])},
+                inputs={"samples": _drive_hash([drive])},
                 policy=policy,
-                values={
-                    "shift_estimate": Quantity(value=event.shift_estimate, unit=definition.unit),
-                    "peak_statistic": Quantity(value=event.peak_statistic, unit="1"),
-                    "alarms": Quantity(value=float(event.n_alarms), unit="1"),
-                },
                 labels={
                     "kind": "change_alarm",
                     "data_origin": "observed",
@@ -1307,13 +1308,21 @@ def mint_change_report(
                     "reference": ref.fingerprint[:16],
                     "evidence_class": definition.evidence_class,
                 },
-                quality=Quality(n_observations=event.n_alarms, timestamp_basis="acquired"),
-                result=Result(
+                timestamp_basis="acquired",
+                now=now,
+            ).record(
+                Result(
                     status="evaluated",
                     residual=Quantity(value=event.shift_estimate, unit=definition.unit),
                 ),
+                values={
+                    "shift_estimate": Quantity(value=event.shift_estimate, unit=definition.unit),
+                    "peak_statistic": Quantity(value=event.peak_statistic, unit="1"),
+                    "alarms": Quantity(value=float(event.n_alarms), unit="1"),
+                },
+                n=event.n_alarms,
             )
-            ids["alarms"].append(ledger.append(alarm, now=now).id)
+            ids["alarms"].append(alarm_id)
     for run in report.synthetic:
         ids["synthetic"].append(record_run(run))
     for ramp in report.drive_ramps:

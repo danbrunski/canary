@@ -53,6 +53,7 @@ from typing import Any
 
 import src.analysis.target_phi as target_phi_module
 import src.decode.ecm_lookup as ecm_lookup_module
+import src.evidence.envelope as envelope_module
 import src.signals.pairing as pairing_module
 from src.analysis.target_phi import (
     EVALUATOR_VERSION,
@@ -63,22 +64,19 @@ from src.analysis.target_phi import (
 )
 from src.artifact_hash import sha256_file
 from src.decode.ecm_lookup import KERNEL_VERSION
+from src.evidence.envelope import EvidenceEnvelope, session_window
 from src.evidence.ledger import MemoryLedger
 from src.evidence.provenance import code_version, hash_json, hash_session_files
 from src.evidence.records import (
     Conditions,
-    Evidence,
     Provenance,
-    Quality,
     Quantity,
     Result,
-    SourceRef,
     UnevaluableReason,
     VehicleIdentity,
 )
 from src.paths import DIDS_YAML
-from src.storage.session_files import session_files_fingerprint, session_footer_span
-from src.storage.sessions import session_started_at
+from src.storage.session_files import session_files_fingerprint
 from src.timefmt import utc_datetime
 
 __all__ = [
@@ -157,16 +155,6 @@ class TwinSessionIdentity:
     #: The plain image the flash history records for ``calibration`` (named on
     #: a refusal, which has no resolved table to name it).
     image_sha256: str | None = None
-
-
-def _session_window(session: Path) -> tuple[datetime, datetime]:
-    span = session_footer_span(session)
-    if span.first is not None and span.last is not None:
-        return utc_datetime(str(span.first)), utc_datetime(str(span.last))
-    started = session_started_at(session.name)
-    if started is None:
-        raise ValueError(f"{session.name}: no footer timestamps and no parseable start")
-    return started, started
 
 
 def _specs(definition: TwinDefinition) -> tuple[str, ...]:
@@ -391,7 +379,11 @@ def _provenance() -> Provenance:
         producer_kind="tool",
         version=f"{TWIN_TOOL_VERSION}+evaluator{EVALUATOR_VERSION}+kernel{KERNEL_VERSION}",
         code_version=code_version(
-            sys.modules[__name__], target_phi_module, ecm_lookup_module, pairing_module
+            sys.modules[__name__],
+            envelope_module,
+            target_phi_module,
+            ecm_lookup_module,
+            pairing_module,
         ),
     )
 
@@ -402,6 +394,42 @@ def _subject(session: Path, slot: int, tolerance_words: int, segment: str | None
     evaluation is its own record."""
     suffix = "" if segment is None else f":seg-{segment}"
     return f"{TWIN_TOOL}:{session.name}:slot{slot}:tol{tolerance_words}{suffix}"
+
+
+def _envelope(
+    ledger: MemoryLedger,
+    session: Path,
+    *,
+    vehicle: VehicleIdentity,
+    definition: TwinDefinition,
+    slot: int,
+    tolerance_words: int,
+    segment: str | None,
+    window: tuple[datetime, datetime],
+    inputs: dict[str, str],
+    policy: dict[str, Any],
+    labels: dict[str, str],
+    flags: tuple[str, ...],
+    timestamp_basis: str | None,
+) -> EvidenceEnvelope:
+    """What every twin record shares: its subject, regime and channels. A refusal
+    and an evaluation differ in the rest."""
+    return EvidenceEnvelope(
+        ledger=ledger,
+        session=session.name,
+        window=window,
+        vehicle=vehicle,
+        provenance=_provenance(),
+        conditions=Conditions(regime=TWIN_REGIME, vehicle_state=None),
+        subject=_subject(session, slot, tolerance_words, segment),
+        incident=TWIN_INCIDENT,
+        channels=_specs(definition),
+        inputs=inputs,
+        policy=policy,
+        labels=labels,
+        flags=flags,
+        timestamp_basis=timestamp_basis,
+    )
 
 
 def _mint_refusal(
@@ -419,25 +447,16 @@ def _mint_refusal(
     image_sha256: str | None,
     segment: str | None = None,
 ) -> str:
-    start, end = _session_window(session)
-    record = Evidence(
+    return _envelope(
+        ledger,
+        session,
         vehicle=vehicle,
-        provenance=_provenance(),
-        conditions=Conditions(regime=TWIN_REGIME, vehicle_state=None),
-        valid_from=start,
-        valid_to=end,
-        subject=_subject(session, slot, tolerance_words, segment),
-        incident=TWIN_INCIDENT,
-        sources=(
-            SourceRef(
-                session=session.name,
-                window_start=start,
-                window_end=end,
-                channels=_specs(definition),
-                n_samples=0,
-            ),
-        ),
-        input_hashes={**inputs, "twin_definition": definition_sha256},
+        definition=definition,
+        slot=slot,
+        tolerance_words=tolerance_words,
+        segment=segment,
+        window=session_window(session),
+        inputs={**inputs, "twin_definition": definition_sha256},
         policy={"tolerance_words": tolerance_words, "slot": slot},
         labels={
             **_command_labels(
@@ -449,12 +468,9 @@ def _mint_refusal(
             ),
             "refusal": refusal.reason,
         },
-        quality=Quality(n_observations=0, timestamp_basis=None, flags=flags),
-        result=Result(
-            status="unevaluable", reason=refusal_reason(refusal.reason), detail=str(refusal)
-        ),
-    )
-    return ledger.append(record).id
+        flags=flags,
+        timestamp_basis=None,
+    ).unevaluable(refusal_reason(refusal.reason), str(refusal))
 
 
 def _mint(
@@ -472,26 +488,18 @@ def _mint(
     segment: str | None = None,
 ) -> str:
     stamps = [utc_datetime(r["sample"]["acquired_at"]) for r in result["records"]]
-    start, end = (min(stamps), max(stamps)) if stamps else _session_window(session)
+    window = (min(stamps), max(stamps)) if stamps else session_window(session)
     provenance = result["provenance"]
-    record = Evidence(
+    return _envelope(
+        ledger,
+        session,
         vehicle=vehicle,
-        provenance=_provenance(),
-        conditions=Conditions(regime=TWIN_REGIME, vehicle_state=None),
-        valid_from=start,
-        valid_to=end,
-        subject=_subject(session, table.slot, tolerance_words, segment),
-        incident=TWIN_INCIDENT,
-        sources=(
-            SourceRef(
-                session=session.name,
-                window_start=start,
-                window_end=end,
-                channels=_specs(definition),
-                n_samples=len(stamps),
-            ),
-        ),
-        input_hashes={
+        definition=definition,
+        slot=table.slot,
+        tolerance_words=tolerance_words,
+        segment=segment,
+        window=window,
+        inputs={
             **inputs,
             "twin_definition": definition_sha256,
             "application_model": provenance["application_model"]["sha256"],
@@ -503,7 +511,6 @@ def _mint(
             "slot": table.slot,
             "pairing": result["pairing"],
         },
-        values=_counts(result, tolerance_phi(result, definition)),
         labels={
             **_command_labels(
                 image_sha256=table.image_sha256,
@@ -519,14 +526,13 @@ def _mint(
             "capture_requirement": (result["capture_requirement"] or {}).get("reason", "none"),
             "residual_sign": residual_sign(_qualified(result), tolerance_phi(result, definition)),
         },
-        quality=Quality(
-            n_observations=len(stamps),
-            timestamp_basis=definition.gates.clock,
-            flags=flags + tuple(f"blocker:{b}" for b in result["qualification_blockers"]),
-        ),
-        result=_result(result, tolerance_phi(result, definition)),
+        flags=flags + tuple(f"blocker:{b}" for b in result["qualification_blockers"]),
+        timestamp_basis=definition.gates.clock,
+    ).record(
+        _result(result, tolerance_phi(result, definition)),
+        values=_counts(result, tolerance_phi(result, definition)),
+        n=len(stamps),
     )
-    return ledger.append(record).id
 
 
 def _slots_seen(result: dict[str, Any]) -> set[int]:

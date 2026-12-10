@@ -1,0 +1,3487 @@
+[
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-f462aeb22dfee3cfbc10e321",
+  "recorded_at": "2030-01-01T01:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2026-09-25T12:00:00Z",
+  "valid_to": "2026-09-30T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: policy selection",
+   "vehicle_state": null,
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "policy_frozen:stft_bank_balance:7bf241aaca6b926b:598dbd66716e8cd6",
+  "incident": null,
+  "sources": [
+   {
+    "session": "2026-09-25T120000",
+    "window_start": "2026-09-25T12:00:00Z",
+    "window_end": "2026-09-25T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   },
+   {
+    "session": "2026-09-26T120000",
+    "window_start": "2026-09-26T12:00:00Z",
+    "window_end": "2026-09-26T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   },
+   {
+    "session": "2026-09-27T120000",
+    "window_start": "2026-09-27T12:00:00Z",
+    "window_end": "2026-09-27T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   },
+   {
+    "session": "2026-09-28T120000",
+    "window_start": "2026-09-28T12:00:00Z",
+    "window_end": "2026-09-28T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   },
+   {
+    "session": "2026-09-29T120000",
+    "window_start": "2026-09-29T12:00:00Z",
+    "window_end": "2026-09-29T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   },
+   {
+    "session": "2026-09-30T120000",
+    "window_start": "2026-09-30T12:00:00Z",
+    "window_end": "2026-09-30T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "policy": "fb0823fedcdb1fd29dd68ceb96d471b5ca7a98bcbff4cb9b1d72c19bd6dd136b",
+   "change_residuals": "a95d17c68bc24deb55973afa974125e2ee48c100a7c366bd0f3686aae43af7d4",
+   "samples": "2d567b75202f463fb8167c232595c0f8196c7a87cdcc096949cf43c33e8b373b"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "selected": "merged_cells",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "test_drives": [
+    "2026-10-01T120000",
+    "2026-10-02T120000",
+    "2026-10-03T120000"
+   ],
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   },
+   "tuning_folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000"
+    ],
+    "test": [
+     "2026-09-30T120000"
+    ]
+   },
+   "tuning": [
+    {
+     "name": "merged_cells",
+     "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+     "refusal": null,
+     "observed_events": 0,
+     "detected": 3,
+     "trials": 3,
+     "mean_latency_s": 337.0
+    },
+    {
+     "name": "four_cells",
+     "policy_sha256": "8a879574533975fa1f588b2c80bf946164af3d40acd3b755f9fbc612c1bbb1de",
+     "refusal": null,
+     "observed_events": 0,
+     "detected": 3,
+     "trials": 3,
+     "mean_latency_s": 337.0
+    },
+    {
+     "name": "long_blocks",
+     "policy_sha256": "e3bb6cfcc69dea60f42b9cf109db2ec02e75c9f57da257a768313c59415a1289",
+     "refusal": null,
+     "observed_events": 0,
+     "detected": 3,
+     "trials": 3,
+     "mean_latency_s": 457.0
+    }
+   ]
+  },
+  "values": {
+   "test_drives": {
+    "value": 3.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "tuning_candidates": {
+    "value": 3.0,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "kind": "policy_frozen",
+   "selected": "merged_cells",
+   "residual": "stft_bank_balance"
+  },
+  "quality": {
+   "n_observations": 6,
+   "timestamp_basis": "acquired",
+   "flags": []
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-8fb2a209aa17e9bb5b75978b",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-01T12:00:00Z",
+  "valid_to": "2026-10-01T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_detection:stft_bank_balance:598dbd66716e8cd6:2026-10-01T120000:observed",
+  "incident": null,
+  "sources": [
+   {
+    "session": "2026-10-01T120000",
+    "window_start": "2026-10-01T12:00:00Z",
+    "window_end": "2026-10-01T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "9c81d686c7fe0f5c59f08de91eb89140bc4b5ebe2362e2c6fc066b9ad95c50c3",
+   "change_residuals": "a95d17c68bc24deb55973afa974125e2ee48c100a7c366bd0f3686aae43af7d4"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "evaluated_blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "unevaluable_blocks": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "dropped_samples": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "exceedances": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_cusum": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_glr": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_cusum": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_glr": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "coverage": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "drive_mean_residual": {
+    "value": 0.017109732216462843,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "drive_u": {
+    "value": 0.034137175980242275,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "data_origin": "observed",
+   "evidence_class": "engine_response",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6"
+  },
+  "quality": {
+   "n_observations": 45,
+   "timestamp_basis": "acquired",
+   "flags": []
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-ac35f536d4180f14c7c6d27a",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-02T12:00:00Z",
+  "valid_to": "2026-10-02T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_detection:stft_bank_balance:598dbd66716e8cd6:2026-10-02T120000:observed",
+  "incident": null,
+  "sources": [
+   {
+    "session": "2026-10-02T120000",
+    "window_start": "2026-10-02T12:00:00Z",
+    "window_end": "2026-10-02T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "dd481d9a4d3116f4ce60433940e51447a991d69c6e939620da8b24cf45e7f0a5",
+   "change_residuals": "a95d17c68bc24deb55973afa974125e2ee48c100a7c366bd0f3686aae43af7d4"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "evaluated_blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "unevaluable_blocks": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "dropped_samples": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "exceedances": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_cusum": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_glr": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_cusum": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_glr": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "coverage": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "drive_mean_residual": {
+    "value": 3.6393865655175865,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "drive_u": {
+    "value": 7.261269672453566,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "data_origin": "observed",
+   "evidence_class": "engine_response",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6"
+  },
+  "quality": {
+   "n_observations": 45,
+   "timestamp_basis": "acquired",
+   "flags": []
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-69e10619b35d6d3f80c92290",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-02T12:00:00Z",
+  "valid_to": "2026-10-02T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_alarm:stft_bank_balance:change:598dbd66716e:2026-10-02T120000:cusum:+:1790942577",
+  "incident": "change:stft_bank_balance",
+  "sources": [
+   {
+    "session": "2026-10-02T120000",
+    "window_start": "2026-10-02T12:00:00Z",
+    "window_end": "2026-10-02T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "dd481d9a4d3116f4ce60433940e51447a991d69c6e939620da8b24cf45e7f0a5"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "shift_estimate": {
+    "value": 3.5648769728287264,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "peak_statistic": {
+    "value": 9.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "alarms": {
+    "value": 15.0,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "kind": "change_alarm",
+   "data_origin": "observed",
+   "detector": "cusum",
+   "direction": "+",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "evidence_class": "engine_response"
+  },
+  "quality": {
+   "n_observations": 15,
+   "timestamp_basis": "acquired",
+   "flags": []
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": {
+    "value": 3.5648769728287264,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-8e614d5ccd0dc544a81fa57c",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-02T12:00:00Z",
+  "valid_to": "2026-10-02T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_alarm:stft_bank_balance:change:598dbd66716e:2026-10-02T120000:glr:+:1790942577",
+  "incident": "change:stft_bank_balance",
+  "sources": [
+   {
+    "session": "2026-10-02T120000",
+    "window_start": "2026-10-02T12:00:00Z",
+    "window_end": "2026-10-02T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "dd481d9a4d3116f4ce60433940e51447a991d69c6e939620da8b24cf45e7f0a5"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "shift_estimate": {
+    "value": 3.5648769728287264,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "peak_statistic": {
+    "value": 13.5,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "alarms": {
+    "value": 15.0,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "kind": "change_alarm",
+   "data_origin": "observed",
+   "detector": "glr",
+   "direction": "+",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "evidence_class": "engine_response"
+  },
+  "quality": {
+   "n_observations": 15,
+   "timestamp_basis": "acquired",
+   "flags": []
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": {
+    "value": 3.5648769728287264,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-6b6a45d33b0cde9272575278",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-03T12:00:00Z",
+  "valid_to": "2026-10-03T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_detection:stft_bank_balance:598dbd66716e8cd6:2026-10-03T120000:observed",
+  "incident": null,
+  "sources": [
+   {
+    "session": "2026-10-03T120000",
+    "window_start": "2026-10-03T12:00:00Z",
+    "window_end": "2026-10-03T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "904f6cdae7ae3dc394a9edaecf4b01f3279d0ca558e5bee0845fec0daf0b1109",
+   "change_residuals": "a95d17c68bc24deb55973afa974125e2ee48c100a7c366bd0f3686aae43af7d4"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "evaluated_blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "unevaluable_blocks": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "dropped_samples": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "exceedances": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_cusum": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_glr": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_cusum": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_glr": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "coverage": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "drive_mean_residual": {
+    "value": 4.29249057054167,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "drive_u": {
+    "value": 8.564336609495163,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "data_origin": "observed",
+   "evidence_class": "engine_response",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6"
+  },
+  "quality": {
+   "n_observations": 45,
+   "timestamp_basis": "acquired",
+   "flags": []
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-b637fc912b4ee19fb3b0ca12",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-03T12:00:00Z",
+  "valid_to": "2026-10-03T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_alarm:stft_bank_balance:change:598dbd66716e:2026-10-03T120000:cusum:+:1791028977",
+  "incident": "change:stft_bank_balance",
+  "sources": [
+   {
+    "session": "2026-10-03T120000",
+    "window_start": "2026-10-03T12:00:00Z",
+    "window_end": "2026-10-03T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "904f6cdae7ae3dc394a9edaecf4b01f3279d0ca558e5bee0845fec0daf0b1109"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "shift_estimate": {
+    "value": 4.385859530039392,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "peak_statistic": {
+    "value": 9.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "alarms": {
+    "value": 15.0,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "kind": "change_alarm",
+   "data_origin": "observed",
+   "detector": "cusum",
+   "direction": "+",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "evidence_class": "engine_response"
+  },
+  "quality": {
+   "n_observations": 15,
+   "timestamp_basis": "acquired",
+   "flags": []
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": {
+    "value": 4.385859530039392,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-0c0c88f2db6b9107a24944e8",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-03T12:00:00Z",
+  "valid_to": "2026-10-03T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_alarm:stft_bank_balance:change:598dbd66716e:2026-10-03T120000:glr:+:1791028977",
+  "incident": "change:stft_bank_balance",
+  "sources": [
+   {
+    "session": "2026-10-03T120000",
+    "window_start": "2026-10-03T12:00:00Z",
+    "window_end": "2026-10-03T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "904f6cdae7ae3dc394a9edaecf4b01f3279d0ca558e5bee0845fec0daf0b1109"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "shift_estimate": {
+    "value": 4.385859530039392,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "peak_statistic": {
+    "value": 13.5,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "alarms": {
+    "value": 15.0,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "kind": "change_alarm",
+   "data_origin": "observed",
+   "detector": "glr",
+   "direction": "+",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "evidence_class": "engine_response"
+  },
+  "quality": {
+   "n_observations": 15,
+   "timestamp_basis": "acquired",
+   "flags": []
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": {
+    "value": 4.385859530039392,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-5246db631c7e045fa5688c40",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-02T12:00:00Z",
+  "valid_to": "2026-10-03T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_alarm:stft_bank_balance:change:598dbd66716e:2026-10-03T120000:drive_cusum:+:1791031497",
+  "incident": "change:stft_bank_balance",
+  "sources": [
+   {
+    "session": "2026-10-03T120000",
+    "window_start": "2026-10-03T12:00:00Z",
+    "window_end": "2026-10-03T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "904f6cdae7ae3dc394a9edaecf4b01f3279d0ca558e5bee0845fec0daf0b1109"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "shift_estimate": {
+    "value": 3.965938568029628,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "peak_statistic": {
+    "value": 6.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "alarms": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "kind": "change_alarm",
+   "data_origin": "observed",
+   "detector": "drive_cusum",
+   "direction": "+",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "evidence_class": "engine_response"
+  },
+  "quality": {
+   "n_observations": 1,
+   "timestamp_basis": "acquired",
+   "flags": []
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": {
+    "value": 3.965938568029628,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-cbe49e000abc9a83d59cd88c",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-02T12:00:00Z",
+  "valid_to": "2026-10-03T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_alarm:stft_bank_balance:change:598dbd66716e:2026-10-03T120000:drive_glr:+:1791031497",
+  "incident": "change:stft_bank_balance",
+  "sources": [
+   {
+    "session": "2026-10-03T120000",
+    "window_start": "2026-10-03T12:00:00Z",
+    "window_end": "2026-10-03T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "904f6cdae7ae3dc394a9edaecf4b01f3279d0ca558e5bee0845fec0daf0b1109"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "shift_estimate": {
+    "value": 4.29249057054167,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "peak_statistic": {
+    "value": 8.1,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "alarms": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "kind": "change_alarm",
+   "data_origin": "observed",
+   "detector": "drive_glr",
+   "direction": "+",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "evidence_class": "engine_response"
+  },
+  "quality": {
+   "n_observations": 1,
+   "timestamp_basis": "acquired",
+   "flags": []
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": {
+    "value": 4.29249057054167,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-220eabf21112e4f375e84aa7",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-01T12:00:00Z",
+  "valid_to": "2026-10-01T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_detection:stft_bank_balance:598dbd66716e8cd6:2026-10-01T120000:synthetic:bank1_lean_step_3pct",
+  "incident": null,
+  "sources": [
+   {
+    "session": "2026-10-01T120000",
+    "window_start": "2026-10-01T12:00:00Z",
+    "window_end": "2026-10-01T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "9c81d686c7fe0f5c59f08de91eb89140bc4b5ebe2362e2c6fc066b9ad95c50c3",
+   "change_residuals": "a95d17c68bc24deb55973afa974125e2ee48c100a7c366bd0f3686aae43af7d4"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "evaluated_blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "unevaluable_blocks": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "dropped_samples": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "exceedances": {
+    "value": 40.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_cusum": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_glr": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_cusum": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_glr": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "coverage": {
+    "value": 0.1111111111111111,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "drive_mean_residual": {
+    "value": 2.6549541645017483,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "drive_u": {
+    "value": 5.297139451771624,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_before_onset": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "blocks_after_onset": {
+    "value": 40.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "latency_cusum": {
+    "value": 177.0,
+    "unit": "s",
+    "uncertainty": null
+   },
+   "latency_glr": {
+    "value": 177.0,
+    "unit": "s",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "data_origin": "synthetic",
+   "evidence_class": "engine_response",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "shift": "bank1_lean_step_3pct",
+   "detected_cusum": "yes",
+   "detected_glr": "yes"
+  },
+  "quality": {
+   "n_observations": 45,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "synthetic"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-9c75e2d3528727715cb732bb",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-02T12:00:00Z",
+  "valid_to": "2026-10-02T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_detection:stft_bank_balance:598dbd66716e8cd6:2026-10-02T120000:synthetic:bank1_lean_step_3pct",
+  "incident": null,
+  "sources": [
+   {
+    "session": "2026-10-02T120000",
+    "window_start": "2026-10-02T12:00:00Z",
+    "window_end": "2026-10-02T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "dd481d9a4d3116f4ce60433940e51447a991d69c6e939620da8b24cf45e7f0a5",
+   "change_residuals": "a95d17c68bc24deb55973afa974125e2ee48c100a7c366bd0f3686aae43af7d4"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "evaluated_blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "unevaluable_blocks": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "dropped_samples": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "exceedances": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_cusum": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_glr": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_cusum": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_glr": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "coverage": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "drive_mean_residual": {
+    "value": 6.277230997802871,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "drive_u": {
+    "value": 12.524271948244946,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_before_onset": {
+    "value": 2.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "blocks_after_onset": {
+    "value": 40.0,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "data_origin": "synthetic",
+   "evidence_class": "engine_response",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "shift": "bank1_lean_step_3pct",
+   "detected_cusum": "no",
+   "detected_glr": "no"
+  },
+  "quality": {
+   "n_observations": 45,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "synthetic"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-684307ee7de5cc712d0a30e6",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-03T12:00:00Z",
+  "valid_to": "2026-10-03T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_detection:stft_bank_balance:598dbd66716e8cd6:2026-10-03T120000:synthetic:bank1_lean_step_3pct",
+  "incident": null,
+  "sources": [
+   {
+    "session": "2026-10-03T120000",
+    "window_start": "2026-10-03T12:00:00Z",
+    "window_end": "2026-10-03T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "904f6cdae7ae3dc394a9edaecf4b01f3279d0ca558e5bee0845fec0daf0b1109",
+   "change_residuals": "a95d17c68bc24deb55973afa974125e2ee48c100a7c366bd0f3686aae43af7d4"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "evaluated_blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "unevaluable_blocks": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "dropped_samples": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "exceedances": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_cusum": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_glr": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_cusum": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_glr": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "coverage": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "drive_mean_residual": {
+    "value": 6.930335002826957,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "drive_u": {
+    "value": 13.827338885286547,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_before_onset": {
+    "value": 2.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "blocks_after_onset": {
+    "value": 40.0,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "data_origin": "synthetic",
+   "evidence_class": "engine_response",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "shift": "bank1_lean_step_3pct",
+   "detected_cusum": "no",
+   "detected_glr": "no"
+  },
+  "quality": {
+   "n_observations": 45,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "synthetic"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-3e035c43ddd75c3daa9c4db8",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-01T12:00:00Z",
+  "valid_to": "2026-10-01T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_detection:stft_bank_balance:598dbd66716e8cd6:2026-10-01T120000:synthetic:bank2_lean_step_3pct",
+  "incident": null,
+  "sources": [
+   {
+    "session": "2026-10-01T120000",
+    "window_start": "2026-10-01T12:00:00Z",
+    "window_end": "2026-10-01T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "9c81d686c7fe0f5c59f08de91eb89140bc4b5ebe2362e2c6fc066b9ad95c50c3",
+   "change_residuals": "a95d17c68bc24deb55973afa974125e2ee48c100a7c366bd0f3686aae43af7d4"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "evaluated_blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "unevaluable_blocks": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "dropped_samples": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "exceedances": {
+    "value": 40.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_cusum": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_glr": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_cusum": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_glr": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "coverage": {
+    "value": 0.1111111111111111,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "drive_mean_residual": {
+    "value": -2.620734700068823,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "drive_u": {
+    "value": -5.228865099811141,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_before_onset": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "blocks_after_onset": {
+    "value": 40.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "latency_cusum": {
+    "value": 177.0,
+    "unit": "s",
+    "uncertainty": null
+   },
+   "latency_glr": {
+    "value": 177.0,
+    "unit": "s",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "data_origin": "synthetic",
+   "evidence_class": "engine_response",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "shift": "bank2_lean_step_3pct",
+   "detected_cusum": "yes",
+   "detected_glr": "yes"
+  },
+  "quality": {
+   "n_observations": 45,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "synthetic"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-a1f6d0c52e2957dcafed09b1",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-02T12:00:00Z",
+  "valid_to": "2026-10-02T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_detection:stft_bank_balance:598dbd66716e8cd6:2026-10-02T120000:synthetic:bank2_lean_step_3pct",
+  "incident": null,
+  "sources": [
+   {
+    "session": "2026-10-02T120000",
+    "window_start": "2026-10-02T12:00:00Z",
+    "window_end": "2026-10-02T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "dd481d9a4d3116f4ce60433940e51447a991d69c6e939620da8b24cf45e7f0a5",
+   "change_residuals": "a95d17c68bc24deb55973afa974125e2ee48c100a7c366bd0f3686aae43af7d4"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "evaluated_blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "unevaluable_blocks": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "dropped_samples": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "exceedances": {
+    "value": 27.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_cusum": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_glr": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_cusum": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_glr": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "coverage": {
+    "value": 0.4,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "drive_mean_residual": {
+    "value": 1.0015421332323007,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "drive_u": {
+    "value": 1.998267396662184,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_before_onset": {
+    "value": 2.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "blocks_after_onset": {
+    "value": 40.0,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "data_origin": "synthetic",
+   "evidence_class": "engine_response",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "shift": "bank2_lean_step_3pct",
+   "detected_cusum": "no",
+   "detected_glr": "no"
+  },
+  "quality": {
+   "n_observations": 45,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "synthetic"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-6faa4983908a4bc0e16b7253",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-03T12:00:00Z",
+  "valid_to": "2026-10-03T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_detection:stft_bank_balance:598dbd66716e8cd6:2026-10-03T120000:synthetic:bank2_lean_step_3pct",
+  "incident": null,
+  "sources": [
+   {
+    "session": "2026-10-03T120000",
+    "window_start": "2026-10-03T12:00:00Z",
+    "window_end": "2026-10-03T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "904f6cdae7ae3dc394a9edaecf4b01f3279d0ca558e5bee0845fec0daf0b1109",
+   "change_residuals": "a95d17c68bc24deb55973afa974125e2ee48c100a7c366bd0f3686aae43af7d4"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "evaluated_blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "unevaluable_blocks": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "dropped_samples": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "exceedances": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_cusum": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_glr": {
+    "value": 2.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_cusum": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_glr": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "coverage": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "drive_mean_residual": {
+    "value": 1.6546461382563844,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "drive_u": {
+    "value": 3.3013343337037813,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_before_onset": {
+    "value": 2.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "blocks_after_onset": {
+    "value": 40.0,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "data_origin": "synthetic",
+   "evidence_class": "engine_response",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "shift": "bank2_lean_step_3pct",
+   "detected_cusum": "no",
+   "detected_glr": "no"
+  },
+  "quality": {
+   "n_observations": 45,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "synthetic"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-a475bd0b402eb81aa6dd49fc",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-01T12:00:00Z",
+  "valid_to": "2026-10-01T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_detection:stft_bank_balance:598dbd66716e8cd6:2026-10-01T120000:synthetic:bank1_developing_4pct_15min",
+  "incident": null,
+  "sources": [
+   {
+    "session": "2026-10-01T120000",
+    "window_start": "2026-10-01T12:00:00Z",
+    "window_end": "2026-10-01T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "9c81d686c7fe0f5c59f08de91eb89140bc4b5ebe2362e2c6fc066b9ad95c50c3",
+   "change_residuals": "a95d17c68bc24deb55973afa974125e2ee48c100a7c366bd0f3686aae43af7d4"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "evaluated_blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "unevaluable_blocks": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "dropped_samples": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "exceedances": {
+    "value": 40.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_cusum": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_glr": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_cusum": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_glr": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "coverage": {
+    "value": 0.1111111111111111,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "drive_mean_residual": {
+    "value": 3.154504369936893,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "drive_u": {
+    "value": 6.293837299415156,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_before_onset": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "blocks_after_onset": {
+    "value": 43.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "latency_cusum": {
+    "value": 657.0,
+    "unit": "s",
+    "uncertainty": null
+   },
+   "latency_glr": {
+    "value": 477.0,
+    "unit": "s",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "data_origin": "synthetic",
+   "evidence_class": "engine_response",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "shift": "bank1_developing_4pct_15min",
+   "detected_cusum": "yes",
+   "detected_glr": "yes"
+  },
+  "quality": {
+   "n_observations": 45,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "synthetic"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-f7794ca57701e6c9a60ab96a",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-02T12:00:00Z",
+  "valid_to": "2026-10-02T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_detection:stft_bank_balance:598dbd66716e8cd6:2026-10-02T120000:synthetic:bank1_developing_4pct_15min",
+  "incident": null,
+  "sources": [
+   {
+    "session": "2026-10-02T120000",
+    "window_start": "2026-10-02T12:00:00Z",
+    "window_end": "2026-10-02T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "dd481d9a4d3116f4ce60433940e51447a991d69c6e939620da8b24cf45e7f0a5",
+   "change_residuals": "a95d17c68bc24deb55973afa974125e2ee48c100a7c366bd0f3686aae43af7d4"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "evaluated_blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "unevaluable_blocks": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "dropped_samples": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "exceedances": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_cusum": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_glr": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_cusum": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_glr": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "coverage": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "drive_mean_residual": {
+    "value": 6.7767812032380155,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "drive_u": {
+    "value": 13.520969795888478,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_before_onset": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "blocks_after_onset": {
+    "value": 43.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "latency_cusum": {
+    "value": 57.0,
+    "unit": "s",
+    "uncertainty": null
+   },
+   "latency_glr": {
+    "value": 57.0,
+    "unit": "s",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "data_origin": "synthetic",
+   "evidence_class": "engine_response",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "shift": "bank1_developing_4pct_15min",
+   "detected_cusum": "yes",
+   "detected_glr": "yes"
+  },
+  "quality": {
+   "n_observations": 45,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "synthetic"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-7dbba62ad45bb5823a06db30",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-03T12:00:00Z",
+  "valid_to": "2026-10-03T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_detection:stft_bank_balance:598dbd66716e8cd6:2026-10-03T120000:synthetic:bank1_developing_4pct_15min",
+  "incident": null,
+  "sources": [
+   {
+    "session": "2026-10-03T120000",
+    "window_start": "2026-10-03T12:00:00Z",
+    "window_end": "2026-10-03T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "904f6cdae7ae3dc394a9edaecf4b01f3279d0ca558e5bee0845fec0daf0b1109",
+   "change_residuals": "a95d17c68bc24deb55973afa974125e2ee48c100a7c366bd0f3686aae43af7d4"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "evaluated_blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "unevaluable_blocks": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "dropped_samples": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "exceedances": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_cusum": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_glr": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_cusum": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_glr": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "coverage": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "drive_mean_residual": {
+    "value": 7.4298852082621,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "drive_u": {
+    "value": 14.824036732930077,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_before_onset": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "blocks_after_onset": {
+    "value": 43.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "latency_cusum": {
+    "value": 57.0,
+    "unit": "s",
+    "uncertainty": null
+   },
+   "latency_glr": {
+    "value": 57.0,
+    "unit": "s",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "data_origin": "synthetic",
+   "evidence_class": "engine_response",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "shift": "bank1_developing_4pct_15min",
+   "detected_cusum": "yes",
+   "detected_glr": "yes"
+  },
+  "quality": {
+   "n_observations": 45,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "synthetic"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-5687d21cf4afe756cab5271b",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-01T12:00:00Z",
+  "valid_to": "2026-10-01T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_detection:stft_bank_balance:598dbd66716e8cd6:2026-10-01T120000:synthetic:bank1_drifting_0p4pct_per_drive:1",
+  "incident": null,
+  "sources": [
+   {
+    "session": "2026-10-01T120000",
+    "window_start": "2026-10-01T12:00:00Z",
+    "window_end": "2026-10-01T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "9c81d686c7fe0f5c59f08de91eb89140bc4b5ebe2362e2c6fc066b9ad95c50c3",
+   "change_residuals": "a95d17c68bc24deb55973afa974125e2ee48c100a7c366bd0f3686aae43af7d4"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "evaluated_blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "unevaluable_blocks": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "dropped_samples": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "exceedances": {
+    "value": 8.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_cusum": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_glr": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_cusum": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_glr": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "coverage": {
+    "value": 0.8222222222222222,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "drive_mean_residual": {
+    "value": 0.41710973221646286,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "drive_u": {
+    "value": 0.8322133947861864,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_before_onset": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "blocks_after_onset": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "data_origin": "synthetic",
+   "evidence_class": "engine_response",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "shift": "bank1_drifting_0p4pct_per_drive",
+   "drive_ramp_position": "1"
+  },
+  "quality": {
+   "n_observations": 45,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "synthetic"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-b431a8493f300220d3a1dc54",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-02T12:00:00Z",
+  "valid_to": "2026-10-02T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_detection:stft_bank_balance:598dbd66716e8cd6:2026-10-02T120000:synthetic:bank1_drifting_0p4pct_per_drive:2",
+  "incident": null,
+  "sources": [
+   {
+    "session": "2026-10-02T120000",
+    "window_start": "2026-10-02T12:00:00Z",
+    "window_end": "2026-10-02T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "dd481d9a4d3116f4ce60433940e51447a991d69c6e939620da8b24cf45e7f0a5",
+   "change_residuals": "a95d17c68bc24deb55973afa974125e2ee48c100a7c366bd0f3686aae43af7d4"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "evaluated_blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "unevaluable_blocks": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "dropped_samples": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "exceedances": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_cusum": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_glr": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_cusum": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_glr": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "coverage": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "drive_mean_residual": {
+    "value": 4.439386565517586,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "drive_u": {
+    "value": 8.857422110065455,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_before_onset": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "blocks_after_onset": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "data_origin": "synthetic",
+   "evidence_class": "engine_response",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "shift": "bank1_drifting_0p4pct_per_drive",
+   "drive_ramp_position": "2"
+  },
+  "quality": {
+   "n_observations": 45,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "synthetic"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-593b683a085b2feb14e893ad",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321"
+   ]
+  },
+  "valid_from": "2026-10-03T12:00:00Z",
+  "valid_to": "2026-10-03T12:44:57Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "change_detection:stft_bank_balance:598dbd66716e8cd6:2026-10-03T120000:synthetic:bank1_drifting_0p4pct_per_drive:3",
+  "incident": null,
+  "sources": [
+   {
+    "session": "2026-10-03T120000",
+    "window_start": "2026-10-03T12:00:00Z",
+    "window_end": "2026-10-03T12:44:57Z",
+    "channels": [
+     "obd:SHORT_FUEL_TRIM_1",
+     "obd:SHORT_FUEL_TRIM_2",
+     "obd:MAF"
+    ],
+    "n_samples": 900,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "904f6cdae7ae3dc394a9edaecf4b01f3279d0ca558e5bee0845fec0daf0b1109",
+   "change_residuals": "a95d17c68bc24deb55973afa974125e2ee48c100a7c366bd0f3686aae43af7d4"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "policy_sha256": "7bf241aaca6b926bc6d5026374680503ca37490a40e9ebfcf5db8cc0a6e81b51",
+   "residuals_sha256": "c22d2e105e412f6dcf4d82429fe43f0087c8bda7c2ab85e27630b9e9160f7d2d",
+   "reference_fingerprint": "598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+   "frozen_record": "ev-f462aeb22dfee3cfbc10e321",
+   "folds": {
+    "train": [
+     "2026-09-25T120000",
+     "2026-09-26T120000",
+     "2026-09-27T120000"
+    ],
+    "calibration": [
+     "2026-09-28T120000",
+     "2026-09-29T120000",
+     "2026-09-30T120000"
+    ],
+    "test": [
+     "2026-10-01T120000",
+     "2026-10-02T120000",
+     "2026-10-03T120000"
+    ]
+   }
+  },
+  "values": {
+   "blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "evaluated_blocks": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "unevaluable_blocks": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "dropped_samples": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "exceedances": {
+    "value": 45.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_cusum": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_glr": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_cusum": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_drive_glr": {
+    "value": 1.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "coverage": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "drive_mean_residual": {
+    "value": 5.492490570541669,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "drive_u": {
+    "value": 10.958565265912993,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "events_before_onset": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "blocks_after_onset": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "data_origin": "synthetic",
+   "evidence_class": "engine_response",
+   "residual": "stft_bank_balance",
+   "reference": "598dbd66716e8cd6",
+   "shift": "bank1_drifting_0p4pct_per_drive",
+   "drive_ramp_position": "3"
+  },
+  "quality": {
+   "n_observations": 45,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "synthetic"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ref-850c50fb1ac2b6d490ff05ba",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "change_detection",
+   "producer_kind": "tool",
+   "version": "2",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-f462aeb22dfee3cfbc10e321",
+    "ev-8fb2a209aa17e9bb5b75978b",
+    "ev-ac35f536d4180f14c7c6d27a",
+    "ev-6b6a45d33b0cde9272575278"
+   ]
+  },
+  "valid_from": "2026-09-25T12:00:00Z",
+  "valid_to": null,
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "stft_bank_balance: closed-loop, warm, running, LTFT at zero; blocks of at most 60 s inside cells ['idle', 'part_load', 'high'] of obd:MAF",
+   "vehicle_state": "engine_running",
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "reference",
+  "reference_kind": "evidence",
+  "name": "stft_bank_balance@ZS44A-20260920",
+  "channels": [
+   "obd:SHORT_FUEL_TRIM_1",
+   "obd:SHORT_FUEL_TRIM_2",
+   "obd:MAF"
+  ],
+  "source": "memory",
+  "source_ref": "change_reference:598dbd66716e8cd69e074c646bc62d9d855034f631583581ae007c626368a887",
+  "investigation": null,
+  "evidence": [
+   "ev-8fb2a209aa17e9bb5b75978b",
+   "ev-ac35f536d4180f14c7c6d27a",
+   "ev-6b6a45d33b0cde9272575278"
+  ]
+ }
+]

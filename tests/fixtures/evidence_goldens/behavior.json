@@ -1,0 +1,441 @@
+[
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-bb7e619dfff967fbbb1a244b",
+  "recorded_at": "2030-01-01T00:00:00Z",
+  "vehicle": {
+   "profile": "golden",
+   "vin": null,
+   "program_id": "GOLDEN-PROGRAM",
+   "calibration": "GOLDEN-REV"
+  },
+  "provenance": {
+   "producer": "b08_behavior_residual",
+   "producer_kind": "tool",
+   "version": "1",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2026-10-04T21:00:00Z",
+  "valid_to": "2026-10-04T21:03:00Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "closed loop cruise, rpm and fill matched cells",
+   "vehicle_state": null,
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "b08_behavior_residual:throttle_fill_vs_maf@0:golden-a:fill_vs_maf_pct:9986887ce9421b18",
+  "incident": "b08:throttle_fill_vs_maf:fill_vs_maf_pct",
+  "sources": [
+   {
+    "session": "golden-a",
+    "window_start": "2026-10-04T21:00:00Z",
+    "window_end": "2026-10-04T21:03:00Z",
+    "channels": [
+     "mem:ECM_FUEL_COMP_X_INPUT",
+     "obd:MAF"
+    ],
+    "n_samples": 40,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+   "model": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "rom_image": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "model": "throttle_fill_vs_maf@0",
+   "qualification": null,
+   "sign_sigma": 2.0,
+   "detectable": null
+  },
+  "values": {
+   "n_pairs": {
+    "value": 40.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "diagnostic_residual": {
+    "value": 6.0,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "evidence_class": "behavior_relationship",
+   "residual_class": "historical",
+   "quantity": "fill_vs_maf_pct",
+   "model": "throttle_fill_vs_maf",
+   "model_version": "0",
+   "model_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "image_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "program_id": "GOLDEN-PROGRAM",
+   "revision": "GOLDEN-REV",
+   "slot": "1",
+   "context_fingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+   "residual_inputs": "mem:ECM_FUEL_COMP_X_INPUT,obd:MAF",
+   "fuel_state": "closed_loop",
+   "engine_health": "not_assessed",
+   "qualification": "diagnostic_only"
+  },
+  "quality": {
+   "n_observations": 40,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "diagnostic_only"
+   ]
+  },
+  "result": {
+   "status": "unevaluable",
+   "reason": "unvalidated",
+   "detail": "throttle_fill_vs_maf@0 has no qualification record (a behavior-model reference published through B03/B08.7 after held-out validation); the residual is diagnostic-only and supports no hypothesis",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-a2c101cc103a83cf608072ba",
+  "recorded_at": "2030-01-01T00:00:01Z",
+  "vehicle": {
+   "profile": "golden",
+   "vin": "1N6AD0ER8GN000000",
+   "program_id": null,
+   "calibration": null
+  },
+  "provenance": {
+   "producer": "b08_behavior_residual",
+   "producer_kind": "tool",
+   "version": "1",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2026-10-04T21:00:00Z",
+  "valid_to": "2026-10-04T21:03:00Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "closed loop cruise, rpm and fill matched cells",
+   "vehicle_state": null,
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "b08_behavior_residual:throttle_fill_vs_maf@0:golden-b:fill_vs_maf_pct:9986887ce9421b18",
+  "incident": "b08:throttle_fill_vs_maf:fill_vs_maf_pct",
+  "sources": [
+   {
+    "session": "golden-b",
+    "window_start": "2026-10-04T21:00:00Z",
+    "window_end": "2026-10-04T21:03:00Z",
+    "channels": [
+     "mem:ECM_FUEL_COMP_X_INPUT",
+     "obd:MAF"
+    ],
+    "n_samples": 40,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+   "model": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "model": "throttle_fill_vs_maf@0",
+   "qualification": null,
+   "sign_sigma": 2.0,
+   "detectable": null
+  },
+  "values": {
+   "n_pairs": {
+    "value": 40.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "diagnostic_residual": {
+    "value": 6.0,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "evidence_class": "behavior_relationship",
+   "residual_class": "historical",
+   "quantity": "fill_vs_maf_pct",
+   "model": "throttle_fill_vs_maf",
+   "model_version": "0",
+   "model_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "image_sha256": "unknown",
+   "program_id": "unknown",
+   "revision": "unknown",
+   "slot": "unknown",
+   "context_fingerprint": "unknown",
+   "residual_inputs": "mem:ECM_FUEL_COMP_X_INPUT,obd:MAF",
+   "fuel_state": "closed_loop",
+   "engine_health": "not_assessed",
+   "qualification": "diagnostic_only"
+  },
+  "quality": {
+   "n_observations": 40,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "diagnostic_only"
+   ]
+  },
+  "result": {
+   "status": "unevaluable",
+   "reason": "unknown_context",
+   "detail": "the operating context resolved no ROM image, so the relationship cannot be placed on a calibration; the residual is kept as a diagnostic value only",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-674162183de85e65f914d78e",
+  "recorded_at": "2030-01-01T00:00:02Z",
+  "vehicle": {
+   "profile": "golden",
+   "vin": null,
+   "program_id": "GOLDEN-PROGRAM",
+   "calibration": "GOLDEN-REV"
+  },
+  "provenance": {
+   "producer": "b08_behavior_residual",
+   "producer_kind": "tool",
+   "version": "1",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2026-10-04T21:00:00Z",
+  "valid_to": "2026-10-04T21:03:00Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "closed loop cruise, rpm and fill matched cells",
+   "vehicle_state": null,
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "b08_behavior_residual:throttle_fill_vs_maf@0:golden-c:fill_vs_maf_pct:9986887ce9421b18",
+  "incident": "b08:throttle_fill_vs_maf:fill_vs_maf_pct",
+  "sources": [
+   {
+    "session": "golden-c",
+    "window_start": "2026-10-04T21:00:00Z",
+    "window_end": "2026-10-04T21:03:00Z",
+    "channels": [
+     "mem:ECM_FUEL_COMP_X_INPUT",
+     "obd:MAF"
+    ],
+    "n_samples": 40,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+   "model": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "rom_image": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "model": "throttle_fill_vs_maf@0",
+   "qualification": null,
+   "sign_sigma": 2.0,
+   "detectable": null
+  },
+  "values": {
+   "n_pairs": {
+    "value": 40.0,
+    "unit": "count",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "evidence_class": "behavior_relationship",
+   "residual_class": "historical",
+   "quantity": "fill_vs_maf_pct",
+   "model": "throttle_fill_vs_maf",
+   "model_version": "0",
+   "model_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "image_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "program_id": "GOLDEN-PROGRAM",
+   "revision": "GOLDEN-REV",
+   "slot": "1",
+   "context_fingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+   "residual_inputs": "mem:ECM_FUEL_COMP_X_INPUT,obd:MAF",
+   "fuel_state": "closed_loop",
+   "engine_health": "not_assessed",
+   "qualification": "diagnostic_only"
+  },
+  "quality": {
+   "n_observations": 40,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "diagnostic_only"
+   ]
+  },
+  "result": {
+   "status": "unevaluable",
+   "reason": "missing_input",
+   "detail": "fill byte not captured",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ref-39ef37a1934259d45c38c6b3",
+  "recorded_at": "2030-01-01T00:00:03Z",
+  "vehicle": {
+   "profile": "golden",
+   "vin": null,
+   "program_id": "GOLDEN-PROGRAM",
+   "calibration": "GOLDEN-REV"
+  },
+  "provenance": {
+   "producer": "operator",
+   "producer_kind": "operator",
+   "version": "golden",
+   "code_version": null,
+   "derived_from": []
+  },
+  "valid_from": "2026-10-01T00:00:00Z",
+  "valid_to": null,
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "held-out drives",
+   "vehicle_state": null,
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "reference",
+  "reference_kind": "behavior_model",
+  "name": "throttle_fill_vs_maf",
+  "channels": [
+   "mem:ECM_FUEL_COMP_X_INPUT",
+   "obd:MAF"
+  ],
+  "source": "behavior_models",
+  "source_ref": "throttle_fill_vs_maf@0",
+  "investigation": null,
+  "evidence": []
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-39b7dc0b747ef440654f135f",
+  "recorded_at": "2030-01-01T00:00:04Z",
+  "vehicle": {
+   "profile": "golden",
+   "vin": null,
+   "program_id": "GOLDEN-PROGRAM",
+   "calibration": "GOLDEN-REV"
+  },
+  "provenance": {
+   "producer": "b08_behavior_residual",
+   "producer_kind": "tool",
+   "version": "1",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": [
+    "ev-bb7e619dfff967fbbb1a244b",
+    "ref-39ef37a1934259d45c38c6b3"
+   ]
+  },
+  "valid_from": "2026-10-04T21:00:00Z",
+  "valid_to": "2026-10-04T21:03:00Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "closed loop cruise, rpm and fill matched cells",
+   "vehicle_state": null,
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "b08_behavior_residual:throttle_fill_vs_maf@0:golden-d:fill_vs_maf_pct:93d3f45472aa08ba",
+  "incident": "b08:throttle_fill_vs_maf:fill_vs_maf_pct",
+  "sources": [
+   {
+    "session": "golden-d",
+    "window_start": "2026-10-04T21:00:00Z",
+    "window_end": "2026-10-04T21:03:00Z",
+    "channels": [
+     "mem:ECM_FUEL_COMP_X_INPUT",
+     "obd:MAF"
+    ],
+    "n_samples": 40,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "samples": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+   "model": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "rom_image": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "model": "throttle_fill_vs_maf@0",
+   "qualification": "ref-39ef37a1934259d45c38c6b3",
+   "sign_sigma": 2.0,
+   "detectable": {
+    "value": 2.0,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  },
+  "values": {
+   "n_pairs": {
+    "value": 40.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "detectable": {
+    "value": 2.0,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "evidence_class": "behavior_relationship",
+   "residual_class": "historical",
+   "quantity": "fill_vs_maf_pct",
+   "model": "throttle_fill_vs_maf",
+   "model_version": "0",
+   "model_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "image_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "program_id": "GOLDEN-PROGRAM",
+   "revision": "GOLDEN-REV",
+   "slot": "1",
+   "context_fingerprint": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+   "residual_inputs": "mem:ECM_FUEL_COMP_X_INPUT,obd:MAF",
+   "fuel_state": "closed_loop",
+   "engine_health": "not_assessed",
+   "beside": "ev-bb7e619dfff967fbbb1a244b",
+   "qualification_reference": "ref-39ef37a1934259d45c38c6b3",
+   "qualification": "qualified",
+   "sign": "+"
+  },
+  "quality": {
+   "n_observations": 40,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "qualified"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": {
+    "value": 6.0,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  }
+ }
+]

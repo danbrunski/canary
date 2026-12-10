@@ -7,6 +7,11 @@ append-only store that mints ids, resolves and queries them (E01.3),
 (E01.4), and :mod:`.cards` the deterministic investigation cards (E01.5). Pydantic + stdlib only:
 layer 1 (``tests/test_layering.py``), so the live tick and stored-data
 analyses share one implementation.
+
+:mod:`.envelope` (R25.5) is the one exception to "pydantic + stdlib only": it is what
+the tools that mint evidence from a stored session share, and it reads the session's
+Parquet footers, so it is not imported here. A tool that mints evidence imports it
+directly.
 """
 
 from __future__ import annotations

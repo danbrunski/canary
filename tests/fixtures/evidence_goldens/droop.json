@@ -1,0 +1,805 @@
+[
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-451b6df5c2611e2d8490152c",
+  "recorded_at": "2030-01-01T01:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "fuel_pressure_droop",
+   "producer_kind": "tool",
+   "version": "3",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2026-10-04T19:59:14.197778Z",
+  "valid_to": "2026-10-04T20:15:29.495741Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "high airflow: closed-loop MAF at or above 60.0 g/s against closed-loop MAF from 2.0 to below 10.0 g/s, same drive",
+   "vehicle_state": "engine_running",
+   "operating_mode": "high_airflow",
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "fuel_pressure_droop:2026-10-04T194342:high_airflow:449945ad53f4be0b",
+  "incident": "fuel_pressure:droop_with_airflow",
+  "sources": [
+   {
+    "session": "2026-10-04T194342",
+    "window_start": "2026-10-04T19:59:14.197778Z",
+    "window_end": "2026-10-04T20:15:29.495741Z",
+    "channels": [
+     "sensor:FUEL_PRESSURE",
+     "obd:MAF",
+     "obd:FUEL_STATUS"
+    ],
+    "n_samples": 286,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "session_files": "578ee217a5147f5cb2216b846fa26bae5eb130f62c4082e50b01548a92febd76",
+   "fault_model": "f3b385e6f18a0ed56a21196559e7d90fd4a208406e667e735be8ff28c7fe51a9",
+   "lambda_delivery": "b010b8be4729161d46f04feb1c711c399412711ea92c15a549f1c6f55901f576",
+   "noise_floor": "e8a90dc3ae244e7dcd4584ec699c0a434cfa240361e60edd118fb4decca6ba01",
+   "bindings": "ad9ab0e26b7beb6c58b9708df4654e40cf7679c74eca2310a245d9932798ab5d",
+   "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "window_s": 0.25,
+   "min_samples_per_window": 3,
+   "running_min_maf_gs": 2.0,
+   "low_airflow_max_gs": 10.0,
+   "high_airflow_min_gs": 60.0,
+   "min_pairs_low_airflow": 30,
+   "min_pairs_high_airflow": 30,
+   "min_pairs_enrichment": 10,
+   "fuel_status_bracket_s": 5.0,
+   "sigma": 2.0,
+   "fault_model_version": 2,
+   "region": "high_airflow"
+  },
+  "values": {
+   "low_airflow_pairs": {
+    "value": 215.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "max_maf": {
+    "value": 118.42,
+    "unit": "g/s",
+    "uncertainty": null
+   },
+   "target_pairs": {
+    "value": 71.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "pressure_low_airflow": {
+    "value": 350.22412153312473,
+    "unit": "kPa",
+    "uncertainty": null
+   },
+   "pressure_target": {
+    "value": 343.2614773989655,
+    "unit": "kPa",
+    "uncertainty": null
+   },
+   "droop": {
+    "value": 1.9880538506827805,
+    "unit": "percent",
+    "uncertainty": 0.08381474328462878
+   },
+   "low_airflow_drift": {
+    "value": 0.3254254815041425,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "implied_fuel_flow_change": {
+    "value": -0.9990171011836746,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "margin": {
+    "value": 0.4930549680734001,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "evidence_class": "engine_response",
+   "residual": "fuel_pressure_droop",
+   "region": "high_airflow",
+   "quantity": "fuel_pressure_droop_pct",
+   "session_informed_constants": "false",
+   "fault_model_version": "2",
+   "fault_model_channels": "obd:COMMANDED_EQUIV_RATIO,obd:ENGINE_LOAD,obd:FUEL_STATUS,obd:MAF,obd:O2_WR_LAMBDA_S1,obd:RPM,sensor:FUEL_PRESSURE",
+   "limitations": "manifold pressure is not in it: the value is a ratio of rail gauge pressures, while injector flow follows the pressure across the injector (rail gauge + baro - manifold). It equals that ratio only where manifold pressure equals baro in both groups; on a naturally aspirated engine it answers whether the pump sagged, to within a fraction of a point. Under boost a gauge-referenced rail loses flow it does not show (38 kPa of boost on a flat 350 kPa rail: flow -5.6 %, this 0 %)",
+   "induction": "naturally_aspirated",
+   "sign": "+"
+  },
+  "quality": {
+   "n_observations": 286,
+   "timestamp_basis": "acquired/stored",
+   "flags": [
+    "pressure_on_stored_clock"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": {
+    "value": 1.9880538506827805,
+    "unit": "percent",
+    "uncertainty": 0.08381474328462878
+   }
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-753cd6626ee23a48cc691372",
+  "recorded_at": "2030-01-01T02:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "fuel_pressure_droop",
+   "producer_kind": "tool",
+   "version": "3",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2026-10-04T19:58:00.000496Z",
+  "valid_to": "2026-10-04T20:15:59.948382Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "enrichment: B06 delivery-error enrichment eligibility and gates (Mode 01 route, mode01_wot floors) against closed-loop MAF from 2.0 to below 10.0 g/s, same drive",
+   "vehicle_state": "engine_running",
+   "operating_mode": "enrichment",
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "fuel_pressure_droop:2026-10-04T194342:enrichment:9bdf8f7dc95552c4",
+  "incident": "fuel_pressure:droop_with_airflow",
+  "sources": [
+   {
+    "session": "2026-10-04T194342",
+    "window_start": "2026-10-04T19:58:00.000496Z",
+    "window_end": "2026-10-04T20:15:59.948382Z",
+    "channels": [
+     "sensor:FUEL_PRESSURE",
+     "obd:MAF",
+     "obd:FUEL_STATUS",
+     "obd:COMMANDED_EQUIV_RATIO"
+    ],
+    "n_samples": 215,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "session_files": "578ee217a5147f5cb2216b846fa26bae5eb130f62c4082e50b01548a92febd76",
+   "fault_model": "f3b385e6f18a0ed56a21196559e7d90fd4a208406e667e735be8ff28c7fe51a9",
+   "lambda_delivery": "b010b8be4729161d46f04feb1c711c399412711ea92c15a549f1c6f55901f576",
+   "noise_floor": "e8a90dc3ae244e7dcd4584ec699c0a434cfa240361e60edd118fb4decca6ba01",
+   "bindings": "ad9ab0e26b7beb6c58b9708df4654e40cf7679c74eca2310a245d9932798ab5d",
+   "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "window_s": 0.25,
+   "min_samples_per_window": 3,
+   "running_min_maf_gs": 2.0,
+   "low_airflow_max_gs": 10.0,
+   "high_airflow_min_gs": 60.0,
+   "min_pairs_low_airflow": 30,
+   "min_pairs_high_airflow": 30,
+   "min_pairs_enrichment": 10,
+   "fuel_status_bracket_s": 5.0,
+   "sigma": 2.0,
+   "fault_model_version": 2,
+   "region": "enrichment"
+  },
+  "values": {
+   "low_airflow_pairs": {
+    "value": 215.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "max_maf": {
+    "value": 118.42,
+    "unit": "g/s",
+    "uncertainty": null
+   },
+   "target_pairs": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "evidence_class": "engine_response",
+   "residual": "pressure_flow_loss",
+   "region": "enrichment",
+   "quantity": "fuel_pressure_flow_loss_pct",
+   "session_informed_constants": "false",
+   "fault_model_version": "2",
+   "fault_model_channels": "obd:COMMANDED_EQUIV_RATIO,obd:ENGINE_LOAD,obd:FUEL_STATUS,obd:MAF,obd:O2_WR_LAMBDA_S1,obd:RPM,sensor:FUEL_PRESSURE",
+   "limitations": "manifold pressure is not in it: the value is a ratio of rail gauge pressures, while injector flow follows the pressure across the injector (rail gauge + baro - manifold). It equals that ratio only where manifold pressure equals baro in both groups; on a naturally aspirated engine it answers whether the pump sagged, to within a fraction of a point. Under boost a gauge-referenced rail loses flow it does not show (38 kPa of boost on a flat 350 kPa rail: flow -5.6 %, this 0 %)",
+   "induction": "naturally_aspirated",
+   "empty_kind": "no_eligible_rows"
+  },
+  "quality": {
+   "n_observations": 215,
+   "timestamp_basis": "acquired/stored",
+   "flags": [
+    "pressure_on_stored_clock"
+   ]
+  },
+  "result": {
+   "status": "unevaluable",
+   "reason": "uncovered",
+   "detail": "fuel pressure was captured, but the drive did not cover B06-eligible enrichment (0 of 10 paired reads); that is not a steady pressure",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-a36bf9334536be88bdb875d9",
+  "recorded_at": "2030-01-01T03:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "fuel_pressure_droop",
+   "producer_kind": "tool",
+   "version": "3",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2026-09-21T19:57:47.484496Z",
+  "valid_to": "2026-09-21T19:58:16.984508Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "high airflow: closed-loop MAF at or above 60.0 g/s against closed-loop MAF from 2.0 to below 10.0 g/s, same drive",
+   "vehicle_state": "engine_running",
+   "operating_mode": "high_airflow",
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "fuel_pressure_droop:_capture-rom-trace-2026-09-21T195647:high_airflow:449945ad53f4be0b",
+  "incident": "fuel_pressure:droop_with_airflow",
+  "sources": [
+   {
+    "session": "_capture-rom-trace-2026-09-21T195647",
+    "window_start": "2026-09-21T19:57:47.484496Z",
+    "window_end": "2026-09-21T19:58:16.984508Z",
+    "channels": [
+     "sensor:FUEL_PRESSURE",
+     "obd:MAF",
+     "obd:FUEL_STATUS"
+    ],
+    "n_samples": 0,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "session_files": "578ee217a5147f5cb2216b846fa26bae5eb130f62c4082e50b01548a92febd76",
+   "fault_model": "f3b385e6f18a0ed56a21196559e7d90fd4a208406e667e735be8ff28c7fe51a9",
+   "lambda_delivery": "b010b8be4729161d46f04feb1c711c399412711ea92c15a549f1c6f55901f576",
+   "noise_floor": "e8a90dc3ae244e7dcd4584ec699c0a434cfa240361e60edd118fb4decca6ba01",
+   "bindings": "ad9ab0e26b7beb6c58b9708df4654e40cf7679c74eca2310a245d9932798ab5d",
+   "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "window_s": 0.25,
+   "min_samples_per_window": 3,
+   "running_min_maf_gs": 2.0,
+   "low_airflow_max_gs": 10.0,
+   "high_airflow_min_gs": 60.0,
+   "min_pairs_low_airflow": 30,
+   "min_pairs_high_airflow": 30,
+   "min_pairs_enrichment": 10,
+   "fuel_status_bracket_s": 5.0,
+   "sigma": 2.0,
+   "fault_model_version": 2,
+   "region": "high_airflow"
+  },
+  "values": {},
+  "labels": {
+   "evidence_class": "engine_response",
+   "residual": "fuel_pressure_droop",
+   "region": "high_airflow",
+   "quantity": "fuel_pressure_droop_pct",
+   "session_informed_constants": "false",
+   "fault_model_version": "2",
+   "fault_model_channels": "",
+   "limitations": "manifold pressure is not in it: the value is a ratio of rail gauge pressures, while injector flow follows the pressure across the injector (rail gauge + baro - manifold). It equals that ratio only where manifold pressure equals baro in both groups; on a naturally aspirated engine it answers whether the pump sagged, to within a fraction of a point. Under boost a gauge-referenced rail loses flow it does not show (38 kPa of boost on a flat 350 kPa rail: flow -5.6 %, this 0 %)",
+   "induction": "naturally_aspirated",
+   "empty_kind": "not_captured"
+  },
+  "quality": {
+   "n_observations": 0,
+   "timestamp_basis": "acquired/stored",
+   "flags": [
+    "pressure_on_stored_clock"
+   ]
+  },
+  "result": {
+   "status": "unevaluable",
+   "reason": "missing_input",
+   "detail": "never captured in this session: sensor:FUEL_PRESSURE, obd:MAF, obd:FUEL_STATUS. Nothing about the drive can change this; the capture must record them (fuel pressure comes from the analog gauge input).",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-96a3cebef8b8052832600398",
+  "recorded_at": "2030-01-01T04:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "fuel_pressure_droop",
+   "producer_kind": "tool",
+   "version": "3",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2026-10-04T19:58:00.000496Z",
+  "valid_to": "2026-10-04T20:15:59.948382Z",
+  "supersedes": [
+   "ev-451b6df5c2611e2d8490152c"
+  ],
+  "supersession_reason": "recomputed fuel_pressure_droop:2026-10-04T194342:high_airflow:449945ad53f4be0b with different inputs, code or values",
+  "conditions": {
+   "regime": "high airflow: closed-loop MAF at or above 60.0 g/s against closed-loop MAF from 2.0 to below 10.0 g/s, same drive",
+   "vehicle_state": "engine_running",
+   "operating_mode": "high_airflow",
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "fuel_pressure_droop:2026-10-04T194342:high_airflow:449945ad53f4be0b",
+  "incident": "fuel_pressure:droop_with_airflow",
+  "sources": [
+   {
+    "session": "2026-10-04T194342",
+    "window_start": "2026-10-04T19:58:00.000496Z",
+    "window_end": "2026-10-04T20:15:59.948382Z",
+    "channels": [
+     "sensor:FUEL_PRESSURE",
+     "obd:MAF",
+     "obd:FUEL_STATUS"
+    ],
+    "n_samples": 0,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "session_files": "578ee217a5147f5cb2216b846fa26bae5eb130f62c4082e50b01548a92febd76",
+   "fault_model": "f3b385e6f18a0ed56a21196559e7d90fd4a208406e667e735be8ff28c7fe51a9",
+   "lambda_delivery": "b010b8be4729161d46f04feb1c711c399412711ea92c15a549f1c6f55901f576",
+   "noise_floor": "e8a90dc3ae244e7dcd4584ec699c0a434cfa240361e60edd118fb4decca6ba01",
+   "bindings": "ad9ab0e26b7beb6c58b9708df4654e40cf7679c74eca2310a245d9932798ab5d",
+   "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "window_s": 0.25,
+   "min_samples_per_window": 3,
+   "running_min_maf_gs": 2.0,
+   "low_airflow_max_gs": 10.0,
+   "high_airflow_min_gs": 60.0,
+   "min_pairs_low_airflow": 30,
+   "min_pairs_high_airflow": 30,
+   "min_pairs_enrichment": 10,
+   "fuel_status_bracket_s": 5.0,
+   "sigma": 2.0,
+   "fault_model_version": 2,
+   "region": "high_airflow"
+  },
+  "values": {},
+  "labels": {
+   "evidence_class": "engine_response",
+   "residual": "fuel_pressure_droop",
+   "region": "high_airflow",
+   "quantity": "fuel_pressure_droop_pct",
+   "session_informed_constants": "false",
+   "fault_model_version": "2",
+   "fault_model_channels": "obd:COMMANDED_EQUIV_RATIO,obd:ENGINE_LOAD,obd:FUEL_STATUS,obd:MAF,obd:O2_WR_LAMBDA_S1,obd:RPM,sensor:FUEL_PRESSURE",
+   "limitations": "manifold pressure is not in it: the value is a ratio of rail gauge pressures, while injector flow follows the pressure across the injector (rail gauge + baro - manifold). It equals that ratio only where manifold pressure equals baro in both groups; on a naturally aspirated engine it answers whether the pump sagged, to within a fraction of a point. Under boost a gauge-referenced rail loses flow it does not show (38 kPa of boost on a flat 350 kPa rail: flow -5.6 %, this 0 %)",
+   "induction": "undeclared",
+   "empty_kind": "not_declared"
+  },
+  "quality": {
+   "n_observations": 0,
+   "timestamp_basis": "acquired/stored",
+   "flags": [
+    "pressure_on_stored_clock"
+   ]
+  },
+  "result": {
+   "status": "unevaluable",
+   "reason": "unknown_context",
+   "detail": "the vehicle profile declares no induction (vehicle parameter induction: naturally_aspirated or forced). A rail gauge pressure is the pressure across the injector only without boost, so this evidence cannot be computed for an engine that may have it",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-df348efdc4da3be26c520b83",
+  "recorded_at": "2030-01-01T05:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "fuel_pressure_droop",
+   "producer_kind": "tool",
+   "version": "3",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2026-10-04T19:58:00.000496Z",
+  "valid_to": "2026-10-04T20:15:59.948382Z",
+  "supersedes": [
+   "ev-753cd6626ee23a48cc691372"
+  ],
+  "supersession_reason": "recomputed fuel_pressure_droop:2026-10-04T194342:enrichment:9bdf8f7dc95552c4 with different inputs, code or values",
+  "conditions": {
+   "regime": "enrichment: B06 delivery-error enrichment eligibility and gates (Mode 01 route, mode01_wot floors) against closed-loop MAF from 2.0 to below 10.0 g/s, same drive",
+   "vehicle_state": "engine_running",
+   "operating_mode": "enrichment",
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "fuel_pressure_droop:2026-10-04T194342:enrichment:9bdf8f7dc95552c4",
+  "incident": "fuel_pressure:droop_with_airflow",
+  "sources": [
+   {
+    "session": "2026-10-04T194342",
+    "window_start": "2026-10-04T19:58:00.000496Z",
+    "window_end": "2026-10-04T20:15:59.948382Z",
+    "channels": [
+     "sensor:FUEL_PRESSURE",
+     "obd:MAF",
+     "obd:FUEL_STATUS",
+     "obd:COMMANDED_EQUIV_RATIO"
+    ],
+    "n_samples": 0,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "session_files": "578ee217a5147f5cb2216b846fa26bae5eb130f62c4082e50b01548a92febd76",
+   "fault_model": "f3b385e6f18a0ed56a21196559e7d90fd4a208406e667e735be8ff28c7fe51a9",
+   "lambda_delivery": "b010b8be4729161d46f04feb1c711c399412711ea92c15a549f1c6f55901f576",
+   "noise_floor": "e8a90dc3ae244e7dcd4584ec699c0a434cfa240361e60edd118fb4decca6ba01",
+   "bindings": "ad9ab0e26b7beb6c58b9708df4654e40cf7679c74eca2310a245d9932798ab5d",
+   "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "window_s": 0.25,
+   "min_samples_per_window": 3,
+   "running_min_maf_gs": 2.0,
+   "low_airflow_max_gs": 10.0,
+   "high_airflow_min_gs": 60.0,
+   "min_pairs_low_airflow": 30,
+   "min_pairs_high_airflow": 30,
+   "min_pairs_enrichment": 10,
+   "fuel_status_bracket_s": 5.0,
+   "sigma": 2.0,
+   "fault_model_version": 2,
+   "region": "enrichment"
+  },
+  "values": {},
+  "labels": {
+   "evidence_class": "engine_response",
+   "residual": "pressure_flow_loss",
+   "region": "enrichment",
+   "quantity": "fuel_pressure_flow_loss_pct",
+   "session_informed_constants": "false",
+   "fault_model_version": "2",
+   "fault_model_channels": "obd:COMMANDED_EQUIV_RATIO,obd:ENGINE_LOAD,obd:FUEL_STATUS,obd:MAF,obd:O2_WR_LAMBDA_S1,obd:RPM,sensor:FUEL_PRESSURE",
+   "limitations": "manifold pressure is not in it: the value is a ratio of rail gauge pressures, while injector flow follows the pressure across the injector (rail gauge + baro - manifold). It equals that ratio only where manifold pressure equals baro in both groups; on a naturally aspirated engine it answers whether the pump sagged, to within a fraction of a point. Under boost a gauge-referenced rail loses flow it does not show (38 kPa of boost on a flat 350 kPa rail: flow -5.6 %, this 0 %)",
+   "induction": "forced",
+   "empty_kind": "refused"
+  },
+  "quality": {
+   "n_observations": 0,
+   "timestamp_basis": "acquired/stored",
+   "flags": [
+    "pressure_on_stored_clock"
+   ]
+  },
+  "result": {
+   "status": "unevaluable",
+   "reason": "refused",
+   "detail": "forced_induction_without_manifold_pressure: the vehicle profile declares induction forced and this session recorded no manifold pressure (obd:INTAKE_PRESSURE or decoded:MAP). Under boost the manifold pushes back on a gauge-referenced rail, so injector flow falls with no change on the gauge; the gauge ratio alone would read that loss as zero",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-759c8146da69b8f998d40733",
+  "recorded_at": "2030-01-01T06:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20261004"
+  },
+  "provenance": {
+   "producer": "fuel_pressure_droop",
+   "producer_kind": "tool",
+   "version": "3",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2026-11-01T12:00:00Z",
+  "valid_to": "2026-11-01T12:03:09.990000Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "high airflow: closed-loop MAF at or above 60.0 g/s against closed-loop MAF from 2.0 to below 10.0 g/s, same drive",
+   "vehicle_state": "engine_running",
+   "operating_mode": "high_airflow",
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "fuel_pressure_droop:2026-11-01T120000:high_airflow:449945ad53f4be0b",
+  "incident": "fuel_pressure:droop_with_airflow",
+  "sources": [
+   {
+    "session": "2026-11-01T120000",
+    "window_start": "2026-11-01T12:00:00Z",
+    "window_end": "2026-11-01T12:03:09.990000Z",
+    "channels": [
+     "sensor:FUEL_PRESSURE",
+     "obd:MAF",
+     "obd:FUEL_STATUS"
+    ],
+    "n_samples": 400,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "session_files": "578ee217a5147f5cb2216b846fa26bae5eb130f62c4082e50b01548a92febd76",
+   "fault_model": "f3b385e6f18a0ed56a21196559e7d90fd4a208406e667e735be8ff28c7fe51a9",
+   "lambda_delivery": "b010b8be4729161d46f04feb1c711c399412711ea92c15a549f1c6f55901f576",
+   "noise_floor": "e8a90dc3ae244e7dcd4584ec699c0a434cfa240361e60edd118fb4decca6ba01",
+   "bindings": "ad9ab0e26b7beb6c58b9708df4654e40cf7679c74eca2310a245d9932798ab5d",
+   "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "window_s": 0.25,
+   "min_samples_per_window": 3,
+   "running_min_maf_gs": 2.0,
+   "low_airflow_max_gs": 10.0,
+   "high_airflow_min_gs": 60.0,
+   "min_pairs_low_airflow": 30,
+   "min_pairs_high_airflow": 30,
+   "min_pairs_enrichment": 10,
+   "fuel_status_bracket_s": 5.0,
+   "sigma": 2.0,
+   "fault_model_version": 2,
+   "region": "high_airflow"
+  },
+  "values": {
+   "low_airflow_pairs": {
+    "value": 400.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "max_maf": {
+    "value": 140.0,
+    "unit": "g/s",
+    "uncertainty": null
+   },
+   "target_pairs": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "evidence_class": "engine_response",
+   "residual": "fuel_pressure_droop",
+   "region": "high_airflow",
+   "quantity": "fuel_pressure_droop_pct",
+   "session_informed_constants": "false",
+   "fault_model_version": "2",
+   "fault_model_channels": "obd:COMMANDED_EQUIV_RATIO,obd:ENGINE_LOAD,obd:FUEL_STATUS,obd:MAF,obd:O2_WR_LAMBDA_S1,obd:RPM,sensor:FUEL_PRESSURE",
+   "limitations": "manifold pressure is not in it: the value is a ratio of rail gauge pressures, while injector flow follows the pressure across the injector (rail gauge + baro - manifold). It equals that ratio only where manifold pressure equals baro in both groups; on a naturally aspirated engine it answers whether the pump sagged, to within a fraction of a point. Under boost a gauge-referenced rail loses flow it does not show (38 kPa of boost on a flat 350 kPa rail: flow -5.6 %, this 0 %)",
+   "induction": "naturally_aspirated",
+   "empty_kind": "no_eligible_rows"
+  },
+  "quality": {
+   "n_observations": 400,
+   "timestamp_basis": "acquired/stored",
+   "flags": [
+    "pressure_on_stored_clock"
+   ]
+  },
+  "result": {
+   "status": "unevaluable",
+   "reason": "uncovered",
+   "detail": "fuel pressure was captured, but the drive did not cover closed-loop high airflow (0 of 30 paired reads); that is not a steady pressure",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-e698b60b114a438bd5afc199",
+  "recorded_at": "2030-01-01T07:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": null,
+   "calibration": "ZS44A-20261004"
+  },
+  "provenance": {
+   "producer": "fuel_pressure_droop",
+   "producer_kind": "tool",
+   "version": "3",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2026-11-01T12:00:00Z",
+  "valid_to": "2026-11-01T12:03:09.750000Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "enrichment: B06 delivery-error enrichment eligibility and gates (Mode 01 route, mode01_wot floors) against closed-loop MAF from 2.0 to below 10.0 g/s, same drive",
+   "vehicle_state": "engine_running",
+   "operating_mode": "enrichment",
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "fuel_pressure_droop:2026-11-01T120000:enrichment:9bdf8f7dc95552c4",
+  "incident": "fuel_pressure:droop_with_airflow",
+  "sources": [
+   {
+    "session": "2026-11-01T120000",
+    "window_start": "2026-11-01T12:00:00Z",
+    "window_end": "2026-11-01T12:03:09.750000Z",
+    "channels": [
+     "sensor:FUEL_PRESSURE",
+     "obd:MAF",
+     "obd:FUEL_STATUS",
+     "obd:COMMANDED_EQUIV_RATIO"
+    ],
+    "n_samples": 511,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "session_files": "578ee217a5147f5cb2216b846fa26bae5eb130f62c4082e50b01548a92febd76",
+   "fault_model": "f3b385e6f18a0ed56a21196559e7d90fd4a208406e667e735be8ff28c7fe51a9",
+   "lambda_delivery": "b010b8be4729161d46f04feb1c711c399412711ea92c15a549f1c6f55901f576",
+   "noise_floor": "e8a90dc3ae244e7dcd4584ec699c0a434cfa240361e60edd118fb4decca6ba01",
+   "bindings": "ad9ab0e26b7beb6c58b9708df4654e40cf7679c74eca2310a245d9932798ab5d",
+   "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "window_s": 0.25,
+   "min_samples_per_window": 3,
+   "running_min_maf_gs": 2.0,
+   "low_airflow_max_gs": 10.0,
+   "high_airflow_min_gs": 60.0,
+   "min_pairs_low_airflow": 30,
+   "min_pairs_high_airflow": 30,
+   "min_pairs_enrichment": 10,
+   "fuel_status_bracket_s": 5.0,
+   "sigma": 2.0,
+   "fault_model_version": 2,
+   "region": "enrichment"
+  },
+  "values": {
+   "low_airflow_pairs": {
+    "value": 400.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "max_maf": {
+    "value": 140.0,
+    "unit": "g/s",
+    "uncertainty": null
+   },
+   "target_pairs": {
+    "value": 111.0,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "pressure_low_airflow": {
+    "value": 349.9966838308111,
+    "unit": "kPa",
+    "uncertainty": null
+   },
+   "pressure_target": {
+    "value": 314.9839519221135,
+    "unit": "kPa",
+    "uncertainty": null
+   },
+   "droop": {
+    "value": 10.003732471254734,
+    "unit": "percent",
+    "uncertainty": 0.043199063945487004
+   },
+   "low_airflow_drift": {
+    "value": 0.0002920578540178799,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "implied_fuel_flow_change": {
+    "value": -5.133637400422453,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "margin": {
+    "value": 0.04569068707256302,
+    "unit": "percent",
+    "uncertainty": null
+   },
+   "detectable": {
+    "value": 2.500188711482787,
+    "unit": "percent",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "evidence_class": "engine_response",
+   "residual": "pressure_flow_loss",
+   "region": "enrichment",
+   "quantity": "fuel_pressure_flow_loss_pct",
+   "session_informed_constants": "false",
+   "fault_model_version": "2",
+   "fault_model_channels": "obd:COMMANDED_EQUIV_RATIO,obd:ENGINE_LOAD,obd:FUEL_STATUS,obd:MAF,obd:O2_WR_LAMBDA_S1,obd:RPM,sensor:FUEL_PRESSURE",
+   "limitations": "manifold pressure is not in it: the value is a ratio of rail gauge pressures, while injector flow follows the pressure across the injector (rail gauge + baro - manifold). It equals that ratio only where manifold pressure equals baro in both groups; on a naturally aspirated engine it answers whether the pump sagged, to within a fraction of a point. Under boost a gauge-referenced rail loses flow it does not show (38 kPa of boost on a flat 350 kPa rail: flow -5.6 %, this 0 %)",
+   "induction": "naturally_aspirated",
+   "floor_conditions": "WOT: throttle>=85, 3000-5000 rpm, matched on rpm x MAF voltage, 50 ms grid",
+   "sign": "+"
+  },
+  "quality": {
+   "n_observations": 511,
+   "timestamp_basis": "acquired/stored",
+   "flags": [
+    "pressure_on_stored_clock"
+   ]
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": {
+    "value": 5.133637400422453,
+    "unit": "percent",
+    "uncertainty": 0.02276837793804027
+   }
+  }
+ }
+]

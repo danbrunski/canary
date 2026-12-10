@@ -26,6 +26,7 @@ vehicle's ``tune_revisions.yaml`` for the session's start
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import sys
 from datetime import datetime
@@ -38,6 +39,7 @@ import src.analysis.channels as channels_module
 import src.analysis.channels_align as channels_align_module
 import src.analysis.channels_plan as channels_plan_module
 import src.analysis.compare as compare_module
+import src.evidence.envelope as envelope_module
 import src.signals.pairing as pairing_module
 from src.analysis.compare import (
     MIN_PAIRS,
@@ -47,23 +49,20 @@ from src.analysis.compare import (
     compare_channels_with_pairs,
 )
 from src.artifact_hash import sha256_file
+from src.evidence.envelope import EvidenceEnvelope, session_window
 from src.evidence.ledger import MemoryLedger
 from src.evidence.provenance import code_version, hash_json, hash_session_files
 from src.evidence.records import (
     Conditions,
-    Evidence,
     Provenance,
-    Quality,
     Quantity,
     Result,
-    SourceRef,
     UnevaluableReason,
     VehicleIdentity,
 )
 from src.paths import BINDINGS_YAML, DIDS_YAML
 from src.signals.pairing import ComparisonRefusedError, InputNotCapturedError
-from src.storage.session_files import session_files_fingerprint, session_footer_span
-from src.storage.sessions import session_started_at
+from src.storage.session_files import session_files_fingerprint
 from src.timefmt import utc_datetime
 from src.vehicle.tune_revisions import TuneRevisionRegistry, resolve_session_revision
 
@@ -94,19 +93,6 @@ def _pairs_hash(pairs: pd.DataFrame) -> str:
         digest.update(pairs[column].to_numpy(dtype=np.float64).tobytes())
     digest.update(pairs["held"].to_numpy(dtype=bool).tobytes())
     return digest.hexdigest()
-
-
-def _session_window(session: Path) -> tuple[datetime, datetime]:
-    span = session_footer_span(session)
-    if span.first is not None and span.last is not None:
-        return utc_datetime(span.first), utc_datetime(span.last)
-    started = session_started_at(session.name)
-    if started is None:
-        raise ValueError(
-            f"{session.name}: no footer timestamps and no parseable start; evidence "
-            "needs the window it rests on"
-        )
-    return utc_datetime(started), utc_datetime(started)
 
 
 def _pairs_window(aligned: AlignedPairs) -> tuple[datetime, datetime]:
@@ -207,6 +193,7 @@ def mint_channel_comparison(
         version=COMPARE_TOOL_VERSION,
         code_version=code_version(
             sys.modules[__name__],
+            envelope_module,
             compare_module,
             channels_module,
             channels_plan_module,
@@ -220,7 +207,20 @@ def mint_channel_comparison(
         f"{COMPARE_TOOL}:{session.name}:{a}:{b}:{conditions.regime}"
         f":{hash_json(evidence_policy)[:16]}"
     )
-    conflict_flags = ("calibration_conflict",) if calibration_conflict else ()
+    envelope = EvidenceEnvelope(
+        ledger=ledger,
+        session=session.name,
+        vehicle=vehicle,
+        provenance=provenance,
+        conditions=conditions,
+        subject=subject,
+        incident=incident,
+        channels=(a, b),
+        inputs=inputs,
+        policy=evidence_policy,
+        timestamp_basis=None,
+        flags=("calibration_conflict",) if calibration_conflict else (),
+    )
     try:
         comparison, aligned = compare_channels_with_pairs(
             session,
@@ -232,74 +232,27 @@ def mint_channel_comparison(
             dids_path=dids_path,
         )
     except ComparisonRefusedError as refusal:
-        start, end = _session_window(session)
         reason: UnevaluableReason = (
             "missing_input" if isinstance(refusal, InputNotCapturedError) else "refused"
         )
-        record = Evidence(
-            vehicle=vehicle,
-            provenance=provenance,
-            conditions=conditions,
-            valid_from=start,
-            valid_to=end,
-            subject=subject,
-            incident=incident,
-            sources=(
-                SourceRef(
-                    session=session.name,
-                    window_start=start,
-                    window_end=end,
-                    channels=(a, b),
-                    n_samples=0,
-                ),
-            ),
-            input_hashes=inputs,
-            policy=evidence_policy,
-            quality=Quality(n_observations=0, timestamp_basis=None, flags=conflict_flags),
-            result=Result(status="unevaluable", reason=reason, detail=str(refusal)),
+        return dataclasses.replace(envelope, window=session_window(session)).unevaluable(
+            reason, str(refusal)
         )
-        return ledger.append(record).id
 
     unit_a = aligned.unit_a or _UNSPECIFIED
     unit_b = aligned.unit_b or _UNSPECIFIED
-    start, end = _pairs_window(aligned)
-    inputs["pairs"] = _pairs_hash(aligned.pairs)
     weakest = sorted({comparison.timestamp_basis_a, comparison.timestamp_basis_b})
-    record = Evidence(
-        vehicle=vehicle,
-        provenance=provenance,
-        conditions=conditions,
-        valid_from=start,
-        valid_to=end,
-        subject=subject,
-        incident=incident,
-        sources=(
-            SourceRef(
-                session=session.name,
-                window_start=start,
-                window_end=end,
-                channels=(a, b),
-                n_samples=comparison.n_pairs,
-            ),
-        ),
-        input_hashes=inputs,
-        policy=evidence_policy,
-        values=_values(comparison, unit_a, unit_b),
-        labels={
-            "scale_verdict": comparison.scale_verdict,
-            "reference": comparison.reference,
-            "unit_a": unit_a,
-            "unit_b": unit_b,
-        },
-        quality=Quality(
-            n_observations=comparison.n_pairs,
-            timestamp_basis="/".join(weakest),
-            flags=conflict_flags
-            + ((f"held_pairs={comparison.n_held_pairs}",) if comparison.n_held_pairs else ()),
-        ),
+    return dataclasses.replace(
+        envelope,
+        window=_pairs_window(aligned),
+        inputs={**inputs, "pairs": _pairs_hash(aligned.pairs)},
+        timestamp_basis="/".join(weakest),
+        flags=envelope.flags
+        + ((f"held_pairs={comparison.n_held_pairs}",) if comparison.n_held_pairs else ()),
+    ).record(
         # The residual of the 1:1 hypothesis (b - a): the statistic a unit
         # agreement rests on; the post-fit residual is blind to scale/offset.
-        result=Result(
+        Result(
             status="evaluated",
             residual=Quantity(
                 value=comparison.difference_bias,
@@ -307,5 +260,12 @@ def mint_channel_comparison(
                 uncertainty=comparison.difference_spread,
             ),
         ),
+        values=_values(comparison, unit_a, unit_b),
+        n=comparison.n_pairs,
+        extra={
+            "scale_verdict": comparison.scale_verdict,
+            "reference": comparison.reference,
+            "unit_a": unit_a,
+            "unit_b": unit_b,
+        },
     )
-    return ledger.append(record).id

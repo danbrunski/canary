@@ -1,0 +1,437 @@
+[
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-6229bb6591dc76e0ed0bce62",
+  "recorded_at": "2030-01-01T00:00:00Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": "nissan-1ZS44A-uprev-osiris",
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "target_phi_twin",
+   "producer_kind": "tool",
+   "version": "2+evaluator3+kernel1",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2026-10-04T21:00:30Z",
+  "valid_to": "2026-10-04T21:00:30Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "every command sample in the session, gated by the profile's target_phi_twin.yaml (mode, warmth, steadiness, region, map identity)",
+   "vehicle_state": null,
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "target_phi_twin:2026-10-04T210000:slot1:tol1",
+  "incident": "twin:target_equiv_ratio",
+  "sources": [
+   {
+    "session": "2026-10-04T210000",
+    "window_start": "2026-10-04T21:00:30Z",
+    "window_end": "2026-10-04T21:00:30Z",
+    "channels": [
+     "mem:ECM_TARGET_EQUIV_RATIO",
+     "mem:ECM_TARGET_EQUIV_RATIO_SENTINEL",
+     "mem:ECM_FUEL_TARGET_MAP_X_TRACE",
+     "mem:ECM_ENGINE_SPEED_RAM",
+     "mem:ECM_PEDAL_ENRICH_FLAGS",
+     "mem:ECM_UPREV_MAGIC",
+     "mem:ECM_ACTIVE_MAP",
+     "mem:ECM_UPREV_MAP_SELECTOR",
+     "did:ECM_COOLANT_TEMP",
+     "obd:COOLANT_TEMP",
+     "obd:FUEL_STATUS",
+     "obd:RPM",
+     "obd:MAF"
+    ],
+    "n_samples": 1,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "session_files": "578ee217a5147f5cb2216b846fa26bae5eb130f62c4082e50b01548a92febd76",
+   "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f",
+   "twin_definition": "e0c9120f6ff1b8dad535715a133770628609cd8f2de942cb27879355f584c55e",
+   "application_model": "e7c748ff1e0c286f4e9892653e981385c6c659aeb093da5eb4c114530769bb68",
+   "table": "2a648996693df36a4b57085142f6083b18ed41d4f37e224e728675e4cbe26cd9",
+   "records": "f0f9239e10c990e58d84a1a1f6f9275415f2ab46dfa749fb14cb9db89d0eb77b"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "tolerance_words": 1,
+   "slot": 1,
+   "pairing": {
+    "max_acquisition_skew_s": 0.25,
+    "clock": "acquired",
+    "method": "match_ordered, one-to-one per input, command samples as reference"
+   }
+  },
+  "values": {
+   "candidates": {
+    "value": 1.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "unevaluable": {
+    "value": 0.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "pending": {
+    "value": 0.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "excluded": {
+    "value": 0.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "eligible": {
+    "value": 1.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "ordinary_pass": {
+    "value": 0.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "ordinary_miss": {
+    "value": 0.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "override_pass": {
+    "value": 1.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "override_miss": {
+    "value": 0.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "max_abs_difference_phi": {
+    "value": 0.0,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "computation": "ecu_command",
+   "evidence_class": "ecu_command",
+   "engine_health": "not_assessed",
+   "image_sha256": "a46baa248f16db8d5ed9854913e614dd7d77b7579bb6c36bddb792741531be50",
+   "slot": "1",
+   "blockers": "golden_blocker_a,golden_blocker_b,final_command_constants_unchecked",
+   "omitted_logic": "golden_node",
+   "uncovered_logic": "golden_uncovered",
+   "table": "fuel_targets",
+   "table_source": "afr_calibration",
+   "revision": "ZS44A-20260920",
+   "qualification": "blocked",
+   "capture_requirement": "no_eligible_tuples",
+   "residual_sign": "none"
+  },
+  "quality": {
+   "n_observations": 1,
+   "timestamp_basis": "acquired",
+   "flags": [
+    "blocker:golden_blocker_a",
+    "blocker:golden_blocker_b",
+    "blocker:final_command_constants_unchecked"
+   ]
+  },
+  "result": {
+   "status": "unevaluable",
+   "reason": "unvalidated",
+   "detail": "qualification is blocked by golden_blocker_a, golden_blocker_b, final_command_constants_unchecked; 1 eligible tuple(s) kept as diagnostic counts, no residual",
+   "residual": null
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-af17bd2af70d73db1ffec53f",
+  "recorded_at": "2030-01-01T00:00:01Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": "nissan-1ZS44A-uprev-osiris",
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "target_phi_twin",
+   "producer_kind": "tool",
+   "version": "2+evaluator3+kernel1",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2026-10-04T21:00:30Z",
+  "valid_to": "2026-10-04T21:00:30Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "every command sample in the session, gated by the profile's target_phi_twin.yaml (mode, warmth, steadiness, region, map identity)",
+   "vehicle_state": null,
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "target_phi_twin:2026-10-04T220000:slot1:tol1",
+  "incident": "twin:target_equiv_ratio",
+  "sources": [
+   {
+    "session": "2026-10-04T220000",
+    "window_start": "2026-10-04T21:00:30Z",
+    "window_end": "2026-10-04T21:00:30Z",
+    "channels": [
+     "mem:ECM_TARGET_EQUIV_RATIO",
+     "mem:ECM_TARGET_EQUIV_RATIO_SENTINEL",
+     "mem:ECM_FUEL_TARGET_MAP_X_TRACE",
+     "mem:ECM_ENGINE_SPEED_RAM",
+     "mem:ECM_PEDAL_ENRICH_FLAGS",
+     "mem:ECM_UPREV_MAGIC",
+     "mem:ECM_ACTIVE_MAP",
+     "mem:ECM_UPREV_MAP_SELECTOR",
+     "did:ECM_COOLANT_TEMP",
+     "obd:COOLANT_TEMP",
+     "obd:FUEL_STATUS",
+     "obd:RPM",
+     "obd:MAF"
+    ],
+    "n_samples": 1,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "session_files": "578ee217a5147f5cb2216b846fa26bae5eb130f62c4082e50b01548a92febd76",
+   "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f",
+   "twin_definition": "e0c9120f6ff1b8dad535715a133770628609cd8f2de942cb27879355f584c55e",
+   "application_model": "e7c748ff1e0c286f4e9892653e981385c6c659aeb093da5eb4c114530769bb68",
+   "table": "2a648996693df36a4b57085142f6083b18ed41d4f37e224e728675e4cbe26cd9",
+   "records": "f0f9239e10c990e58d84a1a1f6f9275415f2ab46dfa749fb14cb9db89d0eb77b"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "tolerance_words": 1,
+   "slot": 1,
+   "pairing": {
+    "max_acquisition_skew_s": 0.25,
+    "clock": "acquired",
+    "method": "match_ordered, one-to-one per input, command samples as reference"
+   }
+  },
+  "values": {
+   "candidates": {
+    "value": 1.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "unevaluable": {
+    "value": 0.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "pending": {
+    "value": 0.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "excluded": {
+    "value": 0.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "eligible": {
+    "value": 1.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "ordinary_pass": {
+    "value": 0.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "ordinary_miss": {
+    "value": 0.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "override_pass": {
+    "value": 0.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "override_miss": {
+    "value": 1.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "max_abs_difference_phi": {
+    "value": 0.0001220703125,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "qualified_residuals": {
+    "value": 1.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "tolerance_phi": {
+    "value": 6.103515625e-05,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "positive_qualified_residuals": {
+    "value": 1.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "negative_qualified_residuals": {
+    "value": 0.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "zero_qualified_residuals": {
+    "value": 0.0,
+    "unit": "count",
+    "uncertainty": null
+   },
+   "max_qualified_residual_phi": {
+    "value": 0.0001220703125,
+    "unit": "1",
+    "uncertainty": null
+   },
+   "min_qualified_residual_phi": {
+    "value": 0.0001220703125,
+    "unit": "1",
+    "uncertainty": null
+   }
+  },
+  "labels": {
+   "computation": "ecu_command",
+   "evidence_class": "ecu_command",
+   "engine_health": "not_assessed",
+   "image_sha256": "a46baa248f16db8d5ed9854913e614dd7d77b7579bb6c36bddb792741531be50",
+   "slot": "1",
+   "blockers": "none",
+   "omitted_logic": "golden_node",
+   "uncovered_logic": "golden_uncovered",
+   "table": "fuel_targets",
+   "table_source": "afr_calibration",
+   "revision": "ZS44A-20260920",
+   "qualification": "qualified",
+   "capture_requirement": "no_eligible_tuples",
+   "residual_sign": "positive"
+  },
+  "quality": {
+   "n_observations": 1,
+   "timestamp_basis": "acquired",
+   "flags": []
+  },
+  "result": {
+   "status": "evaluated",
+   "reason": null,
+   "detail": "",
+   "residual": {
+    "value": 0.0001220703125,
+    "unit": "1",
+    "uncertainty": null
+   }
+  }
+ },
+ {
+  "schema": "canary-memory/1",
+  "id": "ev-87a17265a6f5b6799d7075a3",
+  "recorded_at": "2030-01-01T00:00:02Z",
+  "vehicle": {
+   "profile": "nissan-xterra-2008",
+   "vin": null,
+   "program_id": "nissan-1ZS44A-uprev-osiris",
+   "calibration": "ZS44A-20260920"
+  },
+  "provenance": {
+   "producer": "target_phi_twin",
+   "producer_kind": "tool",
+   "version": "2+evaluator3+kernel1",
+   "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "derived_from": []
+  },
+  "valid_from": "2026-10-04T21:00:00Z",
+  "valid_to": "2026-10-04T21:01:00.800000Z",
+  "supersedes": [],
+  "supersession_reason": null,
+  "conditions": {
+   "regime": "every command sample in the session, gated by the profile's target_phi_twin.yaml (mode, warmth, steadiness, region, map identity)",
+   "vehicle_state": null,
+   "operating_mode": null,
+   "bounds": {}
+  },
+  "kind": "evidence",
+  "subject": "target_phi_twin:2026-10-04T230000:slot1:tol1",
+  "incident": "twin:target_equiv_ratio",
+  "sources": [
+   {
+    "session": "2026-10-04T230000",
+    "window_start": "2026-10-04T21:00:00Z",
+    "window_end": "2026-10-04T21:01:00.800000Z",
+    "channels": [
+     "mem:ECM_TARGET_EQUIV_RATIO",
+     "mem:ECM_TARGET_EQUIV_RATIO_SENTINEL",
+     "mem:ECM_FUEL_TARGET_MAP_X_TRACE",
+     "mem:ECM_ENGINE_SPEED_RAM",
+     "mem:ECM_PEDAL_ENRICH_FLAGS",
+     "mem:ECM_UPREV_MAGIC",
+     "mem:ECM_ACTIVE_MAP",
+     "mem:ECM_UPREV_MAP_SELECTOR",
+     "did:ECM_COOLANT_TEMP",
+     "obd:COOLANT_TEMP",
+     "obd:FUEL_STATUS",
+     "obd:RPM",
+     "obd:MAF"
+    ],
+    "n_samples": 0,
+    "sample_times": []
+   }
+  ],
+  "input_hashes": {
+   "session_files": "578ee217a5147f5cb2216b846fa26bae5eb130f62c4082e50b01548a92febd76",
+   "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f",
+   "twin_definition": "e0c9120f6ff1b8dad535715a133770628609cd8f2de942cb27879355f584c55e"
+  },
+  "artifact_hashes": {},
+  "policy": {
+   "tolerance_words": 1,
+   "slot": 1
+  },
+  "values": {},
+  "labels": {
+   "computation": "ecu_command",
+   "evidence_class": "ecu_command",
+   "engine_health": "not_assessed",
+   "image_sha256": "a46baa248f16db8d5ed9854913e614dd7d77b7579bb6c36bddb792741531be50",
+   "slot": "1",
+   "blockers": "unknown",
+   "omitted_logic": "unknown",
+   "uncovered_logic": "unknown",
+   "refusal": "unknown_slot"
+  },
+  "quality": {
+   "n_observations": 0,
+   "timestamp_basis": null,
+   "flags": []
+  },
+  "result": {
+   "status": "unevaluable",
+   "reason": "refused",
+   "detail": "unknown_slot: golden refusal",
+   "residual": null
+  }
+ }
+]

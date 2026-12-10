@@ -39,10 +39,9 @@ same data); the same incident on another drive is a recurrence.
 from __future__ import annotations
 
 import sys
-from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import duckdb
 import numpy as np
@@ -52,12 +51,24 @@ import src.analysis.channels as channels_module
 import src.analysis.channels_align as channels_align_module
 import src.analysis.channels_plan as channels_plan_module
 import src.analysis.fault_model as fault_model_module
+import src.analysis.fuel_pressure_droop as fuel_pressure_droop_module
 import src.analysis.lambda_delivery as lambda_delivery_module
 import src.analysis.tuning as tuning_module
+import src.evidence.envelope as envelope_module
 import src.signals.bins as bins_module
 from src.analysis.channels import read_channels
 from src.analysis.compare_evidence import comparison_identity
 from src.analysis.fault_model import FaultModel, observed_sign
+from src.analysis.fuel_pressure_droop import (
+    CLOSED_LOOP_STATUS,
+    PressureComparison,
+    closed_loop_reads,
+    compare_pressure,
+    droop_sign,
+    flow_loss_sign,
+    median_se,
+    non_overlapping,
+)
 from src.analysis.lambda_delivery import LambdaDeliveryDeclaration, regime_noise_floor
 from src.analysis.tuning import (
     EQUIV_RATIO_SPEC,
@@ -71,25 +82,21 @@ from src.analysis.tuning import (
 )
 from src.analysis.tuning_context import TuningContext
 from src.artifact_hash import sha256_file
+from src.evidence.envelope import EvidenceEnvelope, session_window
 from src.evidence.ledger import MemoryLedger
 from src.evidence.provenance import code_version, hash_json, hash_session_files
 from src.evidence.records import (
     DETECTABLE_SIGMA,
     Conditions,
-    Evidence,
     Provenance,
-    Quality,
     Quantity,
     Result,
-    SourceRef,
     UnevaluableReason,
-    VehicleIdentity,
 )
 from src.paths import BINDINGS_YAML, DIDS_YAML
 from src.signals.pairing import to_seconds
-from src.signals.series import held_state, window_means
-from src.storage.session_files import session_files_fingerprint, session_footer_span
-from src.storage.sessions import session_started_at
+from src.signals.series import window_means
+from src.storage.session_files import session_files_fingerprint
 from src.timefmt import utc_datetime
 
 __all__ = [
@@ -156,9 +163,6 @@ PRESSURE_SPEC = "sensor:FUEL_PRESSURE"
 MANIFOLD_PRESSURE_SPECS: tuple[str, ...] = ("obd:INTAKE_PRESSURE", "decoded:MAP")
 MAF_SPEC = "obd:MAF"
 FUEL_STATUS_SPEC = "obd:FUEL_STATUS"
-#: SAE J1979 PID 0x03 fuel system status: 2 = closed loop using the oxygen
-#: sensor (4 = open loop for load, :data:`src.analysis.tuning.OPEN_LOOP`).
-CLOSED_LOOP_STATUS = 2.0
 
 #: Why an in-sample drive's residual carries no sign.
 INFORMED_REFUSAL = (
@@ -166,16 +170,6 @@ INFORMED_REFUSAL = (
     "(lambda_delivery.yaml enrichment informed_by): its residual is in-sample, not "
     "independent evidence of a discrepancy"
 )
-
-
-def _session_window(session: Path) -> tuple[datetime, datetime]:
-    span = session_footer_span(session)
-    if span.first is not None and span.last is not None:
-        return utc_datetime(span.first), utc_datetime(span.last)
-    started = session_started_at(session.name)
-    if started is None:
-        raise ValueError(f"{session.name}: no stored timestamps and no parseable start")
-    return utc_datetime(started), utc_datetime(started)
 
 
 def session_specs(session: Path) -> frozenset[str]:
@@ -233,88 +227,6 @@ def _delivery_values(result: DeliveryError) -> dict[str, Quantity]:
     return values
 
 
-class _Minter:
-    """One evidence subject's shared envelope; ``record`` appends one result."""
-
-    def __init__(
-        self,
-        ledger: MemoryLedger,
-        session: Path,
-        *,
-        vehicle: VehicleIdentity,
-        provenance: Provenance,
-        conditions: Conditions,
-        subject: str,
-        incident: str,
-        specs: Sequence[str],
-        inputs: dict[str, str],
-        policy: dict[str, Any],
-        labels: dict[str, str],
-        flags: tuple[str, ...],
-        timestamp_basis: str,
-        now: datetime | None,
-    ) -> None:
-        self.ledger = ledger
-        self.session = session
-        self.vehicle = vehicle
-        self.provenance = provenance
-        self.conditions = conditions
-        self.subject = subject
-        self.incident = incident
-        self.specs = tuple(specs)
-        self.inputs = inputs
-        self.policy = policy
-        self.labels = labels
-        self.flags = flags
-        self.timestamp_basis = timestamp_basis
-        self.now = now
-        self.window = _session_window(session)
-
-    def record(
-        self,
-        result: Result,
-        *,
-        values: dict[str, Quantity] | None = None,
-        n: int = 0,
-        extra: dict[str, str] | None = None,
-        window: tuple[datetime, datetime] | None = None,
-    ) -> str:
-        start, end = window or self.window
-        evidence = Evidence(
-            vehicle=self.vehicle,
-            provenance=self.provenance,
-            conditions=self.conditions,
-            valid_from=start,
-            valid_to=end,
-            subject=self.subject,
-            incident=self.incident,
-            sources=(
-                SourceRef(
-                    session=self.session.name,
-                    window_start=start,
-                    window_end=end,
-                    channels=self.specs,
-                    n_samples=n,
-                ),
-            ),
-            input_hashes=self.inputs,
-            policy=self.policy,
-            values=values or {},
-            labels={**self.labels, **(extra or {})},
-            quality=Quality(
-                n_observations=n, timestamp_basis=self.timestamp_basis, flags=self.flags
-            ),
-            result=result,
-        )
-        return self.ledger.append(evidence, now=self.now).id
-
-    def unevaluable(self, reason: UnevaluableReason, detail: str, kind: str) -> str:
-        return self.record(
-            Result(status="unevaluable", reason=reason, detail=detail),
-            extra={"empty_kind": kind},
-        )
-
-
 def _undeclared(context: TuningContext) -> list[str]:
     return [
         name
@@ -327,10 +239,10 @@ def _undeclared(context: TuningContext) -> list[str]:
     ]
 
 
-def _not_captured(minter: _Minter, refusal: InputsNotCapturedError) -> str:
+def _not_captured(envelope: EvidenceEnvelope, refusal: InputsNotCapturedError) -> str:
     if refusal.kind == "not_captured":
-        return minter.unevaluable("missing_input", str(refusal), "not_captured")
-    return minter.unevaluable("stale_input", str(refusal), "not_co_observed")
+        return envelope.unevaluable("missing_input", str(refusal), "not_captured")
+    return envelope.unevaluable("stale_input", str(refusal), "not_co_observed")
 
 
 def mint_delivery_error(
@@ -369,9 +281,10 @@ def mint_delivery_error(
         "sign_sigma": DETECTABLE_SIGMA,
         "fault_model_version": model.version,
     }
-    minter = _Minter(
-        ledger,
-        session,
+    envelope = EvidenceEnvelope(
+        ledger=ledger,
+        session=session.name,
+        window=session_window(session),
         vehicle=vehicle,
         provenance=Provenance(
             producer=DELIVERY_TOOL,
@@ -379,6 +292,7 @@ def mint_delivery_error(
             version=DELIVERY_TOOL_VERSION,
             code_version=code_version(
                 sys.modules[__name__],
+                envelope_module,
                 tuning_module,
                 lambda_delivery_module,
                 channels_module,
@@ -397,7 +311,7 @@ def mint_delivery_error(
         ),
         subject=f"{DELIVERY_TOOL}:{session.name}:mode01:{measured_spec}:{hash_json(policy)[:16]}",
         incident=DELIVERY_INCIDENT,
-        specs=(EQUIV_RATIO_SPEC, measured_spec),
+        channels=(EQUIV_RATIO_SPEC, measured_spec),
         inputs={
             "session_files": hash_session_files(session_files_fingerprint(session)),
             "lambda_delivery": _hash_model(declaration),
@@ -426,7 +340,7 @@ def mint_delivery_error(
         now=now,
     )
     if declaration is None or wot is None or context.calibration is None:
-        return minter.unevaluable(
+        return envelope.unevaluable(
             "unknown_context",
             "this vehicle declares no "
             + ", ".join(_undeclared(context))
@@ -447,9 +361,9 @@ def mint_delivery_error(
             mode01_exclusion_note=context.mode01_exclusion_note,
         )
     except InputsNotCapturedError as refusal:
-        return _not_captured(minter, refusal)
+        return _not_captured(envelope, refusal)
     except GateError as refusal:
-        return minter.unevaluable("refused", str(refusal), "refused")
+        return envelope.unevaluable("refused", str(refusal), "refused")
 
     if result.n == 0:
         filtered = result.gates.get("filtered", {})
@@ -458,7 +372,7 @@ def mint_delivery_error(
             "drive did not reach the region, which is not a zero error. Removed: "
             + ", ".join(f"{gate} {count}" for gate, count in filtered.items())
         )
-        return minter.unevaluable("uncovered", detail, "no_eligible_rows")
+        return envelope.unevaluable("uncovered", detail, "no_eligible_rows")
 
     extra: dict[str, str] = {"tune_revision": str(result.tune_revision)}
     values = _delivery_values(result)
@@ -477,7 +391,7 @@ def mint_delivery_error(
         extra["sign_refused"] = f"unstable across the delay bracket: {sensitivity.get('reason')}"
     else:
         extra["sign"] = observed_sign(result.band_averaged_pct, values["detectable"].value)
-    return minter.record(
+    return envelope.record(
         Result(
             status="evaluated",
             residual=Quantity(value=result.band_averaged_pct, unit="percent"),
@@ -491,52 +405,215 @@ def mint_delivery_error(
 # ---------------------------------------------------------------------------
 # Fuel pressure
 
-
-def _non_overlapping(times: np.ndarray, half: float) -> np.ndarray:
-    """Indices of ``times`` whose ``±half`` windows share no sample.
-
-    Greedy in time order: a read is kept when it lies more than ``2 * half``
-    after the last one kept (:func:`~src.signals.series.window_means` includes both window ends,
-    so windows exactly ``2 * half`` apart would share an edge sample).
-    """
-    order = np.argsort(times, kind="stable")
-    kept: list[int] = []
-    last = -np.inf
-    for i in order:
-        if times[i] > last + 2.0 * half:
-            kept.append(int(i))
-            last = float(times[i])
-    return np.asarray(kept, dtype=int)
-
-
-def _median_se(times: np.ndarray, values: np.ndarray, half: float) -> float:
-    """Standard error of the median of window means ``values`` taken at ``times``.
-
-    Normal approximation, 1.2533 sd / sqrt n, over **non-overlapping windows
-    only** (M01.14): MAF reads at 4-15 Hz put their ±0.25 s windows 60-90 %
-    over one another, so neighbouring means share most of their samples and
-    counting each as independent made the error about 2x too tight. Windows
-    that share no sample are independent while the pressure noise decorrelates
-    within a window (the 100 Hz trace's aliased pulsation does). Deterministic,
-    unlike a block bootstrap, so re-minting a drive reproduces its record; per
-    pull would leave a drive a handful of values. The median itself is still
-    taken over every read.
-    """
-    independent = values[_non_overlapping(times, half)]
-    if len(independent) < 2:
-        return float("inf")
-    return float(1.2533 * np.std(independent, ddof=1) / np.sqrt(len(independent)))
-
-
-def _long(frame: pd.DataFrame, spec: str) -> tuple[np.ndarray, np.ndarray, pd.Series]:
-    rows = frame[frame["spec"] == spec].sort_values("timestamp", kind="stable")
-    stamps = pd.to_datetime(rows["timestamp"], utc=True)
-    times = np.asarray(to_seconds(stamps), dtype=float)
-    values = pd.to_numeric(rows["value"], errors="coerce").to_numpy(dtype=float)
-    return times, values, stamps
-
+# The pressure arithmetic lives in :mod:`src.analysis.fuel_pressure_droop`; the old
+# private names stay, for the tests that import them (an `is` test pins each).
+_non_overlapping = non_overlapping
+_median_se = median_se
 
 DroopRegion = Literal["high_airflow", "enrichment"]
+
+#: Policy keys the fault model's droop residual must declare.
+_DROOP_POLICY_KEYS = (
+    "window_s",
+    "min_samples_per_window",
+    "running_min_maf_gs",
+    "low_airflow_max_gs",
+    "high_airflow_min_gs",
+    "min_pairs_low_airflow",
+    "min_pairs_high_airflow",
+    "min_pairs_enrichment",
+    "fuel_status_bracket_s",
+    "sigma",
+)
+
+
+def _droop_policy(model: FaultModel, region: DroopRegion) -> tuple[str, dict[str, Any]]:
+    """The residual's name and its policy, which the fault model declares so the
+    artifact and the evidence cannot disagree."""
+    residual_name = DROOP_RESIDUAL if region == "high_airflow" else FLOW_LOSS_RESIDUAL
+    residual = model.residual(residual_name)
+    if region not in residual.regions:
+        raise ValueError(f"{residual_name} is not defined in region {region}")
+    policy = dict(residual.policy)
+    for key in _DROOP_POLICY_KEYS:
+        if key not in policy:
+            raise ValueError(f"fault model residual {residual_name} declares no policy {key}")
+    policy["fault_model_version"] = model.version
+    policy["region"] = region
+    return residual_name, policy
+
+
+def _droop_regime(policy: dict[str, Any], region: DroopRegion) -> str:
+    reference = (
+        f"closed-loop MAF from {policy['running_min_maf_gs']} to below "
+        f"{policy['low_airflow_max_gs']} g/s, same drive"
+    )
+    if region == "high_airflow":
+        return (
+            f"high airflow: closed-loop MAF at or above {policy['high_airflow_min_gs']} g/s "
+            f"against {reference}"
+        )
+    return (
+        "enrichment: B06 delivery-error enrichment eligibility and gates (Mode 01 "
+        f"route, mode01_wot floors) against {reference}"
+    )
+
+
+def _induction_refusal(
+    context: TuningContext, session: Path
+) -> tuple[UnevaluableReason, str, str] | None:
+    """``(reason, detail, empty_kind)`` when the engine's induction means the gauge
+    ratio cannot be the injector's, before anything is read (M01.14)."""
+    if context.induction == "undeclared":
+        return (
+            "unknown_context",
+            "the vehicle profile declares no induction (vehicle parameter induction: "
+            "naturally_aspirated or forced). A rail gauge pressure is the pressure across "
+            "the injector only without boost, so this evidence cannot be computed for an "
+            "engine that may have it",
+            "not_declared",
+        )
+    if context.induction != "forced":
+        return None
+    recorded = session_specs(session)
+    if not any(spec in recorded for spec in MANIFOLD_PRESSURE_SPECS):
+        return (
+            "refused",
+            "forced_induction_without_manifold_pressure: the vehicle profile declares "
+            "induction forced and this session recorded no manifold pressure ("
+            + " or ".join(MANIFOLD_PRESSURE_SPECS)
+            + "). Under boost the manifold pushes back on a gauge-referenced rail, so "
+            "injector flow falls with no change on the gauge; the gauge ratio alone "
+            "would read that loss as zero",
+            "refused",
+        )
+    return (
+        "refused",
+        "forced_induction_delta_p_not_implemented: the vehicle profile declares "
+        "induction forced. This evidence is a ratio of rail gauge pressures; under "
+        "boost the flow loss needs the pressure across the injector (rail gauge + baro "
+        "- manifold, fuel_plant.injector_delta_p_kpa), which it does not compute yet. "
+        "The session has manifold pressure, so the input exists",
+        "refused",
+    )
+
+
+def _eligible_enrichment(
+    session: Path,
+    context: TuningContext,
+    declaration: LambdaDeliveryDeclaration,
+    *,
+    bindings_path: Path,
+    dids_path: Path,
+) -> pd.DataFrame:
+    """The rows B06's enrichment eligibility admits (the delivery-error gates)."""
+    wot = context.mode01_wot
+    assert wot is not None and context.calibration is not None  # the caller checked
+    route = mode01_route(
+        declaration, measured_spec="obd:O2_WR_LAMBDA_S1", min_load=wot.load_floor_pct
+    )
+    inputs = read_delivery_inputs(
+        session,
+        route,
+        declaration,
+        calibration=context.calibration,
+        bindings_path=bindings_path,
+        dids_path=dids_path,
+        mode01_exclusion_note=context.mode01_exclusion_note,
+    )
+    eligible, _report = gate_delivery_samples(
+        inputs,
+        route,
+        declaration=declaration,
+        calibration=context.calibration,
+        rpm_bands=wot.rpm_bands,
+        min_load=wot.load_floor_pct,
+        session=session,
+        mode01_exclusion_note=context.mode01_exclusion_note,
+    )
+    return eligible
+
+
+def _uncovered(
+    envelope: EvidenceEnvelope, values: dict[str, Quantity], what: str, have: int, need: int, n: int
+) -> str:
+    return envelope.record(
+        Result(
+            status="unevaluable",
+            reason="uncovered",
+            detail=(
+                f"fuel pressure was captured, but the drive did not cover {what} "
+                f"({have} of {need} paired reads); that is not a steady pressure"
+            ),
+        ),
+        values=values,
+        n=n,
+        extra={"empty_kind": "no_eligible_rows"},
+    )
+
+
+class _DroopVerdict(NamedTuple):
+    """What a pressure comparison says in ``region``, as the record states it."""
+
+    #: Values to add, in the order they are written (the margin, the detectable change).
+    values: dict[str, Quantity]
+    #: Labels: the floor's conditions, then the sign or why there is none.
+    labels: dict[str, str]
+    residual: float
+    uncertainty: float
+
+
+def _droop_verdict(
+    pressure: PressureComparison,
+    region: DroopRegion,
+    sigma: float,
+    *,
+    context: TuningContext,
+    informed: bool,
+) -> _DroopVerdict:
+    values = {
+        "pressure_low_airflow": Quantity(value=pressure.median_low, unit="kPa"),
+        "pressure_target": Quantity(value=pressure.median_target, unit="kPa"),
+        "droop": Quantity(
+            value=pressure.droop_pct, unit="percent", uncertainty=100.0 * pressure.se_ratio
+        ),
+        "low_airflow_drift": Quantity(value=100.0 * pressure.drift, unit="percent"),
+        # Injector flow scales with the square root of pressure across it.
+        "implied_fuel_flow_change": Quantity(value=-pressure.loss_pct, unit="percent"),
+    }
+    labels: dict[str, str] = {}
+    if region == "high_airflow":
+        margin = sigma * 100.0 * pressure.se_ratio + 100.0 * pressure.drift
+        values["margin"] = Quantity(value=margin, unit="percent")
+        residual, uncertainty = pressure.droop_pct, 100.0 * pressure.se_ratio
+        sign, refused = droop_sign(pressure.droop_pct, margin)
+    else:
+        # d(loss)/d(ratio) = -50 / sqrt(ratio): carry the ratio's error and drift.
+        slope = 50.0 / float(np.sqrt(pressure.ratio))
+        uncertainty = slope * pressure.se_ratio
+        margin = sigma * uncertainty + slope * pressure.drift
+        values["margin"] = Quantity(value=margin, unit="percent")
+        residual = pressure.loss_pct
+        declaration = context.lambda_delivery
+        assert declaration is not None  # the enrichment gates required it
+        floor = regime_noise_floor(context.noise_floor, "enrichment", declaration)
+        detectable = float("nan")
+        if floor.get("available"):
+            detectable = DETECTABLE_SIGMA * float(floor["sd_pct"])
+            values["detectable"] = Quantity(value=detectable, unit="percent")
+            labels["floor_conditions"] = str(floor["conditions"])
+        sign, refused = None, None
+        if informed:
+            refused = INFORMED_REFUSAL
+        elif not floor.get("available"):
+            refused = f"no condition-matched delivery floor: {floor.get('reason')}"
+        else:
+            sign, refused = flow_loss_sign(pressure.loss_pct, margin, detectable)
+    if sign is not None:
+        labels["sign"] = sign
+    if refused is not None:
+        labels["sign_refused"] = refused
+    return _DroopVerdict(values, labels, residual, uncertainty)
 
 
 def mint_fuel_pressure_droop(
@@ -559,7 +636,8 @@ def mint_fuel_pressure_droop(
     each MAF read with a closed-loop fuel status bracketed by agreeing status
     reads (fuel status is polled far slower than MAF) and the mean pressure
     within the declared window (the 100 Hz trace aliases injector pulsation,
-    so single samples are not pressures).
+    so single samples are not pressures). The arithmetic is
+    :mod:`src.analysis.fuel_pressure_droop`.
 
     * ``high_airflow`` (``fuel_pressure_droop``): closed-loop MAF reads at or
       above the high-airflow limit. Value ``100 * (1 - median_high /
@@ -587,53 +665,23 @@ def mint_fuel_pressure_droop(
     (:data:`MANIFOLD_PRESSURE_SPECS`), ``forced_induction_delta_p_not_
     implemented`` when it did (the pressure across the injector is not
     computed yet). Standard errors count only
-    non-overlapping pressure windows (:func:`_median_se`).
+    non-overlapping pressure windows
+    (:func:`~src.analysis.fuel_pressure_droop.median_se`).
     """
     session = Path(session)
-    residual_name = DROOP_RESIDUAL if region == "high_airflow" else FLOW_LOSS_RESIDUAL
-    residual = model.residual(residual_name)
-    if region not in residual.regions:
-        raise ValueError(f"{residual_name} is not defined in region {region}")
-    policy = dict(residual.policy)
-    for key in (
-        "window_s",
-        "min_samples_per_window",
-        "running_min_maf_gs",
-        "low_airflow_max_gs",
-        "high_airflow_min_gs",
-        "min_pairs_low_airflow",
-        "min_pairs_high_airflow",
-        "min_pairs_enrichment",
-        "fuel_status_bracket_s",
-        "sigma",
-    ):
-        if key not in policy:
-            raise ValueError(f"fault model residual {residual_name} declares no policy {key}")
-    policy["fault_model_version"] = model.version
-    policy["region"] = region
+    residual_name, policy = _droop_policy(model, region)
     declaration = context.lambda_delivery
     informed = region == "enrichment" and drive_informed_constants(declaration, session)
     vehicle, calibration_conflict = comparison_identity(
         ledger.vehicle, session, vin=vin, program_id=program_id, tune_registry=context.registry
     )
-    reference = (
-        f"closed-loop MAF from {policy['running_min_maf_gs']} to below "
-        f"{policy['low_airflow_max_gs']} g/s, same drive"
-    )
-    regime = (
-        f"high airflow: closed-loop MAF at or above {policy['high_airflow_min_gs']} g/s "
-        f"against {reference}"
-        if region == "high_airflow"
-        else "enrichment: B06 delivery-error enrichment eligibility and gates (Mode 01 "
-        f"route, mode01_wot floors) against {reference}"
-    )
-    quantity = DROOP_QUANTITY if region == "high_airflow" else FLOW_LOSS_QUANTITY
     specs: tuple[str, ...] = (PRESSURE_SPEC, MAF_SPEC, FUEL_STATUS_SPEC)
     if region == "enrichment" and declaration is not None:
         specs += (EQUIV_RATIO_SPEC,)
-    minter = _Minter(
-        ledger,
-        session,
+    envelope = EvidenceEnvelope(
+        ledger=ledger,
+        session=session.name,
+        window=session_window(session),
         vehicle=vehicle,
         provenance=Provenance(
             producer=DROOP_TOOL,
@@ -641,6 +689,8 @@ def mint_fuel_pressure_droop(
             version=DROOP_TOOL_VERSION,
             code_version=code_version(
                 sys.modules[__name__],
+                envelope_module,
+                fuel_pressure_droop_module,
                 channels_module,
                 channels_plan_module,
                 channels_align_module,
@@ -649,10 +699,14 @@ def mint_fuel_pressure_droop(
                 bins_module,
             ),
         ),
-        conditions=Conditions(regime=regime, vehicle_state="engine_running", operating_mode=region),
+        conditions=Conditions(
+            regime=_droop_regime(policy, region),
+            vehicle_state="engine_running",
+            operating_mode=region,
+        ),
         subject=f"{DROOP_TOOL}:{session.name}:{region}:{hash_json(policy)[:16]}",
         incident=DROOP_INCIDENT,
-        specs=specs,
+        channels=specs,
         inputs={
             "session_files": hash_session_files(session_files_fingerprint(session)),
             "fault_model": model_sha256,
@@ -666,7 +720,7 @@ def mint_fuel_pressure_droop(
             "evidence_class": ENGINE_RESPONSE,
             "residual": residual_name,
             "region": region,
-            "quantity": quantity,
+            "quantity": DROOP_QUANTITY if region == "high_airflow" else FLOW_LOSS_QUANTITY,
             "session_informed_constants": str(informed).lower(),
             "fault_model_version": str(model.version),
             "fault_model_channels": _model_channels(model, session),
@@ -682,37 +736,9 @@ def mint_fuel_pressure_droop(
         now=now,
     )
 
-    if context.induction == "undeclared":
-        return minter.unevaluable(
-            "unknown_context",
-            "the vehicle profile declares no induction (vehicle parameter induction: "
-            "naturally_aspirated or forced). A rail gauge pressure is the pressure across "
-            "the injector only without boost, so this evidence cannot be computed for an "
-            "engine that may have it",
-            "not_declared",
-        )
-    if context.induction == "forced":
-        recorded = session_specs(session)
-        if not any(spec in recorded for spec in MANIFOLD_PRESSURE_SPECS):
-            return minter.unevaluable(
-                "refused",
-                "forced_induction_without_manifold_pressure: the vehicle profile declares "
-                "induction forced and this session recorded no manifold pressure ("
-                + " or ".join(MANIFOLD_PRESSURE_SPECS)
-                + "). Under boost the manifold pushes back on a gauge-referenced rail, so "
-                "injector flow falls with no change on the gauge; the gauge ratio alone "
-                "would read that loss as zero",
-                "refused",
-            )
-        return minter.unevaluable(
-            "refused",
-            "forced_induction_delta_p_not_implemented: the vehicle profile declares "
-            "induction forced. This evidence is a ratio of rail gauge pressures; under "
-            "boost the flow loss needs the pressure across the injector (rail gauge + baro "
-            "- manifold, fuel_plant.injector_delta_p_kpa), which it does not compute yet. "
-            "The session has manifold pressure, so the input exists",
-            "refused",
-        )
+    induction_refusal = _induction_refusal(context, session)
+    if induction_refusal is not None:
+        return envelope.unevaluable(*induction_refusal)
     frame = read_channels(
         session,
         [PRESSURE_SPEC, MAF_SPEC, FUEL_STATUS_SPEC],
@@ -723,7 +749,7 @@ def mint_fuel_pressure_droop(
     present = set(frame["spec"].unique()) if not frame.empty else set()
     missing = [s for s in (PRESSURE_SPEC, MAF_SPEC, FUEL_STATUS_SPEC) if s not in present]
     if missing:
-        return minter.unevaluable(
+        return envelope.unevaluable(
             "missing_input",
             "never captured in this session: "
             + ", ".join(missing)
@@ -732,59 +758,33 @@ def mint_fuel_pressure_droop(
             "not_captured",
         )
     window = float(policy["window_s"])
-    p_t, p_v, _ = _long(frame, PRESSURE_SPEC)
-    finite = np.isfinite(p_v)
-    p_t, p_v = p_t[finite], p_v[finite]
-    maf_t, maf_v, maf_stamps = _long(frame, MAF_SPEC)
-    fs_t, fs_v, _ = _long(frame, FUEL_STATUS_SPEC)
-    status = held_state(maf_t, fs_t, fs_v, float(policy["fuel_status_bracket_s"]))
-    mean, count = window_means(p_t, p_v, maf_t, window)
-    usable = (
-        (count >= int(policy["min_samples_per_window"]))
-        & np.isfinite(maf_v)
-        & (maf_v >= float(policy["running_min_maf_gs"]))
-        & (status == CLOSED_LOOP_STATUS)
+    reads = closed_loop_reads(
+        frame, policy, pressure=PRESSURE_SPEC, maf=MAF_SPEC, fuel_status=FUEL_STATUS_SPEC
     )
-    low = usable & (maf_v < float(policy["low_airflow_max_gs"]))
-    low_p = mean[low]
+    low = reads.low(policy)
+    low_p, low_t = reads.mean[low], reads.maf_t[low]
     n_low = int(low.sum())
     values: dict[str, Quantity] = {
         "low_airflow_pairs": Quantity(value=float(n_low), unit="1"),
         "max_maf": Quantity(
-            value=float(np.nanmax(maf_v)) if np.isfinite(maf_v).any() else 0.0, unit="g/s"
+            value=float(np.nanmax(reads.maf_v)) if np.isfinite(reads.maf_v).any() else 0.0,
+            unit="g/s",
         ),
     }
-
-    def uncovered(what: str, have: int, need: int, n: int) -> str:
-        return minter.record(
-            Result(
-                status="unevaluable",
-                reason="uncovered",
-                detail=(
-                    f"fuel pressure was captured, but the drive did not cover {what} "
-                    f"({have} of {need} paired reads); that is not a steady pressure"
-                ),
-            ),
-            values=values,
-            n=n,
-            extra={"empty_kind": "no_eligible_rows"},
-        )
-
     need_low = int(policy["min_pairs_low_airflow"])
     if n_low < need_low:
-        return uncovered("closed-loop low airflow", n_low, need_low, n_low)
+        return _uncovered(envelope, values, "closed-loop low airflow", n_low, need_low, n_low)
 
     if region == "high_airflow":
-        target = usable & (maf_v >= float(policy["high_airflow_min_gs"]))
-        target_p = mean[target]
-        target_t = maf_t[target]
-        target_stamps = maf_stamps[target]
+        target = reads.high(policy)
+        target_p, target_t = reads.mean[target], reads.maf_t[target]
+        target_stamps = reads.maf_stamps[target]
         need = int(policy["min_pairs_high_airflow"])
         what = "closed-loop high airflow"
     else:
         wot = context.mode01_wot
         if declaration is None or wot is None or context.calibration is None:
-            return minter.unevaluable(
+            return envelope.unevaluable(
                 "unknown_context",
                 "this vehicle declares no "
                 + ", ".join(_undeclared(context))
@@ -792,119 +792,45 @@ def mint_fuel_pressure_droop(
                 "not_declared",
             )
         try:
-            route = mode01_route(
-                declaration, measured_spec="obd:O2_WR_LAMBDA_S1", min_load=wot.load_floor_pct
-            )
-            inputs = read_delivery_inputs(
-                session,
-                route,
-                declaration,
-                calibration=context.calibration,
-                bindings_path=bindings_path,
-                dids_path=dids_path,
-                mode01_exclusion_note=context.mode01_exclusion_note,
-            )
-            eligible, _report = gate_delivery_samples(
-                inputs,
-                route,
-                declaration=declaration,
-                calibration=context.calibration,
-                rpm_bands=wot.rpm_bands,
-                min_load=wot.load_floor_pct,
-                session=session,
-                mode01_exclusion_note=context.mode01_exclusion_note,
+            eligible = _eligible_enrichment(
+                session, context, declaration, bindings_path=bindings_path, dids_path=dids_path
             )
         except InputsNotCapturedError as refusal:
-            return _not_captured(minter, refusal)
+            return _not_captured(envelope, refusal)
         except GateError as refusal:
-            return minter.unevaluable("refused", str(refusal), "refused")
+            return envelope.unevaluable("refused", str(refusal), "refused")
         target_stamps = pd.to_datetime(eligible["timestamp"], utc=True)
         e_t = np.asarray(to_seconds(target_stamps), dtype=float)
-        e_mean, e_count = window_means(p_t, p_v, e_t, window)
+        e_mean, e_count = window_means(reads.pressure_t, reads.pressure_v, e_t, window)
         keep = e_count >= int(policy["min_samples_per_window"])
-        target_p = e_mean[keep]
-        target_t = e_t[keep]
+        target_p, target_t = e_mean[keep], e_t[keep]
         target_stamps = target_stamps[keep]
         need = int(policy["min_pairs_enrichment"])
         what = "B06-eligible enrichment"
     n_target = len(target_p)
     values["target_pairs"] = Quantity(value=float(n_target), unit="1")
     if n_target < need:
-        return uncovered(what, n_target, need, n_low + n_target)
+        return _uncovered(envelope, values, what, n_target, need, n_low + n_target)
 
-    med_low, med_target = float(np.median(low_p)), float(np.median(target_p))
-    se_low = _median_se(maf_t[low], low_p, window)
-    se_target = _median_se(target_t, target_p, window)
-    halves = np.array_split(low_p[np.argsort(maf_t[low])], 2)
-    drift = abs(float(np.median(halves[0])) - float(np.median(halves[1]))) / med_low
-    ratio = med_target / med_low
-    se_ratio = ratio * float(np.hypot(se_low / med_low, se_target / med_target))
-    droop = 100.0 * (1.0 - ratio)
-    loss = 100.0 * (1.0 - float(np.sqrt(ratio)))
-    sigma = float(policy["sigma"])
-    values.update(
-        {
-            "pressure_low_airflow": Quantity(value=med_low, unit="kPa"),
-            "pressure_target": Quantity(value=med_target, unit="kPa"),
-            "droop": Quantity(value=droop, unit="percent", uncertainty=100.0 * se_ratio),
-            "low_airflow_drift": Quantity(value=100.0 * drift, unit="percent"),
-            # Injector flow scales with the square root of pressure across it.
-            "implied_fuel_flow_change": Quantity(value=-loss, unit="percent"),
-        }
+    verdict = _droop_verdict(
+        compare_pressure(low_t, low_p, target_t, target_p, window),
+        region,
+        float(policy["sigma"]),
+        context=context,
+        informed=informed,
     )
-    extra: dict[str, str] = {}
-    if region == "high_airflow":
-        margin = sigma * 100.0 * se_ratio + 100.0 * drift
-        values["margin"] = Quantity(value=margin, unit="percent")
-        residual_value = droop
-        uncertainty = 100.0 * se_ratio
-        if droop - margin > 0:
-            extra["sign"] = "+"
-        elif droop + margin < 0:
-            extra["sign"] = "-"
-        else:
-            extra["sign_refused"] = (
-                "within the drive's own uncertainty; no healthy-droop floor exists to call "
-                "the pressure steady"
-            )
-    else:
-        # d(loss)/d(ratio) = -50 / sqrt(ratio): carry the ratio's error and drift.
-        slope = 50.0 / float(np.sqrt(ratio))
-        uncertainty = slope * se_ratio
-        margin = sigma * uncertainty + slope * drift
-        values["margin"] = Quantity(value=margin, unit="percent")
-        residual_value = loss
-        detectable = float("nan")
-        assert declaration is not None  # the enrichment gates above required it
-        floor = regime_noise_floor(context.noise_floor, "enrichment", declaration)
-        if floor.get("available"):
-            detectable = DETECTABLE_SIGMA * float(floor["sd_pct"])
-            values["detectable"] = Quantity(value=detectable, unit="percent")
-            extra["floor_conditions"] = str(floor["conditions"])
-        if informed:
-            extra["sign_refused"] = INFORMED_REFUSAL
-        elif not floor.get("available"):
-            extra["sign_refused"] = f"no condition-matched delivery floor: {floor.get('reason')}"
-        elif loss - margin >= detectable:
-            extra["sign"] = "+"
-        elif loss + margin <= -detectable:
-            extra["sign"] = "-"
-        elif abs(loss) + margin < detectable:
-            extra["sign"] = "0"
-        else:
-            extra["sign_refused"] = (
-                "the flow loss and its margin straddle the delivery error's detectable "
-                "change: it neither explains nor rules out a detectable lean"
-            )
-    stamps = pd.concat([maf_stamps[low], pd.Series(target_stamps)])
+    values.update(verdict.values)
+    stamps = pd.concat([reads.maf_stamps[low], pd.Series(target_stamps)])
     window_span = (utc_datetime(stamps.min()), utc_datetime(stamps.max()))
-    return minter.record(
+    return envelope.record(
         Result(
             status="evaluated",
-            residual=Quantity(value=residual_value, unit="percent", uncertainty=uncertainty),
+            residual=Quantity(
+                value=verdict.residual, unit="percent", uncertainty=verdict.uncertainty
+            ),
         ),
         values=values,
         n=n_low + n_target,
-        extra=extra,
+        extra=verdict.labels,
         window=window_span,
     )

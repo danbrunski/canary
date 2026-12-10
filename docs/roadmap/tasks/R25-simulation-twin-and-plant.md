@@ -403,7 +403,7 @@ did not change.
     `sim_kit_invalid` and `uncertainty_invalid` now carry the file path and
     pydantic detail, and a YAML syntax error in either refuses by name.
 
-- [ ] **R25.5 Evidence minting rebuilds its envelope per tool.** There are
+- [x] **R25.5 Evidence minting rebuilds its envelope per tool.** There are
   eleven `Evidence(` constructions across `delivery_evidence`,
   `compare_evidence`, `twin_evidence`, `behavior_residual_evidence`,
   `candidate_promotion` and `change_evaluation`; only
@@ -413,11 +413,98 @@ did not change.
   is built six ways. Each `mint_*` hand-builds its refusal as a second
   `Evidence`. `mint_fuel_pressure_droop` is 318 lines with the droop math
   inline.
-  - [ ] A golden-record test per tool first: records are persisted and hashed.
-  - [ ] Move `_Minter` to `src/evidence/` as `EvidenceEnvelope` with
+  - [x] A golden-record test per tool first: records are persisted and hashed.
+    *(2026-12-09.)* `tests/test_evidence_minting_goldens.py` and
+    `tests/fixtures/evidence_goldens/*.json`, **generated from HEAD before any
+    minter was touched** and passing unchanged after the move. Seven cases, 52
+    records, every record each case appends, whole and in key order (a stored
+    line is its keys in order): `compare` (evaluated, `missing_input`, too few
+    pairs refused), `delivery` (evaluated on the committed WOT drive,
+    `missing_input`, nothing declared, `uncovered`), `droop` (both regions
+    evaluated, `uncovered` with its values, `missing_input`, undeclared and
+    forced induction), `twin` (blocked, qualified, a named refusal), `behavior`
+    (diagnostic-only, no ROM, a named refusal, qualified beside another record
+    plus its qualifying `Reference`), `change` (the policy freeze, 12 synthetic
+    and 3 observed per-drive records, 6 alarms, the reference; a 4-point offset
+    on the last test drives is what raises the alarms) and `candidate`
+    (prediction, three gain records, three outcomes). Between them they reach
+    all ten `Evidence(` constructions. Three things are normalised, because
+    they are not the record's own content: `provenance.code_version` (it hashes
+    the producing modules' source, so it moves with every edit to them), every
+    id (a hash over the record and the ids it cites, recomputed in write
+    order), and `input_hashes` that are a repo data file's sha256 or a
+    Parquet file written by the test (masked by name; `bindings` and `dids` are
+    asserted against the files). A record's values still come from repo data
+    (the Xterra's calibration and fault model): a data edit that changes them
+    fails a case, and `python -m tests.test_evidence_minting_goldens --write`
+    regenerates it for review of `git diff`. Tripwire: swapping the label merge
+    order in the envelope fails `[delivery]`.
+  - [x] Move `_Minter` to `src/evidence/` as `EvidenceEnvelope` with
     `session_window()`, `record()` and `unevaluable()`; the other mints use it.
-  - [ ] Split `_window_means`, `_bracketed_state` and `_long` out of
+    *(2026-12-09.)* `src/evidence/envelope.py`: `EvidenceEnvelope`, a frozen
+    keyword-only dataclass holding what a minted record has in common (ledger,
+    vehicle, provenance, conditions, subject, incident, session/channels/window
+    or stated `sources`, `valid`, inputs, policy, labels, flags, timestamp
+    basis, `now`), with `record(result, values, n, n_samples, extra, window)`,
+    `unevaluable(reason, detail, kind=None, extra=None)` (the `empty_kind` label
+    only when the tool says one: the comparison's and the twin's refusals never
+    carried it) and `session_window` (also `EvidenceEnvelope.session_window`). A
+    record whose header differs derives a second envelope with
+    `dataclasses.replace` (the comparison's `pairs` hash and clock basis exist
+    only once it has pairs; one envelope serves its refusal and its result).
+    Users: delivery (two envelopes), comparison, twin (`_envelope` shared by
+    `_mint` and `_mint_refusal`), behavior residual, candidate gain, and change
+    evaluation's three (`freeze_policy`, per-drive, alarm). **`Evidence(` is
+    built in one place** (guard `evidence-built-by-hand`, empty allowlist);
+    `_session_window` was three copies and is `session_window` (guard
+    `session-window-reread`, empty allowlist). The three error messages are the
+    comparison's (no test named either of the others), and the twin copy's
+    missing `utc_datetime` changed nothing (`started_at` is already UTC-aware
+    with no microseconds). `_Minter` and the three `_session_window`s had no
+    reference outside their modules, so no alias is kept; `tests/
+    test_evidence_envelope.py` (19) pins the window (footers, name, neither),
+    what `record` and `unevaluable` add, a stated `sources` and `valid`, and
+    that no old name survives. **Layering:** `evidence` and `storage` are both
+    layer 1 and `storage` imports nothing from `evidence`; `envelope` is the one
+    evidence module that reads Parquet footers, so `src/evidence/__init__`
+    does not import it (its docstring says so). **A behaviour that moves by
+    design:** every minter's `code_version` now also hashes `src.evidence.
+    envelope` (the old `_Minter` sat in a hashed module; a test reads each
+    `code_version(...)` call), so a record minted from here carries a new
+    `code_version` and, as with any edit to these modules, supersedes an older
+    record of the same subject. `Provenance(...)` is still built six ways: it
+    is in the finding but in no bullet.
+  - [x] Split `_window_means`, `_bracketed_state` and `_long` out of
     `mint_fuel_pressure_droop`.
+    *(2026-12-09.)* `_window_means` and `_bracketed_state` were already
+    `signals.series.window_means` and `held_state` (R24.7, the same functions;
+    `tests/test_signals_series.py` pins them against the old bodies) and are
+    reused. `_long` and the arithmetic go to `src/analysis/
+    fuel_pressure_droop.py` (new, no ledger): `long_reads`, `non_overlapping`,
+    `median_se`, `closed_loop_reads` (the pressure window means, the held
+    closed-loop status and the low/high airflow masks), `compare_pressure` (ratio,
+    droop, flow loss, standard error, drift), `droop_sign`, `flow_loss_sign`.
+    `CLOSED_LOOP_STATUS` moved with them and is still importable from
+    `delivery_evidence`, as are `_median_se` and `_non_overlapping` (kept for
+    `tests/test_fuel_pressure_droop_evidence.py`; an `is` test). In
+    `delivery_evidence` the tool's own steps are `_droop_policy`,
+    `_droop_regime`, `_induction_refusal`, `_eligible_enrichment`, `_uncovered`
+    and `_droop_verdict`. `mint_fuel_pressure_droop` is **369 lines at HEAD
+    (331 without its docstring) and 218 (178) now**, `delivery_evidence.py` 910
+    -> 836; what remains in it is the order of the steps. Tests:
+    `tests/test_fuel_pressure_droop_math.py` (14: the log reads, the greedy
+    windows, which MAF reads are closed-loop, a known droop and its flow loss, a
+    drift that follows time, every sign branch). The records are unchanged: the
+    `droop` golden (seven records: both regions evaluated, five refusals).
+  - Verified 2026-12-09: the seven goldens pass unchanged; `tests/
+    test_layering.py`, `tests/test_source_rules.py` (two new rules) and
+    `tests/test_mcp_tool_snapshot.py` pass; `ruff check .`, `ruff format
+    --check .` and `mypy` are clean on these files; push-gate tier 13,730
+    passed, 5 failed in files other work holds (the daemon's task wiring and
+    `refit_behavior_models`' import), none in the evidence modules; `-m slow` on
+    the ten slow tests in these files passes. Three golden cases measure 1.9 -
+    3.4 s (`droop`, `delivery`, `twin`): `scripts/mark_slow_tests.py` owns
+    `tests/slow_tests.txt`, and was not run.
 
 - [ ] **R25.6 `plant_validation.py` (2,920 lines) is three modules, and one
   scoring rule is written three times with two answers.**

@@ -48,21 +48,20 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, get_args
 
+import src.evidence.envelope as envelope_module
 from src.analysis.fault_model import observed_sign
 from src.analysis.lambda_delivery import Regime
 from src.analysis.operating_context import ResolvedContext
+from src.evidence.envelope import EvidenceEnvelope
 from src.evidence.ledger import MemoryLedger
 from src.evidence.provenance import code_version, hash_json
 from src.evidence.records import (
     DETECTABLE_SIGMA,
     Conditions,
-    Evidence,
     Provenance,
-    Quality,
     Quantity,
     Reference,
     Result,
-    SourceRef,
     UnevaluableReason,
     VehicleIdentity,
 )
@@ -196,7 +195,7 @@ def _provenance(derived_from: Sequence[str]) -> Provenance:
         producer=B08_TOOL,
         producer_kind="tool",
         version=B08_TOOL_VERSION,
-        code_version=code_version(sys.modules[__name__]),
+        code_version=code_version(sys.modules[__name__], envelope_module),
         derived_from=tuple(dict.fromkeys(derived_from)),
     )
 
@@ -339,33 +338,20 @@ def mint_behavior_residual(
         values["detectable"] = detectable
         result = Result(status="evaluated", residual=residual)
 
-    start, end = window
-    record = Evidence(
+    return EvidenceEnvelope(
+        ledger=ledger,
+        session=session,
+        window=window,
         vehicle=vehicle,
         provenance=_provenance(derived_from),
         conditions=Conditions(regime=regime, vehicle_state=None),
-        valid_from=start,
-        valid_to=end,
         subject=f"{B08_TOOL}:{model.key}:{session}:{quantity}:{hash_json(policy)[:16]}",
         incident=f"b08:{model.name}:{quantity}",
-        sources=(
-            SourceRef(
-                session=session,
-                window_start=start,
-                window_end=end,
-                channels=inputs,
-                n_samples=n_pairs,
-            ),
-        ),
-        input_hashes=hashes,
+        channels=inputs,
+        inputs=hashes,
         policy=policy,
-        values=values,
         labels=labels,
-        quality=Quality(
-            n_observations=n_pairs,
-            timestamp_basis="acquired",
-            flags=(labels["qualification"],),
-        ),
-        result=result,
-    )
-    return ledger.append(record, now=now).id
+        flags=(labels["qualification"],),
+        timestamp_basis="acquired",
+        now=now,
+    ).record(result, values=values, n=n_pairs)
