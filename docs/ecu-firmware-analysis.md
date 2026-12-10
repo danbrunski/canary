@@ -1367,11 +1367,310 @@ the order `0x054606`, `0x0549BE`, `0x054C24`, `0x054D6E`.
 - **RAM catalog:** `mem:ECM_IDLE_AIR_INTEGRATOR`, `_STORED`, `_LEARNED`
   and `_CORRECTION` (hypothesized, in no profile).
 - **Not decoded:**
-  - the idle *speed* controller: the target rpm, its coolant, A/C and
-    load steps, and the torque or air demand it sets;
-  - idle spark feedback;
   - the four flags named above;
   - the three lost fault item ids.
+  - (The idle *speed* controller and idle spark were decoded on
+    2026-12-10: next section.)
+
+### Idle speed: target, rpm feedback, learning and idle spark (F01.10, 2026-12-10)
+
+The rpm loop is a separate controller from the idle-air area loop above. It
+computes an idle **air demand** `0xFFFF126E`, which the electronic throttle
+turns into opening: `0x048510` scales it (`0xFFFF13B4` = `126E` × 9,165 >> 13)
+and caps it (`0xFFFF13B6` = min(`13B4`, `1368`), `1368` a coolant plus rpm
+ceiling), and `ETC_target_area_1C62` and `ETC_target_position` read `13B6`.
+The idle-air enable above tests `0xFFFF27D0` < 0x255; `27D0` is this
+controller's demand before learning (and DID `0x1218`).
+
+Traced from the listing with Ghidra headless `-readOnly`, the calibration
+decompiled unfolded (`setRespectReadOnly(false)`) and every constant read
+from the image. All the calibration below is byte-identical on every tune
+image: the one Ghidra holds (ZS44A-20260920), the running ZS44A-20261111-2,
+20261004, 20261110, 20261111, k106 and UpRev's ZS44A base.
+
+**Units.** The target is a byte in rpm/12.5, the unit of `0xFFFF11CE`, which
+it is compared with. The coolant byte `0xFFFF1077` is °C = 0.625 × byte − 40;
+16-point curves on it step 16 counts (10 °C, from −40 °C), 8-point curves
+32 counts (20 °C). `0xFFFF1079` is °C + 50. The battery byte `0xFFFF1115` is
+0.08 V per count (PID 0x42). One count of the byte-timer array
+`0xFFFF29A8`–`2A70` is a tenth of the 10.24 ms event (the ISR steps it once
+per ten passes; the `0xFFFF28FD` array and the `84C3` bit 7 event step once
+per hundred).
+
+**Target idle speed.** `0x042C1E` writes the raw target `0xFFFF26EE`;
+`0x04410A` ramps the used target `0xFFFF26BD` toward it.
+
+- **Base** `0xFFFF184F` = min(255, curve `0xD3F5` at `1077` × `0xFFFF27C8`
+  >> 7). Verified (code); cold side verified (data, below).
+
+  | Coolant (°C) | −40 | −30 | −20 | −10 | 0 | 10 | 20 | 30 | 40 | 50 | 60 | 70 | 80 | 90 | 100 | 110 |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | `0xD3F5` | 100 | 100 | 99 | 99 | 98 | 97 | 97 | 96 | 96 | 96 | 56 | 56 | 50 | 50 | 50 | 50 |
+  | rpm | 1,250 | 1,250 | 1,238 | 1,238 | 1,225 | 1,213 | 1,213 | 1,200 | 1,200 | 1,200 | 700 | 700 | 625 | 625 | 625 | 625 |
+
+  Interpolated between points, so 55 °C gives 950 rpm. The warm 625 rpm is
+  the FSM's 625 ± 50. `0xD3CD` and `0xD3DD` hold the same bytes; they feed
+  `0xFFFF184E`, the open-loop window of the feedback below, not the target.
+- **After-start factor** `0xFFFF27C8` (0x80 = 1.0). While the counter
+  `0xFFFF10CC` is below 7 it is 0xA9 + `27C2`/2, `27C2` starting at curve
+  `0xCF0B` on `1081` (46 46 41 41 41 0 0 0), so at most 1.5. Until `10CC`
+  reaches 10 × curve `0xD87B` (1 1 15 15 15 1 1 1) `27C2` drops by 5 per
+  10.24 ms event. After that it is 0x80 + `0xFFFF1622`/2, with `1622` starting
+  at 82 (cal `0x8672`) and falling by curve `0xCDA3` (1 everywhere) per event,
+  so 1.0 about 0.84 s later. `10CC`'s unit is not traced. Verified (code).
+- **Floors.** Each is a max() over the running value, in this order:
+  - **A/C on** (`0xFFFF2833` bit 7, the driver's request): 58 = 725 rpm
+    (cal `0x8260`, `0x8262`; `0x826A`, `0x826C` when `282A` bit 1), or
+    50 = 625 rpm (cal `0x8261`, `0x826B`) while the refrigerant-pressure byte
+    `0xFFFF10F8` is below 84 (cal `0x8271`/`0x8272`, hysteresis 15, cal
+    `0x8958`/`0x8959`). Verified (code).
+  - `0xFFFF4782` bit 3: 625 rpm (cal `0x88C0`).
+  - **Stored adjustment**: 50 (cal `0xD3E9`) + `0xFFFF6544`, where `6544` is
+    `0xFFFF38DA` when it is at most 20 (cal `0x88BB`) and 0 above. So it sets
+    the warm target anywhere in 625–875 rpm. `38DA` is the low byte of EEPROM
+    record 0x74, whose high byte is the ±2° timing adjustment `0xFFFF2E0C`
+    (F01.6): `0x069884` restores both at init and `0x069220` saves
+    `0xFFFF38D8` into it when `0xFFFF47F2` bit 4 asks. With `47F2` bit 2 or 3
+    set, `6544` comes from `38D8` (cap 20) or the analog step `0xFFFF10EA`
+    instead (the work-support path, inferred: CONSULT's target idle
+    adjustment). Verified (code); the meaning is inferred.
+  - **Low battery**, only while the rpm feedback runs (`0xFFFF283E` bit 6):
+    `1115` at or below 151, 150 and 149 (12.08, 12.00, 11.92 V), each held for
+    100 counts of `0xFFFF494F`, steps `0xFFFF47E0` bits 5, 4 and 3. Stages 1
+    and 2 add cal `0x8856`/`0x8857` (0 here); stage 3 floors at 64 = 800 rpm
+    (cal `0x8858`). The stages clear when the feedback stops. Verified (code).
+  - **Faults**: any of `47D3` & 0xC2, `47D4` bit 6, `4824` bit 4, `4840` bit 4,
+    `482C` bit 1 or `527B` = 1 gives 80 = 1,000 rpm (cal `0x88B8`);
+    diagnostic item 0x49 gives 64 = 800 rpm (cal `0x88A6`).
+  - **Overheat**: `1079` ≥ cal `0x8CB5` (255, unreachable) would apply
+    curve `0xD3ED` (48 flat). Inert here.
+  - Five further floors of 50 (cal `0x87F6`, `0x84EB`/`0x84EC` on `2866`
+    bit 7, `0x88BA`, `0x88BF`) sit at or below the warm base and cannot
+    raise it. The step ladder `0xFFFF1850` from tables `0xD35C`–`0xD36C` is
+    all zero.
+  - `0x042C1E` reads no vehicle-speed word, so the target has no speed
+    step. Gear enters only through `282A` bits 1 and 2 (not decoded,
+    below), which select alternate A/C floors.
+  - **Idle-up ladder** `0xFFFF1833`, added last: +2 (cal `0x8851`) while
+    `0xFFFF1916` − 5 < `0xFFFF1946`, −2 while `1916` − 10 ≥ `1946`, each
+    step after a 100-count hold, capped so the target plus the ladder stays
+    at or below 64 = 800 rpm (cal `0x886C`). `1916` (`0x047318`) and `1946`
+    (`0x046C96`) are not identified.
+- **Ramp** (`0x04410A`). `26BD` moves one count (12.5 rpm) toward `26EE`
+  each time its byte timer runs out: 50 counts (cal `0x84A6`, `0xFFFF29CC`)
+  normally, about 244 rpm/s; 10 counts (cal `0x84A3`/`0x84A5`, `29C9` and
+  `29CB`), about 1,220 rpm/s, after a change of `282A` bit 1, `2849` bit 3
+  or 5, `282A` bit 7 or `4784` bit 3. It jumps to `26EE` while `27C2` ≠ 0
+  (after start) or `28B9` bit 5. The active test (`0xFFFF99D0` bit 3)
+  replaces it with `0xFFFF9933`, at most 144 = 1,800 rpm. Verified (code).
+
+**RPM feedback.** `0x041D90` sets the enable, `0x041F5C` the reference and
+`0x045730` the law.
+
+- **Enable** `0xFFFF283E` bit 6: at idle (`2834` bit 4 through `28A9`
+  bit 0), no fuel cut, no service-0x30 override (`99D0` bit 5, `99DC`
+  bit 2), `4786` bit 7 set and bit 6 clear, `4783` bit 5 clear, and rpm
+  near the target. Set once a delay from curve `0xD03F` on `120C` has run
+  out, or once rpm is within 2 counts of the target. Verified (code); the
+  margin's constant was lost by the decompiler.
+- **Reference** `0xFFFF120E`, in 1/64 of a target count (0.195 rpm):
+  (229 × the rpm word `0xFFFF11C2` + 27 × 64 × target) / 256 each call, so
+  it approaches the target from the actual rpm by 27/256 per call, never
+  below target × 64. It is target × 64 outright after start or with `283B`
+  bit 2. Verified (code).
+- **Law** (in feedback). It is integral only:
+  - Error e = `0xFFFF11BC` (the cycle copy of the rpm word `11BE`, same
+    units) − `120E`.
+  - **Deadband**: nothing happens while |e| ≤ 64 (one target count,
+    12.5 rpm), or while rpm is already moving toward the reference
+    (`11C0`, the previous `11BC`, against `258A`, the previous `120E`).
+  - Otherwise an accumulator `0xFFFF1258` (reloaded to 3,204, cal
+    `0x90F6`/`0x90F8`) loses |e| each call. When |e| reaches what is left,
+    the integrator steps one count, down above the reference and up
+    below it, and the accumulator reloads. So the rate is |e| / 3,204
+    counts per call: one step per 626 rpm·calls (50 rpm off steps once in
+    about 12.5 calls).
+  - **Droop catch** `0xFFFF14A3`: while rpm is below the target, it holds
+    the largest value of curve `0xD599` at (target − rpm) × 8 (0, 18, 36,
+    … 126 counts per 50 rpm of droop). When rpm recovers, it is added into
+    the integrator, capped at the upper limit, and cleared. It needs the
+    engine running, `285C` bit 3 (rpm has reached the target once since
+    start), no fuel cut, and `282A` bit 2 or `478A` bit 1.
+  - **Limits** in feedback: −14..256 (signed curve `0xD5A9` = 0xF2; curve
+    `0xD5B1` = 128, doubled). Under `0xFFFF38FC` + 153 (cal `0x88CC`) in
+    the `47E7` bit 1 window (coolant 75–100 °C, cal `0x8C8A`/`0x8C8B`).
+    With `47D9` bit 2, −100..950 (twice cal `0x8E88` = −50 and `0x8E8A` =
+    475).
+  - **Anti-windup**: no step down while the demand's copy `0xFFFF12CA` is
+    0, no step up while it is at 0x610.
+  - **Out of feedback** the integrator walks ±1 per 7 counts (cal
+    `0x84BB`) into a window from coolant curves `0xD581`, `0xD3CD`/`0xD3DD`
+    (state `0xFFFF1921`).
+  - **Learning hand-over**: each call the integrator loses the change in
+    the learned value (`52C8` − its previous copy `16D0`), so a learning
+    step moves offset from one to the other without a step in demand.
+  - The output `0xFFFF1274` = integrator + 2 × `16E6`; the cycle copy is
+    `0xFFFF12D0`.
+  - Verified (code).
+- **Demand.**
+  - `0xFFFF193E` (`0x0476D8`) = `1958` + 4 × `196D` + `194E` + `1274` +
+    `16DE` + `14A3` + `190A`. The feed-forward writers (`0x0464FC`,
+    `0x0465B8`, `0x047318`, `0x047520`, `0x045330`) are not decoded.
+  - `0xFFFF1908` (`0x048410`) = `193E` + `1964`/128 − `1494`/128 − `19FA`:
+    - `1964` is a dashpot: curve `0xCDD7` on rpm times the largest throttle
+      seen off idle above 44 counts, released on the next idle;
+    - `1494` is a coast-down subtraction, capped by curve `0xCD8B`, all
+      zero here;
+    - `19FA` is an rpm-above-target term from `0x047AD0`, not decoded.
+  - `27D0` = max(`1908`, 8 × curve `0xD55D` at rpm/25), or `0xD56D` with
+    `FaultGroup` bit 0. This is DID `0x1218`: 246–912, typically 544, in
+    the 2026-09-17 log.
+  - `126E` = curve `0xD9B7` (128 flat) × `36E5` × `36E4` × (`27D0` − 100 +
+    `52C8` + 2 × `16E3`) >> 21, clamped 0..0x610, plus the service-0x30
+    word `9994` under `99DC` bit 2.
+    - `36E4` is a barometric factor, curve pair `0xD097`/`0xCFB7` on the
+      learned baro `4C60` (F01.12). It is 0x80 below 0x15E7 or with the
+      EVAP-pressure items 0xCD, 0xCE, 0xBC or 0x2C failing.
+    - `36E5` is curve `0xD0AF` on `0xFFFF1103`, 0x80 with item 0x11A
+      failing.
+  - Verified (code).
+
+**Learning.** `0x044A1A` decides, `0x044C9E` updates.
+
+- **Stored value.** `0xFFFF52C0` (s32, 16 fraction bits); `0xFFFF52C8` is
+  its high word, with complement `52B2` and copy `52C6`. It is EEPROM
+  record 0x75 with complement 0x4F, the pair F01.11 listed unidentified.
+  Its floor `0xFFFF6548` is record 0x73 with complement 0x4E (`52B8`),
+  queued by `0x069220`. Verified (code).
+- **Conditions** (`0xFFFF2873` bit 5), all held for 25 counts of `293D`
+  (10.24 ms each, so 0.26 s):
+  - rpm within ±4 counts (±50 rpm) of the target (`47F2` bit 0);
+  - the target equals `0xFFFF1854`, curve `0xD3F5` without the after-start
+    factor, the floors or the ladder: the plain warm base;
+  - the A/C request off (`2833` bit 7 and `2843` bit 3 clear);
+  - `0xFFFF1278` = 0 (the radiator fan output, from the fan staging,
+    inferred);
+  - `282A` bits 3 and 4 clear, `47DA` bit 7 set and bit 6 clear, `47E7`
+    bit 3 set, `479B` bit 7 and `4782` bit 3 clear;
+  - `2877` bit 5, or `28B6` bit 5 with `10B2` > 0x7DFF (hysteresis
+    0x200).
+- **Update.** Every 10.24 ms event, `1928` += `1274`. After 32 events
+  (2^5, cal `0x88C2`; 0.33 s) the mean m = `1928` >> 5, and the learned
+  value moves by m × 0x5200 / 65,536 (0.32 per count). Each update is
+  clamped:
+  - to ±8 counts, and to ±8 of the value at the start of the episode
+    (`16F0`), in the slow mode;
+  - to ±100 counts in the fast mode (`2877` bit 2: a non-negative mean
+    before `2877` bit 0 is set, inferred to be the first learning after a
+    reset);
+  - always to `6548`..`6548` + 950.
+
+  Slow-mode updates also need `2873` bit 6, whose 19-count hold `28CD` is
+  not fully traced.
+- **Resets.**
+  - A service request (`99E4` bit 1, first edge) sets the learned value to
+    `6548`.
+  - `1A62` states 1, 2 and 3 (from `0x053DEC`) set it to 0, `6548` and
+    `16D4` << 8.
+  - `2825` bit 7 rising with `2823` bit 7 clear restarts the episode at
+    `6548`.
+
+**Idle spark.** `0x04BDC4` writes `0xFFFF27C3`, which the base sum uses in
+place of `27C6` and the trim term at idle (F01.6). `27C3` = `1623` + `1349` +
+`1624` + `1626` + `1345` − 0x80, as s8 degrees:
+
+- `1623`, the rpm term (curve − 0x80):
+  - For 80 counts of `29E1` (about 82 ms) after the idle flag sets, warm
+    (`1079` ≥ 120, 70 °C, hysteresis 4) with `282A` bit 2 clear: curve
+    `0xCF1B` at rpm/12.5, 0 10 10 15 19 22 26 32° at 0, 400 … 2,800 rpm.
+  - Otherwise curve `0xCF13`: 0 10 10 10 10 10 15 15°.
+  - A fixed 15° (0x8F) while `26DA` = 3 and the A/C is on.
+- `1349`, the coolant term: curve `0xCCBF`, 15 15 9 9 9 5 5 5° at −40,
+  −20 … 100 °C. With `282A` bit 2 it is `0xCCC7` (same bytes) less `0xCCCF`
+  or plus `0xCCD7`, both zero.
+- `1624`: on the idle-to-off-idle transition (`286F` bit 5), the gap between
+  the off-idle timing `27DA` and the idle timing, so spark does not jump;
+  0 otherwise.
+- `1626`: a cam-phase term, map `0x9B49` on rpm/50 and the measured cam
+  angles `281A`/`281B`; 0x80 (none) while `288F` bit 4 is clear.
+- `1345`: the lean-target advance, 0 here (map `0xAEF4` is zero, F01.6).
+
+**There is no rpm-error spark feedback.** No term of `27C3` reads the target
+or the error, and every task-table entry resolves to a function (F01.1). The
+only rpm dependence is open loop: curve `0xCF13`, which is flat at 10° from
+400 to 2,000 rpm, so it does nothing around the target. Idle speed is held by
+air alone. Verified (code); the data below agree.
+
+**Checked against stored sessions** (Mode 01 RPM, SPEED, THROTTLE_POS,
+COOLANT_TEMP and TIMING_ADVANCE; idle = speed 0, throttle within 0.8 % of the
+session's 2nd percentile; target = curve `0xD3F5` × 12.5, interpolated):
+
+| Session (revision) | Coolant | n | Idle rpm (median) | Base target | rpm − target, p10..p90 |
+|---|---|---|---|---|---|
+| 2026-10-04T190056 (20260920) | 20–40 °C | 95 | 1,200 | 1,200 | −12.5..+12.5 |
+| same | 40–50 °C | 66 | 1,200 | 1,200 | −12.5..+12.5 |
+| 2026-10-27T153418 (20261004) | 55–60 °C | 119 | 750 | 750 | 0..+50 |
+| same | 60–70 °C | 93 | 762.5 | 700 | +50..+62.5 |
+| 2026-10-10T134622 (20261004) | 60–70 °C | 236 | 762.5 | 700 | +50..+62.5 |
+| 2026-10-08T182550 (20261004) | 80–100 °C | 129 | 750 | 625 | +112.5..+150 |
+| 2026-10-10T171856 (20261004) | 80–100 °C | 245 | 762.5 | 625 | +125..+137.5 |
+
+- **Cold side: a known answer, reproduced.** At 20–50 °C rpm sits on the
+  curve's 1,200 rpm, with p10..p90 exactly the ±12.5 rpm deadband. That
+  pins the coolant scaling, the 12.5 rpm count and the deadband together.
+- **Warm side: the curve's 625 rpm is not the warm target.** Every warm
+  session idles at 750–762.5 rpm. A/C off cannot explain it (the A/C floor
+  is 725). The adjustment floor 50 + `38DA` does if `38DA` holds 10 or 11
+  (+125 or +137.5 rpm), and so would the ladder at +10. This is a
+  prediction, not a finding: read `0xFFFF38DA`, `26BD` and `1833` at warm
+  idle.
+- **Spark.** Warm idle timing reads 17.0° with p10 = p90 = 17.0 over 1,369
+  reads while rpm wandered 750–762.5 (2026-10-10T171856): no rpm feedback
+  in spark, as the code says. Cold (38 °C, 1,200 rpm) reads 19°. The
+  coolant term predicts +4° (9 against 5), not the +2° seen. The other
+  base-sum terms were not separated, so this stays open.
+
+**After the throttle-body swap.** The same opening passes more air, so idle
+rpm rises above the target. The rpm loop takes it out of the air demand. Its
+integrator can go only to −14, then hands the offset to the learned value,
+which can fall to `6548`. The area loop above takes the same difference out
+of the throttle model. An idle that hunts afterward is the integral-only law
+with its 12.5 rpm deadband. With more air per count of opening, each
+integrator step moves rpm further, so it overshoots the deadband in both
+directions (inferred).
+
+**RAM catalog** (hypothesized, in no profile):
+
+- `mem:ECM_IDLE_TARGET` (`26BD`);
+- `mem:ECM_IDLE_TARGET_RAW` (`26EE`);
+- `mem:ECM_IDLE_TARGET_ADJUST` (`38DA`);
+- `mem:ECM_ISC_OUTPUT` (`1274`);
+- `mem:ECM_ISC_LEARNED` (`52C8`);
+- `mem:ECM_ISC_LEARNED_FLOOR` (`6548`);
+- `mem:ECM_ISC_AIR_DEMAND` (`126E`).
+
+The ROM map gains the target curve, the floors, the ramp periods and the
+idle timing curves.
+
+**Truck reads owed** (warm idle, A/C off, then on; reads only): `26BD`,
+`26EE`, `38DA`, `1833`, `283E`, `47E0`, `1274`, `52C8`, `6548`, `126E`.
+Expected:
+
+- rpm/12.5 within one count of `26BD`;
+- `38DA` = 10 or 11;
+- `26BD` = 58 with the A/C on only if `38DA` < 8.
+
+**Not decoded:**
+
+- the feed-forward terms of `193E`;
+- `19FA`, `1916`/`1946`;
+- `282A` bits 1 and 2 (the snapshot of `282C`, written by `0x03919C`: bit 1
+  follows bit 2 through on and off delays from tables `0xD6F7`/`0xD707`, so a
+  debounced discrete input and its raw state; inferred to be the clutch or
+  neutral switch);
+- the fault flags behind the 1,000 rpm floor;
+- `0xFFFF1103`;
+- the unit of `10CC`.
 
 ### What a flash or a battery disconnect clears (F01.11, 2026-11-12)
 

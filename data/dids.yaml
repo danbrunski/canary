@@ -6277,3 +6277,157 @@ memory:
       Known answer, not declared as a relation: equals
       min(1185, ECM_IDLE_AIR_INTEGRATOR + ECM_IDLE_AIR_LEARNED) read in the
       same cycle.
+  # Idle speed controller (F01.10, 2026-12-10). Code-derived, not yet read
+  # live, so in no capture profile. docs/ecu-firmware-analysis.md "Idle speed:
+  # target, rpm feedback, learning and idle spark (F01.10)".
+  - name: ECM_IDLE_TARGET
+    address: 0xFFFF26BD
+    length: 1
+    byte_length: 1
+    byte_order: big
+    signed: false
+    scale: 12.5
+    offset: 0.0
+    unit: rpm
+    confidence: hypothesized
+    verified_tune_revision: ZS44A-20260920
+    window: idle_target
+    evidence:
+      - session: firmware-ZS44A-20260920 (F01.10, Ghidra headless -readOnly)
+        method: disassembly
+        finding: >
+          The target idle speed the rpm feedback uses, in rpm/12.5 (compared
+          with 0xFFFF11CE). 0x04410A steps it one count toward the raw target
+          0xFFFF26EE each time a byte timer expires (50 counts, cal 0x84A6;
+          10 after a switch change), jumps to it after start, and replaces it
+          with 0xFFFF9933 (at most 144) under the service-0x30 test.
+      - session: 2026-10-04T190056, 2026-10-27T153418, 2026-10-10T134622, 2026-10-08T182550, 2026-10-10T171856
+        method: mode01_idle_rpm_vs_decoded_base_curve
+        finding: >
+          Cold idle (20-50 C coolant, 161 reads) sits on the base curve 0xD3F5's
+          1,200 rpm with rpm - target p10..p90 exactly -12.5..+12.5, the
+          deadband. Warm idle reads 750-762.5 rpm against the curve's 625, so a
+          floor lifts the warm target (0xFFFF38DA predicted 10 or 11).
+    notes: >
+      Known answer, not declared as a relation: while the rpm feedback runs
+      (0xFFFF283E bit 6) and outside the ramp, Mode 01 RPM / 12.5 is within
+      one count of this.
+  - name: ECM_IDLE_TARGET_RAW
+    address: 0xFFFF26EE
+    length: 1
+    byte_length: 1
+    byte_order: big
+    signed: false
+    scale: 12.5
+    offset: 0.0
+    unit: rpm
+    confidence: hypothesized
+    verified_tune_revision: ZS44A-20260920
+    window: idle_target
+    evidence:
+      - session: firmware-ZS44A-20260920 (F01.10, Ghidra headless -readOnly)
+        method: disassembly
+        finding: >
+          The raw target from 0x042C1E: min(255, curve 0xD3F5 at the coolant
+          byte 0xFFFF1077 x the after-start factor 0xFFFF27C8 >> 7), raised by
+          the A/C, stored-adjustment, low-battery and fault floors, plus the
+          idle-up ladder 0xFFFF1833.
+    notes: 'Shares the window idle_target with 0xFFFF26BD, so one read spans 0xFFFF26BD-26EE.'
+  - name: ECM_IDLE_TARGET_ADJUST
+    address: 0xFFFF38DA
+    length: 1
+    byte_length: 1
+    byte_order: big
+    signed: false
+    scale: 12.5
+    offset: 0.0
+    unit: rpm
+    confidence: hypothesized
+    verified_tune_revision: ZS44A-20260920
+    evidence:
+      - session: firmware-ZS44A-20260920 (F01.10, Ghidra headless -readOnly)
+        method: disassembly
+        finding: >
+          The stored idle-speed adjustment: the low byte of EEPROM record 0x74
+          (high byte the timing adjustment 0xFFFF2E0C), restored by 0x069884
+          and saved from 0xFFFF38D8 by 0x069220. 0x042C1E floors the target at
+          50 + it (625 rpm + 12.5 rpm per count) while it is at most 20 (cal
+          0x88BB), and ignores it above.
+    notes: >
+      Predicted 10 or 11 on this truck: warm idle runs at 750-762.5 rpm with
+      the A/C off. An increment over the 625 rpm floor, not an absolute speed.
+  - name: ECM_ISC_AIR_DEMAND
+    address: 0xFFFF126E
+    length: 2
+    byte_length: 2
+    byte_order: big
+    signed: false
+    unit: counts
+    confidence: hypothesized
+    verified_tune_revision: ZS44A-20260920
+    window: isc_demand
+    evidence:
+      - session: firmware-ZS44A-20260920 (F01.10, Ghidra headless -readOnly)
+        method: disassembly
+        finding: >
+          The idle air demand (0x048410): curve 0xD9B7 x 0xFFFF36E5 x 0xFFFF36E4
+          (barometric) x (0xFFFF27D0 - 100 + 0xFFFF52C8 + 2 x 0xFFFF16E3) >> 21,
+          clamped 0..0x610. 0x048510 scales it into 0xFFFF13B4/13B6, which the
+          electronic throttle target reads.
+    notes: 'No known answer expressible: relative air units.'
+  - name: ECM_ISC_OUTPUT
+    address: 0xFFFF1274
+    length: 2
+    byte_length: 2
+    byte_order: big
+    signed: true
+    unit: counts
+    confidence: hypothesized
+    verified_tune_revision: ZS44A-20260920
+    window: isc_demand
+    evidence:
+      - session: firmware-ZS44A-20260920 (F01.10, Ghidra headless -readOnly)
+        method: disassembly
+        finding: >
+          s16: the rpm feedback's integrator plus 2 x 0xFFFF16E6 (0x045730).
+          Integral only: outside a one-count (12.5 rpm) deadband an accumulator
+          reloaded to 3,204 (cal 0x90F6) loses |error| per call and the
+          integrator steps one count when it runs out. Clamped -14..256 in
+          feedback (curves 0xD5A9 signed, 0xD5B1 x 2). The learning averages it.
+    notes: 'Shares the window isc_demand with 0xFFFF126E, so one read spans 0xFFFF126E-1275.'
+  - name: ECM_ISC_LEARNED
+    address: 0xFFFF52C8
+    length: 2
+    byte_length: 2
+    byte_order: big
+    signed: true
+    unit: counts
+    confidence: hypothesized
+    verified_tune_revision: ZS44A-20260920
+    evidence:
+      - session: firmware-ZS44A-20260920 (F01.10, Ghidra headless -readOnly)
+        method: disassembly
+        finding: >
+          s16: the learned idle air, the high word of the Q16 0xFFFF52C0
+          (0x044C9E), complement at 0xFFFF52B2, EEPROM records 0x75/0x4F. Each
+          update adds 0.32 x the 32-event mean of 0xFFFF1274, clamped to +-8
+          counts (+-100 in the fast mode) and to 0xFFFF6548..+950. Added into
+          the demand ahead of the -100 offset.
+    notes: 'No known answer expressible.'
+  - name: ECM_ISC_LEARNED_FLOOR
+    address: 0xFFFF6548
+    length: 2
+    byte_length: 2
+    byte_order: big
+    signed: true
+    unit: counts
+    confidence: hypothesized
+    verified_tune_revision: ZS44A-20260920
+    evidence:
+      - session: firmware-ZS44A-20260920 (F01.10, Ghidra headless -readOnly)
+        method: disassembly
+        finding: >
+          s16: the floor of 0xFFFF52C8 and its reset value (0x04497C, 0x044C9E),
+          EEPROM record 0x73 with complement 0x4E (0xFFFF52B8), queued by
+          0x069220. Writer of the value itself not traced.
+    notes: 'No known answer expressible.'

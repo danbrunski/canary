@@ -305,7 +305,7 @@ Same conventions as the other task files: task-level truth is the checkboxes,
       `0xFFFF2C32`, `0xFFFF63FC`, MAF, baro and IAT at idle and on closed
       coasts. That gives Cd·A mm² per count.
 
-- [ ] **F01.10 Idle speed control.** Only the integrator and the learned
+- [x] **F01.10 Idle speed control.** Only the integrator and the learned
   value appear (`w63FC = min(w3CB2 + w5EA6, 1185)`). Nothing recorded: the
   target idle speed and its coolant, A/C and electrical-load steps, the
   feedback law, idle spark feedback, and the learning conditions.
@@ -326,6 +326,67 @@ Same conventions as the other task files: task-level truth is the checkboxes,
     - **Catalogued:** `mem:ECM_IDLE_AIR_*` (four channels, hypothesized).
     - **Not done:** the idle speed controller (target rpm and its steps) and
       idle spark feedback.
+  - [x] 2026-12-10: the idle speed half is done at the desk. Firmware doc:
+    "Idle speed: target, rpm feedback, learning and idle spark".
+    - **Target.** The raw target `0xFFFF26EE` comes from `0x042C1E`, and
+      `0x04410A` ramps the used target `0xFFFF26BD` toward it (rpm/12.5).
+      - The base is curve `0xD3F5` on coolant: 1,250 rpm at −40 °C,
+        1,200 rpm at 30–50 °C, 700 rpm at 60–70 °C and 625 rpm from
+        80 °C.
+      - An after-start factor `0xFFFF27C8` of up to 1.5 multiplies it.
+      - Floors: A/C on 725 rpm (625 rpm at low refrigerant pressure); a
+        stored adjustment `0xFFFF38DA` (EEPROM record 0x74) of
+        625 + 12.5 × n rpm for n ≤ 20; low battery stage 3 (≤ 11.92 V)
+        800 rpm; faults 1,000 rpm; item 0x49 800 rpm.
+      - An idle-up ladder adds up to 800 rpm.
+      - It ramps one count per 50 timer counts (about 244 rpm/s), or per
+        10 after a switch change.
+      - No electrical-load step other than the battery-voltage one; the
+        step tables `0xD35C`–`0xD36C` are zero.
+      - No vehicle-speed step: `0x042C1E` reads no speed word. `282A` bits 1 and 2,
+        a debounced switch inferred to be the clutch or neutral switch,
+        select alternate A/C floors and idle-timing curves.
+    - **Feedback** (`0x045730`). Integral only:
+      - a 12.5 rpm deadband, and no action while rpm already approaches a
+        reference `0xFFFF120E` (`0x041F5C`) that decays toward the target
+        by 27/256 per call;
+      - outside it, an accumulator of 3,204 (cal `0x90F6`) minus |error|
+        per call steps the integrator one count;
+      - a droop-catch term (curve `0xD599`) is added on undershoot;
+      - limits −14..256; anti-windup at the demand's 0/0x610;
+      - enable `0xFFFF283E` bit 6 (`0x041D90`).
+      - The output `0xFFFF1274` feeds the idle air demand `0xFFFF126E`
+        (`0x048410`; × the barometric factor `36E4`, clamped 0x610). The
+        demand reaches the throttle target through `0xFFFF13B6`.
+    - **Learning** (`0x044A1A`, `0x044C9E`):
+      - conditions: rpm within ±50 rpm of a target at its plain warm base,
+        A/C off, fan off (inferred) and four flags, held 0.26 s;
+      - update: 0.32 × the 32-event mean of `1274`, clamped ±8 counts
+        (±100 in the first, fast phase) and to `0xFFFF6548`..+950;
+      - stored at `0xFFFF52C8` (EEPROM records 0x75/0x4F), floor `6548`
+        (records 0x73/0x4E). These are two of F01.11's unidentified
+        record pairs.
+    - **Idle spark.** There is no rpm-error feedback. `0xFFFF27C3` =
+      curve `0xCF13`/`0xCF1B` on rpm (flat 10° from 400 to 2,000 rpm),
+      plus coolant curve `0xCCBF` (15 → 5°), plus a transition hold and a
+      cam term. Warm idle PID 0x0E reads 17.0° with p10 = p90 over 1,369
+      reads while rpm wandered (2026-10-10T171856).
+    - **Session check** (Mode 01 idle rpm against curve `0xD3F5`):
+      - Cold 20–50 °C (2026-10-04T190056, 161 reads): median residual 0,
+        p10..p90 −12.5..+12.5, exactly the deadband. This is the known
+        answer.
+      - Warm idle in four sessions runs 750–762.5 rpm against the curve's
+        625. This is unexplained by data. It is predicted to be
+        `0xFFFF38DA` = 10 or 11.
+    - **Catalogued:** `mem:ECM_IDLE_TARGET`, `_TARGET_RAW`,
+      `_TARGET_ADJUST`, `mem:ECM_ISC_AIR_DEMAND`, `_OUTPUT`, `_LEARNED`
+      and `_LEARNED_FLOOR` (hypothesized, in no profile).
+    - **ROM map:** ten tables (target curve, A/C, adjustment, battery and
+      fault floors, ramp periods, droop catch, three idle-timing curves),
+      `tests/test_rom_map.py` green.
+    - **Owed:** a warm-idle read of `26BD`, `26EE`, `38DA`, `1833`,
+      `1274`, `52C8`, `6548` and `126E`, A/C off then on. The feed-forward
+      terms of `0xFFFF193E` and `19FA` are not decoded.
 
 - [ ] **F01.11 What a flash or a battery disconnect clears.** LTFT is known
   to reset on both. Whether throttle closed-position and idle air learning

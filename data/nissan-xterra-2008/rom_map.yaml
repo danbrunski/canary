@@ -1339,6 +1339,153 @@ tables:
       the signed sum of the idle-speed feedback integrator w3CB2 and the
       non-volatile learned w5EA6; w63FC is its snapshot, subtracted from the
       throttle area. So the idle-air word can never exceed this.
+  # -- Idle speed controller (F01.10, 2026-12-10; docs/ecu-firmware-analysis.md,
+  # "Idle speed: target, rpm feedback, learning and idle spark"). Target bytes
+  # are rpm/12.5. Identical on every tune image read so far.
+  - id: idle_target_coolant_curve
+    name: Idle target speed vs coolant (cal 0xD3F5)
+    group: airflow
+    short_name: Idle target vs coolant
+    offset: 0xD3F5
+    rows: 16
+    cols: 1
+    dtype: u8
+    confidence: inferred
+    evidence: >-
+      0x042C1E reads it through the 16-point 0x026BBC at the rescaled coolant
+      byte 0xFFFF1077 (degC = byte x 0.625 - 40, points every 10 C from -40),
+      multiplies by the after-start factor 0xFFFF27C8 >> 7 into the base target
+      0xFFFF184F (rpm/12.5, compared with 0xFFFF11CE), and copies it unscaled to
+      0xFFFF1854 for the learning condition. 100 .. 96 (1,250-1,200 rpm) to
+      50 C, 56 at 60-70 C, 50 (625 rpm) from 80 C. Stored cold idle (20-50 C,
+      161 Mode 01 reads, 2026-10-04T190056) sits on its 1,200 rpm within the
+      12.5 rpm deadband; the warm cells are masked by a floor on this truck.
+  - id: idle_target_ac_floor
+    name: Idle target floor with A/C on (cal 0x8260)
+    group: airflow
+    short_name: Idle floor A/C on
+    offset: 0x8260
+    rows: 3
+    cols: 1
+    dtype: u8
+    confidence: inferred
+    evidence: >-
+      0x042C1E floors the target at one of these while the A/C request
+      0xFFFF2833 bit 7 is set and 0xFFFF282A bit 1 is clear (0x826A-0x826C
+      when it is set): 0x8261 (50, 625 rpm) while the refrigerant-pressure byte
+      0xFFFF10F8 is below cal 0x8271/0x8272 (84), else 0x8260/0x8262 (58,
+      725 rpm). 3A 32 3A on every image.
+  - id: idle_target_adjust_cap
+    name: Idle target stored adjustment cap (cal 0x88BB)
+    group: airflow
+    short_name: Idle adjust cap
+    offset: 0x88BB
+    rows: 1
+    cols: 1
+    dtype: u8
+    confidence: inferred
+    evidence: >-
+      0x042C1E takes the stored adjustment 0xFFFF38DA (EEPROM record 0x74 low
+      byte) only while it is at most this (20), and floors the target at
+      50 (cal 0xD3E9) + it. 0x14 on every image.
+  - id: idle_target_low_battery_floor
+    name: Idle target floor at low battery (cal 0x8858)
+    group: airflow
+    short_name: Idle floor low battery
+    offset: 0x8858
+    rows: 1
+    cols: 1
+    dtype: u8
+    confidence: inferred
+    evidence: >-
+      0x042C1E floors the target at this (64, 800 rpm) in the third
+      low-battery stage (0xFFFF47E0 bit 3: battery byte 0xFFFF1115 at or below
+      149 = 11.92 V for 100 counts of 0xFFFF494F, while the rpm feedback runs).
+      Stages 1 and 2 add cal 0x8856/0x8857, both 0.
+  - id: idle_target_fault_floor
+    name: Idle target floor on faults (cal 0x88B8)
+    group: airflow
+    short_name: Idle floor on faults
+    offset: 0x88B8
+    rows: 1
+    cols: 1
+    dtype: u8
+    confidence: inferred
+    evidence: >-
+      0x042C1E floors the target at this (80, 1,000 rpm) when any of 0xFFFF47D3
+      & 0xC2, 47D4 bit 6, 4824 bit 4, 4840 bit 4, 482C bit 1 or 527B = 1 holds
+      (the faults behind them not identified).
+  - id: idle_target_ramp_periods
+    name: Idle target ramp periods (cal 0x84A1)
+    group: airflow
+    short_name: Idle target ramp periods
+    offset: 0x84A1
+    rows: 7
+    cols: 1
+    dtype: u8
+    confidence: inferred
+    evidence: >-
+      0x04410A reads these through GBR = 0x84A1 as byte-timer reloads for
+      stepping the target 0xFFFF26BD one count toward 0xFFFF26EE: +5 (50) is
+      the normal step period (0xFFFF29CC), +2 and +4 (10) the fast ones after a
+      switch change (29C9, 29CB). One timer count is a tenth of the 10.24 ms
+      event. 00 0A 0A 00 0A 32 0A on every image.
+  - id: isc_droop_catch_curve
+    name: Idle rpm droop catch (cal 0xD599)
+    group: airflow
+    short_name: Idle droop catch
+    offset: 0xD599
+    rows: 8
+    cols: 1
+    dtype: u8
+    confidence: inferred
+    evidence: >-
+      0x045730 reads it through 0x026BA4 at (target - rpm/12.5) x 8, low five
+      bits cleared, while rpm is below the target, into 0xFFFF1924; 0xFFFF14A3
+      holds the largest value and is added into the integrator when rpm
+      recovers. 0 18 36 54 72 90 108 126 on every image.
+  - id: idle_timing_rpm_curve
+    name: Idle timing vs rpm (cal 0xCF13)
+    group: ignition
+    short_name: Idle timing vs rpm
+    offset: 0xCF13
+    rows: 8
+    cols: 1
+    dtype: u8
+    confidence: inferred
+    evidence: >-
+      0x04BDC4 reads it through 0x026BA4 at rpm/12.5 (0xFFFF11CE; points
+      every 400 rpm) into 0xFFFF1623 = value - 0x80 degrees, the rpm term of
+      the idle timing 0xFFFF27C3, outside the first 80 counts of idle and the
+      A/C case. 80 8A 8A 8A 8A 8A 8F 8F (0, 10 x5, 15, 15 deg): flat around
+      idle, so no rpm feedback in spark.
+  - id: idle_timing_entry_rpm_curve
+    name: Idle timing vs rpm on idle entry (cal 0xCF1B)
+    group: ignition
+    short_name: Idle timing on idle entry
+    offset: 0xCF1B
+    rows: 8
+    cols: 1
+    dtype: u8
+    confidence: inferred
+    evidence: >-
+      0x04BDC4 uses it instead of 0xCF13 for 80 counts of 0xFFFF29E1 after the
+      idle flag sets, when warm (0xFFFF1079 >= 120) and 0xFFFF282A bit 2 is
+      clear. 80 8A 8A 8F 93 96 9A A0 (0 10 10 15 19 22 26 32 deg).
+  - id: idle_timing_coolant_curve
+    name: Idle timing vs coolant (cal 0xCCBF)
+    group: ignition
+    short_name: Idle timing vs coolant
+    offset: 0xCCBF
+    rows: 8
+    cols: 1
+    dtype: u8
+    confidence: inferred
+    evidence: >-
+      0x04BDC4 reads it through 0x026BA4 at the rescaled coolant byte
+      0xFFFF1077 (points every 20 C from -40) into 0xFFFF1349 degrees, the
+      coolant term of the idle timing 0xFFFF27C3. 0xCCC7 (same bytes) replaces
+      it while 0xFFFF282A bit 2 is set. 0F 0F 09 09 09 05 05 05.
   # -- First-gear torque cap and the gear-ratio estimate (2026-11-11;
   # docs/ecu-firmware-analysis.md, "What limits first gear"). Main-calibration
   # words in sector 8, outside the map slots: no map switch falls back from
