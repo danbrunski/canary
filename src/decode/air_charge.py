@@ -37,13 +37,19 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from src.decode.ecm_lookup import WORD_MAX, lookup_2d
+from src.decode.ecm_lookup import (
+    BYTE_MAX,
+    WORD_MAX,
+    lookup_2d,
+    require_byte,
+    require_whole,
+    require_word,
+)
 
 #: Bumped when any function's arithmetic, inputs or refusals change.
 AIR_CHARGE_KERNEL_VERSION = 1
 
 U32 = 0xFFFFFFFF
-BYTE_MAX = 0xFF
 S16_MIN = -0x8000
 S16_MAX = 0x7FFF
 S32_MIN = -0x80000000
@@ -89,22 +95,6 @@ SPEED_WORD_RATIO = 8
 MAF_REPORT_SHIFT = 8
 
 
-def _whole(name: str, value: int, lo: int, hi: int) -> int:
-    if int(value) != value:
-        raise ValueError(f"{name} {value!r} is not a whole raw count")
-    if not lo <= value <= hi:
-        raise ValueError(f"{name} {value!r} is outside {lo}..{hi}")
-    return int(value)
-
-
-def _word(name: str, value: int) -> int:
-    return _whole(name, value, 0, WORD_MAX)
-
-
-def _byte(name: str, value: int) -> int:
-    return _whole(name, value, 0, BYTE_MAX)
-
-
 # -- engine speed for Tp (0x03C646-0x03C6D2) ------------------------------------------
 
 
@@ -125,13 +115,13 @@ def select_tp_speed(
     >> 8, plus one when it stalls below), so it equals ``w1204`` once rpm has
     held for a few cycles. Whether the running branch is taken at all
     (``0xFFFF2C91`` non-zero, the start flags) is :func:`running_branch`'s."""
-    _byte("flags 0xFFFF4786", flags_4786)
-    _byte("flags 0xFFFF283B", flags_283b)
+    require_byte("flags 0xFFFF4786", flags_4786)
+    require_byte("flags 0xFFFF283B", flags_283b)
     if flags_4786 & 0x40:
-        return min(WORD_MAX, _byte("0xFFFF2C91", count_2c91) << 3)
+        return min(WORD_MAX, require_byte("0xFFFF2C91", count_2c91) << 3)
     if flags_283b & 0x40:
-        return _word("w233C", speed_233c)
-    return _word("w1204", speed_1204)
+        return require_word("w233C", speed_233c)
+    return require_word("w1204", speed_1204)
 
 
 def running_branch(*, flags_4786: int, start_hold_4a2d: int, count_2c91: int) -> bool:
@@ -142,9 +132,9 @@ def running_branch(*, flags_4786: int, start_hold_4a2d: int, count_2c91: int) ->
     ``0xFFFF2C91`` is below 0x20. (While bit 7 is clear the code first
     reloads ``0xFFFF4A2D`` from cal ``0x8C25``; the caller passes the value
     the test reads.)"""
-    flags = _byte("flags 0xFFFF4786", flags_4786)
-    count = _byte("0xFFFF2C91", count_2c91)
-    hold = _byte("0xFFFF4A2D", start_hold_4a2d)
+    flags = require_byte("flags 0xFFFF4786", flags_4786)
+    count = require_byte("0xFFFF2C91", count_2c91)
+    hold = require_byte("0xFFFF4A2D", start_hold_4a2d)
     if count == 0:
         return False
     if flags & 0x80 and hold != 0:
@@ -187,11 +177,11 @@ def air_charge_tp(
     divisor gives the cap. Below the wrap this is ``min(0x726F9,
     floor(floor(K x airflow x m / 256) / (d x N)))``.
     """
-    qa = _whole("airflow 0xFFFF2100", airflow, S32_MIN, S32_MAX)
-    kw = _word("K", k)
-    m = _byte("flow multiplier (cal 0x89D2)", flow_multiplier)
-    d = _byte("speed multiplier (cal 0x88AD)", speed_multiplier)
-    n = max(SPEED_FLOOR, _word("speed", speed))
+    qa = require_whole("airflow 0xFFFF2100", airflow, S32_MIN, S32_MAX)
+    kw = require_word("K", k)
+    m = require_byte("flow multiplier (cal 0x89D2)", flow_multiplier)
+    d = require_byte("speed multiplier (cal 0x88AD)", speed_multiplier)
+    n = max(SPEED_FLOOR, require_word("speed", speed))
     if qa <= 0:
         return TpResult(quotient=0, tp=0)
     divisor = (d * n) & U32
@@ -230,17 +220,19 @@ def rpm_load_lookup(
     Used for Fuel Comp (slot ``+0x660`` on ``0xCACD`` x ``0xCB29``, load
     ``0xFFFF118A``) and the fill time constants (``0x9B99``/``0x9BD9`` on
     ``0xC87C`` x ``0xC884``)."""
-    rows = [_byte("rpm axis byte", b) << 2 for b in rpm_axis]
-    columns = [_byte("load axis byte", b) for b in load_axis]
+    rows = [require_byte("rpm axis byte", b) << 2 for b in rpm_axis]
+    columns = [require_byte("load axis byte", b) for b in load_axis]
     return lookup_2d(
-        cells, rows, columns, _word("rpm word", rpm_word), _byte("load", load_byte)
+        cells, rows, columns, require_word("rpm word", rpm_word), require_byte("load", load_byte)
     ).value
 
 
 def fuel_comp_product(tp: int, fuel_comp: int) -> int:
     """``0xFFFF105C = min(0xFFFF, (Tp x FC) >> 7)``, FC the byte ``0xFFFF225A``
     (128 = 1.0). Unconditional while cal ``0x8AE1`` bit 5 selects the table."""
-    return min(WORD_MAX, (_word("Tp", tp) * _byte("Fuel Comp", fuel_comp)) >> FUEL_COMP_SHIFT)
+    return min(
+        WORD_MAX, (require_word("Tp", tp) * require_byte("Fuel Comp", fuel_comp)) >> FUEL_COMP_SHIFT
+    )
 
 
 # -- the fill coefficient (0x03CF52-0x03D06C) ------------------------------------------
@@ -273,11 +265,13 @@ def fill_coefficient(
     else ``0x9B99``), ``gain`` cal ``0x8D26`` (58). ``a = w1164`` while
     ``0xFFFF283C`` bit 3 (``transient_model``) is set, else the word at cal
     ``0x9066`` (819)."""
-    product = (_byte("time constant", time_constant) * _byte("fill gain (cal 0x8D26)", gain)) & U32
-    product = (product * _word("rpm word", rpm_word)) & U32
+    product = (
+        require_byte("time constant", time_constant) * require_byte("fill gain (cal 0x8D26)", gain)
+    ) & U32
+    product = (product * require_word("rpm word", rpm_word)) & U32
     product = (product * FILL_GAIN_IMMEDIATE) & U32
     w1164 = min(FILL_COEFFICIENT_MAX, product >> 16)
-    a = w1164 if transient_model else _word("fill default (cal 0x9066)", default)
+    a = w1164 if transient_model else require_word("fill default (cal 0x9066)", default)
     return FillCoefficient(w1164=w1164, a=a, b=max(0, FILL_ONE - a))
 
 
@@ -305,11 +299,11 @@ def fill_filter_step(
     ``min(0xFFFF, 4 x w105C)`` and equals ``last``, ``y + 1``, so the filter
     never stalls short of its target. ``reverse`` (bit 5 set):
     ``y = min(0xFFFF, (v - u) >> 15)``, or 0 when ``u > v``."""
-    c = _word("w105C", w105c)
-    weight_new = _word("a (0xFFFF1178)", a)
-    weight_old = _word("b (0xFFFF2254)", b)
-    prior = _word("w20B6", previous)
-    stored = _word("w20A6", last)
+    c = require_word("w105C", w105c)
+    weight_new = require_word("a (0xFFFF1178)", a)
+    weight_old = require_word("b (0xFFFF2254)", b)
+    prior = require_word("w20B6", previous)
+    stored = require_word("w20A6", last)
     product = c * weight_new
     u = U32 if product >= FILL_PRODUCT_LIMIT else product * 4
     v = (prior * weight_old) & U32
@@ -329,7 +323,7 @@ def falling_air(w105c: int, filtered: int) -> bool:
     """``0xFFFF2899`` bit 7 (``0x03CB9E``-``0x03CBBE``): ``4 x w105C`` below
     the filter's new value. It selects the decay table ``0x9BD9`` for the
     next fill time-constant lookup."""
-    return (_word("w105C", w105c) << 2) < _word("w20A6", filtered)
+    return (require_word("w105C", w105c) << 2) < require_word("w20A6", filtered)
 
 
 def steady_state_bfs(w105c: int, ceiling_byte: int) -> int:
@@ -341,8 +335,8 @@ def steady_state_bfs(w105c: int, ceiling_byte: int) -> int:
     ceiling. (From above the filter falls by ``ceil(a x (y - 4c) / 0x8000)``,
     never past the target; from below it rises, the +1 rule closing any
     stall.) ``0x02D5F4`` seeds the filter at this value at reset."""
-    target = min(WORD_MAX, _word("w105C", w105c) << 2)
-    return min(target, _byte("ceiling byte", ceiling_byte) << CEILING_SHIFT)
+    target = min(WORD_MAX, require_word("w105C", w105c) << 2)
+    return min(target, require_byte("ceiling byte", ceiling_byte) << CEILING_SHIFT)
 
 
 # -- transient, blend and the BFS word (0x03C990-0x03CAE4) ------------------------------
@@ -352,9 +346,9 @@ def fill_transient(filtered: int, previous: int, *, gain: int, active: bool) -> 
     """``0xFFFF105A`` (signed): ``clamp_s16(((w20A6 - w20B6) x gain) >> 6)``
     (arithmetic shift, ``0x022586``), ``gain`` cal ``0x8653`` (160); 0 unless
     ``active`` (:func:`transient_active`)."""
-    current = _word("w20A6", filtered)
-    prior = _word("w20B6", previous)
-    g = _byte("transient gain (cal 0x8653)", gain)
+    current = require_word("w20A6", filtered)
+    prior = require_word("w20B6", previous)
+    g = require_byte("transient gain (cal 0x8653)", gain)
     if not active:
         return 0
     product = (current - prior) * g
@@ -367,13 +361,13 @@ def transient_active(
     """``0x03C990``-``0x03C9B8``: the transient term applies only with
     ``0xFFFF283C`` bits 3 and 2 set, the near-WOT flag (``0xFFFF289B`` bit 7)
     clear and both fault hold counters (``0xFFFF20C6``, ``0xFFFF2117``) at 0."""
-    flags = _byte("flags 0xFFFF283C", flags_283c)
+    flags = require_byte("flags 0xFFFF283C", flags_283c)
     return bool(
         flags & 0x08
         and flags & 0x04
         and not near_wot
-        and _byte("0xFFFF20C6", maf_fault_hold) == 0
-        and _byte("0xFFFF2117", throttle_fault_hold) == 0
+        and require_byte("0xFFFF20C6", maf_fault_hold) == 0
+        and require_byte("0xFFFF2117", throttle_fault_hold) == 0
     )
 
 
@@ -390,12 +384,12 @@ def near_wot_next(
     ``0xFFFF118A`` reaches ``set_at`` (cal ``0x8319``, 202) and ``w20B6 >= 4 x
     w105C``; otherwise cleared when the byte is below ``clear_below`` (cal
     ``0x831A``, 200), else kept. ``None`` when it is kept and unknown."""
-    byte = _byte("0xFFFF118A", load_byte)
-    if byte >= _byte("set threshold", set_at) and _word("w20B6", prior_filtered) >= (
-        _word("w105C", w105c) << 2
+    byte = require_byte("0xFFFF118A", load_byte)
+    if byte >= require_byte("set threshold", set_at) and require_word("w20B6", prior_filtered) >= (
+        require_word("w105C", w105c) << 2
     ):
         return True
-    if byte < _byte("clear threshold", clear_below):
+    if byte < require_byte("clear threshold", clear_below):
         return False
     return previous
 
@@ -404,7 +398,7 @@ def blend_weight(speed_1207: int, *, gain: int) -> int:
     """``0xFFFF2205 = max(0x1A, min(255, (b1207 x gain) >> 5))``, ``gain`` cal
     ``0x849B`` (255), ``b1207 = min(255, w1204 >> 4)`` (``0x03CE30``)."""
     weighted = (
-        _byte("b1207", speed_1207) * _byte("blend gain (cal 0x849B)", gain)
+        require_byte("b1207", speed_1207) * require_byte("blend gain (cal 0x849B)", gain)
     ) >> BLEND_WEIGHT_SHIFT
     return max(BLEND_WEIGHT_FLOOR, min(BYTE_MAX, weighted))
 
@@ -413,9 +407,9 @@ def fill_blend(filtered: int, previous_blend: int, weight: int, *, active: bool)
     """``0xFFFF20A4`` (cal ``0x8D28`` bit 4 set): ``(w20A6 x w + w20B4 x
     (256 - w)) >> 8`` while ``0xFFFF283C`` bit 3 is set, bit 2 clear and the
     near-WOT flag set (``active``); else ``w20A6``."""
-    current = _word("w20A6", filtered)
-    prior = _word("w20B4", previous_blend)
-    w = _byte("blend weight 0xFFFF2205", weight)
+    current = require_word("w20A6", filtered)
+    prior = require_word("w20B4", previous_blend)
+    w = require_byte("blend weight 0xFFFF2205", weight)
     if not active:
         return current
     return (current * w + prior * (BLEND_ONE - w)) >> 8
@@ -425,8 +419,8 @@ def bfs_word(blend: int, transient: int, ceiling_byte: int) -> int:
     """``0xFFFF103A`` without a MAF fault (``0xFFFF2824`` bit 7 clear):
     ``min(max(0, w20A4 + w105A), ceiling << 8)``, the ceiling byte the curve
     ``0xD8B3`` read by ``0x026BBC`` at ``0xFFFF1207``."""
-    total = _word("w20A4", blend) + _whole("w105A", transient, S16_MIN, S16_MAX)
-    cap = _byte("ceiling byte", ceiling_byte) << CEILING_SHIFT
+    total = require_word("w20A4", blend) + require_whole("w105A", transient, S16_MIN, S16_MAX)
+    cap = require_byte("ceiling byte", ceiling_byte) << CEILING_SHIFT
     return min(max(0, total), cap)
 
 
@@ -450,7 +444,8 @@ def maf_report_word(w1056: int, *, scale: int) -> int:
     product), so one g/s = 100 reported counts."""
     return min(
         WORD_MAX,
-        (_word("w1056", w1056) * _byte("MAF scale (cal 0x83E9)", scale)) >> MAF_REPORT_SHIFT,
+        (require_word("w1056", w1056) * require_byte("MAF scale (cal 0x83E9)", scale))
+        >> MAF_REPORT_SHIFT,
     )
 
 
@@ -458,8 +453,8 @@ def maf_word_interval(reported: int, *, scale: int) -> WordInterval:
     """Every ``w1056`` whose report is ``reported``. A word above ``(0xFFFF x
     scale) >> 8`` is not one the handler can produce (the 0xFFFF cap never
     binds for a scale below 256) and is refused."""
-    word = _word("reported MAF word", reported)
-    s = _byte("MAF scale (cal 0x83E9)", scale)
+    word = require_word("reported MAF word", reported)
+    s = require_byte("MAF scale (cal 0x83E9)", scale)
     if s == 0:
         raise ValueError("a MAF scale of 0 reports nothing")
     lo = -(-(word << MAF_REPORT_SHIFT) // s)
@@ -493,7 +488,7 @@ def speed_1204_interval(rpm_word: int) -> WordInterval:
     """``w1204`` from the 12.5-rpm word ``w1210`` (PID 0x0C / mem
     ``0xFFFF11D8``): both are ``0xFFFF11BE`` shifted (>> 3 and >> 6), so
     ``w1204`` is one of eight counts."""
-    word = _word("rpm word", rpm_word)
+    word = require_word("rpm word", rpm_word)
     lo = word * SPEED_WORD_RATIO
     return WordInterval(min(WORD_MAX, lo), min(WORD_MAX, lo + SPEED_WORD_RATIO - 1))
 

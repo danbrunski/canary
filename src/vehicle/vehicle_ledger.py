@@ -35,11 +35,12 @@ from pathlib import Path
 from typing import Any, Literal, get_args
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from src.atomic_write import atomic_write_text
 from src.jsonl_store import JsonlStore, latest_by_key, path_lock
 from src.paths import CONTROL_DIR
+from src.strict_model import StrictModel
 
 log = logging.getLogger(__name__)
 
@@ -74,7 +75,7 @@ PhysicalInterventionKind = Literal["hardware", "fuel", "instrumentation"]
 PHYSICAL_INTERVENTION_KINDS: frozenset[str] = frozenset({"hardware", "fuel", "instrumentation"})
 
 
-class TireRecord(BaseModel):
+class TireRecord(StrictModel):
     """A tire fact on a ledger event, readable by code (tire wear).
 
     ``tread_measured`` is a gauge reading: the baseline that turns the trip
@@ -83,8 +84,6 @@ class TireRecord(BaseModel):
     so a circumference trend restarts there; ``pressure_changed`` is named
     because ~6 psi moves the circumference as much as ~0.8 mm of tread.
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     action: TireAction
     #: Gauge reading, driven-axle tires, mm (required for ``tread_measured``).
@@ -98,10 +97,8 @@ class TireRecord(BaseModel):
         return self
 
 
-class VehicleEvent(BaseModel):
+class VehicleEvent(StrictModel):
     """One thing that physically happened to the vehicle."""
-
-    model_config = ConfigDict(extra="forbid")
 
     id: str = Field(default_factory=lambda: uuid4().hex)
     recorded_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())

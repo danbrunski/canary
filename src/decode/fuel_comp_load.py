@@ -52,6 +52,7 @@ from src.decode.ecm_lookup import (
     WORD_MAX,
     lookup_curve_q16,
     lookup_shift12_q16,
+    require_word,
     search_axis,
 )
 
@@ -196,7 +197,7 @@ class LoadTrace:
 
 def rpm_reciprocal(rpm_word: int, curves: LoadInputCurves) -> int:
     """``w116A`` (``FUN_0003c3ba`` then ``FUN_0003c3e4``)."""
-    word = _word("rpm word", rpm_word)
+    word = require_word("rpm word", rpm_word)
     product = min(WORD_MAX, curves.rpm_multiplier * word)
     if product == 0:
         return 0
@@ -205,7 +206,7 @@ def rpm_reciprocal(rpm_word: int, curves: LoadInputCurves) -> int:
 
 def throttle_area(throttle_counts: int, curves: LoadInputCurves) -> int:
     """``w4136``: the area curve at ``min(0xFFFF, 4 x w2CC8)``."""
-    counts = _word("throttle counts", throttle_counts)
+    counts = require_word("throttle counts", throttle_counts)
     x = min(WORD_MAX, AREA_INPUT_MULTIPLIER * counts)
     return lookup_curve_q16(curves.area_values, curves.area_breakpoints, x)
 
@@ -219,8 +220,8 @@ def effective_area(area: int, idle_air: int, curves: LoadInputCurves) -> int:
 def load_x(w1124: int, purge_area: int, w116a: int) -> int:
     """``FUN_0003c444`` up to ``0xFFFF2136``. Every input is checked as a
     word whichever branch is taken (the purge term is skipped, not its input)."""
-    purge = _word("purge area", purge_area)
-    first = (_word("w1124", w1124) * _word("w116A", w116a)) >> AREA_TERM_SHIFT
+    purge = require_word("purge area", purge_area)
+    first = (require_word("w1124", w1124) * require_word("w116A", w116a)) >> AREA_TERM_SHIFT
     if first >= WORD_MAX:
         return WORD_MAX
     second = (purge * w116a) >> PURGE_TERM_SHIFT
@@ -229,7 +230,7 @@ def load_x(w1124: int, purge_area: int, w116a: int) -> int:
 
 def load_byte(x: int, curves: LoadInputCurves) -> int:
     """``0xFFFF118A`` from X: the split, the fill curve, the high byte."""
-    value = _word("X", x)
+    value = require_word("X", x)
     if value < X_SPLIT:
         word = lookup_shift12_q16(curves.fill_low, LOW_CURVE_MULTIPLIER * value)
     else:
@@ -386,12 +387,6 @@ def purge_area_from_command_byte(command: int, *, gain: int, gain_shift: int) ->
 def purge_area_unknown(*, gain: int, gain_shift: int) -> Interval:
     """Every ``w139E`` the code can produce: purge not logged."""
     return Interval(0, (0xFF * gain) >> gain_shift)
-
-
-def _word(name: str, value: int) -> int:
-    if int(value) != value or not 0 <= value <= WORD_MAX:
-        raise ValueError(f"{name} {value!r} is not a whole 16-bit count")
-    return int(value)
 
 
 def _idle_air(value: int, curves: LoadInputCurves) -> int:

@@ -13,15 +13,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from src.decode.slices import in_range, slice_raw
+from src.strict_model import StrictModel
 from src.yaml_load import load_yaml
 
 
-class SensorCanSignal(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class SensorCanSignal(StrictModel):
     #: Channel name, recorded as ``sensor:<name>``.
     name: str = Field(min_length=1, pattern=r"^[A-Z0-9_]+$")
     #: The device and the document the layout came from.
@@ -56,9 +55,7 @@ class SensorCanSignal(BaseModel):
         return self
 
 
-class SensorCanCatalog(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class SensorCanCatalog(StrictModel):
     signals: list[SensorCanSignal]
 
     @model_validator(mode="after")

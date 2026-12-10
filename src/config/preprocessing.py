@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from src.config.base import _Strict
+from src.strict_model import StrictModel
 
 
-class OperatingModeSpec(_Strict):
+class OperatingModeSpec(StrictModel):
     rpm_min: float | None = None
     rpm_max: float | None = None
     speed_min: float | None = None
@@ -45,7 +45,7 @@ class OperatingModeSpec(_Strict):
     accel_lat_max: float | None = None
 
 
-class PreprocessingConfig(_Strict):
+class PreprocessingConfig(StrictModel):
     resample_hz: float
     rolling_window_seconds: int
     operating_modes: dict[str, OperatingModeSpec]

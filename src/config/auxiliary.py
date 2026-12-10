@@ -9,11 +9,11 @@ from pathlib import Path
 
 from pydantic import Field
 
-from src.config.base import _Strict
 from src.paths import ANALYSES_DIR, CONTROL_DIR
+from src.strict_model import StrictModel
 
 
-class CompanionConfig(_Strict):
+class CompanionConfig(StrictModel):
     """Companion mode: this daemon keeps a library synced from a CANary Pi.
 
     A laptop runs the whole daemon with no bus (``scripts/canary_desk.py``)
@@ -44,7 +44,7 @@ class CompanionConfig(_Strict):
     discover_sweep: bool = True
 
 
-class TrendsConfig(_Strict):
+class TrendsConfig(StrictModel):
     """Task 4.4 trend-test parameters (``src.analysis.trends``). All defaulted
     to the textbook values so configs predating this task keep loading."""
 
@@ -58,7 +58,7 @@ class TrendsConfig(_Strict):
     mann_kendall_alpha: float = Field(default=0.05, gt=0.0, lt=1.0)
 
 
-class NotificationsConfig(_Strict):
+class NotificationsConfig(StrictModel):
     """Push notifications via ntfy (Phase 5, eval-longitudinal-and-dtc.md).
 
     Ships disabled with no real topic baked in (operator-approved decision,
@@ -86,7 +86,7 @@ class NotificationsConfig(_Strict):
     digest_enabled: bool = False
 
 
-class OnlineTrainingConfig(_Strict):
+class OnlineTrainingConfig(StrictModel):
     """Config-gated scheduled retrain (Task 3.2, online-training-strategy.md).
 
     **Ships disabled** — a hard pre-made decision (queue Round-2): enabling
@@ -116,7 +116,7 @@ class OnlineTrainingConfig(_Strict):
     poll_interval_seconds: float = Field(default=5.0, gt=0.0)
 
 
-class NonvolatileWriteConfig(_Strict):
+class NonvolatileWriteConfig(StrictModel):
     """Interlocks for the future ECU-programming path (W07).
 
     These defaults intentionally refuse uncertain or marginal supply/state
@@ -132,7 +132,7 @@ class NonvolatileWriteConfig(_Strict):
     ups_runtime_margin_seconds: float = Field(default=120.0, ge=0.0)
 
 
-class TuningReadinessConfig(_Strict):
+class TuningReadinessConfig(StrictModel):
     """Floors for the ``/status.tuning_readiness`` chips (W02.4).
 
     Status only: nothing refuses an action on these. The flash interlocks
@@ -142,7 +142,7 @@ class TuningReadinessConfig(_Strict):
     min_ups_soc_percent: float = Field(default=40.0, ge=0.0, le=100.0)
 
 
-class ProfilesConfig(_Strict):
+class ProfilesConfig(StrictModel):
     """Multi-vehicle profile resolution (see ``src/vehicle/profiles.py``).
 
     When the Pi is plugged into a vehicle, the daemon reads the VIN
@@ -169,7 +169,7 @@ class ProfilesConfig(_Strict):
     vin_probe_timeout_seconds: float = 2.0
 
 
-class AutoTagConfig(_Strict):
+class AutoTagConfig(StrictModel):
     """Thresholds for the motion-aware auto-tagger (Phase 2a.5/2a.6,
     docs/roadmap/archive/imu-gps-integration.md). One taxonomy, one config block:
     both the offline pass (``scripts/autotag.py``) and the live daemon hook
@@ -210,7 +210,7 @@ class AutoTagConfig(_Strict):
     highway_max_accel_variance_g2: float = 0.02
 
 
-class LLMAssistConfig(_Strict):
+class LLMAssistConfig(StrictModel):
     """Feature flag for the optional LLM-assist tier (Task S.4,
     docs/roadmap/llm-assist-and-compute-roadmap.md). Default ``False``: no
     producer exists yet (the roadmap's Sequencing step 1 is seams-only), and
@@ -225,7 +225,7 @@ class LLMAssistConfig(_Strict):
     cards_path: Path = ANALYSES_DIR / "llm_assist_cards.jsonl"
 
 
-class PlausibilityConfig(_Strict):
+class PlausibilityConfig(StrictModel):
     """Deterministic plausibility checks in the live tick (A05.9).
 
     Off by default: the per-tick cost has not been measured on the Pi
@@ -240,7 +240,7 @@ class PlausibilityConfig(_Strict):
     enabled: bool = False
 
 
-class CommitteesConfig(_Strict):
+class CommitteesConfig(StrictModel):
     """Sensor committees in the live tick (H04.2).
 
     On by default: with no ``committees.yaml`` in the profile data directory
@@ -252,7 +252,7 @@ class CommitteesConfig(_Strict):
     enabled: bool = True
 
 
-class TwinLiveConfig(_Strict):
+class TwinLiveConfig(StrictModel):
     """The target-phi twin on the live tick (E04.1).
 
     Off by default: E04.3 measures its per-tick cost on the Pi against the

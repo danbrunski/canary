@@ -35,8 +35,6 @@ from typing import Annotated, Literal
 
 import yaml
 from pydantic import (
-    BaseModel,
-    ConfigDict,
     Field,
     PrivateAttr,
     field_validator,
@@ -49,6 +47,7 @@ from src.operating import (
     FUEL_STATUS_STATES,
 )
 from src.paths import DATA_DIR
+from src.strict_model import StrictModel
 from src.telemetry import source_of
 from src.trainability import source_exclusion_reason
 from src.yaml_load import load_yaml
@@ -81,19 +80,12 @@ SUPPORTED_SCHEMA_VERSIONS: frozenset[int] = frozenset({1, 2})
 #: daemon's did. Read the path from the (scoped) config.
 
 
-class _Strict(BaseModel):
-    # Behavior models pre-date Pydantic's protected-namespace defaults that
-    # would warn on `model_*` field names; explicitly turn that off so we can
-    # use `model_*` if a future field needs it, like the alerts schema.
-    model_config = ConfigDict(extra="forbid", protected_namespaces=())
-
-
 # ---------------------------------------------------------------------------
 # Axes
 # ---------------------------------------------------------------------------
 
 
-class Axis1D(_Strict):
+class Axis1D(StrictModel):
     """One input axis: the channel a 1D surface is parameterized by.
 
     ``channel`` is the wide-frame column name the runtime sees after
@@ -117,7 +109,7 @@ class Axis1D(_Strict):
         return self
 
 
-class Axis2D(_Strict):
+class Axis2D(StrictModel):
     """One input axis of a 2D surface — strictly-increasing bin edges.
 
     Bin ``i`` covers ``[bin_edges[i], bin_edges[i+1])`` (half-open, right-side
@@ -151,7 +143,7 @@ class Axis2D(_Strict):
 # ---------------------------------------------------------------------------
 
 
-class _BaseFit(_Strict):
+class _BaseFit(StrictModel):
     """Shared bookkeeping for any fit: where it came from + how good it is.
 
     ``training_data_hash`` is a stable hex digest of the training rows
@@ -227,7 +219,7 @@ class RobustBaselineFit(_BaseFit):
 Fit1D = Annotated[PolynomialFit | LookupTableFit | RobustBaselineFit, Field(discriminator="kind")]
 
 
-class GridCell(_Strict):
+class GridCell(StrictModel):
     """One cell of a 2D grid-binned-mean fit.
 
     ``count == 0`` is the "empty cell" — operating point never observed
@@ -263,7 +255,7 @@ Fit2D = Annotated[GridBinnedMeanFit, Field(discriminator="kind")]
 # ---------------------------------------------------------------------------
 
 
-class DeviationConfig(_Strict):
+class DeviationConfig(StrictModel):
     """When does the runtime treat ``actual − expected`` as an anomaly?
 
     ``absolute`` — fixed thresholds on ``|actual − expected|`` in output units.
@@ -402,7 +394,7 @@ class DeviationConfig(_Strict):
 # ---------------------------------------------------------------------------
 
 
-class RateOfChangeCondition(_Strict):
+class RateOfChangeCondition(StrictModel):
     """A persisted serve-time steady-state gate.
 
     Training only on steady rows is insufficient: without the same condition
@@ -416,7 +408,7 @@ class RateOfChangeCondition(_Strict):
     max_abs_per_second: float = Field(gt=0)
 
 
-class EngineStateRequirement(_Strict):
+class EngineStateRequirement(StrictModel):
     """Which engine state a model may be served in (B01.3).
 
     ``engine_running`` requires a fresh ``rpm_channel`` at or above
@@ -432,7 +424,7 @@ class EngineStateRequirement(_Strict):
     min_running_rpm: float = Field(default=ENGINE_RUNNING_MIN_RPM, gt=0)
 
 
-class FuelControlRequirement(_Strict):
+class FuelControlRequirement(StrictModel):
     """Explicit fuel-status membership required on the served row."""
 
     channel: str = "obd:FUEL_STATUS"
@@ -450,7 +442,7 @@ class FuelControlRequirement(_Strict):
         return sorted(set(value))
 
 
-class ColdStartRequirement(_Strict):
+class ColdStartRequirement(StrictModel):
     """Served rows must belong to an *observed* engine start that began cold.
 
     The initial temperature is session context, not a row value: it comes
@@ -470,7 +462,7 @@ class ColdStartRequirement(_Strict):
     max_initial_coolant_c: float
 
 
-class RequiredContext(_Strict):
+class RequiredContext(StrictModel):
     """A measured quantity the model's meaning depends on.
 
     At least one channel in ``any_of`` must be present and fresh on the
@@ -482,7 +474,7 @@ class RequiredContext(_Strict):
     note: str | None = None
 
 
-class LocalRangeCondition(_Strict):
+class LocalRangeCondition(StrictModel):
     """A steady-state limit on a channel's *local* range (B07.6, B01 schema).
 
     A persisted rate gate reads ``<channel>__roc``, the net change over the
@@ -502,7 +494,7 @@ class LocalRangeCondition(_Strict):
     basis: str = Field(min_length=1)
 
 
-class TrainingSelection(_Strict):
+class TrainingSelection(StrictModel):
     """Corpus rules applied only when *choosing training data* (B01.3).
 
     Provenance, never evaluated at serve time: whether a whole recording
@@ -516,7 +508,7 @@ class TrainingSelection(_Strict):
     min_sessions: int = Field(default=1, ge=1)
 
 
-class ServingEligibility(_Strict):
+class ServingEligibility(StrictModel):
     """The typed per-observation serving contract (B01.3, schema 2).
 
     Evaluated by ``src.behavior.behavior_eligibility`` — the single evaluator
@@ -540,7 +532,7 @@ class ServingEligibility(_Strict):
     training_selection: TrainingSelection = Field(default_factory=TrainingSelection)
 
 
-class BandExcessPersistence(_Strict):
+class BandExcessPersistence(StrictModel):
     """B05.3 — event persistence by accumulated excess beyond the warning band.
 
     The daemon's default gate counts band exceedances (M of N ticks) and is
@@ -572,7 +564,7 @@ class BandExcessPersistence(_Strict):
     basis: str = Field(min_length=1)
 
 
-class FittedBandExcessPersistence(_Strict):
+class FittedBandExcessPersistence(StrictModel):
     """A :class:`BandExcessPersistence` with its limit fitted on training drives.
 
     ``limit`` is the largest accumulated excess the training fold's own
@@ -598,7 +590,7 @@ class FittedBandExcessPersistence(_Strict):
 # ---------------------------------------------------------------------------
 
 
-class ResolutionFloor(_Strict):
+class ResolutionFloor(StrictModel):
     """The smallest output change this model can resolve, with its basis.
 
     Named ``NoiseFloor`` until R05.14, which collided with
@@ -616,7 +608,7 @@ class ResolutionFloor(_Strict):
     basis: str = Field(min_length=1)
 
 
-class SyntheticFault(_Strict):
+class SyntheticFault(StrictModel):
     """An explicitly synthetic step offset added to the model's actual output.
 
     Reported as *synthetic sensitivity* on untouched test drives — never as
@@ -628,7 +620,7 @@ class SyntheticFault(_Strict):
     duration_seconds: float = Field(gt=0)
 
 
-class TransientControl(_Strict):
+class TransientControl(StrictModel):
     """An explicitly synthetic *short* excursion the model must not alert on.
 
     The negative control of a resolution spec (B04.3): an excursion shorter
@@ -642,7 +634,7 @@ class TransientControl(_Strict):
     duration_seconds: float = Field(gt=0)
 
 
-class ResolutionSpec(_Strict):
+class ResolutionSpec(StrictModel):
     """What "useful resolution" means for one model, declared before testing.
 
     B04.3: the intended sustained change and how long it must last, justified
@@ -695,7 +687,7 @@ class ResolutionSpec(_Strict):
         return self
 
 
-class AxisPairing(_Strict):
+class AxisPairing(StrictModel):
     """Grade each output read against axis reads acquired near it (B04.9).
 
     The evaluation frame is a 1 Hz grid: each channel's last read in a second,
@@ -726,7 +718,7 @@ class AxisPairing(_Strict):
         return self
 
 
-class ValidationCriteria(_Strict):
+class ValidationCriteria(StrictModel):
     """Per-recipe acceptance criteria, declared in profile data before testing.
 
     Loaded from the vehicle profile's ``behavior_validation.yaml`` (never
@@ -814,7 +806,7 @@ class ValidationCriteria(_Strict):
         return self
 
 
-class FoldMetrics(_Strict):
+class FoldMetrics(StrictModel):
     """Denominators and physical-unit accuracy on one set of drives (B02.5)."""
 
     drives: int = Field(ge=0)
@@ -854,7 +846,7 @@ class FoldMetrics(_Strict):
     axis_pairing_s: dict[str, float] | None = None
 
 
-class SyntheticSensitivity(_Strict):
+class SyntheticSensitivity(StrictModel):
     """Detection of one explicitly synthetic fault case (never real recall)."""
 
     synthetic: Literal[True] = True
@@ -880,7 +872,7 @@ class SyntheticSensitivity(_Strict):
     covered_envelope: float | None = None
 
 
-class TransientControlResult(_Strict):
+class TransientControlResult(StrictModel):
     """Events raised by one synthetic transient control (B04.3); should be none."""
 
     synthetic: Literal[True] = True
@@ -893,14 +885,14 @@ class TransientControlResult(_Strict):
     detection_fraction: float | None = None
 
 
-class DriveRecord(_Strict):
+class DriveRecord(StrictModel):
     drive_id: str
     pieces: list[str] = Field(min_length=1)
     started_at: str | None = None
     ended_at: str | None = None
 
 
-class DriveSplitRecord(_Strict):
+class DriveSplitRecord(StrictModel):
     """Grouped folds, by independent physical drive, ordered by parsed time."""
 
     policy: str
@@ -913,7 +905,7 @@ class DriveSplitRecord(_Strict):
     excluded: list[DriveRecord] = Field(default_factory=list)
 
 
-class ValidationEvidence(_Strict):
+class ValidationEvidence(StrictModel):
     """The immutable record a publication route reads to decide trust (B02.7).
 
     Written once, by the fit that produced the model; carry-over and reload
@@ -979,7 +971,7 @@ BEHAVIOR_POLICY_FILENAME = "behavior_policy.yaml"
 Lifecycle = Literal["validated", "unvalidated", "exploratory", "demoted", "quarantined"]
 
 
-class LifecyclePolicyEntry(_Strict):
+class LifecyclePolicyEntry(StrictModel):
     """One operator/review decision restricting a model's permitted uses.
 
     Lives in profile data (``behavior_policy.yaml``), never in the artifact,
@@ -1032,7 +1024,7 @@ class LifecyclePolicyEntry(_Strict):
         return self.model_dump(mode="json", exclude_none=True)
 
 
-class BehaviorPolicy(_Strict):
+class BehaviorPolicy(StrictModel):
     """``behavior_policy.yaml`` — the per-vehicle permitted-use decisions."""
 
     schema_version: Literal[1] = 1
@@ -1105,7 +1097,7 @@ def refuse_non_trainable_sources(name: str, channels: Sequence[str]) -> None:
         )
 
 
-class BehaviorModel1D(_Strict):
+class BehaviorModel1D(StrictModel):
     """A 1D expected-behavior surface."""
 
     name: str
@@ -1159,7 +1151,7 @@ class BehaviorModel1D(_Strict):
         return self
 
 
-class BehaviorModel2D(_Strict):
+class BehaviorModel2D(StrictModel):
     """A 2D expected-behavior surface."""
 
     name: str
@@ -1215,7 +1207,7 @@ class BehaviorModel2D(_Strict):
 BehaviorModel = Annotated[BehaviorModel1D | BehaviorModel2D, Field(discriminator="kind")]
 
 
-class BehaviorModels(_Strict):
+class BehaviorModels(StrictModel):
     """Top-level behavior_models.yaml document."""
 
     schema_version: int

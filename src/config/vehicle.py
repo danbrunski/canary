@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
-from src.config.base import _Strict
+from src.strict_model import StrictModel
 
 #: The refusal every channel needing ``displacement_l`` gives when the profile
 #: does not state it (M01.20).
@@ -17,7 +17,7 @@ DISPLACEMENT_NOT_SET = "displacement not set for this vehicle"
 MASS_NOT_SET = "mass not set for this vehicle"
 
 
-class VehicleParameters(_Strict):
+class VehicleParameters(StrictModel):
     """Physical parameters needed for derived trip/fuel/performance channels
     (Task 6.6). All optional so existing ``canary.yaml`` files keep loading;
     ``VehicleConfig.model_dump()`` carries them into every session manifest, so
@@ -148,7 +148,7 @@ class VehicleParameters(_Strict):
         return tuple(g * self.final_drive * wheel_rpm_per_kph for g in self.gearbox_ratios)
 
 
-class VehicleConfig(_Strict):
+class VehicleConfig(StrictModel):
     make: str
     model: str
     year: int

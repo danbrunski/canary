@@ -56,6 +56,9 @@ FIXED_POINT_QUANTITY = "base_fuel_schedule"
 #: setpoint gives.
 TRIM_AUTHORITY_UNDECODED = "closed_loop_trim_authority_undecoded"
 SETPOINT_MOVED = "closed_loop_setpoint_moved"
+#: The reason a pair with no finite base BFS has no load coordinate X (X is formed
+#: from BFS), so neither the Target AFR grid nor the timing points can place it.
+X_NOT_COMPUTED = "load_input_x_not_computed"
 
 
 @dataclass(frozen=True)
@@ -272,6 +275,7 @@ __all__ = [
     "SETPOINT_MOVED",
     "TRIM_AUTHORITY_UNDECODED",
     "TWIN_OUTPUT",
+    "X_NOT_COMPUTED",
     "SteadyBfs",
     "SteadyCoverage",
     "closed_loop_k",

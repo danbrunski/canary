@@ -41,17 +41,18 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from src.decode.ecm_lookup import (
+    BYTE_MAX,
     FRACTION_BITS,
+    WORD_MAX,
     LookupResult,
     interpolate_q16,
     lookup_2d,
+    require_byte,
+    require_word,
 )
 
 #: Bumped whenever any model's arithmetic, state or refusal changes.
 MODEL_VERSION = 1
-
-BYTE_MAX = 0xFF
-WORD_MAX = 0xFFFF
 
 #: What transition timing needs and how it will be measured; never fitted.
 TIMING_REQUIREMENT = (
@@ -60,18 +61,6 @@ TIMING_REQUIREMENT = (
     "reads of 0xFFFF1742..0xFFFF1749 and 0xFFFF14C4/0xFFFF14C5 while a request is "
     "held: counts per second = 0x80 per tick up, 0x1A per tick down."
 )
-
-
-def _byte(name: str, value: int) -> int:
-    if int(value) != value or not 0 <= value <= BYTE_MAX:
-        raise ValueError(f"{name} {value!r} is not a byte")
-    return int(value)
-
-
-def _word(name: str, value: int) -> int:
-    if int(value) != value or not 0 <= value <= WORD_MAX:
-        raise ValueError(f"{name} {value!r} is not a 16-bit word")
-    return int(value)
 
 
 @dataclass(frozen=True)
@@ -124,7 +113,7 @@ def byte_curve16(table: Sequence[int], value: int) -> int:
     the entry and the next; from 240 up the last entry outright."""
     if len(table) != CURVE16_ENTRIES:
         raise ValueError(f"0x026BBC reads a {CURVE16_ENTRIES}-entry curve, not {len(table)}")
-    x = _byte("curve input", value)
+    x = require_byte("curve input", value)
     if x >= CURVE16_LAST_ENTRY_FROM:
         return int(table[-1])
     index = x >> CURVE16_INDEX_SHIFT
@@ -145,7 +134,7 @@ def byte_curve8(table: Sequence[int], value: int) -> int:
     next; from 224 up the last entry outright."""
     if len(table) != CURVE8_ENTRIES:
         raise ValueError(f"0x026BA4 reads a {CURVE8_ENTRIES}-entry curve, not {len(table)}")
-    x = _byte("curve input", value)
+    x = require_byte("curve input", value)
     if x >= CURVE8_LAST_ENTRY_FROM:
         return int(table[-1])
     index = x >> CURVE8_INDEX_SHIFT
@@ -167,7 +156,7 @@ def pedal_curve_input(rpm_word: int) -> int:
     ``0xFFFF1210``), written by ``0x03907A`` as ``w1204 >> 4`` (clamped 255)
     and ``w1204 >> 3``: so the byte is ``min(255, rpm_word >> 1)``, 25 rpm per
     count, exactly."""
-    return min(BYTE_MAX, _word("rpm word", rpm_word) >> 1)
+    return min(BYTE_MAX, require_word("rpm word", rpm_word) >> 1)
 
 
 def pedal_threshold(curve_cedb: Sequence[int], rpm_word: int) -> int:
@@ -181,14 +170,16 @@ def pedal_comparand(position_counts: int) -> int:
     ``0x07248C``'s throttle position (counts above closed) for the target area
     ``0xFFFF1A64``, through the inverted area curve; so 255 is about 100 % of
     requested opening, not of measured throttle."""
-    return min(BYTE_MAX, (_word("position", position_counts) * PEDAL_COMPARAND_FACTOR) >> 16)
+    return min(BYTE_MAX, (require_word("position", position_counts) * PEDAL_COMPARAND_FACTOR) >> 16)
 
 
 def pedal_flag_next(previous: bool | None, comparand: int, threshold: int) -> Step[bool]:
     """``0x055DB2`` at ``0x055DE0``-``0x055DFA``: set when ``0xFFFF3CDC`` (+8
     while set) reaches ``0xFFFF15F8``, unsigned. The previous flag matters only
     in ``[threshold - 8, threshold)``."""
-    value = latch(previous, _byte("comparand", comparand), _byte("threshold", threshold), 8)
+    value = latch(
+        previous, require_byte("comparand", comparand), require_byte("threshold", threshold), 8
+    )
     if value is None:
         return Step(None, "hysteresis_band_state_unknown")
     return Step(value)
@@ -333,7 +324,7 @@ def uprev_step(state: UpRevState, inputs_2ee0: int) -> Step[UpRevCycle]:
 
     ``0x0DE3E4``: history = history << 4 | (selector & 15); only 1..5 writes
     ``0xFFFFB008`` and copies slot n from ``0x0E0000 + 0x800 (n - 1)``."""
-    inputs = _byte("0xFFFF2EE0", inputs_2ee0) & UPREV_INPUT_MASK
+    inputs = require_byte("0xFFFF2EE0", inputs_2ee0) & UPREV_INPUT_MASK
     if state.countdown is None:
         return Step(None, "uprev_countdown_unknown")
     if state.debounce is None:
@@ -516,9 +507,9 @@ def enrichment_request(
 ) -> tuple[EnrichmentLatches, bool | None, int | None, str | None]:
     """``0x055EF0``-``0x056050``: the latches, ``0xFFFF2866`` bit 0 and the
     request ``0xFFFF14C5``. Returns ``(latches, commit_flag, request, reason)``."""
-    coolant = _byte("coolant", inputs.coolant)
-    rpm = _byte("rpm byte", inputs.rpm_coarse)
-    gated = _byte("gated lookup", inputs.gated_lookup)
+    coolant = require_byte("coolant", inputs.coolant)
+    rpm = require_byte("rpm byte", inputs.rpm_coarse)
+    gated = require_byte("gated lookup", inputs.gated_lookup)
     new = EnrichmentLatches(
         warm=latch(latches.warm, coolant, WARM_COOLANT, WARM_HYSTERESIS),
         band_low=latch(latches.band_low, rpm, BAND_LOW, RPM_BAND_HYSTERESIS),
@@ -674,13 +665,13 @@ def trim_lookup(
     rpm, axis byte x 4; ``0x027114`` load byte, direct) over 16 breakpoints,
     then the bilinear of ``0x026F40`` on cells masked ``& 0x7F``, with bit 7 of
     the lower-left cell ORed back into the result."""
-    masked = [[_byte("trim cell", c) & TRIM_VALUE_MASK for c in row] for row in table]
+    masked = [[require_byte("trim cell", c) & TRIM_VALUE_MASK for c in row] for row in table]
     result = lookup_2d(
         masked,
         [b * TRIM_RPM_AXIS_SCALE for b in rpm_axis],
         list(load_axis),
-        _word("rpm word", rpm_word),
-        _byte("load byte", load_byte),
+        require_word("rpm word", rpm_word),
+        require_byte("load byte", load_byte),
     )
     flag = table[result.row.index][result.column.index] & TRIM_FLAG
     return TrimLookup(result.value | flag, result)
@@ -721,7 +712,7 @@ def selected_timing_trim(
       is not implemented yet): unevaluable.
 
     Which table is UpRev's Main and which High Det stays inferred."""
-    coolant = _byte("coolant", coolant)
+    coolant = require_byte("coolant", coolant)
     if pedal_flag is None and pedal_column_enabled:
         reason = "pedal_flag_unknown"
         return SelectedTrim(Step(None, reason), Step(None, reason))
@@ -809,9 +800,9 @@ def timing_trim_terms(
     """``0x04BD24`` (called by the base-timing task 74): ``0xFFFF2793 =
     max(0, (0xFFFF1777 & 0x7F) - 0xFFFF11CB)``. ``pair_term_enabled`` is cal
     ``0x8ADE`` bit 1 (clear on every listed image)."""
-    sel = _byte("selected trim", selected) & TRIM_VALUE_MASK
-    m = _byte("main trim", main) & TRIM_VALUE_MASK
-    sub = _byte("0xFFFF11CB", subtrahend_11cb)
+    sel = require_byte("selected trim", selected) & TRIM_VALUE_MASK
+    m = require_byte("main trim", main) & TRIM_VALUE_MASK
+    sub = require_byte("0xFFFF11CB", subtrahend_11cb)
     pair = max(0, m - sel) if pair_term_enabled else 0
     return TrimTerms(sel, pair, m, max(0, sel - sub))
 
@@ -832,19 +823,19 @@ def base_timing_sum(
     clear: ``1D3E + 27C6 + 2793 - 279A - 134A - 174A - 0x80 + 1344``; with it
     set (``alternate_path``): ``1D3E + 27C3 - 279A - 0x40``, no trim term.
     ``27C6``/``27C3`` are signed bytes, the rest unsigned; clamped -128..127."""
-    d3e = _byte("0xFFFF1D3E", w1d3e)
-    r79a = _byte("0xFFFF279A", w279a)
+    d3e = require_byte("0xFFFF1D3E", w1d3e)
+    r79a = require_byte("0xFFFF279A", w279a)
     if alternate_path:
         return _s8(d3e + _signed("0xFFFF27C3", w27c3, S8_MIN, S8_MAX) - r79a - ALTERNATE_SUM_BIAS)
     total = (
         d3e
         + _signed("0xFFFF27C6", w27c6, S8_MIN, S8_MAX)
-        + _byte("0xFFFF2793", w2793)
+        + require_byte("0xFFFF2793", w2793)
         - r79a
-        - _byte("0xFFFF134A", w134a)
-        - _byte("0xFFFF174A", w174a)
+        - require_byte("0xFFFF134A", w134a)
+        - require_byte("0xFFFF174A", w174a)
         - BASE_SUM_BIAS
-        + _byte("0xFFFF1344", w1344)
+        + require_byte("0xFFFF1344", w1344)
     )
     return _s8(total)
 
@@ -855,7 +846,7 @@ def base_timing_select(
     """``0x04CF0C`` into ``0xFFFF27DA``: the trim sum ``0xFFFF1A58``, or the
     coolant-curve value ``0xFFFF1A59`` while 0xFFFF4785 bit 6 or 0xFFFF2833 bit
     4 is set and the mode byte 0xFFFF127D is neither 1 nor 2."""
-    mode = _byte("0xFFFF127D", mode_127d)
+    mode = require_byte("0xFFFF127D", mode_127d)
     if mode not in (1, 2) and (flag_4785_bit6 or flag_2833_bit4):
         return _signed("0xFFFF1A59", w1a59, 0, S8_MAX)
     return _signed("0xFFFF1A58", w1a58, S8_MIN, S8_MAX)
@@ -961,7 +952,7 @@ def coolant_rescaled(raw_1083: int) -> int:
     0 below 10, 255 from 170, else ``(c - 10) x 240 / 150`` through the signed
     divide 0x021C48 (positive, so a floor). Not 0xFFFF1079, the degC + 50 copy
     the trim selection reads."""
-    c = _byte("0xFFFF1083", raw_1083)
+    c = require_byte("0xFFFF1083", raw_1083)
     if c < COOLANT_RESCALE_FROM:
         return 0
     if c >= COOLANT_RESCALE_FULL_FROM:
@@ -974,15 +965,15 @@ def coolant_rescaled(raw_1083: int) -> int:
 def timing_term_1512(b26f2: int, cal_8538: int) -> int:
     """``0x04B96C``: ``0xFFFF1512 = 0xFFFF26F2 x cal 0x8538`` (``mulu.w``, low
     16 bits). Cal 0x8538 is 0 on every listed image, so the word is 0 there."""
-    return (_byte("0xFFFF26F2", b26f2) * _byte("cal 0x8538", cal_8538)) & WORD_MAX
+    return (require_byte("0xFFFF26F2", b26f2) * require_byte("cal 0x8538", cal_8538)) & WORD_MAX
 
 
 def timing_charge_word_1b24(w26f6: int, w26e8: int, w26c0: int) -> int:
     """``0x04B98A``: ``0xFFFF1B24 = min(0xFFFF, max(0, 0xFFFF26F6 -
     0xFFFF26E8) x 0xFFFF26C0 >> 14)``: the correction sum less 26E8, times the
     enrichment multiplier (Q14, 0x4000 = 1.0)."""
-    base = max(0, _word("0xFFFF26F6", w26f6) - _word("0xFFFF26E8", w26e8))
-    return min(WORD_MAX, (base * _word("0xFFFF26C0", w26c0)) >> Q14_SHIFT)
+    base = max(0, require_word("0xFFFF26F6", w26f6) - require_word("0xFFFF26E8", w26e8))
+    return min(WORD_MAX, (base * require_word("0xFFFF26C0", w26c0)) >> Q14_SHIFT)
 
 
 def timing_charge_map_10eb(
@@ -1000,11 +991,11 @@ def timing_charge_map_10eb(
     rpm word and X. Computed inside the Fuel Comp routine; its only readers
     (via 0xFFFF10EB) are 0x04B9D0 and 0x04BA6C, so it is a timing table."""
     result = lookup_2d(
-        [[_byte("0x9B89 cell", c) for c in row] for row in table_9b89],
+        [[require_byte("0x9B89 cell", c) for c in row] for row in table_9b89],
         [b * TRIM_RPM_AXIS_SCALE for b in rpm_axis_c890],
         list(load_axis_c88c),
-        _word("rpm word", rpm_word),
-        _byte("X byte", load_byte),
+        require_word("rpm word", rpm_word),
+        require_byte("X byte", load_byte),
     )
     return result.value
 
@@ -1031,11 +1022,11 @@ def timing_charge_term_17c6(*, x_103e: int, w1b24: int, b10eb: int, w1512: int) 
     ``0xFFFF15F7 = q >> 5``; ``0xFFFF17C6 = 0xFFFF`` when 0xFFFF10EB is 0,
     else ``min(0xFFFF, X x ((0xFFFF1512 >> 7) + (q >> 5 & 0xFF) + 0x8000 /
     0xFFFF10EB) / 25)``, both divides signed (truncating toward zero)."""
-    x = _byte("0xFFFF103E", x_103e)
-    q = _sdiv(_word("0xFFFF1B24", w1b24), CHARGE_Q_DIVISOR)
+    x = require_byte("0xFFFF103E", x_103e)
+    q = _sdiv(require_word("0xFFFF1B24", w1b24), CHARGE_Q_DIVISOR)
     b15f7 = (q >> CHARGE_Q_SHIFT) & BYTE_MAX
-    b10 = _byte("0xFFFF10EB", b10eb)
-    w12 = _word("0xFFFF1512", w1512)
+    b10 = require_byte("0xFFFF10EB", b10eb)
+    w12 = require_word("0xFFFF1512", w1512)
     if b10 == 0:
         return ChargeTerm(WORD_MAX, b15f7)
     total = (w12 >> CHARGE_1512_SHIFT) + b15f7 + _sdiv(CHARGE_RECIPROCAL, b10)
@@ -1106,11 +1097,11 @@ def timing_rate_word_15de(
       0, 0xFFFF)``;
     - ``1CC9 = curve8(0xD9AF, c)``; ``19B6 = curve8(0xD60F, r)``;
       ``15DE = min(0xFFFF, S x 19B6 x 1CC9 >> 14)``."""
-    c = _byte("0xFFFF1077 (rescaled coolant)", coolant_1077)
-    a = _word("0xFFFF1B24", w1b24)
-    b10 = _byte("0xFFFF10EB", b10eb)
-    w12 = _word("0xFFFF1512", w1512)
-    rpm_word = _word("0xFFFF11D8", rpm_word_11d8)
+    c = require_byte("0xFFFF1077 (rescaled coolant)", coolant_1077)
+    a = require_word("0xFFFF1B24", w1b24)
+    b10 = require_byte("0xFFFF10EB", b10eb)
+    w12 = require_word("0xFFFF1512", w1512)
+    rpm_word = require_word("0xFFFF11D8", rpm_word_11d8)
     if a < CHARGE_INDEX_FROM:
         r = 0
     elif a >= CHARGE_INDEX_FULL_FROM:
@@ -1120,11 +1111,11 @@ def timing_rate_word_15de(
     b15dc = byte_curve8(coolant_curve_cebb, c)
     b15d7 = byte_curve8(charge_curve_ceab, r)
     b15db = lookup_2d(
-        [[_byte("0x9AF9 cell", v) for v in row] for row in rate_map_9af9],
+        [[require_byte("0x9AF9 cell", v) for v in row] for row in rate_map_9af9],
         list(rpm_axis_c890),
         list(load_axis_c88c),
-        _byte("0xFFFF11CA", rpm50_11ca),
-        _byte("0xFFFF103E", x_103e),
+        require_byte("0xFFFF11CA", rpm50_11ca),
+        require_byte("0xFFFF103E", x_103e),
     ).value
     b15da = min(BYTE_MAX, (b15d7 * b15dc * b15db) >> Q14_SHIFT)
     ratio = _s16(
@@ -1133,9 +1124,11 @@ def timing_rate_word_15de(
             ((w12 * b10) >> RATE_RATIO_PRODUCT_SHIFT) + RATE_RATIO_BIAS,
         )
     )
-    product = _s32(_byte("cal 0x8440", cal_8440) * (RATE_FACTOR_REFERENCE - ratio))
+    product = _s32(require_byte("cal 0x8440", cal_8440) * (RATE_FACTOR_REFERENCE - ratio))
     factor = _s16(RATE_FACTOR_ONE - (product >> RATE_FACTOR_SHIFT))
-    rpm_term = _sdiv((_byte("cal 0x880E", cal_880e) * rpm_word) << RATE_RPM_SHIFT, RATE_RPM_DIVISOR)
+    rpm_term = _sdiv(
+        (require_byte("cal 0x880E", cal_880e) * rpm_word) << RATE_RPM_SHIFT, RATE_RPM_DIVISOR
+    )
     rate = max(0, min(WORD_MAX, _sdiv(b15da * factor, RATE_MAP_DIVISOR) + rpm_term))
     b1cc9 = byte_curve8(coolant_curve_d9af, c)
     b19b6 = byte_curve8(charge_curve_d60f, r)
@@ -1160,14 +1153,14 @@ def timing_term_27c6(
 
     Degrees = rpm x time: ``v`` is the crank angle swept in ``u x 7.8125 us``
     [inferred]."""
-    t17 = _word("0xFFFF17C6", w17c6)
-    divisor = _word("0xFFFF15DE", w15de) * _byte("0xFFFF19CB", b19cb)
-    rpm = _word("0xFFFF11D8", rpm_word)
+    t17 = require_word("0xFFFF17C6", w17c6)
+    divisor = require_word("0xFFFF15DE", w15de) * require_byte("0xFFFF19CB", b19cb)
+    rpm = require_word("0xFFFF11D8", rpm_word)
     if divisor == 0:
         t = WORD_MAX
     else:
-        t = _udiv(_byte("cal 0x880D", cal_880d) * TERM_TIME_FACTOR * t17, divisor)
-    u = t + ((_byte("cal 0x8B0C", cal_8b0c) * TERM_OFFSET_FACTOR) >> 1)
+        t = _udiv(require_byte("cal 0x880D", cal_880d) * TERM_TIME_FACTOR * t17, divisor)
+    u = t + ((require_byte("cal 0x8B0C", cal_8b0c) * TERM_OFFSET_FACTOR) >> 1)
     if u <= WORD_MAX:
         v = _udiv(((rpm * u) >> TERM_RPM_SHIFT) * TERM_ANGLE_NUMERATOR, TERM_ANGLE_DENOMINATOR)
     else:
@@ -1327,7 +1320,7 @@ def timing_term_27c6_steady(
     )
     return timing_term_27c6_chain(
         rpm_word_11d8=rpm_word,
-        rpm50_11ca=min(BYTE_MAX, _word("rpm word", rpm_word) >> RPM50_FROM_WORD_SHIFT),
+        rpm50_11ca=min(BYTE_MAX, require_word("rpm word", rpm_word) >> RPM50_FROM_WORD_SHIFT),
         x_103e=x,
         coolant_1077=coolant_1077,
         w1b24=w1b24,
@@ -1344,7 +1337,7 @@ def timing_term_27c6_steady(
 def rpm_byte_11ce(rpm_word: int) -> int:
     """The steady-state ``0xFFFF11CE``: ``min(255, rpm word)`` (12.5 rpm per
     count)."""
-    return min(BYTE_MAX, _word("rpm word", rpm_word))
+    return min(BYTE_MAX, require_word("rpm word", rpm_word))
 
 
 def timing_retard_map_3630(
@@ -1360,11 +1353,11 @@ def timing_retard_map_3630(
     While 0xFFFF283D bit 7 is set the ECM keeps the last value instead; this
     is the lookup, i.e. that bit clear."""
     return lookup_2d(
-        [[_byte("0x9B09 cell", c) for c in row] for row in map_9b09],
+        [[require_byte("0x9B09 cell", c) for c in row] for row in map_9b09],
         list(rpm_axis_c8fc),
         list(coolant_axis_c904),
-        _byte("0xFFFF11CE", rpm_byte_11ce),
-        _byte("0xFFFF1077 (rescaled coolant)", coolant_1077),
+        require_byte("0xFFFF11CE", rpm_byte_11ce),
+        require_byte("0xFFFF1077 (rescaled coolant)", coolant_1077),
     ).value
 
 
@@ -1374,7 +1367,9 @@ def timing_term_26d9(b3630: int, b15e5: int) -> int:
     rescaled coolant byte 0xFFFF1077) unless 0xFFFF283D bit 7 holds the last
     value; 0xFFFF15E5 is a 0..255 fade ramp (0x04C49E). 0x9B09 is all zero on
     every listed image, so 0xFFFF26D9 is 0 there."""
-    return (_byte("0xFFFF3630", b3630) * _byte("0xFFFF15E5", b15e5)) >> TERM_26D9_SHIFT
+    return (
+        require_byte("0xFFFF3630", b3630) * require_byte("0xFFFF15E5", b15e5)
+    ) >> TERM_26D9_SHIFT
 
 
 @dataclass(frozen=True)
@@ -1404,7 +1399,7 @@ def timing_26d0_curves(
     16-entry curve 0xCC33 at the rescaled coolant byte 0xFFFF1077. 0xCC33 is
     0 from entry 10 on every listed image, so 0xFFFF1303 is 0 once the
     rescaled coolant byte reaches 160 (60 degC)."""
-    bfs = min(BYTE_MAX, _word("0xFFFF1038", w1038) >> BFS_CURVE_SHIFT)
+    bfs = min(BYTE_MAX, require_word("0xFFFF1038", w1038) >> BFS_CURVE_SHIFT)
     return Term26d0Curves(
         b1301=byte_curve16(curve_cc1b, rpm25_11cf),
         b1302=byte_curve8(curve_cc2b, bfs),
@@ -1417,10 +1412,10 @@ def timing_term_26d0(b1300: int, b1301: int, b1302: int, b1303: int) -> int:
     ``mul.l`` products; four bytes never wrap). 0xFFFF1300 is a 0..255 ramp
     (0x04C5D8, +/-2 per call) the twin takes as an argument."""
     product = (
-        _byte("0xFFFF1300", b1300)
-        * _byte("0xFFFF1303", b1303)
-        * _byte("0xFFFF1301", b1301)
-        * _byte("0xFFFF1302", b1302)
+        require_byte("0xFFFF1300", b1300)
+        * require_byte("0xFFFF1303", b1303)
+        * require_byte("0xFFFF1301", b1301)
+        * require_byte("0xFFFF1302", b1302)
     )
     return (product & U32) >> TERM_26D0_SHIFT
 
@@ -1431,9 +1426,9 @@ def timing_term_279a(b26d9: int, b26d0: int, b17fa: int) -> int:
     0xFFFF26D9 = 0 (map 0x9B09 all zero) and 0xFFFF26D0 = 0 (warm engine) it
     is 0 whatever 0xFFFF17FA holds."""
     total = (
-        _byte("0xFFFF26D9", b26d9)
-        + _byte("0xFFFF26D0", b26d0)
-        - (_byte("0xFFFF17FA", b17fa) >> TERM_17FA_SHIFT)
+        require_byte("0xFFFF26D9", b26d9)
+        + require_byte("0xFFFF26D0", b26d0)
+        - (require_byte("0xFFFF17FA", b17fa) >> TERM_17FA_SHIFT)
     )
     return max(0, min(BYTE_MAX, total))
 
@@ -1485,8 +1480,8 @@ def timing_retard_combine(
     if bypass_28b4_bit1:
         return RetardCombine(retard, None, min(e274, S8_MAX))
     a72a = _signed("0xFFFF272A", w272a, S8_MIN, S8_MAX)
-    w334 = _word("0xFFFF2334", w2334)
-    e6 = _byte("0xFFFF46E6", w46e6)
+    w334 = require_word("0xFFFF2334", w2334)
+    e6 = require_byte("0xFFFF46E6", w46e6)
     if e6 == 0 or flag_28ab_bit4:
         w2338 = e274 + retard
         return RetardCombine(retard, w2338, _s8(w2338 + a72a - w334))
@@ -1558,7 +1553,7 @@ def timing_final_byte(*, w232e: int, branch: FinalBranch, forced_4858_bit5: bool
 
 def timing_degrees_btdc(w11ff: int) -> int:
     """The timing byte as PID 0x0E and DID 0x110A report it: 110 - raw."""
-    return FINAL_BYTE_ZERO - _byte("0xFFFF11FF", w11ff)
+    return FINAL_BYTE_ZERO - require_byte("0xFFFF11FF", w11ff)
 
 
 #: What :func:`timing_delta` holds equal on both ROMs, and the path it is on.

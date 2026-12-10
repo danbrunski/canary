@@ -1,7 +1,7 @@
 // Pure helpers for the Simulate result's ignition timing section (E09.7): the
 // stated latch and knock control in words, the trims' own 16 x 16 grid built
 // from the block's cells and the base's trim axes, one mark per cell, and the
-// reasons with what each means. The block is `sim_cells.ignition_timing_block`
+// reasons with what each means. The block is `sim_timing.ignition_timing_block`
 // plus `ignition_timing_points`; nothing here computes a timing, it only
 // reads one.
 //

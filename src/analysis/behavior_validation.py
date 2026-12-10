@@ -155,7 +155,6 @@ from src.analysis.behavior_validation_schema import ProvenanceResolution as Prov
 from src.analysis.behavior_validation_schema import RegimeAxis as RegimeAxis
 from src.analysis.behavior_validation_schema import ReportRegimes as ReportRegimes
 from src.analysis.behavior_validation_schema import SteadyStateRegime as SteadyStateRegime
-from src.analysis.behavior_validation_schema import _Strict as _Strict
 from src.analysis.behavior_validation_schema import decoder_identity as decoder_identity
 from src.analysis.behavior_validation_schema import file_identity as file_identity
 from src.analysis.behavior_validation_schema import file_sha256 as file_sha256

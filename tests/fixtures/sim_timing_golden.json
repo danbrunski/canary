@@ -1,0 +1,32 @@
+{
+ "at": {
+  "calls": 864,
+  "digest": "52f9683a3b745872"
+ },
+ "cells": "40f54fb2d7362483",
+ "constants": "0354afd2c2dd0239",
+ "coolant": "b2205ae49fa1b3b2",
+ "editor": {
+  "fuel_comp": {
+   "response": "e65b71f3b1127375",
+   "timing": "ff58983772859b1f"
+  },
+  "k": {
+   "response": "75f9f6d3f4426368",
+   "timing": "4113b0411fbea5d3"
+  },
+  "k_hi_det_clear": {
+   "response": "ef253f771ebfe2e4",
+   "timing": "d7bccec8cc2157ae"
+  },
+  "trim_b_block": {
+   "block": "cc11fd9e9d689eff",
+   "cells": 256,
+   "status": "evaluated"
+  }
+ },
+ "routes": "51a4b030a541946f",
+ "state_refusals": "90bfb5d973eb330f",
+ "summary": "26d9cb9b810fa4d9",
+ "sweep": "1364585b1965845b"
+}

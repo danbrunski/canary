@@ -31,7 +31,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import model_validator
+
+from src.strict_model import StrictModel
 
 ByteOrder = Literal["big", "little"]
 
@@ -267,7 +269,7 @@ class PlausibleRange:
         return in_range(value, self.plausible_min, self.plausible_max)
 
 
-class Evidence(BaseModel):
+class Evidence(StrictModel):
     """One piece of evidence backing a binding, DID or channel identification.
 
     Evidence that establishes a *number* must also say when the number holds.
@@ -278,8 +280,6 @@ class Evidence(BaseModel):
     ``constant`` cannot be recorded without ``conditions``: the validator
     below makes the unsafe entry unwritable rather than merely discouraged.
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     session: str
     method: str

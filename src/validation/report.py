@@ -18,13 +18,13 @@ import json
 import os
 import platform
 import socket
-import subprocess
 import sys
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from src.git_output import git_output
 from src.jsonable import json_default
 from src.validation.evidence import analyse
 from src.validation.harness import RunArtifacts
@@ -35,13 +35,8 @@ DEPENDENCIES = ("pyarrow", "pandas", "numpy", "python-can", "scikit-learn", "tor
 
 def git_revision(cwd: Path | None = None) -> dict[str, Any]:
     def _git(*args: str) -> str | None:
-        try:
-            out = subprocess.run(
-                ["git", *args], cwd=cwd, capture_output=True, text=True, check=False, timeout=10
-            )
-        except (OSError, subprocess.SubprocessError):
-            return None
-        return out.stdout.strip() if out.returncode == 0 else None
+        out = git_output(*args, repo=cwd, timeout=10)
+        return None if out is None else out.strip()
 
     return {
         "sha": _git("rev-parse", "HEAD"),

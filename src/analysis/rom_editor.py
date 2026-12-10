@@ -92,8 +92,6 @@ from typing import Annotated, Any, Literal
 
 import yaml
 from pydantic import (
-    BaseModel,
-    ConfigDict,
     Field,
     StrictFloat,
     StrictInt,
@@ -106,13 +104,7 @@ from pydantic import (
 from src.analysis.ecu_application import ApplicationModel, ApplicationModelRefusalError
 from src.analysis.fuel_comp_inputs import FUEL_COMP_FILE, load_fuel_comp_declaration
 from src.analysis.fuel_plant import FuelPlantRefusalError, plant_qualification
-from src.analysis.paired_scenarios import (
-    KnockControl,
-    LearnedState,
-    PairedScenario,
-    SimKit,
-    TimingState,
-)
+from src.analysis.paired_scenarios import LearnedState, PairedScenario, SimKit
 from src.analysis.rom_edit_spec import (
     BaseImage,
     EditSpec,
@@ -138,8 +130,6 @@ from src.analysis.sim_cells import (
     Grid,
     aggregate_cells,
     fuel_comp_axes,
-    ignition_timing_block,
-    ignition_timing_points,
     target_afr_axes,
 )
 from src.analysis.sim_contract import EcuIdentity, PlantIdentity, SimulationRefusalError
@@ -159,7 +149,14 @@ from src.analysis.sim_montecarlo import (
     load_sim_kit,
     run_monte_carlo,
 )
+from src.analysis.sim_timing import (
+    KnockControl,
+    TimingState,
+    ignition_timing_block,
+    ignition_timing_points,
+)
 from src.signals.fsm import PHYSICAL_LIMITS
+from src.strict_model import FrozenStrictModel
 from src.vehicle.tune_revisions import TuneRevisionRegistry
 from src.yaml_load import load_yaml
 
@@ -683,10 +680,8 @@ def export_refusal(exc: ValueError) -> dict[str, Any] | None:
 _Finite = Annotated[float, Field(allow_inf_nan=False)]
 
 
-class SimRequest(BaseModel):
+class SimRequest(FrozenStrictModel):
     """Everything a simulate states. No field has a default (W09 "Decisions")."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
 
     label: str = Field(min_length=1)
     #: E08.1 ``Edit`` dicts (``rom_edit_spec``), validated there.
@@ -719,7 +714,7 @@ class SimRequest(BaseModel):
     #: (``high_det_forced_by_ks_fault``: the KS fault sets the latch every pass
     #: in states 2-4 of 0x027CC4, [inferred] engine running); the other three
     #: pairings are states
-    #: (:class:`~src.analysis.paired_scenarios.TimingState`).
+    #: (:class:`~src.analysis.sim_timing.TimingState`).
     high_det: Literal["set", "clear"]
     knock_control: KnockControl
     #: ``none``: both ROMs start from the same learned state; ``ecu_reflash``:
@@ -899,8 +894,8 @@ class SimulatedCells:
 
     result: MonteCarloResult
     cells: CellTable
-    #: :func:`~src.analysis.sim_cells.ignition_timing_block` with its
-    #: ``points`` (:func:`~src.analysis.sim_cells.ignition_timing_points`).
+    #: :func:`~src.analysis.sim_timing.ignition_timing_block` with its
+    #: ``points`` (:func:`~src.analysis.sim_timing.ignition_timing_points`).
     timing: dict[str, Any]
 
 
@@ -1182,11 +1177,9 @@ TypicalKind = Literal["typical", "placeholder"]
 TYPICAL_KINDS: tuple[str, ...] = ("typical", "placeholder")
 
 
-class TypicalValue(BaseModel):
+class TypicalValue(FrozenStrictModel):
     """One typical value, what kind it is, and where it comes from. No source, no
     value; no declared kind, no value."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
 
     #: Strict: a quoted "81" or a bare `true` is not a number a form can be filled with.
     value: StrictFloat | StrictInt | Literal["working_assumption"]
@@ -1207,10 +1200,8 @@ class TypicalValue(BaseModel):
         return self
 
 
-class TypicalLeftEmpty(BaseModel):
+class TypicalLeftEmpty(FrozenStrictModel):
     """A fillable field the vehicle declares no typical value for, and why."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
 
     reason: str = Field(min_length=1)
 
@@ -1222,11 +1213,9 @@ class TypicalLeftEmpty(BaseModel):
         return reason
 
 
-class TypicalValuesDeclaration(BaseModel):
+class TypicalValuesDeclaration(FrozenStrictModel):
     """``sim_typical_values.yaml``: every fillable field is a sourced value or an
     explicit, reasoned omission, so the page can always say what it left empty."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
 
     schema_version: Literal[1]
     values: dict[str, TypicalValue]

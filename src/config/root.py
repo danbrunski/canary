@@ -28,17 +28,17 @@ from src.config.auxiliary import (
     TuningReadinessConfig,
     TwinLiveConfig,
 )
-from src.config.base import _Strict
 from src.config.collection import CollectionConfig
 from src.config.daemon import DaemonConfig, DashboardConfig
 from src.config.hardware import HardwareConfig
 from src.config.models import AlertsConfig, ModelsConfig
 from src.config.preprocessing import PreprocessingConfig
 from src.config.vehicle import VehicleConfig
+from src.strict_model import StrictModel
 from src.yaml_load import load_yaml
 
 
-class CanaryConfig(_Strict):
+class CanaryConfig(StrictModel):
     vehicle: VehicleConfig
     hardware: HardwareConfig
     collection: CollectionConfig

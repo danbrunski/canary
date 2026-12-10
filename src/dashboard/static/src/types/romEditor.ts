@@ -567,7 +567,7 @@ export type TimingStatus = "computed" | "delta_if_no_clamp" | "range" | "unevalu
  *  not modelled (`term_279a_unmodelled`). */
 export type Term279a = "zero" | "held_equal" | "unmodelled";
 
-/** One cell of the trims' own 16 x 16 grid (`paired_scenarios.ignition_timing_cells`).
+/** One cell of the trims' own 16 x 16 grid (`sim_timing.ignition_timing_cells`).
  *  `rpm_word` is the axis byte x 4 and `x` the load axis byte. `delta` is in degrees
  *  BTDC (one trim count is one degree); null when the cell is unevaluable, and null
  *  in a `range` cell, where `delta_min` .. `delta_max` (and `candidate_min` ..
@@ -645,7 +645,7 @@ export interface TimingClaim {
   reason?: string | null;
 }
 
-/** `sim_cells.ignition_timing_block` plus `points` (`ignition_timing_points`):
+/** `sim_timing.ignition_timing_block` plus `points` (`ignition_timing_points`):
  *  `rom_editor.simulate_edits`' `ignition_timing`. ECU side only. */
 export interface IgnitionTimingBlock {
   output: string;

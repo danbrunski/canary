@@ -15,20 +15,19 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
 from src.control import brain_reads
 from src.control.brain_jobs import BrainJobStore, canonical_params
 from src.dashboard.app_context import AppContext
 from src.evidence.ledger import UnscopedMemoryError
+from src.strict_model import StrictModel
 
 #: When this app was built: the brain's transient state is unknown since then.
 _STARTED_AT = datetime.now(UTC)
 
 
-class BrainJobRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class BrainJobRequest(StrictModel):
     kind: str = Field(min_length=1)
     params: dict[str, Any] = Field(default_factory=dict)
     #: Queue a completed job again (its evidence dedups or supersedes).

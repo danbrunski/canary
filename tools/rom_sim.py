@@ -84,7 +84,7 @@ from src.analysis.fuel_comp_rom import (
     rom_dirs_from_env,
 )
 from src.analysis.fuel_plant import FuelPlantRefusalError, plant_qualification
-from src.analysis.paired_scenarios import LearnedState, TimingState
+from src.analysis.paired_scenarios import LearnedState
 from src.analysis.rom_edit_spec import BaseImage, BaseRef, Edit, EditSpec
 from src.analysis.rom_editor import (
     LEARNED_HELD,
@@ -99,7 +99,6 @@ from src.analysis.rom_effects import Candidate, RomEffectRefusalError
 from src.analysis.rom_levers import classify_edit
 from src.analysis.rom_sim_world import SimWorld, load_spec
 from src.analysis.sim_cells import TOOL_VERSION as CELLS_TOOL_VERSION
-from src.analysis.sim_cells import ignition_timing_block
 from src.analysis.sim_contract import SimulationRefusalError
 from src.analysis.sim_design import (
     SimDesign,
@@ -114,6 +113,7 @@ from src.analysis.sim_design import (
 from src.analysis.sim_montecarlo import TOOL_VERSION as MONTECARLO_TOOL_VERSION
 from src.analysis.sim_report import TOOL_VERSION as REPORT_TOOL_VERSION
 from src.analysis.sim_report import render_report
+from src.analysis.sim_timing import TimingState, ignition_timing_block
 from src.paths import REPO_ROOT
 
 try:

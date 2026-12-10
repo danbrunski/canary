@@ -80,7 +80,6 @@ OWNERS: dict[str, tuple[str, ...]] = {
         "MODE_LABEL_FIX_COMMIT",
         "MODE_LABEL_FIX_AT",
         "mode_labels_predate_fix",
-        "_Strict",
         "ProvenanceResolution",
         "RegimeAxis",
         "SteadyStateRegime",

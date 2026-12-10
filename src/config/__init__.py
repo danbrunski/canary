@@ -8,7 +8,7 @@ schemas now live in modules that depend one way, down to ``base``
 (``tests/test_config_boundaries.py`` holds the map and enforces it):
 
 ================== ==========================================================
-``base``           ``_Strict``, the broadcast-timeout and priority-channel
+``base``           the broadcast-timeout and priority-channel
                    constants, ``validate_broadcast_stale_timeout``
 ``vehicle``        ``vehicle:`` -- ``VehicleParameters``, ``VehicleConfig``
 ``hardware``       ``hardware:`` -- CAN bus, GPS, IMU, ADCs, K-line
@@ -51,7 +51,6 @@ from src.config.base import (
     MIN_BROADCAST_STALE_TIMEOUT_SECONDS as MIN_BROADCAST_STALE_TIMEOUT_SECONDS,
 )
 from src.config.base import REWRITE_LEAD_SECONDS as REWRITE_LEAD_SECONDS
-from src.config.base import _Strict as _Strict
 from src.config.base import validate_broadcast_stale_timeout as validate_broadcast_stale_timeout
 from src.config.collection import CollectionConfig as CollectionConfig
 from src.config.collection import IdleShutdownConfig as IdleShutdownConfig

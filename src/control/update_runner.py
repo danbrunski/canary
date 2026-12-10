@@ -65,6 +65,7 @@ from src.control.updater import (
     utc_iso,
     write_status,
 )
+from src.git_output import run_git
 
 #: ``git fetch`` for a check. A default route that leads nowhere fails here.
 FETCH_TIMEOUT_S = 60.0
@@ -576,21 +577,9 @@ class SystemCommands:
 
     def git(self, *args: str, timeout: float = GIT_TIMEOUT_S) -> CommandResult:
         argv = git_argv(self.checkout, self.owner, args, euid=os.geteuid())
-        try:
-            done = subprocess.run(
-                argv,
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=timeout,
-                env=git_env(os.environ, self.checkout),
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            return CommandResult(124, "", f"timed out after {timeout:.0f} s")
-        except OSError as exc:
-            return CommandResult(127, "", str(exc))
-        return CommandResult(done.returncode, done.stdout, done.stderr)
+        return CommandResult(
+            *run_git(argv, timeout=timeout, env=git_env(os.environ, self.checkout))
+        )
 
     def run_updater(
         self,

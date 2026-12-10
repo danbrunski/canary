@@ -32,15 +32,15 @@ from pydantic import ValidationError
 from src.analysis import rom_editor, sim_montecarlo
 from src.analysis.ecu_application import ApplicationModelRefusalError
 from src.analysis.fuel_plant import FuelPlantRefusalError, plant_qualification
-from src.analysis.paired_scenarios import OUTPUTS, SimKit, timing_tables
+from src.analysis.paired_scenarios import OUTPUTS, SimKit
 from src.analysis.paired_steady import TRIM_AUTHORITY_UNDECODED
 from src.analysis.rom_edit_spec import build_candidate, load_edit_spec, parse_edit_spec
 from src.analysis.rom_effects import RomEffectRefusalError, compare_roms
 from src.analysis.rom_image import ImageFormatError, revision_match, sha256_hex
 from src.analysis.rom_levers import classify_edit
-from src.analysis.sim_cells import ignition_timing_points
 from src.analysis.sim_contract import SimulationRefusalError
 from src.analysis.sim_montecarlo import DESIGN_ASSUMPTION_PREFIX, MonteCarloResult
+from src.analysis.sim_timing import ignition_timing_points, timing_tables
 from src.paths import REPO_ROOT
 from src.vehicle.tune_revisions import ReferenceImage, TuneRevision, TuneRevisionRegistry
 from src.yaml_load import load_yaml
@@ -1513,11 +1513,11 @@ def _timing_points_case(
     """Run a simulate, capture what ``ignition_timing_points`` was handed, and return its
     rows, the per-pair reference's rows on the same arguments, the number of
     ``ignition_timing_at`` calls the real one made and the number of pairs."""
-    from src.analysis import sim_cells
-    from src.analysis.paired_scenarios import ignition_timing_at
+    from src.analysis import sim_timing
+    from src.analysis.sim_timing import ignition_timing_at
 
     seen: dict[str, Any] = {}
-    real_points = sim_cells.ignition_timing_points
+    real_points = sim_timing.ignition_timing_points
     real_at = ignition_timing_at
     calls = [0]
 
@@ -1527,11 +1527,11 @@ def _timing_points_case(
 
     def spy_points(*args: Any, **kw: Any) -> Any:
         seen["args"], seen["kw"] = args, kw
-        monkeypatch.setattr(sim_cells, "ignition_timing_at", spy_at)
+        monkeypatch.setattr(sim_timing, "ignition_timing_at", spy_at)
         try:
             seen["rows"] = real_points(*args, **kw)
         finally:
-            monkeypatch.setattr(sim_cells, "ignition_timing_at", real_at)
+            monkeypatch.setattr(sim_timing, "ignition_timing_at", real_at)
         return seen["rows"]
 
     monkeypatch.setattr(rom_editor, "ignition_timing_points", spy_points)

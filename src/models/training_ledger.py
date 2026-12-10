@@ -31,12 +31,13 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
 from src.artifact_hash import sha256_file
 from src.jsonl_store import JsonlStore, latest_by_key
 from src.models.manifest import ManifestValidationError, validate_manifest_common
 from src.paths import CONTROL_DIR
+from src.strict_model import StrictModel
 
 log = logging.getLogger(__name__)
 
@@ -55,12 +56,8 @@ PublishStatus = Literal["unpublished", "published", "active", "rolled_back"]
 RunStatus = Literal["succeeded", "failed"]
 
 
-class TrainingRunRecord(BaseModel):
+class TrainingRunRecord(StrictModel):
     """One training run. JSON-safe; the unit the ledger stores."""
-
-    # protected_namespaces=() so `model_type`/`model_version` don't collide
-    # with Pydantic's reserved `model_` namespace.
-    model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
     run_id: str
     model_type: str

@@ -1590,7 +1590,7 @@ def test_capture_autostart_starts_warm_and_stops_with_the_engine(
     )
     live = _FakeLive()
     # The rule is under test, not the tick interval.
-    monkeypatch.setattr("src.dashboard.routes.control.AUTOSTART_TICK_SECONDS", 0.02)
+    monkeypatch.setattr("src.control.profile_capture.AUTOSTART_TICK_SECONDS", 0.02)
     app = create_app(
         config,
         anomalies_dir=tmp_path / "anomalies",
@@ -1778,9 +1778,11 @@ def test_the_apps_own_store_checks_kline_against_the_configured_catalog(
     good = _kline_profile("ECM_TARGET_EQUIV_RATIO").model_dump(mode="json")
     saved = client.put("/control/capture/profiles", headers=headers, json={"profile": good})
     assert saved.status_code == 200
-    # The daemon's store (runtime.py) is built the same way.
+    # The daemon's store (runtime.py) is built the same way (R29.16): one
+    # factory, and it carries the catalog.
     runtime_src = (REPO_ROOT / "src" / "daemon" / "runtime.py").read_text()
-    assert "kline_catalog=KlineCatalog.from_config(config)" in runtime_src
+    assert "CaptureProfileStore.for_config(config)" in runtime_src
+    assert CaptureProfileStore.for_config(config).kline_catalog is not None
 
 
 def test_the_revert_route_restores_the_repo_profile_and_lists_overrides(tmp_path: Path) -> None:

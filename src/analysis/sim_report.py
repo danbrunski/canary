@@ -1474,7 +1474,7 @@ def _timing(timing: Mapping[str, Any] | None) -> str:
 
 def _timing_points(points: Sequence[Mapping[str, Any]]) -> str:
     """The timing outcome at each design point, one row per distinct outcome
-    with its draw count (``sim_cells.ignition_timing_points``)."""
+    with its draw count (``sim_timing.ignition_timing_points``)."""
     if not points:
         return ""
     lines = [

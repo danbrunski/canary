@@ -347,28 +347,30 @@ def editor_timing_points_per_pair(
     *,
     slot: int,
 ) -> list[dict[str, Any]]:
-    """The reference: ``sim_cells.ignition_timing_points`` as it was before W09.13, one
+    """The reference: ``sim_timing.ignition_timing_points`` as it was before W09.13, one
     ``ignition_timing_at`` call per (point, draw) pair and nothing shared between pairs. The
     memoized function must return exactly these rows."""
     import math as _math
 
-    from src.analysis import sim_cells
-    from src.analysis.paired_scenarios import ignition_timing_at, rpm_word, timing_tables
+    from src.analysis import sim_timing
+    from src.analysis.paired_scenarios import rpm_word
+    from src.analysis.paired_steady import X_NOT_COMPUTED
+    from src.analysis.sim_timing import ignition_timing_at, timing_tables
     from src.analysis.target_phi import x_from_bfs
 
     reach = [
         r
-        for r in sim_cells.timing_reach_reasons(kit, base_image, candidate_image, slot=slot)
+        for r in sim_timing.timing_reach_reasons(kit, base_image, candidate_image, slot=slot)
         if not (
-            r.startswith(f"{sim_cells.TIMING_INPUT_CHANGED}:")
-            and sim_cells._carried_by_points(kit, r.split(":", 1)[1])
+            r.startswith(f"{sim_timing.TIMING_INPUT_CHANGED}:")
+            and sim_timing._carried_by_points(kit, r.split(":", 1)[1])
         )
     ]
     tb = timing_tables(base_image, kit.rom_map, slot=slot)
     tc = timing_tables(candidate_image, kit.rom_map, slot=slot)
     lps = (
-        sim_cells._load_point_scaler(kit, base_image, slot=slot),
-        sim_cells._load_point_scaler(kit, candidate_image, slot=slot),
+        sim_timing._load_point_scaler(kit, base_image, slot=slot),
+        sim_timing._load_point_scaler(kit, candidate_image, slot=slot),
     )
     bit = kit.twin.inputs.forced_column_flag.bit
     bfs = (result.base["base_fuel_schedule"], result.candidate["base_fuel_schedule"])
@@ -391,7 +393,7 @@ def editor_timing_points_per_pair(
                     "term_27c6_delta": None,
                     "term_279a": None,
                     "charge_word_routes": None,
-                    "reasons": [sim_cells.X_NOT_COMPUTED],
+                    "reasons": [X_NOT_COMPUTED],
                     "x_base": None,
                     "x_candidate": None,
                 }
@@ -414,11 +416,11 @@ def editor_timing_points_per_pair(
                     phi_moved=moved,
                     bfs_moved=int(words[0]) != int(words[1]),
                     lookup_bytes=(
-                        sim_cells._lookup_byte(kit, pb),
-                        sim_cells._lookup_byte(kit, pc),
+                        sim_timing._lookup_byte(kit, pb),
+                        sim_timing._lookup_byte(kit, pc),
                     ),
                 )
-                at = {key: full[key] for key in sim_cells._POINT_KEYS}
+                at = {key: full[key] for key in sim_timing._POINT_KEYS}
                 at.update(x_base=xb, x_candidate=xc)
                 if reach:
                     at.update(

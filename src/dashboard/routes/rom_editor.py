@@ -57,7 +57,6 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 
 from src.analysis import rom_editor
@@ -68,18 +67,17 @@ from src.control.rom_library import RomLibrary, RomMapLookupError, RomNotFoundEr
 from src.control.workbench_jobs import WorkbenchRefusedError, capture_deferral, run_off_loop
 from src.dashboard.app_context import AppContext
 from src.dashboard.status_errors import register_status_error_handler
+from src.strict_model import FrozenStrictModel
 
 #: The job kind the simulate route runs in the workbench child.
 JOB_KIND = "rom_sim"
 
 
-class PreviewRequest(BaseModel):
+class PreviewRequest(FrozenStrictModel):
     """``POST .../edits/preview``: E08.1 ``Edit`` dicts and the spec's label.
 
     The edits are validated by ``rom_edit_spec.parse_edit_spec``, not here, so
     every refusal keeps E08.1's reason name."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
 
     label: str
     edits: list[dict[str, Any]]

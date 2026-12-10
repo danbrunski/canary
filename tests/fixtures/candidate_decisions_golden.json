@@ -1,0 +1,704 @@
+{
+ "contradicted": {
+  "calibration_drives": [
+   "e3",
+   "e4"
+  ],
+  "checkpoint": "<checkpoint>",
+  "checks": {
+   "contamination": {
+    "learned": 84,
+    "ok": true
+   },
+   "prediction": {
+    "confirmed": 0,
+    "contradicted": [
+     "e0",
+     "e1",
+     "e2"
+    ],
+    "floor": {
+     "conditions": "synthetic: one drive's mean balance residual, all calibrated cells",
+     "detectable": 0.1,
+     "quantity": "balance_drive_mean"
+    },
+    "needed": 3
+   }
+  },
+  "data_origin": "synthetic",
+  "excluded": {},
+  "outcomes": {
+   "e0": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "contradicted"
+   },
+   "e1": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "contradicted"
+   },
+   "e2": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "contradicted"
+   }
+  },
+  "prediction": "<prediction>",
+  "promoted_reference": null,
+  "reasons": [
+   "contradicted: on independent drive(s) ['e0', 'e1', 'e2'] the candidate did not predict the residual better than the reference beyond the noise floor"
+  ],
+  "reference": "<reference>",
+  "residual": "balance",
+  "status": "rejected",
+  "test_drives": [
+   "e0",
+   "e1",
+   "e2"
+  ]
+ },
+ "frozen_by_alarm": {
+  "calibration_drives": [],
+  "checkpoint": "<checkpoint>",
+  "checks": {
+   "contamination": {
+    "learned": 0,
+    "ok": false
+   }
+  },
+  "data_origin": "synthetic",
+  "excluded": {},
+  "outcomes": {},
+  "prediction": null,
+  "promoted_reference": null,
+  "reasons": [
+   "frozen_by_alarm: the candidate was frozen by ['ev-<id>']; a lineage frozen by a change cannot promote (start a new one once it resolves)",
+   "nothing_learned: the checkpoint learned no block",
+   "unidentified: proportional_imbalance (posterior sd 2 > 0.5), unmetered_air_imbalance (posterior sd 10 > 2)"
+  ],
+  "reference": "<reference>",
+  "residual": "balance",
+  "status": "rejected",
+  "test_drives": []
+ },
+ "in_sample_only": {
+  "calibration_drives": [],
+  "checkpoint": "<checkpoint>",
+  "checks": {
+   "contamination": {
+    "learned": 84,
+    "ok": true
+   },
+   "prediction": {
+    "confirmed": 0,
+    "contradicted": [],
+    "floor": {
+     "conditions": "synthetic: one drive's mean balance residual, all calibrated cells",
+     "detectable": 0.1,
+     "quantity": "balance_drive_mean"
+    },
+    "needed": 3
+   }
+  },
+  "data_origin": "synthetic",
+  "excluded": {
+   "l0": "in_sample: it begins within the candidate's learned data",
+   "l1": "in_sample: it begins within the candidate's learned data",
+   "l2": "in_sample: it begins within the candidate's learned data",
+   "l3": "in_sample: it begins within the candidate's learned data"
+  },
+  "outcomes": {},
+  "prediction": "<prediction>",
+  "promoted_reference": null,
+  "reasons": [
+   "insufficient_independent_drives: 0 of 3 test drives (independent of the reference, the candidate's learning and its prediction)"
+  ],
+  "reference": "<reference>",
+  "residual": "balance",
+  "status": "pending",
+  "test_drives": []
+ },
+ "mixed_exclusions": {
+  "calibration_drives": [
+   "e3",
+   "e4"
+  ],
+  "checkpoint": "<checkpoint>",
+  "checks": {
+   "contamination": {
+    "learned": 84,
+    "ok": true
+   },
+   "known_answers": {
+    "current": 3,
+    "promoted": 3,
+    "trials": 3
+   },
+   "observed_events": {
+    "current": 0,
+    "promoted": 0
+   },
+   "prediction": {
+    "confirmed": 3,
+    "contradicted": [],
+    "floor": {
+     "conditions": "synthetic: one drive's mean balance residual, all calibrated cells",
+     "detectable": 0.1,
+     "quantity": "balance_drive_mean"
+    },
+    "needed": 3
+   }
+  },
+  "data_origin": "synthetic",
+  "excluded": {
+   "l0": "in_sample: it begins within the candidate's learned data",
+   "none": "no_blocks",
+   "other_cal": "calibration 'OTHER', not the reference's 'REV'",
+   "p0": "post_hoc: it began before the prediction was recorded"
+  },
+  "outcomes": {
+   "e0": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   },
+   "e1": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   },
+   "e2": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   }
+  },
+  "prediction": "<prediction>",
+  "promoted_reference": "<promoted_reference>",
+  "reasons": [],
+  "reference": "<reference>",
+  "residual": "balance",
+  "status": "qualified",
+  "test_drives": [
+   "e0",
+   "e1",
+   "e2"
+  ]
+ },
+ "more_alarms": {
+  "calibration_drives": [
+   "e3",
+   "e4"
+  ],
+  "checkpoint": "<checkpoint>",
+  "checks": {
+   "contamination": {
+    "learned": 84,
+    "ok": true
+   },
+   "known_answers": {
+    "current": 3,
+    "promoted": 3,
+    "trials": 3
+   },
+   "observed_events": {
+    "current": 0,
+    "promoted": 2
+   },
+   "prediction": {
+    "confirmed": 3,
+    "contradicted": [],
+    "floor": {
+     "conditions": "synthetic: one drive's mean balance residual, all calibrated cells",
+     "detectable": 0.1,
+     "quantity": "balance_drive_mean"
+    },
+    "needed": 3
+   }
+  },
+  "data_origin": "synthetic",
+  "excluded": {},
+  "outcomes": {
+   "e0": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   },
+   "e1": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   },
+   "e2": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   }
+  },
+  "prediction": "<prediction>",
+  "promoted_reference": null,
+  "reasons": [
+   "more_alarms: 2 events on the recorded test drives, against 0 under the current reference"
+  ],
+  "reference": "<reference>",
+  "residual": "balance",
+  "status": "rejected",
+  "test_drives": [
+   "e0",
+   "e1",
+   "e2"
+  ]
+ },
+ "no_floor": {
+  "calibration_drives": [
+   "e3",
+   "e4"
+  ],
+  "checkpoint": "<checkpoint>",
+  "checks": {
+   "contamination": {
+    "learned": 84,
+    "ok": true
+   },
+   "known_answers": {
+    "current": 3,
+    "promoted": 3,
+    "trials": 3
+   },
+   "observed_events": {
+    "current": 0,
+    "promoted": 0
+   },
+   "prediction": {
+    "confirmed": 0,
+    "contradicted": [],
+    "floor": null,
+    "needed": 3
+   }
+  },
+  "data_origin": "synthetic",
+  "excluded": {},
+  "outcomes": {
+   "e0": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "unresolvable"
+   },
+   "e1": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "unresolvable"
+   },
+   "e2": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "unresolvable"
+   }
+  },
+  "prediction": "<prediction>",
+  "promoted_reference": "<promoted_reference>",
+  "reasons": [
+   "outcomes_unresolved: 0 of 3 confirmed; ['e0', 'e1', 'e2'] are ['unresolvable'] (no condition-matched floor: measure balance_drive_mean under \"synthetic: one drive's mean balance residual, all calibrated cells\")"
+  ],
+  "reference": "<reference>",
+  "residual": "balance",
+  "status": "pending",
+  "test_drives": [
+   "e0",
+   "e1",
+   "e2"
+  ]
+ },
+ "no_prediction": {
+  "calibration_drives": [],
+  "checkpoint": "<checkpoint>",
+  "checks": {
+   "contamination": {
+    "learned": 84,
+    "ok": true
+   }
+  },
+  "data_origin": "synthetic",
+  "excluded": {},
+  "outcomes": {},
+  "prediction": null,
+  "promoted_reference": null,
+  "reasons": [
+   "no_prediction: register the candidate's prediction before evaluation drives are recorded (register_prediction)"
+  ],
+  "reference": "<reference>",
+  "residual": "balance",
+  "status": "pending",
+  "test_drives": []
+ },
+ "no_reference": {
+  "calibration_drives": [],
+  "checkpoint": "<checkpoint>",
+  "checks": {},
+  "data_origin": "observed",
+  "excluded": {},
+  "outcomes": {},
+  "prediction": null,
+  "promoted_reference": null,
+  "reasons": [
+   "no_frozen_reference: no reference has been frozen for this residual (E03.3), so there is nothing for a candidate to replace"
+  ],
+  "reference": null,
+  "residual": "balance",
+  "status": "pending",
+  "test_drives": []
+ },
+ "open_alarm": {
+  "calibration_drives": [],
+  "checkpoint": "<checkpoint>",
+  "checks": {
+   "contamination": {
+    "learned": 84,
+    "ok": true
+   }
+  },
+  "data_origin": "synthetic",
+  "excluded": {},
+  "outcomes": {},
+  "prediction": null,
+  "promoted_reference": null,
+  "reasons": [
+   "unresolved_change_alarm: ['ev-<id>']; promotion would absorb the change under investigation"
+  ],
+  "reference": "<reference>",
+  "residual": "balance",
+  "status": "pending",
+  "test_drives": []
+ },
+ "qualified": {
+  "calibration_drives": [
+   "e3",
+   "e4"
+  ],
+  "checkpoint": "<checkpoint>",
+  "checks": {
+   "contamination": {
+    "learned": 84,
+    "ok": true
+   },
+   "known_answers": {
+    "current": 3,
+    "promoted": 3,
+    "trials": 3
+   },
+   "observed_events": {
+    "current": 0,
+    "promoted": 0
+   },
+   "prediction": {
+    "confirmed": 3,
+    "contradicted": [],
+    "floor": {
+     "conditions": "synthetic: one drive's mean balance residual, all calibrated cells",
+     "detectable": 0.1,
+     "quantity": "balance_drive_mean"
+    },
+    "needed": 3
+   }
+  },
+  "data_origin": "synthetic",
+  "excluded": {},
+  "outcomes": {
+   "e0": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   },
+   "e1": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   },
+   "e2": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   }
+  },
+  "prediction": "<prediction>",
+  "promoted_reference": "<promoted_reference>",
+  "reasons": [],
+  "reference": "<reference>",
+  "residual": "balance",
+  "status": "qualified",
+  "test_drives": [
+   "e0",
+   "e1",
+   "e2"
+  ]
+ },
+ "recall_regression": {
+  "calibration_drives": [
+   "e3",
+   "e4"
+  ],
+  "checkpoint": "<checkpoint>",
+  "checks": {
+   "contamination": {
+    "learned": 84,
+    "ok": true
+   },
+   "known_answers": {
+    "current": 3,
+    "promoted": 0,
+    "trials": 3
+   },
+   "observed_events": {
+    "current": 0,
+    "promoted": 0
+   },
+   "prediction": {
+    "confirmed": 3,
+    "contradicted": [],
+    "floor": {
+     "conditions": "synthetic: one drive's mean balance residual, all calibrated cells",
+     "detectable": 0.1,
+     "quantity": "balance_drive_mean"
+    },
+    "needed": 3
+   }
+  },
+  "data_origin": "synthetic",
+  "excluded": {},
+  "outcomes": {
+   "e0": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   },
+   "e1": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   },
+   "e2": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   }
+  },
+  "prediction": "<prediction>",
+  "promoted_reference": null,
+  "reasons": [
+   "recall_regression: the promoted reference detects 0 of 3 injected shifts, the current one 3"
+  ],
+  "reference": "<reference>",
+  "residual": "balance",
+  "status": "rejected",
+  "test_drives": [
+   "e0",
+   "e1",
+   "e2"
+  ]
+ },
+ "rules_two_of_two": {
+  "calibration_drives": [
+   "e2",
+   "e3"
+  ],
+  "checkpoint": "<checkpoint>",
+  "checks": {
+   "contamination": {
+    "learned": 84,
+    "ok": true
+   },
+   "known_answers": {
+    "current": 2,
+    "promoted": 2,
+    "trials": 2
+   },
+   "observed_events": {
+    "current": 0,
+    "promoted": 0
+   },
+   "prediction": {
+    "confirmed": 2,
+    "contradicted": [],
+    "floor": {
+     "conditions": "synthetic: one drive's mean balance residual, all calibrated cells",
+     "detectable": 0.1,
+     "quantity": "balance_drive_mean"
+    },
+    "needed": 2
+   }
+  },
+  "data_origin": "synthetic",
+  "excluded": {},
+  "outcomes": {
+   "e0": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   },
+   "e1": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   }
+  },
+  "prediction": "<prediction>",
+  "promoted_reference": "<promoted_reference>",
+  "reasons": [],
+  "reference": "<reference>",
+  "residual": "balance",
+  "status": "qualified",
+  "test_drives": [
+   "e0",
+   "e1"
+  ]
+ },
+ "three_drives_nothing_to_calibrate": {
+  "calibration_drives": [],
+  "checkpoint": "<checkpoint>",
+  "checks": {
+   "contamination": {
+    "learned": 84,
+    "ok": true
+   },
+   "prediction": {
+    "confirmed": 3,
+    "contradicted": [],
+    "floor": {
+     "conditions": "synthetic: one drive's mean balance residual, all calibrated cells",
+     "detectable": 0.1,
+     "quantity": "balance_drive_mean"
+    },
+    "needed": 3
+   }
+  },
+  "data_origin": "synthetic",
+  "excluded": {},
+  "outcomes": {
+   "e0": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   },
+   "e1": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   },
+   "e2": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   }
+  },
+  "prediction": "<prediction>",
+  "promoted_reference": null,
+  "reasons": [
+   "recalibration_pending: 0 independent calibration drive(s) with blocks; need 2 (independent drives after the test drives [])"
+  ],
+  "reference": "<reference>",
+  "residual": "balance",
+  "status": "pending",
+  "test_drives": [
+   "e0",
+   "e1",
+   "e2"
+  ]
+ },
+ "two_drives": {
+  "calibration_drives": [],
+  "checkpoint": "<checkpoint>",
+  "checks": {
+   "contamination": {
+    "learned": 84,
+    "ok": true
+   },
+   "prediction": {
+    "confirmed": 2,
+    "contradicted": [],
+    "floor": {
+     "conditions": "synthetic: one drive's mean balance residual, all calibrated cells",
+     "detectable": 0.1,
+     "quantity": "balance_drive_mean"
+    },
+    "needed": 3
+   }
+  },
+  "data_origin": "synthetic",
+  "excluded": {},
+  "outcomes": {
+   "e0": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   },
+   "e1": {
+    "ids": [
+     "evidence",
+     "outcome"
+    ],
+    "verdict": "confirmed"
+   }
+  },
+  "prediction": "<prediction>",
+  "promoted_reference": null,
+  "reasons": [
+   "insufficient_independent_drives: 2 of 3 test drives (independent of the reference, the candidate's learning and its prediction)"
+  ],
+  "reference": "<reference>",
+  "residual": "balance",
+  "status": "pending",
+  "test_drives": [
+   "e0",
+   "e1"
+  ]
+ }
+}

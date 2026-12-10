@@ -6,7 +6,7 @@ level, in a function, under ``TYPE_CHECKING`` or ``try``, absolute or relative.
 
 ::
 
-    base           none              _Strict, broadcast constants, validator
+    base           none              broadcast constants, validator
     vehicle        base              vehicle:
     hardware       base              hardware:           (+ src.lsm6dsox_settings, src.paths)
     collection     base              collection:
@@ -21,8 +21,8 @@ level, in a function, under ``TYPE_CHECKING`` or ``try``, absolute or relative.
 
 The facade is imported by callers outside the package and never by a module
 inside it; a section schema never imports ``root`` or ``scoping``; outside the
-package only the two layer-0 leaves ``src.paths`` and ``src.lsm6dsox_settings``
-are imported (the layering test places ``config`` in layer 0), and only
+package only the layer-0 leaves ``src.paths``, ``src.lsm6dsox_settings`` and
+``src.strict_model`` are imported (the layering test places ``config`` in layer 0), and only
 ``pydantic`` and ``yaml`` beyond the standard library, so importing the
 configuration cannot pull in torch, CAN IO, the daemon, the dashboard or the
 vehicle-profile lookup.
@@ -93,6 +93,8 @@ ALLOWED_SRC = frozenset(
     {
         "src.paths",
         "src.lsm6dsox_settings",
+        # The shared strict schema base (layer 0, imports nothing from ``src``).
+        "src.strict_model",
         # The repo's one YAML loader (tests/test_yaml_load.py): yaml alone.
         "src.yaml_load",
     }
@@ -149,7 +151,6 @@ OLD_NAMES: tuple[str, ...] = (
     "VehicleConfig",
     "VehicleParameters",
     "_SequenceTrainingConfig",
-    "_Strict",
     "_daemon_path_fields",
     "_mentions_path",
     "log",
@@ -413,7 +414,7 @@ def test_every_model_resolves_its_annotations_in_the_module_that_owns_it() -> No
         and issubclass(value, BaseModel)
         and value.__module__.startswith(f"{FACADE}.")
     }
-    assert len(models) == 40  # +CompanionConfig (2026-10-16)
+    assert len(models) == 39  # +CompanionConfig (2026-10-16), -_Strict (R24.2)
     for name, cls in models.items():
         assert cls.__pydantic_complete__, name
         typing.get_type_hints(cls)
@@ -505,9 +506,9 @@ def test_an_import_outside_the_layer_zero_allowance_is_found(tmp_path: Path, tex
 @pytest.mark.parametrize(
     "text",
     [
-        "from src.config.base import _Strict\n",
+        "from src.config.base import REWRITE_LEAD_SECONDS\n",
         "from . import base\n",
-        "from .base import _Strict\n",
+        "from .base import REWRITE_LEAD_SECONDS\n",
         "from src.paths import DATA_DIR\n",
         "from src.lsm6dsox_settings import ImuSettings\n",
         "import yaml\nfrom pydantic import Field\nfrom pathlib import Path\n",

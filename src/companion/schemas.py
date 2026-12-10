@@ -4,26 +4,24 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
+
+from src.strict_model import StrictModel
 
 
-class _ApiRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class ImportSessionRequest(_ApiRequest):
+class ImportSessionRequest(StrictModel):
     archive_b64: str
     source_host: str | None = None
     index_with_config: bool = True
 
 
-class SelectPiRequest(_ApiRequest):
+class SelectPiRequest(StrictModel):
     """``POST /companion/pi``: the daemon to link to, as a host or a base URL."""
 
     base_url: str
 
 
-class SyncSessionRequest(_ApiRequest):
+class SyncSessionRequest(StrictModel):
     pi_host: str | None = None
     token: str | None = None
     pin: bool = False
@@ -32,27 +30,27 @@ class SyncSessionRequest(_ApiRequest):
     verify_checksum: bool = True
 
 
-class JobSubmitRequest(_ApiRequest):
+class JobSubmitRequest(StrictModel):
     kind: str
     params: dict[str, Any] = Field(default_factory=dict)
 
 
-class SessionMetadataRequest(_ApiRequest):
+class SessionMetadataRequest(StrictModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
     merge: bool = True
 
 
-class SessionPinRequest(_ApiRequest):
+class SessionPinRequest(StrictModel):
     reason: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-class ModelUploadRequest(_ApiRequest):
+class ModelUploadRequest(StrictModel):
     artifact_b64: str
     manifest: dict[str, Any]
 
 
-class PublishModelRequest(_ApiRequest):
+class PublishModelRequest(StrictModel):
     pi_host: str | None = None
     token: str | None = None
     artifact_path: str | None = None

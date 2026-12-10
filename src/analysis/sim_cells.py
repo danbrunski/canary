@@ -81,37 +81,32 @@ from numpy.typing import NDArray
 from pydantic import Field, model_validator
 
 from src.analysis.air_charge_twin import AirChargeCalibration, AirChargeRefusalError
-from src.analysis.ecu_application import ApplicationModelRefusalError, check_image
-from src.analysis.ecu_state_models import TIMING_DELTA_CONDITIONS
-from src.analysis.engine_dynamics import claim_refusals
+from src.analysis.ecu_application import ApplicationModelRefusalError
 from src.analysis.paired_scenarios import (
     _BFS_OUTPUT,
     _ECU_OUTPUTS,
     _TWIN_OUTPUT,
-    TIMING_MODEL_OUTPUT,
-    TIMING_OUTPUT,
-    TIMING_STATE_UNSTATED,
     SimKit,
-    TimingState,
     _rpm_quantum,
-    base_timing_rom_ids,
-    ignition_timing_at,
-    ignition_timing_cells,
     rpm_word,
-    timing_cell_summary,
-    timing_tables,
 )
 from src.analysis.paired_steady import (
-    COMPUTED_HERE,
     FILL_BYTE,
     SETPOINT_MOVED,
     TRIM_AUTHORITY_UNDECODED,
+    X_NOT_COMPUTED,
 )
-from src.analysis.rom_effects import EffectReport, compare_roms
+from src.analysis.rom_effects import EffectReport
 from src.analysis.rom_image import sha256_hex
 from src.analysis.sim_contract import SimContract, SimulationRefusalError
 from src.analysis.sim_design import SimDesign
 from src.analysis.sim_montecarlo import MonteCarloResult
+from src.analysis.sim_timing import (
+    TIMING_INPUT_CHANGED,
+    ignition_timing_block,
+    ignition_timing_points,
+    timing_reach_reasons,
+)
 from src.analysis.target_phi import (
     ResolvedTable,
     TwinDefinition,
@@ -180,8 +175,6 @@ ROM_DEPENDENCIES: dict[str, tuple[str, ...]] = {
 }
 #: The learned trims a candidate event can reset (the fuel side reads them).
 _LEARNED_KEYS: tuple[str, ...] = ("stft_pct", "ltft_pct")
-#: The reason a Target AFR pair with no base BFS has no load coordinate.
-X_NOT_COMPUTED = "load_input_x_not_computed"
 #: Relative tolerance on the table's weight bookkeeping (float summation only).
 _WEIGHT_RTOL = 1e-9
 
@@ -1123,379 +1116,6 @@ def aggregate_cells(
         overlay=overlay,
         cells=cells,
     )
-
-
-# -- E09.7: ignition timing at the design's points --------------------------------------
-
-
-def _load_point_scaler(kit: SimKit, image: bytes, *, slot: int) -> int:
-    try:
-        table = resolve_table(
-            image,
-            kit.rom_map,
-            kit.twin,
-            viewer=kit.viewer,
-            application_model=(kit.model, kit.model_sha256),
-            expected_sha256=sha256_hex(image),
-            slot=slot,
-        )
-    except TwinRefusalError as exc:
-        raise SimulationRefusalError(f"target_table:{exc.reason}", str(exc)) from exc
-    if table.load_point_scaler is None:
-        raise SimulationRefusalError(
-            "load_point_scaler_unresolved", "an image's Load Point Scaler was not read"
-        )
-    return int(table.load_point_scaler)
-
-
-def _torque_and_knock(kit: SimKit) -> dict[str, Any]:
-    """What a timing change says about torque and knock: E07.5's own refusals
-    (no subsystem standing is supplied, so none is validated), never a claim."""
-    rollout = next(m.id for m in kit.contract.modes if m.kind == "coupled_rollout")
-    torque = claim_refusals(kit.contract, {}, rollout, "torque", changed_controls=["spark"])
-    knock = claim_refusals(kit.contract, {}, rollout, "knock", changed_controls=["spark"])
-    spark = [r for r in torque if r.startswith("spark_response_unmeasured")]
-    return {
-        "torque": {
-            "status": "unsupported" if torque else "supported",
-            # The refusal about the change itself, before the standing ones.
-            "reason": next(iter(spark or torque), None),
-            "reasons": torque,
-        },
-        "knock": {"status": "unsupported" if knock else "supported", "reasons": knock},
-    }
-
-
-#: A changed byte other than the timing trims reaches ``ignition_timing``
-#: (``compare_roms``): suffixed with the node it changes. The trims' own grid
-#: holds every other term equal, so such an edit gives no timing there.
-TIMING_INPUT_CHANGED = "timing_input_changed"
-#: ``compare_roms`` provenance for the timing reach: the caller's map slot.
-_TIMING_SLOT_SOURCE = "timing_block_caller_slot"
-
-
-def timing_reach_reasons(
-    kit: SimKit, base_image: bytes, candidate_image: bytes, *, slot: int
-) -> list[str]:
-    """Why ``ignition_timing_deg`` cannot be given for this edit beyond what
-    the timing computation reads itself: every changed byte outside the two
-    timing trims and the base-sum terms' tables
-    (:func:`~src.analysis.paired_scenarios.base_timing_rom_ids`: the 0xFFFF27C6
-    chain and 0xFFFF279A's inputs, computed or refused per point) is traced
-    with :func:`~src.analysis.rom_effects.compare_roms`, and one that reaches
-    the ``ignition_timing`` output names its node
-    (``timing_input_changed:<node>``); a byte no node reads is
-    ``unknown_bytes_changed``, since nothing says it cannot. Checksum words and
-    inactive slot copies reach nothing. Empty when only those tables (or
-    nothing) changed."""
-    report = compare_roms(
-        base_image,
-        candidate_image,
-        kit.rom_map,
-        kit.model,
-        kit.model_sha256,
-        base_slot=slot,
-        candidate_slot=slot,
-        slot_source=_TIMING_SLOT_SOURCE,
-    )
-    if report.outcome == "identical":
-        return []
-    if report.reason is not None:
-        return [f"effects_unevaluable:{report.reason}"]
-    trims = {t.id for t in kit.rom_map.tables if t.kind in ("timing_trim_a", "timing_trim_b")}
-    trims |= base_timing_rom_ids(kit.rom_map)
-    path = set(report.output(TIMING_MODEL_OUTPUT).path)
-    reasons: list[str] = []
-    for r in report.ranges:
-        if r.byte_class in ("checksum", "inactive_for_scenario"):
-            continue
-        if r.byte_class in ("unknown", "mapped_unmodelled"):
-            reasons.append("unknown_bytes_changed")
-            continue
-        if {w.split(" (slot ", 1)[0] for w in r.what} <= trims:
-            continue
-        reasons += [f"{TIMING_INPUT_CHANGED}:{n}" for n in r.nodes if n in path]
-    return list(dict.fromkeys(reasons))
-
-
-def _carried_by_points(kit: SimKit, node: str) -> bool:
-    """Whether a changed node reaches ``ignition_timing`` only through what
-    :func:`ignition_timing_points` computes per ROM: the contract quantities
-    the slice computes (``COMPUTED_HERE``: BFS, and X from it through each
-    ROM's Load Point Scaler). Such a change (K, Fuel Comp, the scaler) is in
-    each ROM's own X and BFS. The points compute the trims and 0xFFFF27C6 from
-    those, but not everything downstream of them: the charge word 0xFFFF1B24
-    reads X (through 0xFFFF1736) and BFS (through 0xFFFF175C), neither
-    modelled, so :func:`ignition_timing_at` sweeps it on each ROM
-    independently and names ``charge_word_inputs_moved``; 0xFFFF279A reads BFS
-    and is ``term_279a_unmodelled`` unless provably 0. That is why dropping
-    ``timing_input_changed`` for such a node is sound: its unmodelled routes
-    are named per pair instead. Any other route to the timing writer is still
-    named."""
-    computed = {n for n, q in kit.contract.by_manifest_node().items() if q.id in COMPUTED_HERE}
-    if node in computed:
-        return True
-    children: dict[str, set[str]] = {}
-    for n in kit.model.nodes:
-        for dep in n.depends_on:
-            children.setdefault(dep, set()).add(n.id)
-    writer = kit.model.output(TIMING_MODEL_OUTPUT).written_by
-    seen, todo = {node}, [node]
-    while todo:
-        for child in children.get(todo.pop(), ()):
-            if child == writer:
-                return False
-            if child not in seen and child not in computed:
-                seen.add(child)
-                todo.append(child)
-    return True
-
-
-def ignition_timing_block(
-    kit: SimKit,
-    base_image: bytes,
-    candidate_image: bytes,
-    state: TimingState | None,
-    *,
-    slot: int,
-    coolant_c: float | None,
-    all_cells: bool,
-) -> dict[str, Any]:
-    """``ignition_timing_deg`` on the trims' own grid (E09.7), the one block
-    the CLI and the ROM Editor both show. An edit that changes a trim refuses
-    without a stated timing state (``timing_state_unstated``): which trim the
-    ECM reads warm is 0xFFFF283F bit 6, which nothing reads, so there is no
-    default. An edit with any other change that reaches ``ignition_timing``
-    (:func:`timing_reach_reasons`) is ``unevaluable`` with those reasons and
-    no cells: the trims' grid holds that change's terms equal, so its "0
-    changed" would be a claim the chain cannot make. ``all_cells`` False keeps
-    the cells that change or name a reason beyond ``clamp_headroom_unknown``."""
-    check_image(base_image, kit.model)
-    check_image(candidate_image, kit.model)
-    base_t = timing_tables(base_image, kit.rom_map, slot=slot)
-    cand_t = timing_tables(candidate_image, kit.rom_map, slot=slot)
-    trims = (base_t.a, base_t.b) != (cand_t.a, cand_t.b)
-    base_terms = base_t.base_term != cand_t.base_term
-    edited = trims or base_terms
-    reach = timing_reach_reasons(kit, base_image, candidate_image, slot=slot)
-    block: dict[str, Any] = {
-        "output": TIMING_OUTPUT,
-        "model_output": TIMING_MODEL_OUTPUT,
-        "units": "deg_btdc",
-        "side": "ecu: the timing byte's chain, no plant",
-        "trims_changed": trims,
-        "base_timing_tables_changed": base_terms,
-        "other_inputs_changed": reach,
-        "conditions": list(TIMING_DELTA_CONDITIONS),
-        **_torque_and_knock(kit),
-    }
-    if state is None:
-        if edited:
-            raise SimulationRefusalError(
-                TIMING_STATE_UNSTATED,
-                "the edit changes a timing trim or a base timing table: state the HI DET latch "
-                "(set|clear) and knock control (active|fallback); nothing reads 0xFFFF283F bit 6, "
-                "so there is no default",
-            )
-        return {**block, "status": "unevaluable", "reasons": [TIMING_STATE_UNSTATED, *reach]}
-    if coolant_c is None:
-        raise SimulationRefusalError(
-            "timing_coolant_unstated", "the timing cells need a stated coolant temperature"
-        )
-    stated = {
-        "high_det": state.high_det,
-        "knock_control": state.knock_control,
-        "source": state.source,
-    }
-    if reach:
-        return {**block, "status": "unevaluable", "reasons": reach, "state": stated}
-    cells = ignition_timing_cells(base_t, cand_t, state, coolant_c=coolant_c)
-    quiet = {"clamp_headroom_unknown"}
-    shown = [c for c in cells if c["delta"] not in (None, 0) or set(c["reasons"]) - quiet]
-    return {
-        **block,
-        "status": "evaluated",
-        "state": stated,
-        "cells_at": {
-            "coolant_c": coolant_c,
-            "pedal_flag": False,
-            "grid": "the trims' own nodes: rpm word = axis byte x 4, X = load axis byte",
-        },
-        "summary": timing_cell_summary(cells),
-        "cells": cells if all_cells else shown,
-    }
-
-
-def _lookup_byte(kit: SimKit, phi: float) -> int | None:
-    """The gated Target AFR byte 0xFFFF174B behind a twin phi: phi is
-    ``(174B << cell_to_word_shift) / 2**q_bits``. ``None`` when phi is not
-    known (the gate's hysteresis band) or is not a whole byte."""
-    if not math.isfinite(phi):
-        return None
-    scale = 1 << (kit.twin.reference.q_bits - kit.twin.table.cell_to_word_shift)
-    byte = phi * scale
-    return int(byte) if byte.is_integer() and 0 <= byte <= 0xFF else None
-
-
-#: What each design-point outcome carries from :func:`ignition_timing_at`.
-_POINT_KEYS: tuple[str, ...] = (
-    "status",
-    "delta",
-    "delta_min",
-    "delta_max",
-    "trim_term_delta",
-    "term_27c6_delta",
-    "term_279a",
-    "charge_word_routes",
-    "reasons",
-)
-
-
-def ignition_timing_points(
-    kit: SimKit,
-    result: MonteCarloResult,
-    design: SimDesign,
-    base_image: bytes,
-    candidate_image: bytes,
-    state: TimingState | None,
-    *,
-    slot: int,
-) -> list[dict[str, Any]]:
-    """``ignition_timing_deg`` at every design point (E09.7), per (point, draw)
-    pair and grouped per point by outcome.
-
-    Each ROM's own X comes from that pair's own BFS through that ROM's Load
-    Point Scaler (as the twin computes it), so a K or Fuel Comp change reaches
-    the trims' load column and 0xFFFF27C6, which is computed per ROM at its
-    own X (a range across the swept 0xFFFF1B24, ``charge_word_1b24_unresolved``).
-    A pair whose X, BFS or phi moved moves 1B24's inputs (0xFFFF1736 reads X,
-    0xFFFF175C reads BFS, 0xFFFF26C0 follows the Target AFR lookup; none is
-    modelled), so 1B24 is swept on each ROM independently and the pair names
-    ``charge_word_inputs_moved`` with its ``charge_word_routes``; a moved BFS
-    makes a 0xFFFF279A that is not provably 0 unevaluable
-    (``term_279a_unmodelled``). A pair whose Target AFR phi moved, or whose X
-    moved where either ROM's gated Target AFR byte may enrich
-    (:func:`_lookup_byte`; :class:`EnrichmentRetardCals`), is held
-    (``enrichment_retard_unmodelled``): the retard's cap 0xFFFF174C reads X. A change whose route to
-    ``ignition_timing`` runs only through BFS and X (:func:`_carried_by_points`)
-    is accounted for that way; any other change that reaches it
-    (:func:`timing_reach_reasons`) leaves every pair ``unevaluable`` with its
-    reasons, the trim term's change still shown. Design points carry no
-    logged timing, so the absolute is never given here."""
-    if not isinstance(result, MonteCarloResult) or not isinstance(design, SimDesign):
-        raise SimulationRefusalError(
-            "not_a_monte_carlo_result", "the timing points take the run's result and design"
-        )
-    prov = result.provenance
-    for name, got in (
-        ("design_sha256", design.sha256()),
-        ("base_image_sha256", sha256_hex(base_image)),
-        ("candidate_image_sha256", sha256_hex(candidate_image)),
-    ):
-        if prov.get(name) != got:
-            raise SimulationRefusalError(
-                "design_mismatch", f"{name} {got[:12]} is not the run's {prov.get(name)}"
-            )
-    reach = [
-        r
-        for r in timing_reach_reasons(kit, base_image, candidate_image, slot=slot)
-        if not (
-            r.startswith(f"{TIMING_INPUT_CHANGED}:") and _carried_by_points(kit, r.split(":", 1)[1])
-        )
-    ]
-    tb, tc = (
-        timing_tables(base_image, kit.rom_map, slot=slot),
-        timing_tables(candidate_image, kit.rom_map, slot=slot),
-    )
-    lps = (
-        _load_point_scaler(kit, base_image, slot=slot),
-        _load_point_scaler(kit, candidate_image, slot=slot),
-    )
-    bit = kit.twin.inputs.forced_column_flag.bit
-    bfs = (result.base["base_fuel_schedule"], result.candidate["base_fuel_schedule"])
-    phi = (result.base["target_phi"], result.candidate["target_phi"])
-    rows: list[dict[str, Any]] = []
-    for i, p in enumerate(design.points):
-        word = rpm_word(p.rpm, kit.contract)
-        pedal = bool((p.pedal_flag >> bit) & 1)
-        outcomes: Counter[str] = Counter()
-        detail: dict[str, dict[str, Any]] = {}
-        # ``ignition_timing_at`` is a pure function of the point's own rpm word,
-        # coolant and pedal flag and of what each pair gives it (the two X, the
-        # two moved flags, the two lookup bytes), and X is a quantized byte, so
-        # the draws of one point repeat those inputs. Each distinct input is
-        # computed once; the point's outcome (the dict and its JSON key) is
-        # shared by every pair that gave it. Per point, never across points, so
-        # no two rows hold the same dict or list.
-        memo: dict[tuple[int, int, bool, bool, int | None, int | None], tuple[str, dict[str, Any]]]
-        memo = {}
-        not_computed: tuple[str, dict[str, Any]] | None = None
-        for k in range(result.draws):
-            words = (bfs[0][i, k], bfs[1][i, k])
-            if not all(math.isfinite(w) for w in words):
-                if not_computed is None:
-                    at: dict[str, Any] = {
-                        "status": "unevaluable",
-                        "delta": None,
-                        "delta_min": None,
-                        "delta_max": None,
-                        "trim_term_delta": None,
-                        "term_27c6_delta": None,
-                        "term_279a": None,
-                        "charge_word_routes": None,
-                        "reasons": [X_NOT_COMPUTED],
-                        "x_base": None,
-                        "x_candidate": None,
-                    }
-                    not_computed = (json.dumps(at, sort_keys=True), at)
-                key, at = not_computed
-            else:
-                xb = x_from_bfs(int(words[0]), lps[0], kit.twin)
-                xc = x_from_bfs(int(words[1]), lps[1], kit.twin)
-                pb, pc = float(phi[0][i, k]), float(phi[1][i, k])
-                moved = math.isfinite(pb) != math.isfinite(pc) or (math.isfinite(pb) and pb != pc)
-                bfs_moved = int(words[0]) != int(words[1])
-                lookup = (_lookup_byte(kit, pb), _lookup_byte(kit, pc))
-                inputs = (xb, xc, moved, bfs_moved, *lookup)
-                if inputs not in memo:
-                    full = ignition_timing_at(
-                        tb,
-                        tc,
-                        state,
-                        rpm_word=word,
-                        x_base=xb,
-                        x_candidate=xc,
-                        coolant_c=p.coolant_c,
-                        pedal_flag=pedal,
-                        phi_moved=moved,
-                        bfs_moved=bfs_moved,
-                        lookup_bytes=lookup,
-                    )
-                    at = {key: full[key] for key in _POINT_KEYS}
-                    at.update(x_base=xb, x_candidate=xc)
-                    if reach:
-                        at.update(
-                            status="unevaluable",
-                            delta=None,
-                            delta_min=None,
-                            delta_max=None,
-                            reasons=list(dict.fromkeys([*at["reasons"], *reach])),
-                        )
-                    memo[inputs] = (json.dumps(at, sort_keys=True), at)
-                key, at = memo[inputs]
-            outcomes[key] += 1
-            detail[key] = at
-        rows.append(
-            {
-                "point": i,
-                "rpm": p.rpm,
-                "rpm_word": word,
-                "coolant_c": p.coolant_c,
-                "pedal_flag": pedal,
-                "outcomes": [{**detail[key], "draws": n} for key, n in sorted(outcomes.items())],
-            }
-        )
-    return rows
 
 
 __all__ = [

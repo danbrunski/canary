@@ -5,20 +5,17 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from src.collection.capture_profiles import MAX_TARGET_RATE_HZ, CaptureProfile
 from src.control.obd_request import encode_request_body, parse_data_hex
 from src.models.feedback import FeedbackLabel
 from src.provisioning.gate import MAX_WINDOW_MINUTES
+from src.strict_model import StrictModel
 from src.vehicle.vehicle_ledger import PhysicalInterventionKind, TireRecord, VehicleEventKind
 
 
-class _ControlRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class TrainingRunApprovalRequest(_ControlRequest):
+class TrainingRunApprovalRequest(StrictModel):
     """``POST /control/training-runs/{id}/approve`` (6.36); the companion app
     registers the same route with this body."""
 
@@ -26,19 +23,19 @@ class TrainingRunApprovalRequest(_ControlRequest):
     notes: str | None = None
 
 
-class SequenceDetectorRequest(_ControlRequest):
+class SequenceDetectorRequest(StrictModel):
     #: Selector value for the backbone to activate (registry: lstm | tcn).
     backbone: Literal["lstm", "tcn"]
 
 
-class CaptureStartRequest(_ControlRequest):
+class CaptureStartRequest(StrictModel):
     purpose: str | None = None
     protocol: str | None = None
     vehicle_state: str | None = None
     fields: dict[str, Any] = Field(default_factory=dict)
 
 
-class CaptureAutostartArmRequest(_ControlRequest):
+class CaptureAutostartArmRequest(StrictModel):
     """Arm a capture the daemon starts itself once the vehicle qualifies."""
 
     profile: str = Field(..., min_length=1)
@@ -53,25 +50,25 @@ class CaptureAutostartArmRequest(_ControlRequest):
     stop_after_seconds: float = Field(default=10.0, ge=0.0, le=600.0)
 
 
-class CaptureTagRequest(_ControlRequest):
+class CaptureTagRequest(StrictModel):
     label: str
     kind: str = "event"
     timestamp: float | None = None
     fields: dict[str, Any] = Field(default_factory=dict)
 
 
-class CaptureStopRequest(_ControlRequest):
+class CaptureStopRequest(StrictModel):
     reason: str | None = None
     fields: dict[str, Any] = Field(default_factory=dict)
 
 
-class CapturePauseRequest(_ControlRequest):
+class CapturePauseRequest(StrictModel):
     """Pause/resume the running capture without closing its session."""
 
     paused: bool
 
 
-class CaptureProfileStartRequest(_ControlRequest):
+class CaptureProfileStartRequest(StrictModel):
     profile: str = Field(..., min_length=1)
     tune_revision: str | None = Field(default=None, max_length=255)
     #: Override the profile's own ``target_rate_hz`` for this capture only.
@@ -87,32 +84,32 @@ class CaptureProfileStartRequest(_ControlRequest):
     bus_budget_ttl_seconds: float | None = Field(default=None, gt=0.0, le=21600.0)
 
 
-class CaptureProfileSaveRequest(_ControlRequest):
+class CaptureProfileSaveRequest(StrictModel):
     profile: CaptureProfile
     previous_name: str | None = None
 
 
-class JobSubmitRequest(_ControlRequest):
+class JobSubmitRequest(StrictModel):
     kind: str
     params: dict[str, Any] = Field(default_factory=dict)
 
 
-class SessionMetadataRequest(_ControlRequest):
+class SessionMetadataRequest(StrictModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
     merge: bool = True
 
 
-class SessionPinRequest(_ControlRequest):
+class SessionPinRequest(StrictModel):
     reason: str | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
-class ModelUploadRequest(_ControlRequest):
+class ModelUploadRequest(StrictModel):
     artifact_b64: str
     manifest: dict[str, Any]
 
 
-class FeedbackRequest(_ControlRequest):
+class FeedbackRequest(StrictModel):
     """Operator verdict on one anomaly event."""
 
     event: dict[str, Any]
@@ -130,7 +127,7 @@ class FeedbackRequest(_ControlRequest):
     clarifying_answer: str | None = None
 
 
-class VehicleEventRequest(_ControlRequest):
+class VehicleEventRequest(StrictModel):
     """New vehicle maintenance/intervention ledger entry (Task 3.3)."""
 
     occurred_at: date
@@ -153,14 +150,14 @@ class VehicleEventRequest(_ControlRequest):
     intervention: PhysicalInterventionKind | None = None
 
 
-class ProfileNameUpdateRequest(_ControlRequest):
+class ProfileNameUpdateRequest(StrictModel):
     """Set a vehicle profile's editable display name (blank is allowed — it
     clears the name back to unset)."""
 
     name: str = Field(..., max_length=255)
 
 
-class ProfileUpdateRequest(_ControlRequest):
+class ProfileUpdateRequest(StrictModel):
     """``PATCH /control/profiles/{slug}``: only the fields present are edited.
 
     ``parameters`` is partial, merged over the profile's current parameters
@@ -176,7 +173,7 @@ class ProfileUpdateRequest(_ControlRequest):
     parameters: dict[str, Any] | None = None
 
 
-class ProfileRevertRequest(_ControlRequest):
+class ProfileRevertRequest(StrictModel):
     """``POST /control/profiles/{slug}/revert``: the fields to put back to the
     tracked registry's values (``name``, ``make``, ``model``, ``year``,
     ``parameters.<name>``); omitted or ``null`` reverts every override."""
@@ -184,7 +181,7 @@ class ProfileRevertRequest(_ControlRequest):
     fields: list[str] | None = None
 
 
-class TuningUpdateRequest(_ControlRequest):
+class TuningUpdateRequest(StrictModel):
     """Replace the tuning config. ``version`` is auto-bumped."""
 
     config: dict[str, Any]
@@ -192,12 +189,12 @@ class TuningUpdateRequest(_ControlRequest):
     by: str | None = None
 
 
-class TuningRevertRequest(_ControlRequest):
+class TuningRevertRequest(StrictModel):
     version: int
     by: str | None = None
 
 
-class ReplayStartRequest(_ControlRequest):
+class ReplayStartRequest(StrictModel):
     """Start a replay of a stored session into the live capture pipeline."""
 
     session_id: str = Field(..., min_length=1)
@@ -205,7 +202,7 @@ class ReplayStartRequest(_ControlRequest):
     loop: bool = False
 
 
-class UpsKeepaliveRequest(_ControlRequest):
+class UpsKeepaliveRequest(StrictModel):
     """Set (or cancel, with 0) the UPS watchdog keep-alive hold — the
     operator's "keep alive N min" override for a bench transition longer than
     the watchdog's grace window. See scripts/ups_shutdown_watch.py."""
@@ -213,7 +210,7 @@ class UpsKeepaliveRequest(_ControlRequest):
     minutes: float = Field(..., ge=0.0, le=720.0)
 
 
-class ProvisioningWindowRequest(_ControlRequest):
+class ProvisioningWindowRequest(StrictModel):
     """Open (or close, with 0) the BLE provisioning window: while it is open a
     phone may hand the Pi new WiFi credentials over Improv. Capped at
     ``src.provisioning.gate.MAX_WINDOW_MINUTES``; see docs/ble-provisioning.md."""
@@ -221,20 +218,20 @@ class ProvisioningWindowRequest(_ControlRequest):
     minutes: float = Field(..., ge=0.0, le=MAX_WINDOW_MINUTES)
 
 
-class PairingRequestCreate(_ControlRequest):
+class PairingRequestCreate(StrictModel):
     """``POST /pair/request``: ask to pair this device; a key cycle approves."""
 
     #: Shown in the paired-devices list and in conflicts ("Android phone").
     name: str = Field(default="", max_length=128)
 
 
-class PairedDeviceRename(_ControlRequest):
+class PairedDeviceRename(StrictModel):
     """``PATCH /control/devices/{id}``: a paired device's new display name."""
 
     name: str = Field(..., min_length=1, max_length=128)
 
 
-class CanActivityRequest(_ControlRequest):
+class CanActivityRequest(StrictModel):
     """Capture N seconds of raw CAN traffic (the ``can_activity`` tool).
 
     Per-arbitration-id frame rate plus which byte positions actually
@@ -247,7 +244,7 @@ class CanActivityRequest(_ControlRequest):
     ids: list[int] | None = None
 
 
-class TriggerPollRequest(_ControlRequest):
+class TriggerPollRequest(StrictModel):
     """Force specific channels due on the OBD scheduler's next tick (the
     ``trigger_poll`` tool), instead of waiting out their tier cadence — the
     DTC/Mode 06 poll sits at a 5-minute interval by default. Channel names
@@ -261,7 +258,7 @@ class TriggerPollRequest(_ControlRequest):
     channels: list[str] = Field(..., min_length=1)
 
 
-class ObdRequestRequest(_ControlRequest):
+class ObdRequestRequest(StrictModel):
     """One-shot OBD/UDS request (the ``obd_request`` tool).
 
     ``service`` accepts any service byte — read, write and actuation alike;
@@ -303,21 +300,21 @@ class ObdRequestRequest(_ControlRequest):
         return parse_data_hex(self.data_hex)
 
 
-class ClearCodesRequest(_ControlRequest):
+class ClearCodesRequest(StrictModel):
     """``POST /control/diagnostics/clear_codes``: clear one module's stored
     codes, by its name in the vehicle's K-line profile (``SRS``)."""
 
     module: str = Field(min_length=1)
 
 
-class ReadCodesRequest(_ControlRequest):
+class ReadCodesRequest(StrictModel):
     """``POST /control/diagnostics/read_codes``: read one module's stored
     codes, by its name in the vehicle's K-line profile (``SRS``)."""
 
     module: str = Field(min_length=1)
 
 
-class PassiveModeRequest(_ControlRequest):
+class PassiveModeRequest(StrictModel):
     """Arm/disarm the CAN transmit gate (passive, receive-only mode).
 
     Used when another tool owns a diagnostic session with a module — an ECU
@@ -332,7 +329,7 @@ class PassiveModeRequest(_ControlRequest):
     ttl_seconds: float | None = Field(default=None, gt=0.0, le=3600.0)
 
 
-class BusBudgetRequest(_ControlRequest):
+class BusBudgetRequest(StrictModel):
     """Override the OBD request-rate budget for a bounded capture.
 
     The scheduler's default is a conservative 8 req/s against a measured
@@ -353,7 +350,7 @@ class BusBudgetRequest(_ControlRequest):
     ttl_seconds: float | None = Field(default=600.0, gt=0.0, le=21600.0)
 
 
-class CustomPidCreateRequest(_ControlRequest):
+class CustomPidCreateRequest(StrictModel):
     """Define one new custom PID (Task 2.8c) — same fields as
     :class:`src.collection.custom_pids.CustomPid`; validated (read-only mode,
     safe formula) by that model at route-handling time."""
@@ -372,16 +369,14 @@ class CustomPidCreateRequest(_ControlRequest):
     header: int | None = Field(default=None, ge=0, le=0x1FFFFFFF)
 
 
-class CustomPidCsvImportRequest(_ControlRequest):
+class CustomPidCsvImportRequest(StrictModel):
     """A Torque Pro custom-PID CSV export, pasted or uploaded as text."""
 
     csv_text: str = Field(..., min_length=1)
 
 
-class DtcCodeEntry(BaseModel):
+class DtcCodeEntry(StrictModel):
     """One described DTC — matches ``DtcDescription.to_dict()``."""
-
-    model_config = ConfigDict(extra="forbid")
 
     code: str
     description: str
@@ -390,14 +385,12 @@ class DtcCodeEntry(BaseModel):
     curated: bool
 
 
-class DtcReportResponse(BaseModel):
+class DtcReportResponse(StrictModel):
     """``GET /obd/dtc`` (Task 1.5) — the cached ``DtcReport`` plus staleness.
 
     A contract model, not the route's ``response_model``: the route's test
     validates the live body against it (``extra="forbid"``), and the
     TypeScript ``DtcReportResponse`` mirrors it."""
-
-    model_config = ConfigDict(extra="forbid")
 
     captured_at: str | None
     stored: list[DtcCodeEntry]

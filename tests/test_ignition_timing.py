@@ -26,7 +26,10 @@ import pytest
 import yaml
 
 from src.analysis.ecu_state_models import timing_term_27c6_steady
-from src.analysis.paired_scenarios import (
+from src.analysis.rom_map import load_rom_map
+from src.analysis.sim_contract import SimulationRefusalError
+from src.analysis.sim_montecarlo import load_sim_kit
+from src.analysis.sim_timing import (
     CHARGE_WORD_INPUTS_MOVED,
     CHARGE_WORD_UNRESOLVED,
     ENRICHMENT_RETARD_UNMODELLED,
@@ -41,14 +44,11 @@ from src.analysis.paired_scenarios import (
     charge_word_sweep,
     coolant_byte,
     ignition_timing_at,
+    ignition_timing_block,
     ignition_timing_cells,
     timing_cell_summary,
     timing_tables,
 )
-from src.analysis.rom_map import load_rom_map
-from src.analysis.sim_cells import ignition_timing_block
-from src.analysis.sim_contract import SimulationRefusalError
-from src.analysis.sim_montecarlo import load_sim_kit
 from tests.rom_fixtures import OPERATOR_ROMS, PROFILE, operator_image
 from tests.sim_builders import CALS, RETARD, TABLES, profile_flags
 from tools import rom_sim

@@ -17,7 +17,6 @@ from collections.abc import Callable
 
 from fastapi import APIRouter, FastAPI
 
-from src.control import profile_capture as profile_capture_module
 from src.dashboard.app_context import AppContext
 from src.dashboard.routes.session_reads import build_session_read_router
 from src.dashboard.status_errors import register_status_error_handler
@@ -41,12 +40,6 @@ from . import (
     tuning,
     update,
 )
-
-#: How often the capture-autostart tick classifies the vehicle; the one
-#: definition is ``src.control.profile_capture`` (R03.5). Kept here because an
-#: app built without an injected autostart reads it per tick (``create_app``),
-#: which is how a test shortens it.
-AUTOSTART_TICK_SECONDS = profile_capture_module.AUTOSTART_TICK_SECONDS
 
 
 def _session_reads(ctx: AppContext) -> APIRouter:
@@ -86,6 +79,5 @@ def register_control_routes(app: FastAPI, ctx: AppContext) -> None:
 
 
 __all__ = [
-    "AUTOSTART_TICK_SECONDS",
     "register_control_routes",
 ]

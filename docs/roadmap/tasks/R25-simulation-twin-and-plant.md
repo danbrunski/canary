@@ -532,16 +532,50 @@ did not change.
     `ecu_output_reads` also repeats the first sixty lines of
     `fuel_plant_eval.build_samples`; that part is R24.7.
 
-- [ ] **R25.7 The ignition-timing slice lives inside two unrelated files.**
+- [x] **R25.7 The ignition-timing slice lives inside two unrelated files.**
   `paired_scenarios.py` (2,409 lines) carries about 700 lines under the banner
   "E09.7: ignition timing, ECU side only" (`TimingState`, `BaseTimingImage`,
   `timing_tables`, `ignition_timing_at`, `ignition_timing_cells`, …) that
   `run_paired` never calls. `sim_cells.py` (1,539) has the other half
   (`timing_reach_reasons`, `ignition_timing_block`, `ignition_timing_points`)
   and imports eight timing names plus four private ones back.
-  - [ ] `src/analysis/sim_timing.py` holding both (about 1,000 lines);
+  - [x] `src/analysis/sim_timing.py` holding both (about 1,000 lines);
     re-export `ignition_timing_*` from `sim_cells` until `rom_editor`,
     `tools/rom_sim` and the tests are repointed.
+    *(2026-12-10.)* `sim_timing.py` (1,179 lines, `__all__`) holds the whole
+    slice: `TimingState`, `EnrichmentRetardCals`, `BaseTimingImage`,
+    `TimingTables`, `timing_tables`, `base_timing_image`, `ignition_timing_at`,
+    `ignition_timing_cells`, `timing_cell_summary`, `charge_word_sweep` /
+    `_routes`, the coolant bytes and the constants, from `paired_scenarios`
+    (2,408 -> 1,651 lines), and `timing_reach_reasons`, `ignition_timing_block`,
+    `ignition_timing_points`, `TIMING_INPUT_CHANGED` and the four helpers they
+    used from `sim_cells` (1,526 -> 1,146). `sim_timing` imports `SimKit` and
+    `rpm_word` from `paired_scenarios`, so **`paired_scenarios` cannot
+    re-export the slice** (a cycle): its timing names are gone, not aliased
+    (a test pins that), and `rom_editor`, `tools/rom_sim`, `sim_report`'s
+    docstring, `tests/test_ignition_timing.py`, `test_timing_rate_term.py`,
+    `test_rom_editor.py`, `test_rom_editor_private_rom.py` and
+    `tests/sim_builders.py` import from `sim_timing`. `sim_cells` re-exports
+    `ignition_timing_block`, `ignition_timing_points`, `timing_reach_reasons`
+    and `TIMING_INPUT_CHANGED` (`is` tests; `sim_cells.__all__` unchanged). The
+    one shared string, the unevaluable-x reason, is `paired_steady.X_NOT_COMPUTED`
+    (it was a private literal in both). Comment and doc references repointed
+    (`docs/headless-api.md`, three dashboard `.ts` comments).
+    **Pinned before the move**: `tests/test_sim_timing.py` + the committed
+    `tests/fixtures/sim_timing_golden.json` were generated from HEAD
+    `7abc77e3` (a shim serving the old names as `sim_timing`) and pass unchanged:
+    `ignition_timing_at` over 11 table-pair edits x 4 states x rpm / x / coolant /
+    pedal / moved-phi / lookup combinations (864 sampled calls), the cell grids
+    and summaries, the sweep, routes, coolant bytes, constants, state refusals,
+    the ROM Editor's whole simulate response for a Fuel Comp edit, a K edit and a
+    K edit with HI DET clear, and `ignition_timing_block` for a -3 trim B edit
+    (the 3 timing tests are `slow`, 22 s). A larger one-off golden (50 digests,
+    50,688 `ignition_timing_at` calls, real operator ROMs through the Editor and
+    five `tools.rom_sim run` CLI runs - `result.json`, `traces.parquet`,
+    `report.html` - plus `inspect`, and the grid and drive design sha256s) was
+    generated at HEAD in a detached worktree and is identical on the tree (0 of 50
+    differ). Tests: `test_sim_timing.py` 6, `test_ignition_timing.py`,
+    `test_timing_rate_term.py`, `test_sim_cells.py`, `test_rom_editor.py` pass.
 
 - [x] **R25.8 Three "operating point" types and re-declared vocabulary.**
   `sim_design.DesignPoint` (pydantic), `sim_montecarlo.DesignPoint` (a
@@ -584,21 +618,82 @@ did not change.
     by the old types (`49a8d7da...`).
   - Designs are hashed: field names and values stay.
 
-- [ ] **R25.9 Functions that are several steps in one.**
-  - `candidate_promotion.evaluate_candidate` (235 lines): four gates,
+- [x] **R25.9 Functions that are several steps in one.**
+  - [x] `candidate_promotion.evaluate_candidate` (235 lines): four gates,
     numbered 2, 1, 3, 4 in the order they run. Split into
     `_contamination_reasons`, `_independent_drives`, `_judge_test_drives`,
     `_known_answer_gate`, and number them in order.
-  - `sim_design.build_drive_design` (262) and `build_grid_design` (172) share
+    *(2026-12-10.)* `evaluate_candidate` is 112 lines of orchestration, down from 235 (the
+    module docstring and the in-function comments number the gates 1-4 in run
+    order: contamination, independent drives, the pre-registered prediction,
+    known answers). Each helper returns what its gate decided
+    (`_contamination_reasons` -> the reasons and the retiring boundary,
+    `_judge_test_drives` and `_known_answer_gate` -> "rejected?" as a `bool`,
+    so no caller re-reads `decision.status`; `checkpoint` / `spec` are typed
+    `CandidateCheckpoint` / `CandidateSpec`, not `Any`). **Pinned before the
+    split**: `tests/test_candidate_promotion.py::test_every_branch_of_a_decision_
+    is_what_it_was_before_the_split` compares 14 whole decisions (qualified,
+    no reference, in-sample only, contradicted, 2 and 3 drives, mixed exclusions,
+    a 2-of-2 rule, no floor, frozen by an alarm, an open alarm, a recall
+    regression, more alarms, no prediction) with
+    `tests/fixtures/candidate_decisions_golden.json`, generated at HEAD in a
+    detached worktree, with ledger ids, fingerprints and the content key masked;
+    it also asserts the matrix reaches every status and ten named reasons. The
+    evidence-minting goldens (`test_evidence_minting_goldens.py`) pass unchanged.
+  - [x] `sim_design.build_drive_design` (262) and `build_grid_design` (172) share
     the "attach plant-derived MAF, MAP, battery and rail sources and build a
     point" step: `_place_point`.
-  - `artifact_lineage.py` (1,848): the last ~230 lines are an AST reader of
+    *(2026-12-10.)* **Smaller than the item reads.** The two builders take MAF,
+    battery and rail from different places (a read's row and the plant's
+    measured flag, against a grid's stated environment), so what they share is
+    the tally and the label that is the same in both: `_place_point(placement,
+    manifold_model=..., **fields)` tallies `PLACED` and returns the point's
+    fields with `map_kpa_source` (the plant's manifold model, never a sensor);
+    `_refuse_point(placement, why, unplaced=, dwell=)` is the refusal tally
+    (the dwell-weighted design also totals the refused dwell). The MAP-refusal
+    chain differs by design (the grid has the model's own refusal and a target
+    mismatch; a drive has an unresolved MAP) and is left alone. Design hashes
+    are pinned: the grid-design and drive-design sha256s in the one-off golden are
+    identical at HEAD and on the tree, and `tests/test_sim_design.py` (26) passes.
+  - [x] `artifact_lineage.py` (1,848): the last ~230 lines are an AST reader of
     `src/signals/derived.py` constants (`parse_derived_definitions`, …),
     unrelated to catalog lineage → `derived_definitions.py`; the
     session-reading recheck group → `lineage_recheck.py`.
-  - `target_phi.py` (1,818): the pydantic definition (~25 classes) →
+    *(2026-12-10.)* `artifact_lineage.py` 1,839 -> 1,309 lines.
+    `derived_definitions.py` (284) holds `DerivedDefinitions`,
+    `parse_derived_definitions`, `parse_derived_sources`,
+    `derived_definitions_loader` and `DERIVED_MODULE_PATHS`; it reads git through
+    `git_output` and imports nothing from `artifact_lineage`, so
+    `artifact_lineage` re-exports all five (`is` tests; `residual_chain`,
+    `tools/audit_artifact_lineage` and three tests import the old path
+    unchanged). `lineage_recheck.py` (348) holds `find_session`,
+    `session_obd_rows`, `Mode01Recheck`, `recheck_mode01`, `MemoryRecheck`,
+    `recheck_memory`, `redecode_raw_dids`, `stale_sidecar_labels`. It reads the
+    catalog types from `artifact_lineage`, so **`artifact_lineage` cannot
+    re-export it** (a cycle): `tools/audit_artifact_lineage.py` (three function-
+    level imports) and `tests/test_artifact_lineage.py` were repointed and a
+    test pins that the old names are gone. The three private names it needs from
+    `artifact_lineage` are now public (`RAW_DID_RE`, `did_label`,
+    `resolve_catalog_entry`; no other importer of the old names). The section
+    header that said "Historical derived definitions" over `summarize` now says
+    "Summary". `test_artifact_lineage.py` (incl. the slow committed-history
+    test), `test_derived_inputs_declared.py` pass.
+  - [x] `target_phi.py` (1,818): the pydantic definition (~25 classes) →
     `target_phi_definition.py`. `target_phi_stream.py` already imports the
     private `_assess` and `_Series`; publish them.
+    *(2026-12-10.)* `target_phi.py` 1,799 -> 1,531 lines;
+    `target_phi_definition.py` (305) holds the 25 definition classes,
+    `TWIN_FILE` and `load_twin_definition`. `check_windows` stays in
+    `target_phi` (it raises `TwinRefusalError`, defined there). `target_phi`
+    re-exports `TWIN_FILE`, `MapIdentity`, `TwinDefinition` and
+    `load_twin_definition` (`is` tests; every other class had no importer
+    outside the module), so no caller moved. `_Series` -> `Series` and
+    `_assess` -> `assess` (both now in `__all__`; `target_phi_stream` and
+    `tests/test_time_lookup.py` follow; `fuel_comp_samples` has its own
+    unrelated `_Series`, untouched). `test_target_phi.py`, `test_twin_runner.py`,
+    `test_twin_live.py`, `test_operating_context.py`, `test_ecu_twin_contract.py`
+    pass (271); `tests/test_module_splits_r25.py` (22) holds the `is` and
+    "gone from the old module" assertions for all four sub-items.
 
 - [x] **R25.10 "Nearest breakpoint, ties low" derived three times.**
   `sim_cells.nearest_index(hit)` (integer rule), `rom_trace.nearest_cell_index`
@@ -640,20 +735,66 @@ did not change.
     allowlist). Tests: `tests/test_ecm_lookup.py` 26 passed (6 new functions),
     `tests/test_rom_trace.py`, `tests/test_sim_cells.py` pass.
 
-- [ ] **R25.11 Small items.**
-  - `fuel_plant.load_b06` imports `Eligibility` inside the function. A
+- [x] **R25.11 Small items.**
+  *(2026-12-10; every item done, none needed an operator decision.)*
+  - [x] `fuel_plant.load_b06` imports `Eligibility` inside the function. A
     transitive import walk shows no cycle behind it; hoist it.
-  - `_byte` / `_word` range validators are copied in `ecu_state_models.py`,
+    Hoisted to the module's import block (`import src.analysis.lambda_delivery`
+    does not pull `fuel_plant` in; both import together; `test_layering.py`
+    passes).
+  - [x] `_byte` / `_word` range validators are copied in `ecu_state_models.py`,
     `decode/fuel_comp_load.py` and `decode/air_charge.py`, each with its own
     `BYTE_MAX` / `WORD_MAX`.
-  - `ManifoldPlantProfile.get` and `ParameterRegistry.get` are the same scan.
-  - Five private git-subprocess helpers (`artifact_lineage`,
+    `src/decode/ecm_lookup.py` (the kernel all three already import) owns
+    `BYTE_MAX`, `WORD_MAX`, `require_whole(name, value, lo, hi, *, within=)`,
+    `require_byte`, `require_word`; the three local copies and their constants
+    are gone (`air_charge_twin` takes `BYTE_MAX` from the kernel too). The
+    messages the callers' tests pin are kept: "not a whole raw count", "not a
+    byte", "not a 16-bit word", "outside" (a `within` form reads
+    `K 65536 is not a 16-bit word: outside 0..65535`); `test_air_charge`,
+    `test_timing_rate_term`, `test_ecm_lookup`, `test_fuel_comp_load`,
+    `test_ecu_state_models` pass unedited. Guard `range-validator-copied`
+    (a module-level `_byte` / `_word` / `_whole` / `_whole_word` or its own
+    `BYTE_MAX` / `WORD_MAX`, outside `ecm_lookup`); **one allowance, found by its
+    first run:** `src/decode/target_phi_command.py::_whole`, a fourth copy
+    (non-negative count with an optional maximum, "a 16-bit word" / "a 32-bit
+    flag word" wording). Not folded: `require_whole` has no unbounded form and
+    bounding `bfs` would change what it accepts. Shrink-only.
+  - [x] `ManifoldPlantProfile.get` and `ParameterRegistry.get` are the same scan.
+    `fuel_plant.parameter_by_id(parameters, id)` (KeyError when absent); both
+    `.get` methods call it.
+  - [x] Five private git-subprocess helpers (`artifact_lineage`,
     `plant_validation`, `validation/report`, `control/update_runner`,
     `dashboard/version`). One `git_output()`.
-  - `fuel_plant_eval.py` writes `sorted(sessions)` in four places. It looks
+    New `src/git_output.py` (layer 0 in `tests/layers.py`): `git_output(*args,
+    repo=, timeout=, check=, text=)` returns stdout, `None` on any failure, or
+    raises `GitError` with `check=True`; `text=False` returns bytes (needed where
+    a sha256 of the committed file is compared); `run_git(argv, timeout=, env=)`
+    is the lower step that never raises and reports `TIMED_OUT` (124) and
+    `NOT_RUNNABLE` (127), which `SystemCommands.git` (the updater, which builds its
+    own privilege-dropping argv) now uses. All five call it, and so do two more
+    the sweep found, `scripts/evaluate_behavior_models.py` and
+    `tools/fuel_comp_fit.py`. Guard `git-subprocess-by-hand`
+    (`subprocess.run/check_output/Popen(["git", ...])` outside `git_output`;
+    empty allowlist). `tests/test_git_output.py` (8) runs a real repo: unstripped
+    stdout, None vs `GitError` (exit 128), CRLF bytes preserved, missing
+    repo, timeout and unrunnable codes, a non-UTF-8 file. `test_update_runner`,
+    `test_update_canary_script`, `test_plant_validation` (the prediction-of-record
+    check), `test_artifact_lineage`, `test_derived_inputs_declared` pass.
+  - [x] `fuel_plant_eval.py` writes `sorted(sessions)` in four places. It looks
     like determinism rather than chronology; confirm none of the consumers
     reads it as time order (`AGENTS.md`, "Never order sessions by directory
     name").
+    **Confirmed: determinism only; no change.** `sessions` is a `set` of
+    recording names. Sites 568 and 626 (`identify_ve`, the lumped fit) put it in
+    a result dict that is printed as JSON; 730 passes it to
+    `refuse_spent_elsewhere`, which does `set(recordings)`; 879-888 writes
+    `sessions` and one `spent_records` row per name, and the only consumer,
+    `tools/fuel_plant_check.record_spent`, skips names already in the
+    ledger (`profile.spent()` is a dict keyed by name) and appends each with
+    today's date. Nothing takes a first, last, earlier or later. (There are five
+    `sorted(sessions)` sites, not four: the fifth is the `for name in
+    sorted(sessions)` in the same function.)
 
 - [ ] **R25.12 Operator question: where does one ECM program's model live?**
   `ecu_state_models.py` (1,765 lines) is the decoded RAM and calibration

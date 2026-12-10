@@ -17,7 +17,6 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 
 from src.collection import tuning_profile
@@ -38,16 +37,16 @@ from src.control.rom_library import (
 from src.dashboard.app_context import AppContext
 from src.dashboard.readers import read_vehicle_reading
 from src.dashboard.routes.rom_maps import library_trace_context, read_rom_upload
+from src.strict_model import StrictModel
 from src.vehicle.platforms import VehicleDataFile, config_data_file
 from src.vehicle.profiles import active_registry
 from src.vehicle.profiles import profile_dir as vehicle_profile_dir
 from src.vehicle.tune_revisions import TuneRevisionRegistry
 
 
-class RomLabelRequest(BaseModel):
+class RomLabelRequest(StrictModel):
     """``PATCH /control/rom/library/{sha}``: the label is the only editable field."""
 
-    model_config = ConfigDict(extra="forbid")
     label: str | None
 
 

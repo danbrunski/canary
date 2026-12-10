@@ -62,6 +62,7 @@ from src.analysis.ecu_application import (
 from src.analysis.ecu_state_models import byte_curve16
 from src.analysis.rom_map import RomMap, check_program_constants, read_program_constant
 from src.decode import air_charge as kernel
+from src.decode.ecm_lookup import BYTE_MAX
 from src.refusal import ReasonedRefusal
 from src.signals.pairing import PairingPolicy, match_ordered
 
@@ -194,7 +195,7 @@ def _bfs(cal: AirChargeCalibration, airflow: int, speed: int, fuel_comp: int) ->
         flow_multiplier=cal.flow_multiplier,
         speed_multiplier=cal.speed_multiplier,
     ).tp
-    ceiling = byte_curve16(cal.ceiling, min(kernel.BYTE_MAX, speed >> 4))
+    ceiling = byte_curve16(cal.ceiling, min(BYTE_MAX, speed >> 4))
     return kernel.steady_state_bfs(kernel.fuel_comp_product(tp, fuel_comp), ceiling)
 
 
@@ -207,7 +208,7 @@ def _fuel_comp_band(
 ) -> tuple[int, int]:
     values = [
         kernel.rpm_load_lookup(cells, rpm_axis, load_axis, rpm_word, load)
-        for load in range(kernel.BYTE_MAX + 1)
+        for load in range(BYTE_MAX + 1)
     ]
     return min(values), max(values)
 

@@ -23,6 +23,7 @@ import ast
 import asyncio
 import dataclasses
 import inspect
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -448,3 +449,124 @@ def test_no_route_module_builds_an_auth_dependency_of_its_own() -> None:
         and node.func.id == "control_auth_dependency"
     )
     assert offenders == []
+
+
+# ------------------------------------- one capture store and one autostart (R29.16)
+
+
+def _constructions(monkeypatch: pytest.MonkeyPatch, cls: type) -> list[Any]:
+    """Every instance of ``cls`` built from here on, in order."""
+    built: list[Any] = []
+    real_init: Callable[..., None] = vars(cls)["__init__"]
+
+    def init(self: Any, *args: Any, **kwargs: Any) -> None:
+        real_init(self, *args, **kwargs)
+        built.append(self)
+
+    monkeypatch.setattr(cls, "__init__", init)
+    return built
+
+
+def test_the_daemons_app_builds_neither_a_store_nor_an_autostart_of_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``create_app`` keeps a fallback for apps built without a daemon (tests, the
+    standalone dashboard script). The daemon's app must never reach it: a second
+    store or autostart would edit profiles, or fire captures, that shutdown never
+    sees. ``_build_app`` takes the lifecycle ``run_daemon`` built, so building the
+    app constructs none of the three."""
+    config = _config(tmp_path)
+    monkeypatch.setenv(config.daemon.control_token_env, "secret")
+    components, capture = _wired_components(tmp_path, config)
+    stores = _constructions(monkeypatch, CaptureProfileStore)
+    autostarts = _constructions(monkeypatch, CaptureAutostart)
+    sessions = _constructions(monkeypatch, ProfileCaptureSession)
+
+    app = server_mod._build_app(components, capture)
+
+    assert (stores, autostarts, sessions) == ([], [], [])
+    ctx: AppContext = app.state.app_context
+    assert ctx.profile_store is capture.session.profile_store
+    assert ctx.session is capture.session and ctx.autostart is capture.autostart
+
+
+def test_a_bare_app_builds_one_store_and_one_autostart_over_its_one_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stores = _constructions(monkeypatch, CaptureProfileStore)
+    autostarts = _constructions(monkeypatch, CaptureAutostart)
+    app = create_app(_config(tmp_path), anomalies_dir=tmp_path / "an", static_dir=tmp_path / "n")
+    ctx: AppContext = app.state.app_context
+    assert stores == [ctx.profile_store] and autostarts == [ctx.autostart]
+    assert ctx.autostart.session is ctx.session
+    assert ctx.session.profile_store is ctx.profile_store
+
+
+def test_the_collectors_read_the_store_they_are_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``default_collectors`` took no store and built its own beside the daemon's;
+    given one, it builds none, and its profile catalog is read through the given one."""
+    from src.collection.collectors import default_collectors
+
+    config = _config(tmp_path)
+    store = CaptureProfileStore.for_config(config)
+    loads: list[str] = []
+    real_load = store.load
+
+    def counting_load() -> Any:
+        loads.append("load")
+        return real_load()
+
+    monkeypatch.setattr(store, "load", counting_load)
+    built = _constructions(monkeypatch, CaptureProfileStore)
+    default_collectors(config, capture_store=store)
+    assert built == []
+    assert loads == ["load"]
+
+
+async def test_run_daemon_builds_one_store_and_one_autostart_and_the_app_drives_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_trip_end_digest_child: list[Path]
+) -> None:
+    """Through the real ``run_daemon``: one store, one autostart, and the routes,
+    the collectors and the shutdown all hold those."""
+    from src.daemon import runtime as runtime_mod
+    from tests.waits import settle, wait_until
+
+    config = daemon_test_config(
+        tmp_path, daemon={"capture_profiles": tmp_path / "vehicle" / "capture_profiles.yaml"}
+    )
+    monkeypatch.setenv(config.daemon.control_token_env, "secret")
+    stores = _constructions(monkeypatch, CaptureProfileStore)
+    autostarts = _constructions(monkeypatch, CaptureAutostart)
+    apps: list[FastAPI] = []
+    real_build = server_mod._build_app
+
+    def capturing(components: Any, capture: CaptureLifecycle) -> Any:
+        app = real_build(components, capture)
+        apps.append(app)
+        return app
+
+    monkeypatch.setattr(server_mod, "_build_app", capturing)
+    components = build_components(config)
+    stop = asyncio.Event()
+    task = asyncio.create_task(
+        runtime_mod.run_daemon(
+            config,
+            stop,
+            collectors=[],
+            writer=ParquetTelemetryWriter(config.collection.storage_path),
+            components=components,
+            enable_live_inference=False,
+        )
+    )
+    try:
+        await wait_until(lambda: bool(apps), what="the daemon's app built")
+        ctx: AppContext = apps[0].state.app_context
+        assert len(stores) == 1 and len(autostarts) == 1
+        assert ctx.profile_store is stores[0] and ctx.autostart is autostarts[0]
+        assert ctx.session.profile_store is stores[0]
+        assert autostarts[0].session is ctx.session
+    finally:
+        stop.set()
+        await settle(task)

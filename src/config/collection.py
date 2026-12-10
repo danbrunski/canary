@@ -13,16 +13,16 @@ from pydantic import Field, field_validator, model_validator
 from src.config.base import (
     DEFAULT_BROADCAST_STALE_TIMEOUT_SECONDS,
     DEFAULT_PRIORITY_CHANNELS,
-    _Strict,
     validate_broadcast_stale_timeout,
 )
+from src.strict_model import StrictModel
 
 #: Named ``src.config`` (not ``__name__``, ``src.config.collection``) so a record
 #: from the retired-key warning keeps the logger name it had in the single file.
 log = logging.getLogger("src.config")
 
 
-class RecordArmingConfig(_Strict):
+class RecordArmingConfig(StrictModel):
     """Operator-intent gate deferring full-rate recording until the vehicle
     looks active (Task 8.6, R14 in ``docs/implementation-tasks.md``).
 
@@ -56,7 +56,7 @@ class RecordArmingConfig(_Strict):
     disarm_after_seconds: float | None = 300.0
 
 
-class IdleShutdownConfig(_Strict):
+class IdleShutdownConfig(StrictModel):
     """Escalate a sustained parked state to a system shutdown.
 
     The software half of ``docs/CANary-HAT-Circuits.md`` §3.7.6: the rig has no
@@ -103,7 +103,7 @@ class IdleShutdownConfig(_Strict):
     dry_run: bool = False
 
 
-class CollectionConfig(_Strict):
+class CollectionConfig(StrictModel):
     obd_source: Literal["canable", "elm327", "disabled"] = "canable"
     #: Hold OBD polling (and the startup VIN probe) while the vehicle is
     #: parked: a battery on the port (``hardware.supply_voltage``) and no frame

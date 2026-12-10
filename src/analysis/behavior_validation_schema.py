@@ -18,11 +18,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from src.analysis.splits import DEFAULT_JOIN_GAP_SECONDS
 from src.artifact_hash import sha256_file_or_none
 from src.behavior.behavior_models import ValidationCriteria, governing_profile_file
+from src.strict_model import StrictModel
 from src.timefmt import assume_utc
 from src.yaml_load import load_yaml
 
@@ -80,11 +81,7 @@ def mode_labels_predate_fix(classified_at: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", protected_namespaces=())
-
-
-class ProvenanceResolution(_Strict):
+class ProvenanceResolution(StrictModel):
     """A named decision for a session whose calibration identity is ambiguous.
 
     Sessions with an unknown tune revision, or whose recording crosses a
@@ -105,7 +102,7 @@ class ProvenanceResolution(_Strict):
         return self
 
 
-class RegimeAxis(_Strict):
+class RegimeAxis(StrictModel):
     """One reporting stratum: ``channel`` binned at ``edges`` (B04.1)."""
 
     channel: str = Field(min_length=1)
@@ -119,7 +116,7 @@ class RegimeAxis(_Strict):
         return self
 
 
-class SteadyStateRegime(_Strict):
+class SteadyStateRegime(StrictModel):
     """Steady vs transient split: every listed rate within its limit (per s).
 
     Rates come from the feature pipeline's one rate-of-change implementation
@@ -130,7 +127,7 @@ class SteadyStateRegime(_Strict):
     basis: str = Field(min_length=1)
 
 
-class ReportRegimes(_Strict):
+class ReportRegimes(StrictModel):
     """How evaluation reports stratify rows before any comparison (B04.1).
 
     Reporting only: a regime never selects rows for fitting or serving. The
@@ -141,7 +138,7 @@ class ReportRegimes(_Strict):
     steady_state: SteadyStateRegime | None = None
 
 
-class BehaviorValidationDocument(_Strict):
+class BehaviorValidationDocument(StrictModel):
     """``behavior_validation.yaml`` — per-vehicle validation policy (B02.4/B02.6)."""
 
     schema_version: Literal[1] = 1

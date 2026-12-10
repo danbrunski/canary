@@ -10,13 +10,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.collection import tuning_profile, tx_gate
-from src.collection.capture_profiles import CaptureProfileSources, CaptureProfileStore
-from src.collection.kline.plan import KlineCatalog
+from src.collection.capture_profiles import CaptureProfileStore
 from src.collection.record_arming import RecordArmingGate
 from src.config import CanaryConfig
 from src.control.capture_finalize import finalize_interrupted_capture
 from src.control.profile_capture import (
-    AUTOSTART_TICK_SECONDS,
     CaptureAutostart,
     ProfileCaptureSession,
 )
@@ -576,13 +574,7 @@ async def run_daemon(
     capture_session = ProfileCaptureSession(
         storage_writer=storage_writer,
         capture_controller=components.capture_controller,
-        profile_store=CaptureProfileStore(
-            CaptureProfileSources.of(config.daemon),
-            config.collection,
-            config.daemon.behavior_models,
-            custom_pids_path=config.daemon.custom_pids,
-            kline_catalog=KlineCatalog.from_config(config),
-        ),
+        profile_store=CaptureProfileStore.for_config(config),
         health_monitor=components.health_monitor,
     )
 
@@ -615,6 +607,7 @@ async def run_daemon(
     else:
         active_collectors = _default_collectors(
             config,
+            capture_store=capture_session.profile_store,
             obd_scheduler_metrics_callback=functools.partial(
                 components.health_monitor.set_detector_block, "obd_scheduler"
             ),
@@ -723,11 +716,8 @@ async def run_daemon(
                 components, enabled=enable_live_inference
             )
             components.live_source = live_source
-            capture_autostart = CaptureAutostart(
-                capture_session,
-                live_source,
-                lambda: components.replay_controller,
-                tick_seconds=lambda: AUTOSTART_TICK_SECONDS,
+            capture_autostart = CaptureAutostart.standard(
+                capture_session, live_source, lambda: components.replay_controller
             )
             if live_source_ready is not None:
                 live_source_ready.set_result(live_source)

@@ -57,6 +57,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from pydantic import Field, model_validator
 
+from src.analysis.lambda_delivery import Eligibility
 from src.artifact_hash import sha256_json
 from src.refusal import ReasonedRefusal
 from src.strict_model import StrictModel
@@ -236,6 +237,15 @@ class PlantParameter(StrictModel):
         return self
 
 
+def parameter_by_id(parameters: Sequence[PlantParameter], parameter_id: str) -> PlantParameter:
+    """The declared parameter named ``parameter_id``; ``KeyError`` when none is. The one scan
+    behind ``ParameterRegistry.get`` and ``ManifoldPlantProfile.get``."""
+    for p in parameters:
+        if p.id == parameter_id:
+            return p
+    raise KeyError(parameter_id)
+
+
 class ParameterRegistry(StrictModel):
     parameters: list[PlantParameter] = Field(min_length=1)
 
@@ -285,10 +295,7 @@ class ParameterRegistry(StrictModel):
                     )
 
     def get(self, parameter_id: str) -> PlantParameter:
-        for p in self.parameters:
-            if p.id == parameter_id:
-                return p
-        raise KeyError(parameter_id)
+        return parameter_by_id(self.parameters, parameter_id)
 
 
 class VeCurve(StrictModel):
@@ -1026,8 +1033,6 @@ def load_b06(profile_dir: Path, ref: DelayReference) -> B06Rules:
     the whole-file loader is not used here. The delay is read, never refitted:
     a delay that is not frozen is refused.
     """
-    from src.analysis.lambda_delivery import Eligibility
-
     raw = load_yaml((profile_dir / ref.file).read_text())
     try:
         elig = Eligibility.model_validate(raw["eligibility"])

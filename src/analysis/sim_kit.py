@@ -18,19 +18,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from src.analysis.sim_contract import SimulationRefusalError
+from src.strict_model import StrictModel
 from src.yaml_load import YamlModelError, load_yaml_model
 
 SIM_KIT_FILE = "sim_kit.yaml"
 
 
-class SimKitDeclaration(BaseModel):
+class SimKitDeclaration(StrictModel):
     """Which frozen plant version the simulator runs, and each runnable
     version's uncertainty declaration (a file beside this one)."""
-
-    model_config = ConfigDict(extra="forbid")
 
     schema_version: Literal[1]
     plant_version: str = Field(min_length=1)

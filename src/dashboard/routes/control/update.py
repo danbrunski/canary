@@ -17,7 +17,6 @@ import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict
 
 from src.control.updater import (
     UpdatePaths,
@@ -31,13 +30,12 @@ from src.control.updater import (
 )
 from src.dashboard.app_context import AppContext
 from src.dashboard.version import _canary_version, _git_sha
+from src.strict_model import StrictModel
 
 
-class UpdateActionRequest(BaseModel):
+class UpdateActionRequest(StrictModel):
     """``check`` fetches and compares; ``update`` runs ``canary-update``.
     ``full`` (update only) runs every deploy step regardless of the diff."""
-
-    model_config = ConfigDict(extra="forbid")
 
     action: Literal["check", "update"]
     full: bool = False

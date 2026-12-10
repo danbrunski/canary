@@ -33,8 +33,6 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
-
 from src.evidence.ledger import LedgerEntry, MemoryLedger, MemoryReferenceError
 from src.evidence.records import (
     Evidence,
@@ -46,6 +44,7 @@ from src.evidence.records import (
     WhatIf,
     record_to_dict,
 )
+from src.strict_model import FrozenStrictModel
 
 __all__ = [
     "CARD_TEMPLATE",
@@ -80,11 +79,7 @@ WHAT_IF_NOTICE = (
 Standing = Literal["current", "superseded", "retracted"]
 
 
-class _Card(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-class CardValue(_Card):
+class CardValue(FrozenStrictModel):
     """One number on a card, with the record it was read from."""
 
     name: str
@@ -104,7 +99,7 @@ class CardValue(_Card):
         )
 
 
-class SourceView(_Card):
+class SourceView(FrozenStrictModel):
     session: str
     window_start: datetime
     window_end: datetime
@@ -112,7 +107,7 @@ class SourceView(_Card):
     n_samples: int
 
 
-class EvidenceView(_Card):
+class EvidenceView(FrozenStrictModel):
     """One cited evidence record as the card shows it."""
 
     id: str
@@ -142,7 +137,7 @@ class EvidenceView(_Card):
     recurrence: str | None
 
 
-class HypothesisView(_Card):
+class HypothesisView(FrozenStrictModel):
     label: str
     status: str
     supporting: tuple[EvidenceView, ...]
@@ -151,7 +146,7 @@ class HypothesisView(_Card):
     conflicting: bool
 
 
-class OutcomeView(_Card):
+class OutcomeView(FrozenStrictModel):
     id: str
     disposition: str
     verdict: str
@@ -165,7 +160,7 @@ class OutcomeView(_Card):
     retraction_reason: str | None
 
 
-class WhatIfPointView(_Card):
+class WhatIfPointView(FrozenStrictModel):
     key: str
     inputs: tuple[CardValue, ...]
     before: CardValue | None
@@ -174,7 +169,7 @@ class WhatIfPointView(_Card):
     reason: str | None
 
 
-class WhatIfView(_Card):
+class WhatIfView(FrozenStrictModel):
     """A computed command-change prediction as the card shows it: labelled,
     with every value naming the prediction record it was read from."""
 
@@ -258,7 +253,7 @@ def _order_note(what_if: WhatIf, against: str | None, order: str | None) -> str:
     return "no flash of the target image after this prediction is on record yet"
 
 
-class PredictionView(_Card):
+class PredictionView(FrozenStrictModel):
     id: str
     quantity: str
     direction: str
@@ -286,7 +281,7 @@ EvidenceState = Literal[
 ]
 
 
-class InvestigationCard(_Card):
+class InvestigationCard(FrozenStrictModel):
     """The deterministic card for one investigation (see module docstring)."""
 
     template: Literal["canary-investigation-card/1"] = CARD_TEMPLATE

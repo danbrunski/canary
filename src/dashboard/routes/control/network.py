@@ -31,7 +31,7 @@ from collections.abc import Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Path
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import Field, ValidationError, field_validator
 
 from src.dashboard.app_context import AppContext
 from src.dashboard.schemas import ProvisioningWindowRequest
@@ -45,6 +45,7 @@ from src.provisioning.client import (
 from src.provisioning.gate import MAX_WINDOW_MINUTES, read_window_remaining, write_window
 from src.provisioning.netsock import KIND_UNAUTHORIZED
 from src.provisioning.reader import NetworkReading
+from src.strict_model import StrictModel
 
 #: Reported when the app was built without a reader (tests, bare apps).
 NOT_WIRED = "network status is not wired into this app"
@@ -68,11 +69,9 @@ _STATUS = {
 }
 
 
-class WifiAddRequest(BaseModel):
+class WifiAddRequest(StrictModel):
     """``join`` has no default: switching the radio to a new network is the
     caller's decision. ``password`` is null for an open network."""
-
-    model_config = ConfigDict(extra="forbid")
 
     ssid: str = Field(min_length=1)
     password: str | None = Field(default=None, max_length=256)
@@ -91,9 +90,7 @@ class WifiAddRequest(BaseModel):
         return ssid
 
 
-class WifiOrderRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class WifiOrderRequest(StrictModel):
     ids: list[str]
 
 

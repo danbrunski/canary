@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -542,3 +543,131 @@ def test_the_brain_jobs_module_does_not_import_torch():
         [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=300
     )
     assert out.stdout.strip() == "False", out.stderr
+
+
+# -- R25.9: the decision, gate by gate, as it was before evaluate_candidate was split -----------
+
+DECISIONS_GOLDEN = Path(__file__).parent / "fixtures" / "candidate_decisions_golden.json"
+
+
+def _normalised(decision: CandidateDecision) -> dict[str, Any]:
+    """The decision as stored, minus what is not its own content: the ledger ids (a hash that
+    covers the producing modules' source), the content key, and the fingerprints of the fitted
+    references (a fit's floats differ in the last bits across machines) and of the checkpoint
+    (it names the alarm that froze it)."""
+    out = decision.as_dict()
+    out["outcomes"] = {
+        drive: {"verdict": o["verdict"], "ids": sorted(k for k in o if k != "verdict")}
+        for drive, o in out["outcomes"].items()
+    }
+    for key in ("prediction", "reference", "promoted_reference", "checkpoint"):
+        if out[key] is not None:
+            out[key] = f"<{key}>"
+    # An id a reason cites (an alarm's) hashes the producing modules' source as well.
+    stable: dict[str, Any] = json.loads(re.sub(r"ev-[0-9a-f]{8,}", "ev-<id>", json.dumps(out)))
+    return stable
+
+
+def decision_matrix(root: Path, patch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """One decision per reachable branch of ``evaluate_candidate``, in the order its gates run."""
+    from src.analysis import candidate_promotion
+
+    out: dict[str, Any] = {}
+    out["qualified"] = _normalised(_evaluate(_world(root / "q"), _independent()))
+    out["no_reference"] = _normalised(
+        evaluate_candidate(
+            MemoryLedger(root / "bare.jsonl", vehicle=PROFILE),
+            CandidateStore(root / "bare"),
+            RESIDUAL,
+            "none",
+            [],
+            channels=CHANNELS,
+            vehicle=VEHICLE,
+            now=_at(20),
+        )
+    )
+    world = _world(root / "w")
+    out["in_sample_only"] = _normalised(_evaluate(world, world.learning))
+    out["contradicted"] = _normalised(_evaluate(world, _independent(offset=0.0)))
+    out["two_drives"] = _normalised(_evaluate(world, _independent()[:2]))
+    out["three_drives_nothing_to_calibrate"] = _normalised(_evaluate(world, _independent()[:3]))
+    mixed = [
+        *_independent(),
+        *_drives("p", 1, first_day=4.55, offset=DRIFT, seed=700),
+        *world.learning[:1],
+        CandidateDrive("none", ("none",), "REV", (), "synthetic"),
+        CandidateDrive("other_cal", ("other_cal",), "OTHER", _independent()[0].blocks, "synthetic"),
+    ]
+    out["mixed_exclusions"] = _normalised(_evaluate(world, mixed))
+    out["rules_two_of_two"] = _normalised(
+        _evaluate(world, _independent()[:4], rules=PromotionRules(min_independent_drives=2))
+    )
+    out["no_floor"] = _normalised(_evaluate(_world(root / "nf", floor=False), _independent()))
+    out["frozen_by_alarm"] = _normalised(
+        _evaluate(_world(root / "fz", alarm_before_learning=True), _independent())
+    )
+    held = _world(root / "open")
+    scratch = MemoryLedger(root / "scratch.jsonl", vehicle=PROFILE)
+    alarm = scratch.get(candidate_alarm(scratch))
+    held.ledger.append(alarm.model_copy(update={"id": "", "recorded_at": None}), now=_at(4.8))
+    out["open_alarm"] = _normalised(_evaluate(held, _independent()))
+    real_detected = candidate_promotion._detected
+    with patch.context() as p:
+        p.setattr(
+            candidate_promotion,
+            "_detected",
+            lambda ref, *a: real_detected(ref, *a) and ref.lineage == "held_out_fit",
+        )
+        out["recall_regression"] = _normalised(_evaluate(_world(root / "rr"), _independent()))
+    with patch.context() as p:
+        p.setattr(
+            candidate_promotion,
+            "_observed_events",
+            lambda ref, drives: 0 if ref.lineage == "held_out_fit" else 2,
+        )
+        out["more_alarms"] = _normalised(_evaluate(_world(root / "ma"), _independent()))
+    with patch.context() as p:
+        p.setattr(candidate_promotion, "prediction_for", lambda *a: None)
+        out["no_prediction"] = _normalised(_evaluate(_world(root / "np"), _independent()))
+    return out
+
+
+def test_every_branch_of_a_decision_is_what_it_was_before_the_split(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R25.9: ``evaluate_candidate`` was 235 lines running four gates numbered 2, 1, 3, 4. It
+    is four functions numbered in the order they run, and no decision moved: the golden was
+    generated from the function before the split (``python -m tests.test_candidate_promotion
+    --write`` regenerates it, for review of ``git diff``)."""
+    got = decision_matrix(tmp_path, monkeypatch)
+    assert got == json.loads(DECISIONS_GOLDEN.read_text())
+    # Not vacuous: the matrix reaches every status and every gate's refusals.
+    statuses = {d["status"] for d in got.values()}
+    assert statuses == {"qualified", "pending", "rejected"}
+    reasons = " ".join(r for d in got.values() for r in d["reasons"])
+    for named in (
+        "no_frozen_reference",
+        "frozen_by_alarm",
+        "unresolved_change_alarm",
+        "no_prediction",
+        "contradicted",
+        "insufficient_independent_drives",
+        "outcomes_unresolved",
+        "recalibration_pending",
+        "recall_regression",
+        "more_alarms",
+    ):
+        assert named in reasons, named
+    excluded = {why.split(":")[0] for d in got.values() for why in d["excluded"].values()}
+    assert {"in_sample", "no_blocks", "post_hoc"} <= excluded, excluded
+
+
+if __name__ == "__main__":
+    import tempfile
+
+    if "--write" in sys.argv:
+        with tempfile.TemporaryDirectory() as scratch_dir, pytest.MonkeyPatch.context() as mp:
+            DECISIONS_GOLDEN.write_text(
+                json.dumps(decision_matrix(Path(scratch_dir), mp), indent=1, sort_keys=True) + "\n"
+            )
+        print(f"wrote {DECISIONS_GOLDEN}")

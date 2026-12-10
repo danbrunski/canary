@@ -71,11 +71,11 @@ a fixture per caller proves it.
   - R29.3's `StatusError` (the four `(status, detail)` classes and the app
     exception handler) is the HTTP face of this. Design them together.
 
-- [~] **R24.2 `StrictModel`.** `class _Strict(BaseModel)` with
+- [x] **R24.2 `StrictModel`.** `class _Strict(BaseModel)` with
   `extra="forbid"` is defined 51 times, 28 of them in `src/analysis/`.
   `analysis/dyno_contract.py` has the only named `StrictModel`. Not every copy
   has the same config (frozen or not, `populate_by_name`).
-  - [~] `StrictModel` and `FrozenStrictModel` at layer 0. Migrate the copies
+  - [x] `StrictModel` and `FrozenStrictModel` at layer 0. Migrate the copies
     whose config is identical first; list the ones that differ and keep them
     until each difference is shown to be unused.
     Evidence: `src/strict_model.py` (new; `tests/test_layering.py` `LAYERS`
@@ -101,22 +101,61 @@ a fixture per caller proves it.
     `tests/test_config_golden.py`, `tests/test_layering.py`: unchanged, green.
     `tests/test_adaptive_candidate.py::test_the_learning_kernels_cannot_reach_the_twin`
     allowlists `src.strict_model` beside `src.artifact_hash`.
-    Kept, each a difference not yet shown unused: `src/config/base.py` `_Strict`
-    (`tests/test_config_golden.py` pins its MRO and `import src.config`'s
-    module set; nine `src/config/*.py` import it), `alerts/tuning.py`,
-    `analysis/behavior_validation_schema.py` (re-exported by
-    `behavior_validation.py`) and `behavior/behavior_models.py`
-    (`protected_namespaces=()`), `analysis/rom_targets.py` `Strict`
-    (`strict=True`). Not `_Strict` copies, still direct
-    `ConfigDict(extra="forbid"...)` on a plain `BaseModel`: the request and
-    record models in `dashboard/schemas.py`, `dashboard/routes/*`
-    (`dashboard/routes/rom_library.py` and `rom_maps.py` were held by the
-    R25.3 follow-up), `alerts/events.py`, `models/feedback.py`,
-    `models/manifest.py`, `models/training_ledger.py`,
-    `analysis/rom_editor.py`, `tuning_frame.py`, `sim_kit.py`,
-    `decode/sensor_can.py`, `decode/slices.py`, `vehicle/vehicle_ledger.py`,
-    `evidence/cards.py` and the `populate_by_name` subclasses (their own key
-    is redundant with the base now but left as written).
+    Second half (2026-12-10), every remaining local strict base inventoried by
+    AST (`class` with a `model_config` naming `forbid`, plus every class named
+    `_Strict`/`Strict`): 4 more `_Strict(BaseModel)` bases deleted
+    (`config/base.py`, `alerts/tuning.py`, `analysis/behavior_validation_schema.py`,
+    `behavior/behavior_models.py`; their subclasses rebased, and the nine
+    `src/config/*.py` modules import `StrictModel`), 3 one-line aliases deleted
+    (`companion/schemas._ApiRequest`, `dashboard/schemas._ControlRequest`,
+    `evidence/cards._Card`; subclasses rebased on `StrictModel` /
+    `FrozenStrictModel`), and the 26 classes that wrote
+    `ConfigDict(extra="forbid"[, frozen=True])` straight on a `BaseModel`
+    (`alerts/events`, `analysis/rom_editor` x4, `sim_kit`, `tuning_frame` x4,
+    `dashboard/schemas` x2, `routes/control/{brain,network x2,update}`,
+    `routes/{rom_editor,rom_library}`, `decode/{sensor_can x2,slices}`,
+    `models/{feedback,manifest,training_ledger}`, `vehicle/vehicle_ledger` x2)
+    rebased the same way. Equivalence, same dump as the first half (607 classes
+    after, 614 before): `fields` and the sha256 of `model_json_schema()` are
+    identical for all 607 and the 7 that disappear are the bases above; no
+    module fails to import, also with warnings as errors. `model_config` is
+    identical for every class except one key: 51 classes lose
+    `protected_namespaces=()`. Shown unused: pydantic 2.13's default is
+    `('model_validate', 'model_dump')`, no field of any of the 51 starts with
+    either (the `model_version`, `model_type`, `model_name` fields that motivated
+    it are outside the namespace; a probe class with all three builds with
+    warnings as errors), and the whole `src` tree imports with warnings as
+    errors. `analysis/llm_assist/cards.py` keeps `populate_by_name` on its two
+    cards and drops the dead `extra`/`protected_namespaces` keys (same merged
+    effect).
+    Kept, each with its difference: `analysis/llm_assist/cards.py`
+    `_Strict(StrictModel)` (the one `to_dict` every card shares, a helper, not
+    config) and `analysis/rom_targets.py` `Strict(StrictModel)` (`strict=True`,
+    no coercion: not shown unused, so kept, now as a one-key override of the
+    shared base instead of a third copy of `extra="forbid"`); the
+    `populate_by_name` subclasses keep their own `model_config`, whose
+    `extra`/`frozen` keys are redundant with the base now but left as written.
+    The config package's pins moved with `_Strict`:
+    `tests/fixtures/config_golden.json` (`python -m tests.test_config_golden
+    --write`, plus `src.strict_model` hand-added to the `imports` list the writer
+    does not regenerate: the diff is the `_Strict` class record and mro entries
+    going, and `doc` for nine classes without a docstring now reading
+    `StrictModel`'s through `inspect.getdoc` where it read `BaseModel`'s),
+    `tests/test_config_boundaries.py` (`src.strict_model`, the second layer-0 leaf,
+    joins `ALLOWED_SRC`; the exported-model count 40 -> 39),
+    `tests/test_config_golden.py` (count 40 -> 39), and
+    `tests/test_behavior_validation_boundaries.py` (`_Strict` leaves the schema
+    module's name list); `analysis/behavior_validation.py` no longer re-exports
+    `_Strict`.
+    Guard: `tests/test_source_rules.py` rule `local-strict-base` (src, AST):
+    a class named `_Strict`/`Strict`/`StrictModel`, or one deriving from
+    `BaseModel` whose own `model_config` forbids extra keys, outside
+    `src/strict_model.py` is a violation; the allowlist holds exactly the two
+    kept above and only shrinks.
+    Gate: `test_layering`, `test_source_rules` (the new rule green; two other
+    rules red on other sessions' files), `test_config_golden`,
+    `test_config_boundaries`, `test_behavior_validation_boundaries`,
+    `test_route_table_snapshot`, `test_mcp_tool_snapshot` green.
   - Must not change: any schema's accepted input. The YAML fixtures under
     `data/` loading unchanged is the test.
 

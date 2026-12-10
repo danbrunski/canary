@@ -6,7 +6,7 @@ records**: the same tuples, gates, states, predictions and differences, and
 the same counts. :class:`TwinStream` does it the way
 :class:`~src.analysis.lambda_delivery_stream.DeliveryStream` does for the
 delivery readout -- by calling the stored evaluator's own per-candidate
-judgement (``_assess``, which calls :func:`~src.analysis.target_phi.predict`
+judgement (``assess``, which calls :func:`~src.analysis.target_phi.predict`
 and the shared lookup kernel) over a bounded window of retained reads, and
 deciding only the command samples whose answer can no longer change:
 
@@ -56,10 +56,10 @@ from src.analysis.target_phi import (
     Accounting,
     Qualification,
     ResolvedTable,
+    Series,
     TwinDefinition,
     TwinRefusalError,
-    _assess,
-    _Series,
+    assess,
     capture_requirement,
     check_windows,
     decision_horizon_s,
@@ -123,8 +123,8 @@ class _Reads:
         self.basis, self.flag = self.basis[n:], self.flag[n:]
         self.evicted += n
 
-    def series(self) -> _Series:
-        return _Series(self.times, self.values, list(self.basis))
+    def series(self) -> Series:
+        return Series(self.times, self.values, list(self.basis))
 
 
 def compact(record: dict[str, Any]) -> dict[str, Any]:
@@ -341,7 +341,7 @@ class TwinStream:
 
         records = []
         for candidate in candidates:
-            _assess(
+            assess(
                 candidate,
                 definition=definition,
                 table=self.table,

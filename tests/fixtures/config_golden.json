@@ -1767,8 +1767,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "AlertsConfig",
-    "_Strict"
+    "AlertsConfig"
    ],
    "private": {}
   },
@@ -1942,8 +1941,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "AutoTagConfig",
-    "_Strict"
+    "AutoTagConfig"
    ],
    "private": {}
   },
@@ -2031,8 +2029,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "CanBusConfig",
-    "_Strict"
+    "CanBusConfig"
    ],
    "private": {}
   },
@@ -2108,7 +2105,7 @@
      }
     ]
    },
-   "doc": "!!! abstract \"Usage Documentation\"\n    [Models](../concepts/models.md)\n\nA base class for creating Pydantic models.\n\nAttributes:\n    __class_vars__: The names of the class variables defined on the model.\n    __private_attributes__: Metadata about the private attributes of the model.\n    __signature__: The synthesized `__init__` [`Signature`][inspect.Signature] of the model.\n\n    __pydantic_complete__: Whether model building is completed, or if there are still undefined fields.\n    __pydantic_core_schema__: The core schema of the model.\n    __pydantic_custom_init__: Whether the model has a custom `__init__` function.\n    __pydantic_decorators__: Metadata containing the decorators defined on the model.\n        This replaces `Model.__validators__` and `Model.__root_validators__` from Pydantic V1.\n    __pydantic_generic_metadata__: A dictionary containing metadata about generic Pydantic models.\n        The `origin` and `args` items map to the [`__origin__`][genericalias.__origin__]\n        and [`__args__`][genericalias.__args__] attributes of [generic aliases][types-genericalias],\n        and the `parameter` item maps to the `__parameter__` attribute of generic classes.\n    __pydantic_parent_namespace__: Parent namespace of the model, used for automatic rebuilding of models.\n    __pydantic_post_init__: The name of the post-init method for the model, if defined.\n    __pydantic_root_model__: Whether the model is a [`RootModel`][pydantic.root_model.RootModel].\n    __pydantic_serializer__: The `pydantic-core` `SchemaSerializer` used to dump instances of the model.\n    __pydantic_validator__: The `pydantic-core` `SchemaValidator` used to validate instances of the model.\n\n    __pydantic_fields__: A dictionary of field names and their corresponding [`FieldInfo`][pydantic.fields.FieldInfo] objects.\n    __pydantic_computed_fields__: A dictionary of computed field names and their corresponding [`ComputedFieldInfo`][pydantic.fields.ComputedFieldInfo] objects.\n\n    __pydantic_extra__: A dictionary containing extra values, if [`extra`][pydantic.config.ConfigDict.extra]\n        is set to `'allow'`.\n    __pydantic_fields_set__: The names of fields explicitly set during instantiation.\n    __pydantic_private__: Values of private attributes set on the model instance.",
+   "doc": "A schema that forbids extra keys.",
    "fields": [
     {
      "alias": null,
@@ -2506,8 +2503,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "CanaryConfig",
-    "_Strict"
+    "CanaryConfig"
    ],
    "private": {
     "_scope_source": null,
@@ -2568,7 +2564,7 @@
      }
     ]
    },
-   "doc": "!!! abstract \"Usage Documentation\"\n    [Models](../concepts/models.md)\n\nA base class for creating Pydantic models.\n\nAttributes:\n    __class_vars__: The names of the class variables defined on the model.\n    __private_attributes__: Metadata about the private attributes of the model.\n    __signature__: The synthesized `__init__` [`Signature`][inspect.Signature] of the model.\n\n    __pydantic_complete__: Whether model building is completed, or if there are still undefined fields.\n    __pydantic_core_schema__: The core schema of the model.\n    __pydantic_custom_init__: Whether the model has a custom `__init__` function.\n    __pydantic_decorators__: Metadata containing the decorators defined on the model.\n        This replaces `Model.__validators__` and `Model.__root_validators__` from Pydantic V1.\n    __pydantic_generic_metadata__: A dictionary containing metadata about generic Pydantic models.\n        The `origin` and `args` items map to the [`__origin__`][genericalias.__origin__]\n        and [`__args__`][genericalias.__args__] attributes of [generic aliases][types-genericalias],\n        and the `parameter` item maps to the `__parameter__` attribute of generic classes.\n    __pydantic_parent_namespace__: Parent namespace of the model, used for automatic rebuilding of models.\n    __pydantic_post_init__: The name of the post-init method for the model, if defined.\n    __pydantic_root_model__: Whether the model is a [`RootModel`][pydantic.root_model.RootModel].\n    __pydantic_serializer__: The `pydantic-core` `SchemaSerializer` used to dump instances of the model.\n    __pydantic_validator__: The `pydantic-core` `SchemaValidator` used to validate instances of the model.\n\n    __pydantic_fields__: A dictionary of field names and their corresponding [`FieldInfo`][pydantic.fields.FieldInfo] objects.\n    __pydantic_computed_fields__: A dictionary of computed field names and their corresponding [`ComputedFieldInfo`][pydantic.fields.ComputedFieldInfo] objects.\n\n    __pydantic_extra__: A dictionary containing extra values, if [`extra`][pydantic.config.ConfigDict.extra]\n        is set to `'allow'`.\n    __pydantic_fields_set__: The names of fields explicitly set during instantiation.\n    __pydantic_private__: Values of private attributes set on the model instance.",
+   "doc": "A schema that forbids extra keys.",
    "fields": [
     {
      "alias": null,
@@ -3109,8 +3105,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "CollectionConfig",
-    "_Strict"
+    "CollectionConfig"
    ],
    "private": {}
   },
@@ -3149,8 +3144,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "CommitteesConfig",
-    "_Strict"
+    "CommitteesConfig"
    ],
    "private": {}
   },
@@ -3264,8 +3258,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "CompanionConfig",
-    "_Strict"
+    "CompanionConfig"
    ],
    "private": {}
   },
@@ -3842,8 +3835,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "DaemonConfig",
-    "_Strict"
+    "DaemonConfig"
    ],
    "private": {}
   },
@@ -3874,7 +3866,7 @@
      }
     ]
    },
-   "doc": "!!! abstract \"Usage Documentation\"\n    [Models](../concepts/models.md)\n\nA base class for creating Pydantic models.\n\nAttributes:\n    __class_vars__: The names of the class variables defined on the model.\n    __private_attributes__: Metadata about the private attributes of the model.\n    __signature__: The synthesized `__init__` [`Signature`][inspect.Signature] of the model.\n\n    __pydantic_complete__: Whether model building is completed, or if there are still undefined fields.\n    __pydantic_core_schema__: The core schema of the model.\n    __pydantic_custom_init__: Whether the model has a custom `__init__` function.\n    __pydantic_decorators__: Metadata containing the decorators defined on the model.\n        This replaces `Model.__validators__` and `Model.__root_validators__` from Pydantic V1.\n    __pydantic_generic_metadata__: A dictionary containing metadata about generic Pydantic models.\n        The `origin` and `args` items map to the [`__origin__`][genericalias.__origin__]\n        and [`__args__`][genericalias.__args__] attributes of [generic aliases][types-genericalias],\n        and the `parameter` item maps to the `__parameter__` attribute of generic classes.\n    __pydantic_parent_namespace__: Parent namespace of the model, used for automatic rebuilding of models.\n    __pydantic_post_init__: The name of the post-init method for the model, if defined.\n    __pydantic_root_model__: Whether the model is a [`RootModel`][pydantic.root_model.RootModel].\n    __pydantic_serializer__: The `pydantic-core` `SchemaSerializer` used to dump instances of the model.\n    __pydantic_validator__: The `pydantic-core` `SchemaValidator` used to validate instances of the model.\n\n    __pydantic_fields__: A dictionary of field names and their corresponding [`FieldInfo`][pydantic.fields.FieldInfo] objects.\n    __pydantic_computed_fields__: A dictionary of computed field names and their corresponding [`ComputedFieldInfo`][pydantic.fields.ComputedFieldInfo] objects.\n\n    __pydantic_extra__: A dictionary containing extra values, if [`extra`][pydantic.config.ConfigDict.extra]\n        is set to `'allow'`.\n    __pydantic_fields_set__: The names of fields explicitly set during instantiation.\n    __pydantic_private__: Values of private attributes set on the model instance.",
+   "doc": "A schema that forbids extra keys.",
    "fields": [
     {
      "alias": null,
@@ -3910,8 +3902,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "DashboardConfig",
-    "_Strict"
+    "DashboardConfig"
    ],
    "private": {}
   },
@@ -3983,8 +3974,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "DetectorRolesConfig",
-    "_Strict"
+    "DetectorRolesConfig"
    ],
    "private": {}
   },
@@ -4112,8 +4102,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "FusionConfig",
-    "_Strict"
+    "FusionConfig"
    ],
    "private": {}
   },
@@ -4242,8 +4231,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "GpsConfig",
-    "_Strict"
+    "GpsConfig"
    ],
    "private": {}
   },
@@ -4274,7 +4262,7 @@
      }
     ]
    },
-   "doc": "!!! abstract \"Usage Documentation\"\n    [Models](../concepts/models.md)\n\nA base class for creating Pydantic models.\n\nAttributes:\n    __class_vars__: The names of the class variables defined on the model.\n    __private_attributes__: Metadata about the private attributes of the model.\n    __signature__: The synthesized `__init__` [`Signature`][inspect.Signature] of the model.\n\n    __pydantic_complete__: Whether model building is completed, or if there are still undefined fields.\n    __pydantic_core_schema__: The core schema of the model.\n    __pydantic_custom_init__: Whether the model has a custom `__init__` function.\n    __pydantic_decorators__: Metadata containing the decorators defined on the model.\n        This replaces `Model.__validators__` and `Model.__root_validators__` from Pydantic V1.\n    __pydantic_generic_metadata__: A dictionary containing metadata about generic Pydantic models.\n        The `origin` and `args` items map to the [`__origin__`][genericalias.__origin__]\n        and [`__args__`][genericalias.__args__] attributes of [generic aliases][types-genericalias],\n        and the `parameter` item maps to the `__parameter__` attribute of generic classes.\n    __pydantic_parent_namespace__: Parent namespace of the model, used for automatic rebuilding of models.\n    __pydantic_post_init__: The name of the post-init method for the model, if defined.\n    __pydantic_root_model__: Whether the model is a [`RootModel`][pydantic.root_model.RootModel].\n    __pydantic_serializer__: The `pydantic-core` `SchemaSerializer` used to dump instances of the model.\n    __pydantic_validator__: The `pydantic-core` `SchemaValidator` used to validate instances of the model.\n\n    __pydantic_fields__: A dictionary of field names and their corresponding [`FieldInfo`][pydantic.fields.FieldInfo] objects.\n    __pydantic_computed_fields__: A dictionary of computed field names and their corresponding [`ComputedFieldInfo`][pydantic.fields.ComputedFieldInfo] objects.\n\n    __pydantic_extra__: A dictionary containing extra values, if [`extra`][pydantic.config.ConfigDict.extra]\n        is set to `'allow'`.\n    __pydantic_fields_set__: The names of fields explicitly set during instantiation.\n    __pydantic_private__: Values of private attributes set on the model instance.",
+   "doc": "A schema that forbids extra keys.",
    "fields": [
     {
      "alias": null,
@@ -4492,8 +4480,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "HardwareConfig",
-    "_Strict"
+    "HardwareConfig"
    ],
    "private": {}
   },
@@ -4669,8 +4656,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "HatAdcConfig",
-    "_Strict"
+    "HatAdcConfig"
    ],
    "private": {}
   },
@@ -4828,8 +4814,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "IdleShutdownConfig",
-    "_Strict"
+    "IdleShutdownConfig"
    ],
    "private": {}
   },
@@ -4984,8 +4969,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "ImuConfig",
-    "_Strict"
+    "ImuConfig"
    ],
    "private": {}
   },
@@ -5031,7 +5015,7 @@
      }
     ]
    },
-   "doc": "!!! abstract \"Usage Documentation\"\n    [Models](../concepts/models.md)\n\nA base class for creating Pydantic models.\n\nAttributes:\n    __class_vars__: The names of the class variables defined on the model.\n    __private_attributes__: Metadata about the private attributes of the model.\n    __signature__: The synthesized `__init__` [`Signature`][inspect.Signature] of the model.\n\n    __pydantic_complete__: Whether model building is completed, or if there are still undefined fields.\n    __pydantic_core_schema__: The core schema of the model.\n    __pydantic_custom_init__: Whether the model has a custom `__init__` function.\n    __pydantic_decorators__: Metadata containing the decorators defined on the model.\n        This replaces `Model.__validators__` and `Model.__root_validators__` from Pydantic V1.\n    __pydantic_generic_metadata__: A dictionary containing metadata about generic Pydantic models.\n        The `origin` and `args` items map to the [`__origin__`][genericalias.__origin__]\n        and [`__args__`][genericalias.__args__] attributes of [generic aliases][types-genericalias],\n        and the `parameter` item maps to the `__parameter__` attribute of generic classes.\n    __pydantic_parent_namespace__: Parent namespace of the model, used for automatic rebuilding of models.\n    __pydantic_post_init__: The name of the post-init method for the model, if defined.\n    __pydantic_root_model__: Whether the model is a [`RootModel`][pydantic.root_model.RootModel].\n    __pydantic_serializer__: The `pydantic-core` `SchemaSerializer` used to dump instances of the model.\n    __pydantic_validator__: The `pydantic-core` `SchemaValidator` used to validate instances of the model.\n\n    __pydantic_fields__: A dictionary of field names and their corresponding [`FieldInfo`][pydantic.fields.FieldInfo] objects.\n    __pydantic_computed_fields__: A dictionary of computed field names and their corresponding [`ComputedFieldInfo`][pydantic.fields.ComputedFieldInfo] objects.\n\n    __pydantic_extra__: A dictionary containing extra values, if [`extra`][pydantic.config.ConfigDict.extra]\n        is set to `'allow'`.\n    __pydantic_fields_set__: The names of fields explicitly set during instantiation.\n    __pydantic_private__: Values of private attributes set on the model instance.",
+   "doc": "A schema that forbids extra keys.",
    "fields": [
     {
      "alias": null,
@@ -5255,8 +5239,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "IsolationForestConfig",
-    "_Strict"
+    "IsolationForestConfig"
    ],
    "private": {}
   },
@@ -5406,8 +5389,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "KlineConfig",
-    "_Strict"
+    "KlineConfig"
    ],
    "private": {}
   },
@@ -5461,8 +5443,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "LLMAssistConfig",
-    "_Strict"
+    "LLMAssistConfig"
    ],
    "private": {}
   },
@@ -5853,8 +5834,7 @@
    },
    "mro": [
     "LSTMAutoencoderConfig",
-    "_SequenceTrainingConfig",
-    "_Strict"
+    "_SequenceTrainingConfig"
    ],
    "private": {}
   },
@@ -5885,7 +5865,7 @@
      }
     ]
    },
-   "doc": "!!! abstract \"Usage Documentation\"\n    [Models](../concepts/models.md)\n\nA base class for creating Pydantic models.\n\nAttributes:\n    __class_vars__: The names of the class variables defined on the model.\n    __private_attributes__: Metadata about the private attributes of the model.\n    __signature__: The synthesized `__init__` [`Signature`][inspect.Signature] of the model.\n\n    __pydantic_complete__: Whether model building is completed, or if there are still undefined fields.\n    __pydantic_core_schema__: The core schema of the model.\n    __pydantic_custom_init__: Whether the model has a custom `__init__` function.\n    __pydantic_decorators__: Metadata containing the decorators defined on the model.\n        This replaces `Model.__validators__` and `Model.__root_validators__` from Pydantic V1.\n    __pydantic_generic_metadata__: A dictionary containing metadata about generic Pydantic models.\n        The `origin` and `args` items map to the [`__origin__`][genericalias.__origin__]\n        and [`__args__`][genericalias.__args__] attributes of [generic aliases][types-genericalias],\n        and the `parameter` item maps to the `__parameter__` attribute of generic classes.\n    __pydantic_parent_namespace__: Parent namespace of the model, used for automatic rebuilding of models.\n    __pydantic_post_init__: The name of the post-init method for the model, if defined.\n    __pydantic_root_model__: Whether the model is a [`RootModel`][pydantic.root_model.RootModel].\n    __pydantic_serializer__: The `pydantic-core` `SchemaSerializer` used to dump instances of the model.\n    __pydantic_validator__: The `pydantic-core` `SchemaValidator` used to validate instances of the model.\n\n    __pydantic_fields__: A dictionary of field names and their corresponding [`FieldInfo`][pydantic.fields.FieldInfo] objects.\n    __pydantic_computed_fields__: A dictionary of computed field names and their corresponding [`ComputedFieldInfo`][pydantic.fields.ComputedFieldInfo] objects.\n\n    __pydantic_extra__: A dictionary containing extra values, if [`extra`][pydantic.config.ConfigDict.extra]\n        is set to `'allow'`.\n    __pydantic_fields_set__: The names of fields explicitly set during instantiation.\n    __pydantic_private__: Values of private attributes set on the model instance.",
+   "doc": "A schema that forbids extra keys.",
    "fields": [
     {
      "alias": null,
@@ -6061,8 +6041,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "ModelsConfig",
-    "_Strict"
+    "ModelsConfig"
    ],
    "private": {}
   },
@@ -6192,8 +6171,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "NonvolatileWriteConfig",
-    "_Strict"
+    "NonvolatileWriteConfig"
    ],
    "private": {}
   },
@@ -6311,8 +6289,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "NotificationsConfig",
-    "_Strict"
+    "NotificationsConfig"
    ],
    "private": {}
   },
@@ -6402,8 +6379,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "OnlineTrainingConfig",
-    "_Strict"
+    "OnlineTrainingConfig"
    ],
    "private": {}
   },
@@ -6433,7 +6409,7 @@
      "throttle_min": null
     }
    },
-   "doc": "!!! abstract \"Usage Documentation\"\n    [Models](../concepts/models.md)\n\nA base class for creating Pydantic models.\n\nAttributes:\n    __class_vars__: The names of the class variables defined on the model.\n    __private_attributes__: Metadata about the private attributes of the model.\n    __signature__: The synthesized `__init__` [`Signature`][inspect.Signature] of the model.\n\n    __pydantic_complete__: Whether model building is completed, or if there are still undefined fields.\n    __pydantic_core_schema__: The core schema of the model.\n    __pydantic_custom_init__: Whether the model has a custom `__init__` function.\n    __pydantic_decorators__: Metadata containing the decorators defined on the model.\n        This replaces `Model.__validators__` and `Model.__root_validators__` from Pydantic V1.\n    __pydantic_generic_metadata__: A dictionary containing metadata about generic Pydantic models.\n        The `origin` and `args` items map to the [`__origin__`][genericalias.__origin__]\n        and [`__args__`][genericalias.__args__] attributes of [generic aliases][types-genericalias],\n        and the `parameter` item maps to the `__parameter__` attribute of generic classes.\n    __pydantic_parent_namespace__: Parent namespace of the model, used for automatic rebuilding of models.\n    __pydantic_post_init__: The name of the post-init method for the model, if defined.\n    __pydantic_root_model__: Whether the model is a [`RootModel`][pydantic.root_model.RootModel].\n    __pydantic_serializer__: The `pydantic-core` `SchemaSerializer` used to dump instances of the model.\n    __pydantic_validator__: The `pydantic-core` `SchemaValidator` used to validate instances of the model.\n\n    __pydantic_fields__: A dictionary of field names and their corresponding [`FieldInfo`][pydantic.fields.FieldInfo] objects.\n    __pydantic_computed_fields__: A dictionary of computed field names and their corresponding [`ComputedFieldInfo`][pydantic.fields.ComputedFieldInfo] objects.\n\n    __pydantic_extra__: A dictionary containing extra values, if [`extra`][pydantic.config.ConfigDict.extra]\n        is set to `'allow'`.\n    __pydantic_fields_set__: The names of fields explicitly set during instantiation.\n    __pydantic_private__: Values of private attributes set on the model instance.",
+   "doc": "A schema that forbids extra keys.",
    "fields": [
     {
      "alias": null,
@@ -6637,8 +6613,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "OperatingModeSpec",
-    "_Strict"
+    "OperatingModeSpec"
    ],
    "private": {}
   },
@@ -6677,8 +6652,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "PlausibilityConfig",
-    "_Strict"
+    "PlausibilityConfig"
    ],
    "private": {}
   },
@@ -6716,7 +6690,7 @@
      }
     ]
    },
-   "doc": "!!! abstract \"Usage Documentation\"\n    [Models](../concepts/models.md)\n\nA base class for creating Pydantic models.\n\nAttributes:\n    __class_vars__: The names of the class variables defined on the model.\n    __private_attributes__: Metadata about the private attributes of the model.\n    __signature__: The synthesized `__init__` [`Signature`][inspect.Signature] of the model.\n\n    __pydantic_complete__: Whether model building is completed, or if there are still undefined fields.\n    __pydantic_core_schema__: The core schema of the model.\n    __pydantic_custom_init__: Whether the model has a custom `__init__` function.\n    __pydantic_decorators__: Metadata containing the decorators defined on the model.\n        This replaces `Model.__validators__` and `Model.__root_validators__` from Pydantic V1.\n    __pydantic_generic_metadata__: A dictionary containing metadata about generic Pydantic models.\n        The `origin` and `args` items map to the [`__origin__`][genericalias.__origin__]\n        and [`__args__`][genericalias.__args__] attributes of [generic aliases][types-genericalias],\n        and the `parameter` item maps to the `__parameter__` attribute of generic classes.\n    __pydantic_parent_namespace__: Parent namespace of the model, used for automatic rebuilding of models.\n    __pydantic_post_init__: The name of the post-init method for the model, if defined.\n    __pydantic_root_model__: Whether the model is a [`RootModel`][pydantic.root_model.RootModel].\n    __pydantic_serializer__: The `pydantic-core` `SchemaSerializer` used to dump instances of the model.\n    __pydantic_validator__: The `pydantic-core` `SchemaValidator` used to validate instances of the model.\n\n    __pydantic_fields__: A dictionary of field names and their corresponding [`FieldInfo`][pydantic.fields.FieldInfo] objects.\n    __pydantic_computed_fields__: A dictionary of computed field names and their corresponding [`ComputedFieldInfo`][pydantic.fields.ComputedFieldInfo] objects.\n\n    __pydantic_extra__: A dictionary containing extra values, if [`extra`][pydantic.config.ConfigDict.extra]\n        is set to `'allow'`.\n    __pydantic_fields_set__: The names of fields explicitly set during instantiation.\n    __pydantic_private__: Values of private attributes set on the model instance.",
+   "doc": "A schema that forbids extra keys.",
    "fields": [
     {
      "alias": null,
@@ -6854,8 +6828,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "PreprocessingConfig",
-    "_Strict"
+    "PreprocessingConfig"
    ],
    "private": {}
   },
@@ -6954,8 +6927,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "ProfilesConfig",
-    "_Strict"
+    "ProfilesConfig"
    ],
    "private": {}
   },
@@ -7064,8 +7036,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "RecordArmingConfig",
-    "_Strict"
+    "RecordArmingConfig"
    ],
    "private": {}
   },
@@ -7164,8 +7135,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "SensorCanConfig",
-    "_Strict"
+    "SensorCanConfig"
    ],
    "private": {}
   },
@@ -7287,8 +7257,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "SupplyVoltageConfig",
-    "_Strict"
+    "SupplyVoltageConfig"
    ],
    "private": {}
   },
@@ -7703,8 +7672,7 @@
    },
    "mro": [
     "TCNAutoencoderConfig",
-    "_SequenceTrainingConfig",
-    "_Strict"
+    "_SequenceTrainingConfig"
    ],
    "private": {}
   },
@@ -7780,8 +7748,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "TrendsConfig",
-    "_Strict"
+    "TrendsConfig"
    ],
    "private": {}
   },
@@ -7823,8 +7790,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "TuningReadinessConfig",
-    "_Strict"
+    "TuningReadinessConfig"
    ],
    "private": {}
   },
@@ -7863,8 +7829,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "TwinLiveConfig",
-    "_Strict"
+    "TwinLiveConfig"
    ],
    "private": {}
   },
@@ -7983,8 +7948,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "UsbAdcConfig",
-    "_Strict"
+    "UsbAdcConfig"
    ],
    "private": {}
   },
@@ -8022,7 +7986,7 @@
      }
     ]
    },
-   "doc": "!!! abstract \"Usage Documentation\"\n    [Models](../concepts/models.md)\n\nA base class for creating Pydantic models.\n\nAttributes:\n    __class_vars__: The names of the class variables defined on the model.\n    __private_attributes__: Metadata about the private attributes of the model.\n    __signature__: The synthesized `__init__` [`Signature`][inspect.Signature] of the model.\n\n    __pydantic_complete__: Whether model building is completed, or if there are still undefined fields.\n    __pydantic_core_schema__: The core schema of the model.\n    __pydantic_custom_init__: Whether the model has a custom `__init__` function.\n    __pydantic_decorators__: Metadata containing the decorators defined on the model.\n        This replaces `Model.__validators__` and `Model.__root_validators__` from Pydantic V1.\n    __pydantic_generic_metadata__: A dictionary containing metadata about generic Pydantic models.\n        The `origin` and `args` items map to the [`__origin__`][genericalias.__origin__]\n        and [`__args__`][genericalias.__args__] attributes of [generic aliases][types-genericalias],\n        and the `parameter` item maps to the `__parameter__` attribute of generic classes.\n    __pydantic_parent_namespace__: Parent namespace of the model, used for automatic rebuilding of models.\n    __pydantic_post_init__: The name of the post-init method for the model, if defined.\n    __pydantic_root_model__: Whether the model is a [`RootModel`][pydantic.root_model.RootModel].\n    __pydantic_serializer__: The `pydantic-core` `SchemaSerializer` used to dump instances of the model.\n    __pydantic_validator__: The `pydantic-core` `SchemaValidator` used to validate instances of the model.\n\n    __pydantic_fields__: A dictionary of field names and their corresponding [`FieldInfo`][pydantic.fields.FieldInfo] objects.\n    __pydantic_computed_fields__: A dictionary of computed field names and their corresponding [`ComputedFieldInfo`][pydantic.fields.ComputedFieldInfo] objects.\n\n    __pydantic_extra__: A dictionary containing extra values, if [`extra`][pydantic.config.ConfigDict.extra]\n        is set to `'allow'`.\n    __pydantic_fields_set__: The names of fields explicitly set during instantiation.\n    __pydantic_private__: Values of private attributes set on the model instance.",
+   "doc": "A schema that forbids extra keys.",
    "fields": [
     {
      "alias": null,
@@ -8116,8 +8080,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "VehicleConfig",
-    "_Strict"
+    "VehicleConfig"
    ],
    "private": {}
   },
@@ -8396,8 +8359,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "VehicleParameters",
-    "_Strict"
+    "VehicleParameters"
    ],
    "private": {}
   },
@@ -8751,30 +8713,7 @@
     "extra": "forbid"
    },
    "mro": [
-    "_SequenceTrainingConfig",
-    "_Strict"
-   ],
-   "private": {}
-  },
-  "_Strict": {
-   "decorators": {
-    "computed_fields": [],
-    "field_serializers": [],
-    "field_validators": [],
-    "model_serializers": [],
-    "model_validators": []
-   },
-   "defaults": {
-    "ok": {}
-   },
-   "doc": "!!! abstract \"Usage Documentation\"\n    [Models](../concepts/models.md)\n\nA base class for creating Pydantic models.\n\nAttributes:\n    __class_vars__: The names of the class variables defined on the model.\n    __private_attributes__: Metadata about the private attributes of the model.\n    __signature__: The synthesized `__init__` [`Signature`][inspect.Signature] of the model.\n\n    __pydantic_complete__: Whether model building is completed, or if there are still undefined fields.\n    __pydantic_core_schema__: The core schema of the model.\n    __pydantic_custom_init__: Whether the model has a custom `__init__` function.\n    __pydantic_decorators__: Metadata containing the decorators defined on the model.\n        This replaces `Model.__validators__` and `Model.__root_validators__` from Pydantic V1.\n    __pydantic_generic_metadata__: A dictionary containing metadata about generic Pydantic models.\n        The `origin` and `args` items map to the [`__origin__`][genericalias.__origin__]\n        and [`__args__`][genericalias.__args__] attributes of [generic aliases][types-genericalias],\n        and the `parameter` item maps to the `__parameter__` attribute of generic classes.\n    __pydantic_parent_namespace__: Parent namespace of the model, used for automatic rebuilding of models.\n    __pydantic_post_init__: The name of the post-init method for the model, if defined.\n    __pydantic_root_model__: Whether the model is a [`RootModel`][pydantic.root_model.RootModel].\n    __pydantic_serializer__: The `pydantic-core` `SchemaSerializer` used to dump instances of the model.\n    __pydantic_validator__: The `pydantic-core` `SchemaValidator` used to validate instances of the model.\n\n    __pydantic_fields__: A dictionary of field names and their corresponding [`FieldInfo`][pydantic.fields.FieldInfo] objects.\n    __pydantic_computed_fields__: A dictionary of computed field names and their corresponding [`ComputedFieldInfo`][pydantic.fields.ComputedFieldInfo] objects.\n\n    __pydantic_extra__: A dictionary containing extra values, if [`extra`][pydantic.config.ConfigDict.extra]\n        is set to `'allow'`.\n    __pydantic_fields_set__: The names of fields explicitly set during instantiation.\n    __pydantic_private__: Values of private attributes set on the model instance.",
-   "fields": [],
-   "methods": [],
-   "model_config": {
-    "extra": "forbid"
-   },
-   "mro": [
-    "_Strict"
+    "_SequenceTrainingConfig"
    ],
    "private": {}
   }
@@ -19978,6 +19917,7 @@
    "src.config",
    "src.lsm6dsox_settings",
    "src.paths",
+   "src.strict_model",
    "src.yaml_load"
   ],
   "third_party": [
@@ -22366,8 +22306,7 @@
    "UsbAdcConfig": "c7fa292a4742dea6f0e5f06a2f4f85ce49b80c8b3f5b0212488b2df8cc208e4f",
    "VehicleConfig": "6ee5cdcaf60c68e95479be785718dd748f782c555c2ad5e07e893bae8a987c49",
    "VehicleParameters": "1a4a5e32c90ab7a8b22764561d8289598d386c9f3f717772880012be6e8ebd2f",
-   "_SequenceTrainingConfig": "0988a624379bede82300b1e03531c5a3fc9c9bb97b24ae541aafc869697cbcf8",
-   "_Strict": "9baae85784c31246938da4c293fd86ea7b2a425fad8d5e4bff2477c4afd24c49"
+   "_SequenceTrainingConfig": "0988a624379bede82300b1e03531c5a3fc9c9bb97b24ae541aafc869697cbcf8"
   },
   "root_serialization": {
    "$defs": {
@@ -28945,18 +28884,6 @@
    ]
   },
   "class:_SequenceTrainingConfig": {
-   "error": "ValidationError",
-   "errors": [
-    {
-     "loc": [
-      "zz_typo"
-     ],
-     "msg": "Extra inputs are not permitted",
-     "type": "extra_forbidden"
-    }
-   ]
-  },
-  "class:_Strict": {
    "error": "ValidationError",
    "errors": [
     {

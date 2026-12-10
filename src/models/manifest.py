@@ -29,7 +29,9 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
+
+from src.strict_model import StrictModel
 
 #: Bumped when the *shape* of the manifest changes incompatibly (a field is
 #: removed, a type changes meaning). Per-trainer ``artifact_format_version``
@@ -48,7 +50,7 @@ KNOWN_MODEL_TYPES: tuple[str, ...] = (
 )
 
 
-class ModelManifestCommon(BaseModel):
+class ModelManifestCommon(StrictModel):
     """The fields every CANary model manifest is contractually obliged to carry.
 
     Detector-specific keys (``modes`` for the IF, ``thresholds`` for the
@@ -57,8 +59,6 @@ class ModelManifestCommon(BaseModel):
     what hot-swap (5.16), the dashboard (5.3), and the eventual
     drift-comparison tooling can all rely on.
     """
-
-    model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
     artifact_format_version: int = Field(ge=1)
     model_type: str  # see KNOWN_MODEL_TYPES for the ones we ship today

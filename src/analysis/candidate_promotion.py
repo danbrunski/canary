@@ -5,18 +5,18 @@ frozen reference (:mod:`src.models.change_detection`); this module decides,
 after collection stops, whether it may *replace* that reference. The rules are
 B03's champion/challenger rules (``src.models.promotion_gate``,
 ``docs/roadmap/online-training-strategy.md``) applied to a change-detection
-reference, each a gate that can only fail closed:
+reference, each a gate that can only fail closed, numbered in the order they run:
 
-1. **Calibration stamp (in-sample is categorically ineligible).** Evaluation
+1. **Contamination sanity.** A checkpoint frozen by an alarm, that learned
+   nothing, or whose parameters are not identified is rejected; an unresolved
+   change alarm on the residual keeps the decision pending (promotion would
+   absorb the change being investigated).
+2. **Calibration stamp (in-sample is categorically ineligible).** Evaluation
    uses only *independent* drives: none that fitted or calibrated the
    reference, none starting before the candidate's learned data ends, none
    across an invalidating intervention, none on another calibration, and none
    that began before the candidate's prediction was recorded. A better fit on
    the drives it learned from is never an input, so it cannot promote.
-2. **Contamination sanity.** A checkpoint frozen by an alarm, that learned
-   nothing, or whose parameters are not identified is rejected; an unresolved
-   change alarm on the residual keeps the decision pending (promotion would
-   absorb the change being investigated).
 3. **Pre-registered prediction (E01.4).** :func:`register_prediction` records,
    before the evaluation drives, that the candidate predicts the residual
    better than the reference, with the vehicle's condition-matched noise floor
@@ -84,7 +84,12 @@ from src.evidence.records import (
     Result,
     VehicleIdentity,
 )
-from src.models.adaptive_candidate import invalidating_boundaries, unresolved_alarms
+from src.models.adaptive_candidate import (
+    CandidateCheckpoint,
+    CandidateSpec,
+    invalidating_boundaries,
+    unresolved_alarms,
+)
 from src.models.candidate_store import CandidateStore
 from src.models.change_detection import (
     Block,
@@ -443,43 +448,17 @@ def _identified(checkpoint: Any, spec: Any) -> list[str]:
     return weak
 
 
-def evaluate_candidate(
+def _contamination_reasons(
     ledger: MemoryLedger,
-    store: CandidateStore,
-    residual: str,
-    checkpoint_fp: str,
-    drives: Sequence[CandidateDrive],
-    *,
+    reference: FrozenReference,
+    checkpoint: CandidateCheckpoint,
+    spec: CandidateSpec,
     channels: tuple[str, ...],
-    vehicle: VehicleIdentity,
-    rules: PromotionRules | None = None,
-    now: datetime | None = None,
-) -> CandidateDecision:
-    """Decide ``pending`` / ``rejected`` / ``qualified`` for one checkpoint.
-
-    Mints the paired comparison and its outcome for each test drive (the
-    first ``min_independent_drives`` independent drives) and records the
-    decision in the store. Never promotes.
-    """
-    rules = rules or PromotionRules()
-    moment = now or datetime.now(UTC)
-    decision = CandidateDecision(residual, checkpoint_fp, None, "pending", [])
-    origins = {d.data_origin for d in drives}
-    decision.data_origin = "synthetic" if "synthetic" in origins else "observed"
-    reference = store.active(residual)
-    if reference is None:
-        decision.reasons.append(
-            "no_frozen_reference: no reference has been frozen for this residual (E03.3), "
-            "so there is nothing for a candidate to replace"
-        )
-        return _record(store, decision)
-    decision.reference = reference.fingerprint
-    policy = store.policy(residual, reference.fingerprint)
-    checkpoint, spec = store.checkpoint(residual, checkpoint_fp)
-    prediction = prediction_for(ledger, residual, checkpoint_fp)
+) -> tuple[list[str], datetime | None]:
+    """Gate 1: why the checkpoint cannot be a candidate at all (empty when it can), and the
+    earliest intervention that retires the reference (``None`` when none does): the independent
+    drives are cut at it."""
     rejected: list[str] = []
-
-    # Gate 2: contamination and lineage.
     if checkpoint.reference_fingerprint != reference.fingerprint:
         rejected.append(
             f"lineage: the candidate adapted from {checkpoint.reference_fingerprint[:16]}, not "
@@ -504,28 +483,23 @@ def evaluate_candidate(
             f"retired: an intervention at {boundary.isoformat()} retires the reference; its "
             "candidates retire with it"
         )
-    decision.checks["contamination"] = {"ok": not rejected, "learned": checkpoint.n_learned}
-    if rejected:
-        decision.status = "rejected"
-        decision.reasons = rejected
-        return _record(store, decision)
-    alarms = unresolved_alarms(ledger, residual, before=moment)
-    if alarms:
-        decision.reasons.append(
-            f"unresolved_change_alarm: {list(alarms)}; promotion would absorb the change "
-            "under investigation"
-        )
-        return _record(store, decision)
-    if prediction is None:
-        decision.reasons.append(
-            "no_prediction: register the candidate's prediction before evaluation drives "
-            "are recorded (register_prediction)"
-        )
-        return _record(store, decision)
-    decision.prediction = prediction.id
-    assert checkpoint.valid_to is not None and prediction.recorded_at is not None
+    return rejected, boundary
 
-    # Gate 1: independent drives only.
+
+def _independent_drives(
+    decision: CandidateDecision,
+    drives: Sequence[CandidateDrive],
+    reference: FrozenReference,
+    checkpoint: CandidateCheckpoint,
+    prediction: Prediction,
+    boundary: datetime | None,
+) -> list[CandidateDrive]:
+    """Gate 2: the drives that are independent evidence, in the order they began. Every other
+    drive is named in ``decision.excluded`` with its first disqualifying reason: none that
+    fitted or calibrated the reference, none starting within the candidate's learned data,
+    none across an invalidating intervention, none on another calibration, none that began
+    before the prediction was recorded."""
+    assert checkpoint.valid_to is not None and prediction.recorded_at is not None
     independent: list[CandidateDrive] = []
     folds = {*reference.train_drives, *reference.calibration_drives}
     for drive in sorted(drives, key=lambda d: (d.start if d.blocks else math.inf, d.drive)):
@@ -551,12 +525,27 @@ def evaluate_candidate(
             decision.excluded[drive.drive] = why
             continue
         independent.append(replace(drive, blocks=tuple(drive.blocks)))
-    test = independent[: rules.min_independent_drives]
-    calibration_fold = independent[rules.min_independent_drives :]
-    decision.test_drives = [d.drive for d in test]
-    decision.calibration_drives = [d.drive for d in calibration_fold]
+    return independent
 
-    # Gate 3: the pre-registered prediction, judged per independent test drive.
+
+def _judge_test_drives(
+    decision: CandidateDecision,
+    ledger: MemoryLedger,
+    test: Sequence[CandidateDrive],
+    *,
+    reference: FrozenReference,
+    checkpoint: CandidateCheckpoint,
+    checkpoint_fp: str,
+    prediction: Prediction,
+    channels: tuple[str, ...],
+    vehicle: VehicleIdentity,
+    rules: PromotionRules,
+    now: datetime | None,
+) -> bool:
+    """Gate 3: the pre-registered prediction, judged per independent test drive. Mints each
+    drive's paired comparison and its outcome, records them in ``decision.outcomes`` and the
+    tally in ``decision.checks["prediction"]``, and returns whether it rejected the decision
+    (the prediction was contradicted on more drives than ``rules.max_contradicted`` allows)."""
     theta = np.asarray(checkpoint.theta, dtype=np.float64)
     verdicts: dict[str, str] = {}
     for drive in test:
@@ -565,7 +554,7 @@ def evaluate_candidate(
             ledger,
             drive,
             calibrated,
-            residual=residual,
+            residual=decision.residual,
             unit=reference.unit,
             channels=channels,
             reference=reference,
@@ -603,7 +592,7 @@ def evaluate_candidate(
             f"contradicted: on independent drive(s) {contradicted} the candidate did not "
             "predict the residual better than the reference beyond the noise floor"
         ]
-        return _record(store, decision)
+        return True
     if len(test) < rules.min_independent_drives:
         decision.reasons.append(
             f"insufficient_independent_drives: {len(test)} of {rules.min_independent_drives} "
@@ -617,11 +606,145 @@ def evaluate_candidate(
             f"{unresolved} are {sorted({verdicts[d] for d in unresolved})}"
             + (
                 " (no condition-matched floor: measure "
-                f"{floor_quantity(residual)} under {prediction.conditions.regime!r})"
+                f"{floor_quantity(decision.residual)} under {prediction.conditions.regime!r})"
                 if prediction.noise_floor is None
                 else ""
             )
         )
+    return False
+
+
+def _known_answer_gate(
+    decision: CandidateDecision,
+    policy: ChangePolicy,
+    reference: FrozenReference,
+    promoted: FrozenReference,
+    test: Sequence[CandidateDrive],
+) -> bool:
+    """Gate 4: known answers and false alarms on the test drives. Every declared non-ramp
+    shift is injected into each test drive; the promoted reference must detect it on at least
+    as many drives as the current one and raise no more alarms on the drives as recorded.
+    Records the counts in ``decision.checks`` and, on a regression, rejects the decision
+    (returning ``True``)."""
+    recall = {"current": 0, "promoted": 0, "trials": 0}
+    for shift in policy.shifts:
+        if shift.kind == "drive_ramp":
+            continue
+        want = "+" if shift.magnitude > 0 else "-"
+        for drive in test:
+            onset = drive.start + shift.start_after_seconds
+            shifted = [replace(b, y=b.y + shift.offset(b.start - onset)) for b in drive.blocks]
+            recall["trials"] += 1
+            recall["current"] += _detected(reference, drive.drive, shifted, onset, want)
+            recall["promoted"] += _detected(promoted, drive.drive, shifted, onset, want)
+    alarms_now = {
+        "current": _observed_events(reference, test),
+        "promoted": _observed_events(promoted, test),
+    }
+    decision.checks["known_answers"] = recall
+    decision.checks["observed_events"] = alarms_now
+    if recall["promoted"] < recall["current"]:
+        decision.status = "rejected"
+        decision.reasons = [
+            f"recall_regression: the promoted reference detects {recall['promoted']} of "
+            f"{recall['trials']} injected shifts, the current one {recall['current']}"
+        ]
+        return True
+    if alarms_now["promoted"] > alarms_now["current"]:
+        decision.status = "rejected"
+        decision.reasons = [
+            f"more_alarms: {alarms_now['promoted']} events on the recorded test drives, "
+            f"against {alarms_now['current']} under the current reference"
+        ]
+        return True
+    return False
+
+
+def evaluate_candidate(
+    ledger: MemoryLedger,
+    store: CandidateStore,
+    residual: str,
+    checkpoint_fp: str,
+    drives: Sequence[CandidateDrive],
+    *,
+    channels: tuple[str, ...],
+    vehicle: VehicleIdentity,
+    rules: PromotionRules | None = None,
+    now: datetime | None = None,
+) -> CandidateDecision:
+    """Decide ``pending`` / ``rejected`` / ``qualified`` for one checkpoint.
+
+    Mints the paired comparison and its outcome for each test drive (the
+    first ``min_independent_drives`` independent drives) and records the
+    decision in the store. Never promotes. The gates run in the order of the
+    module docstring: contamination (:func:`_contamination_reasons`),
+    independent drives (:func:`_independent_drives`), the pre-registered
+    prediction (:func:`_judge_test_drives`), known answers
+    (:func:`_known_answer_gate`).
+    """
+    rules = rules or PromotionRules()
+    moment = now or datetime.now(UTC)
+    decision = CandidateDecision(residual, checkpoint_fp, None, "pending", [])
+    origins = {d.data_origin for d in drives}
+    decision.data_origin = "synthetic" if "synthetic" in origins else "observed"
+    reference = store.active(residual)
+    if reference is None:
+        decision.reasons.append(
+            "no_frozen_reference: no reference has been frozen for this residual (E03.3), "
+            "so there is nothing for a candidate to replace"
+        )
+        return _record(store, decision)
+    decision.reference = reference.fingerprint
+    policy = store.policy(residual, reference.fingerprint)
+    checkpoint, spec = store.checkpoint(residual, checkpoint_fp)
+    prediction = prediction_for(ledger, residual, checkpoint_fp)
+
+    # Gate 1: contamination and lineage.
+    rejected, boundary = _contamination_reasons(ledger, reference, checkpoint, spec, channels)
+    decision.checks["contamination"] = {"ok": not rejected, "learned": checkpoint.n_learned}
+    if rejected:
+        decision.status = "rejected"
+        decision.reasons = rejected
+        return _record(store, decision)
+    alarms = unresolved_alarms(ledger, residual, before=moment)
+    if alarms:
+        decision.reasons.append(
+            f"unresolved_change_alarm: {list(alarms)}; promotion would absorb the change "
+            "under investigation"
+        )
+        return _record(store, decision)
+    if prediction is None:
+        decision.reasons.append(
+            "no_prediction: register the candidate's prediction before evaluation drives "
+            "are recorded (register_prediction)"
+        )
+        return _record(store, decision)
+    decision.prediction = prediction.id
+    assert checkpoint.valid_to is not None  # _contamination_reasons refused a checkpoint without
+
+    # Gate 2: independent drives only.
+    independent = _independent_drives(decision, drives, reference, checkpoint, prediction, boundary)
+    test = independent[: rules.min_independent_drives]
+    calibration_fold = independent[rules.min_independent_drives :]
+    decision.test_drives = [d.drive for d in test]
+    decision.calibration_drives = [d.drive for d in calibration_fold]
+
+    # Gate 3: the pre-registered prediction, judged per independent test drive.
+    contradicted = _judge_test_drives(
+        decision,
+        ledger,
+        test,
+        reference=reference,
+        checkpoint=checkpoint,
+        checkpoint_fp=checkpoint_fp,
+        prediction=prediction,
+        channels=channels,
+        vehicle=vehicle,
+        rules=rules,
+        now=now,
+    )
+    if contradicted:
+        return _record(store, decision)
 
     # The promoted reference, calibrated on the independent drives after the tests.
     promoted: FrozenReference | None = None
@@ -642,36 +765,7 @@ def evaluate_candidate(
             )
     if promoted is not None:
         # Gate 4: known answers and false alarms on the test drives.
-        recall = {"current": 0, "promoted": 0, "trials": 0}
-        for shift in policy.shifts:
-            if shift.kind == "drive_ramp":
-                continue
-            want = "+" if shift.magnitude > 0 else "-"
-            for drive in test:
-                onset = drive.start + shift.start_after_seconds
-                shifted = [replace(b, y=b.y + shift.offset(b.start - onset)) for b in drive.blocks]
-                recall["trials"] += 1
-                recall["current"] += _detected(reference, drive.drive, shifted, onset, want)
-                recall["promoted"] += _detected(promoted, drive.drive, shifted, onset, want)
-        alarms_now = {
-            "current": _observed_events(reference, test),
-            "promoted": _observed_events(promoted, test),
-        }
-        decision.checks["known_answers"] = recall
-        decision.checks["observed_events"] = alarms_now
-        if recall["promoted"] < recall["current"]:
-            decision.status = "rejected"
-            decision.reasons = [
-                f"recall_regression: the promoted reference detects {recall['promoted']} of "
-                f"{recall['trials']} injected shifts, the current one {recall['current']}"
-            ]
-            return _record(store, decision)
-        if alarms_now["promoted"] > alarms_now["current"]:
-            decision.status = "rejected"
-            decision.reasons = [
-                f"more_alarms: {alarms_now['promoted']} events on the recorded test drives, "
-                f"against {alarms_now['current']} under the current reference"
-            ]
+        if _known_answer_gate(decision, policy, reference, promoted, test):
             return _record(store, decision)
         store.stage_reference(residual, promoted, policy)
         decision.promoted_reference = promoted.fingerprint

@@ -688,7 +688,101 @@ def _session_window_reread(rel: str, text: str) -> list[Hit]:
     return sorted(hits)
 
 
+GIT_SUBPROCESS_CALLS = frozenset({"run", "check_output", "check_call", "call", "Popen"})
+
+
+def _git_subprocess(rel: str, text: str) -> list[Hit]:
+    """``subprocess.run(["git", ...])`` (or ``check_output``, ``Popen``, ...): a private git
+    wrapper written at the call site."""
+    if "subprocess" not in text or not re.search(r"""["']git["']""", text):
+        return []
+    tree = _parse(text)
+    if tree is None:
+        return []
+    hits: list[Hit] = []
+    for node in ast.walk(tree):
+        if not (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in GIT_SUBPROCESS_CALLS
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "subprocess"
+            and node.args
+        ):
+            continue
+        argv = node.args[0]
+        if (
+            isinstance(argv, ast.List | ast.Tuple)
+            and argv.elts
+            and isinstance(argv.elts[0], ast.Constant)
+            and argv.elts[0].value == "git"
+        ):
+            hits.append((node.lineno, f'subprocess.{node.func.attr}(["git", ...])'))
+    return hits
+
+
+def _range_validator_copy(rel: str, text: str) -> list[Hit]:
+    """A module-level ``_byte`` / ``_word`` / ``_whole`` / ``_whole_word`` function, or its own
+    ``BYTE_MAX`` / ``WORD_MAX``: the range check the ECM decoders share."""
+    if "BYTE_MAX" not in text and "WORD_MAX" not in text and "def _" not in text:
+        return []
+    tree = _parse(text)
+    if tree is None:
+        return []
+    hits: list[Hit] = []
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name in {
+            "_byte",
+            "_word",
+            "_whole",
+            "_whole_word",
+        }:
+            hits.append((node.lineno, f"def {node.name}"))
+        names = (
+            [t.id for t in node.targets if isinstance(t, ast.Name)]
+            if isinstance(node, ast.Assign)
+            else [node.target.id]
+            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+            else []
+        )
+        hits.extend((node.lineno, f"{n} = ...") for n in names if n in {"BYTE_MAX", "WORD_MAX"})
+    return hits
+
+
 # --- the rules ------------------------------------------------------------
+
+
+def _local_strict_base(rel: str, text: str) -> list[Hit]:
+    """A schema base written out in a module instead of ``src.strict_model``.
+
+    Two shapes: a class named ``_Strict`` / ``Strict`` / ``StrictModel``, and a
+    class deriving straight from ``BaseModel`` whose own ``model_config`` sets
+    ``extra="forbid"`` (a hand-written strict base, however it is named)."""
+    tree = _parse(text)
+    if tree is None or "BaseModel" not in text and "Strict" not in text:
+        return []
+    hits: list[Hit] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        if re.fullmatch(r"_?Strict(?:Model)?", node.name):
+            hits.append((node.lineno, f"class {node.name}"))
+            continue
+        plain = any(
+            (isinstance(b, ast.Name) and b.id == "BaseModel")
+            or (isinstance(b, ast.Attribute) and b.attr == "BaseModel")
+            for b in node.bases
+        )
+        if not plain:
+            continue
+        for stmt in node.body:
+            if isinstance(stmt, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "model_config" for t in stmt.targets
+            ):
+                config = ast.dump(stmt.value)
+                if "forbid" in config:
+                    hits.append((node.lineno, f"class {node.name}(BaseModel) forbids extra keys"))
+    return hits
 
 
 def _behavior_models_if_exists(rel: str, text: str) -> list[Hit]:
@@ -1705,6 +1799,48 @@ RULES: tuple[Rule, ...] = (
         ),
     ),
     Rule(
+        name="git-subprocess-by-hand",
+        why=(
+            "run git through src.git_output.git_output / run_git (R25.11): five modules each "
+            "wrote their own subprocess wrapper with its own timeout and its own idea of a "
+            "failure (None, raise, exit code), and two scripts a sixth and seventh. Pass the "
+            "repo as `repo=`, the timeout as `timeout=`, and `check=True` to raise GitError "
+            "instead of getting None; `text=False` returns bytes for a caller that hashes them"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_git_subprocess,
+        exempt=lambda rel: rel == "src/git_output.py",
+        allowed={},
+        bad='out = subprocess.run(["git", "-C", str(repo), "log"], capture_output=True)\n',
+        good=(
+            "from src.git_output import git_output\n"
+            'out = git_output("log", repo=repo, timeout=10)\n'
+        ),
+    ),
+    Rule(
+        name="range-validator-copied",
+        why=(
+            "a raw count's range check is src.decode.ecm_lookup.require_byte / require_word / "
+            "require_whole (R25.11): ecu_state_models, fuel_comp_load and air_charge each "
+            "carried their own _byte/_word/_whole and BYTE_MAX/WORD_MAX, and the messages "
+            "drifted. Call the shared one; a message a test pins is its `within` wording"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_range_validator_copy,
+        exempt=lambda rel: rel == "src/decode/ecm_lookup.py",
+        allowed=_grant(
+            "a fourth copy, found by this rule's first run: a non-negative whole count with an "
+            "optional maximum and the wording of a 16-bit or 32-bit flag word; not folded because "
+            "`require_whole` has no unbounded form and a bound added to `bfs` would change what "
+            "it accepts",
+            {"src/decode/target_phi_command.py": 1},
+        ),
+        bad="def _byte(name, value):\n    return value\n",
+        good="from src.decode.ecm_lookup import require_byte\nrequire_byte('x', 3)\n",
+    ),
+    Rule(
         name="evidence-built-by-hand",
         why=(
             "a tool that mints evidence goes through src.evidence.envelope.EvidenceEnvelope "
@@ -1824,6 +1960,54 @@ RULES: tuple[Rule, ...] = (
         ),
         bad="models = load_behavior_models(path) if path.exists() else None\n",
         good="models = load_behavior_models_if_present(path)\n",
+    ),
+    Rule(
+        name="local-strict-base",
+        why=(
+            "schemas that refuse unknown keys derive from src.strict_model.StrictModel or "
+            'FrozenStrictModel (R24.2): `class _Strict(BaseModel)` with extra="forbid" was '
+            "written 51 times, each copy free to drift in frozen / populate_by_name / "
+            "protected_namespaces. A further key goes in the subclass's own model_config "
+            "(pydantic merges it over the base's); a helper goes in a subclass of the shared base"
+        ),
+        roots=("src",),
+        suffixes=(".py",),
+        find=_local_strict_base,
+        exempt=lambda rel: rel == "src/strict_model.py",
+        allowed={
+            "src/analysis/llm_assist/cards.py": (
+                1,
+                "`_Strict(StrictModel)` adds the one `to_dict` every card shares",
+            ),
+            "src/analysis/rom_targets.py": (
+                1,
+                "`Strict(StrictModel)` adds strict=True (no coercion): the ROM target files "
+                "rely on it and no other schema should inherit it",
+            ),
+        },
+        bad='class _Strict(BaseModel):\n    model_config = ConfigDict(extra="forbid")\n',
+        good="class Thing(StrictModel):\n    name: str\n",
+    ),
+    Rule(
+        name="capture-store-built-by-hand",
+        why=(
+            "the daemon runs one CaptureProfileStore and one CaptureAutostart (R29.16): "
+            "run_daemon, default_collectors, the validation harness and create_app each spelled "
+            "the store's arguments out, the copies disagreed on custom PIDs and the K-line "
+            "catalog, and create_app built a second store and autostart whenever it was not "
+            "handed the daemon's. Build them with CaptureProfileStore.for_config(config) and "
+            "CaptureAutostart.standard(session, live_source, replay_getter), and hand the "
+            "daemon's to whatever reads them"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_regex_finder(r"\b(?:CaptureProfileStore|CaptureAutostart)\("),
+        exempt=lambda rel: (
+            rel in {"src/collection/capture_profiles.py", "src/control/profile_capture.py"}
+        ),
+        allowed={},
+        bad="store = CaptureProfileStore(sources, config.collection, models_path)\n",
+        good="store = CaptureProfileStore.for_config(config)\n",
     ),
 )
 

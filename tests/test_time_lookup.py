@@ -286,11 +286,11 @@ def test_domain_wrappers_keep_their_distinct_contracts_on_one_fixture() -> None:
     near_eval = nearest_value(Series(times, values), at, 5.0)
     assert (prev[0], after[0], near[0], near_eval[0]) == (1.0, 2.0, 2.0, 2.0)
 
-    series = target_phi._Series(times, values, ["acquired", "acquired"])
+    series = target_phi.Series(times, values, ["acquired", "acquired"])
     assert target_phi._bracket(series, 11.5, 5.0) == (0, 1)
     # Exact-time read is the prior; the next is a distinct later read.
     assert target_phi._bracket(series, 10.0, 5.0) == (0, 1)
     assert target_phi._bracket(series, 12.0, 5.0) == (1, None)
     assert target_phi._bracket(series, 9.0, 0.5) == (None, None)
-    empty = target_phi._Series(np.array([]), np.array([]), [])
+    empty = target_phi.Series(np.array([]), np.array([]), [])
     assert target_phi._bracket(empty, 1.0, 5.0) == (None, None)

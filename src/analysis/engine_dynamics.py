@@ -80,6 +80,7 @@ from src.analysis.fuel_plant import (
     PlantParameter,
     Qualification,
     load_fuel_plant,
+    parameter_by_id,
     plant_qualification,
 )
 from src.analysis.sim_contract import (
@@ -162,10 +163,7 @@ class ManifoldPlantProfile(StrictModel):
         return self
 
     def get(self, parameter_id: str) -> PlantParameter:
-        for p in self.parameters:
-            if p.id == parameter_id:
-                return p
-        raise KeyError(parameter_id)
+        return parameter_by_id(self.parameters, parameter_id)
 
 
 def load_manifold_plant(profile_dir: Path) -> tuple[ManifoldPlantProfile, str]:

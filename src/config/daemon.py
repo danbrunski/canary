@@ -9,16 +9,16 @@ from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
-from src.config.base import _Strict
 from src.paths import ANOMALIES_DIR, CONTROL_DIR, DATA_DIR
+from src.strict_model import StrictModel
 
 
-class DashboardConfig(_Strict):
+class DashboardConfig(StrictModel):
     host: str
     port: int
 
 
-class DaemonConfig(_Strict):
+class DaemonConfig(StrictModel):
     """Where the long-running daemon reads / writes its sidecar artifacts.
 
     All fields are optional so existing ``canary.yaml`` files keep loading

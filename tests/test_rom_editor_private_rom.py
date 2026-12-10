@@ -53,14 +53,13 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from src.analysis import fuel_plant, rom_editor, sim_cells, sim_montecarlo
+from src.analysis import fuel_plant, rom_editor, sim_montecarlo, sim_timing
 from src.analysis.paired_scenarios import (
     LearnedState,
     OperatingPoint,
     PairedScenario,
     SimKit,
     run_paired,
-    timing_tables,
 )
 from src.analysis.paired_scenarios import rpm_word as sim_rpm_word
 from src.analysis.paired_steady import TRIM_AUTHORITY_UNDECODED
@@ -69,6 +68,7 @@ from src.analysis.rom_image import revision_match, sha256_hex, table_values
 from src.analysis.sim_contract import EcuIdentity, PlantIdentity
 from src.analysis.sim_design import SimDesign, SimDesignRefusalError
 from src.analysis.sim_montecarlo import MonteCarloResult
+from src.analysis.sim_timing import timing_tables
 from src.control import workbench_jobs
 from src.dashboard.routes import rom_editor as rom_editor_routes
 from src.decode.air_charge import TP_SCALE, TP_SCALE_SHIFT
@@ -1167,7 +1167,7 @@ def test_a_trim_edit_without_the_latch_state_is_refused_by_name() -> None:
 def test_the_timing_points_equal_the_per_pair_path_on_the_real_image_with_varying_points(
     real: Real, label: str, draws: int
 ) -> None:
-    """W09.13: ``sim_cells.ignition_timing_points`` shares ``ignition_timing_at`` between the
+    """W09.13: ``sim_timing.ignition_timing_points`` shares ``ignition_timing_at`` between the
     pairs of a point that give it the same inputs. At 200+ draws on ZS44A-20261004 some points
     carry two or more outcomes (measured: 26-40 of 201 at 300 draws), so a memo key that merges
     pairs which differ cannot pass: the rows must be ``==`` the one-call-per-pair path's
@@ -1182,7 +1182,7 @@ def test_the_timing_points_equal_the_per_pair_path_on_the_real_image_with_varyin
     else:
         edits = [K_PLUS_5]
     seen: dict[str, Any] = {}
-    real_points = sim_cells.ignition_timing_points
+    real_points = sim_timing.ignition_timing_points
 
     def spy(*args: Any, **kw: Any) -> Any:
         seen["args"], seen["kw"] = args, kw

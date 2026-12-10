@@ -895,7 +895,7 @@ body; the MCP tool `simulate_rom_edit` cuts it in the tool layer by `detail`
 dropped in the result (docs/mcp-server.md).
 
 **`ignition_timing`** (E09.7) is on every result, from
-`sim_cells.ignition_timing_block` (the block `tools/rom_sim.py` prints) and
+`sim_timing.ignition_timing_block` (the block `tools/rom_sim.py` prints) and
 `ignition_timing_points`. ECU side only: the timing byte's chain with every
 term but the selected trim and the base term 0xFFFF27C6 held equal (27C6 is
 computed per ROM; see "ranges" below), no torque and no knock claim.

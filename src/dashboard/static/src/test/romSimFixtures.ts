@@ -662,13 +662,13 @@ function summary(cells: IgnitionTimingBlock["cells"]): IgnitionTimingBlock["summ
   const listed = cells ?? [];
   return {
     cells: 256,
-    // The backend's rule (`paired_scenarios.timing_cell_summary`): a range counts as changed.
+    // The backend's rule (`sim_timing.timing_cell_summary`): a range counts as changed.
     changed: listed.filter(
       (cell) => cell.status === "range" || (cell.delta !== null && cell.delta !== 0),
     ).length,
     ranged: listed.filter((cell) => cell.status === "range").length,
     unevaluable: listed.filter((cell) => cell.status === "unevaluable").length,
-    // The backend's rule (`paired_scenarios.timing_cell_summary`): only the
+    // The backend's rule (`sim_timing.timing_cell_summary`): only the
     // `trim_[ab]_not_read:` reasons, never `trim_term_floor_may_bind` (a trim the ECM reads).
     changed_trim_not_read: listed.filter((cell) =>
       cell.reasons.some((reason) => /^trim_[ab]_not_read:/.test(reason)),

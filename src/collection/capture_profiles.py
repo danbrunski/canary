@@ -14,7 +14,7 @@ working. What stays is :class:`CaptureProfileStore`, which edits the layers.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from src.collection import capture_profile_files, capture_profile_model
 from src.collection.capture_profile_files import (
@@ -47,11 +47,9 @@ from src.collection.capture_profile_serving import (
     serving_mode01_channels,
     serving_mode22_dids,
 )
-from src.config import CollectionConfig
+from src.collection.kline.plan import KlineCatalog
+from src.config import CanaryConfig, CollectionConfig
 from src.decode.dids import did_ids_for_tokens, refuse_side_effect_dids, select_memory_channels
-
-if TYPE_CHECKING:
-    from src.collection.kline.plan import KlineCatalog
 
 
 def _reset_for_tests() -> None:
@@ -81,6 +79,28 @@ class CaptureProfileStore:
         #: (H05.8). ``None`` refuses to save any profile that lists K-line
         #: channels: an unchecked list is what left the collector idle.
         self.kline_catalog = kline_catalog
+
+    @classmethod
+    def for_config(
+        cls, config: CanaryConfig, behavior_models_path: Path | None = None
+    ) -> CaptureProfileStore:
+        """The store a daemon over ``config`` serves its profiles from.
+
+        The one place a store is built from a config (R29.16): the daemon, the
+        collectors, the validation harness and an app made without a daemon
+        each spelled the arguments out, and the copies disagreed on custom PIDs
+        and the K-line catalog. The store keeps no state of its own (profiles
+        live in the files its sources name), so two would not corrupt each
+        other, but only one is wanted: the daemon builds it once and hands it
+        to every reader. ``behavior_models_path`` defaults to the config's.
+        """
+        return cls(
+            CaptureProfileSources.of(config.daemon),
+            config.collection,
+            config.daemon.behavior_models if behavior_models_path is None else behavior_models_path,
+            custom_pids_path=config.daemon.custom_pids,
+            kline_catalog=KlineCatalog.from_config(config),
+        )
 
     def load(self) -> CaptureProfileCatalog:
         return load_capture_profiles(self.sources, self.collection)

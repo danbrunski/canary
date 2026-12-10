@@ -262,7 +262,8 @@ def test_a_non_investigation_id_is_refused(tmp_path: Path) -> None:
 
 
 def test_cards_never_call_a_model() -> None:
-    """The template imports only the evidence package, pydantic and stdlib."""
+    """The template imports only the evidence package, pydantic, the layer-0 strict
+    schema base (``src.strict_model``, which imports nothing) and stdlib."""
     tree = ast.parse(Path(cards_module.__file__).read_text())
     modules = {
         node.module
@@ -275,7 +276,7 @@ def test_cards_never_call_a_model() -> None:
         for alias in node.names
     }
     third_party = {m for m in modules if not m.startswith(("src.evidence", "__future__"))}
-    assert third_party <= {"datetime", "typing", "pydantic"}
+    assert third_party <= {"datetime", "typing", "pydantic", "src.strict_model"}
 
 
 def test_the_cli_reads_queries_and_cards_from_the_scoped_ledger(

@@ -7,12 +7,12 @@ from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
-from src.config.base import _Strict
 from src.lsm6dsox_settings import ImuSettings
 from src.paths import DATA_DIR
+from src.strict_model import StrictModel
 
 
-class CanBusConfig(_Strict):
+class CanBusConfig(StrictModel):
     """How to construct the python-can `Bus`.
 
     `interface` is the python-can backend identifier:
@@ -28,7 +28,7 @@ class CanBusConfig(_Strict):
     bitrate: int
 
 
-class GpsConfig(_Strict):
+class GpsConfig(StrictModel):
     """Serial NMEA GPS receiver for operating-mode detection.
 
     Optional and defaulted-disabled so configs without a GPS keep loading and
@@ -61,7 +61,7 @@ class GpsConfig(_Strict):
     gpsd_port: int = 2947
 
 
-class SensorCanConfig(_Strict):
+class SensorCanConfig(StrictModel):
     """A second, private CAN interface carrying add-on sensors (not the vehicle bus).
 
     Disabled by default: a config without the hardware keeps loading and
@@ -82,7 +82,7 @@ class SensorCanConfig(_Strict):
     signals: Path = DATA_DIR / "sensor_can_signals.yaml"
 
 
-class ImuConfig(_Strict):
+class ImuConfig(StrictModel):
     """3-axis IMU (accel + gyro) for motion-aware auto-tagging.
 
     Phase 2a/2b (``docs/roadmap/archive/imu-gps-integration.md``). Optional and
@@ -146,7 +146,7 @@ class ImuConfig(_Strict):
         return self
 
 
-class SupplyVoltageConfig(_Strict):
+class SupplyVoltageConfig(StrictModel):
     """The CANary-HAT's 12 V sense: the protected ``+12V`` rail through a
     resistor divider. Recorded as ``sensor:SUPPLY_VOLTAGE``.
 
@@ -171,7 +171,7 @@ class SupplyVoltageConfig(_Strict):
     rate_hz: float = Field(default=10.0, gt=0.0, le=200.0)
 
 
-class HatAdcConfig(_Strict):
+class HatAdcConfig(StrictModel):
     """The CANary-HAT rev 2.1's ADC (ADS8688A, U8): the fuel-pressure gauge
     and the two generic sensor ports. ``src.collection.hat_adc_collector``.
 
@@ -217,7 +217,7 @@ class HatAdcConfig(_Strict):
         return self
 
 
-class UsbAdcConfig(_Strict):
+class UsbAdcConfig(StrictModel):
     """A USB serial ADC module reading analog sensors (first: the AEM fuel gauge).
 
     The transport only; the channels and every calibration number are data
@@ -239,7 +239,7 @@ class UsbAdcConfig(_Strict):
     sensors: Path = DATA_DIR / "usb_adc_sensors.yaml"
 
 
-class KlineConfig(_Strict):
+class KlineConfig(StrictModel):
     """The CANary-HAT's K-line transceiver (TLIN1027 on uart0).
 
     ``enabled`` only says the hardware is there and may be used. When K-line
@@ -283,7 +283,7 @@ HatRevisionSetting = Literal["auto", "2.0", "2.1"]
 PowerBoardSetting = Literal["none", "1.0"]
 
 
-class HardwareConfig(_Strict):
+class HardwareConfig(StrictModel):
     elm327_port: str
     #: Rev 2.0 and rev 2.1 wire the K-line pull-up and the 12 V sense
     #: differently (``src.collection.hat_revision``). ``auto`` takes the ID

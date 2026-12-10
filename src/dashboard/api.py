@@ -24,9 +24,8 @@ from src.alerts.emitter import AnomalyEventEmitter
 from src.alerts.tuning import AlertTuner
 from src.analysis.gps_tracker import GpsTracker
 from src.behavior.accepted_baselines import DEFAULT_ACCEPTED_BASELINES_PATH
-from src.collection.capture_profiles import CaptureProfileSources, CaptureProfileStore
+from src.collection.capture_profiles import CaptureProfileStore
 from src.collection.imu_collector import ImuHealth
-from src.collection.kline.plan import KlineCatalog
 from src.collection.obd_scheduler import ForcePollTrigger
 from src.config import CanaryConfig
 from src.control.audit import ControlAuditLogger
@@ -61,7 +60,6 @@ from src.dashboard.readers import (
     read_latest_per_channel,
     read_latest_telemetry_rows,
 )
-from src.dashboard.routes import control as control_routes
 from src.dashboard.routes import (
     register_control_routes,
     register_public_routes,
@@ -227,12 +225,8 @@ def create_app(
     if capture_profile_store is None and profile_capture is not None:
         # One store for the routes and the lifecycle they drive.
         capture_profile_store = profile_capture.profile_store
-    resolved_capture_profile_store = capture_profile_store or CaptureProfileStore(
-        CaptureProfileSources.of(config.daemon),
-        config.collection,
-        behavior_models_path,
-        custom_pids_path=config.daemon.custom_pids,
-        kline_catalog=KlineCatalog.from_config(config),
+    resolved_capture_profile_store = capture_profile_store or CaptureProfileStore.for_config(
+        config, behavior_models_path
     )
     session = profile_capture or ProfileCaptureSession(
         storage_writer=storage_writer,
@@ -240,12 +234,8 @@ def create_app(
         profile_store=resolved_capture_profile_store,
         health_monitor=health_monitor,
     )
-    autostart = capture_autostart or CaptureAutostart(
-        session,
-        live_source,
-        lambda: replay_controller,
-        # Read per tick, so a test can shorten the module constant.
-        tick_seconds=lambda: control_routes.AUTOSTART_TICK_SECONDS,
+    autostart = capture_autostart or CaptureAutostart.standard(
+        session, live_source, lambda: replay_controller
     )
     telemetry_bus = telemetry_broadcaster or Broadcaster()
     anomalies_bus = anomalies_broadcaster or Broadcaster()

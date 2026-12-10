@@ -28,7 +28,7 @@ from src.analysis.ecu_state_models import (
     timing_term_279a,
     timing_term_1512,
 )
-from src.analysis.paired_scenarios import coolant_rescaled_byte
+from src.analysis.sim_timing import coolant_rescaled_byte
 from tests.sim_builders import (
     CALS,
     CHARGE_9B89,

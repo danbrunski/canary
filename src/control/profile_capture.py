@@ -437,6 +437,28 @@ class CaptureAutostart:
         self._task: asyncio.Task[None] | None = None
         self._publish: EventPublisher | None = None
 
+    @classmethod
+    def standard(
+        cls,
+        session: ProfileCaptureSession,
+        live_source: Any,
+        replay_controller: Callable[[], ReplayStatusSource | None],
+    ) -> CaptureAutostart:
+        """The autostart the daemon runs, at the module's tick interval.
+
+        The one place the daemon's autostart is built (R29.16): ``run_daemon``
+        and an app made without a daemon each spelled the tick out, so a test
+        shortening it in one place left the other at two seconds. The interval is
+        read from :data:`AUTOSTART_TICK_SECONDS` on every tick, so a test sets it
+        there.
+        """
+        return cls(
+            session,
+            live_source,
+            replay_controller,
+            tick_seconds=lambda: AUTOSTART_TICK_SECONDS,
+        )
+
     @property
     def can_fire(self) -> bool:
         return self.live_source is not None

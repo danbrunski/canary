@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import subprocess
+from src.git_output import git_output
 
 
 def _canary_version() -> str:
@@ -16,19 +16,8 @@ def _canary_version() -> str:
 
 
 def _git_sha() -> str | None:
-    try:
-        completed = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=2,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if completed.returncode != 0:
-        return None
-    return completed.stdout.strip() or None
+    out = git_output("rev-parse", "--short", "HEAD", timeout=2)
+    return (out.strip() or None) if out is not None else None
 
 
 __all__ = ["_canary_version", "_git_sha"]

@@ -49,7 +49,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import subprocess
 import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -117,6 +116,7 @@ from src.behavior.behavior_models import (
 )
 from src.columns import GAP_SUFFIX, MODE_COLUMN, ROC_SUFFIX, SESSION_COLUMN, TIMESTAMP_COLUMN
 from src.features.feature_paths import DEFAULT_DIDS_PATH
+from src.git_output import GitError, git_output
 from src.log import configure_logging
 from src.signals.derived import DERIVED_CHANNEL_INPUTS, resolved_dependencies
 from src.vehicle.profiles import (
@@ -228,17 +228,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 def _git_identity() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[1]
     try:
-        commit = subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, check=True
-        ).stdout.strip()
-        dirty = subprocess.run(
-            ["git", "status", "--porcelain", "--", "src", "scripts", "data"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.rstrip()
-    except (OSError, subprocess.CalledProcessError):
+        commit = git_output("rev-parse", "HEAD", repo=root, check=True).strip()
+        dirty = git_output(
+            "status", "--porcelain", "--", "src", "scripts", "data", repo=root, check=True
+        ).rstrip()
+    except GitError:
         return {"commit": None, "dirty_paths": None}
     return {"commit": commit, "dirty_paths": dirty.splitlines()}
 

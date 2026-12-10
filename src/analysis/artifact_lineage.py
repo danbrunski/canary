@@ -20,7 +20,8 @@ an old artifact's inputs correct, so this module never trusts a name:
    broadcast decode that varied across the window its as-recorded rows were
    written in, makes it **unverifiable**; otherwise it is **unaffected**.
 
-Recoverable raw samples are re-decoded where the payload is stored: Mode 01
+Recoverable raw samples are re-decoded where the payload is stored
+(:mod:`src.analysis.lineage_recheck`): Mode 01
 replies against the PID decoder table, raw ``DID_<hex>`` replies against both
 the build-time and the current entry. A trim input qualifies only through a
 register whose quantity is a fuel trim (``observation_aliases.yaml``); the
@@ -33,18 +34,37 @@ artifact goes through B03's mechanisms and is the caller's decision.
 
 from __future__ import annotations
 
-import ast
 import json
 import re
-import subprocess
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+#: The derived-definitions reader moved to ``derived_definitions`` (R25.9); these are the same
+#: objects, re-exported so an importer of the old path is unchanged.
+from src.analysis.derived_definitions import (
+    DERIVED_MODULE_PATHS as DERIVED_MODULE_PATHS,
+)
+from src.analysis.derived_definitions import (
+    GIT_TIMEOUT_S,
+)
+from src.analysis.derived_definitions import (
+    DerivedDefinitions as DerivedDefinitions,
+)
+from src.analysis.derived_definitions import (
+    derived_definitions_loader as derived_definitions_loader,
+)
+from src.analysis.derived_definitions import (
+    parse_derived_definitions as parse_derived_definitions,
+)
+from src.analysis.derived_definitions import (
+    parse_derived_sources as parse_derived_sources,
+)
 from src.collection.obd_registry import MISFIRE_COUNT_CHANNEL_PREFIX, MODE01_REGISTRY, PID_DECODERS
+from src.git_output import git_output
 from src.storage.sessions import session_started_at
 from src.yaml_load import load_yaml
 
@@ -54,14 +74,12 @@ CHANNEL_PREFIXES: frozenset[str] = frozenset(
     {"obd", "did", "mem", "decoded", "dbc", "derived", "gps", "imu", "adc", "can", "kline"}
 )
 _CHANNEL_RE = re.compile(r"^(?P<prefix>[a-z_]+):(?P<name>[A-Za-z0-9_:]+)$")
-_RAW_DID_RE = re.compile(r"^DID_(?P<hex>[0-9A-Fa-f]{4})$")
+RAW_DID_RE = re.compile(r"^DID_(?P<hex>[0-9A-Fa-f]{4})$")
 _FEATURE_SUFFIX_RE = re.compile(r"__[a-z0-9_]+$")
 
 #: Paths of the decode catalogs inside the repository.
 DIDS_PATH = "data/dids.yaml"
 BINDINGS_PATH = "data/bindings.yaml"
-#: Every path the derived-channel definitions have lived at (R09.4 moved it).
-DERIVED_MODULE_PATHS: tuple[str, ...] = ("src/signals/derived.py", "src/analysis/derived.py")
 
 #: P02.8 (``a09dcd4``, 2026-09-26): from here on every reader decodes broadcast
 #: and DID rows on read with the current catalog. Before it, a trainer read
@@ -212,24 +230,6 @@ class CatalogHistory:
         return ([first] if first is not None else []) + inside
 
 
-def _git(repo: Path, *args: str) -> str:
-    result = subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, timeout=60
-    )
-    return result.stdout
-
-
-def _git_show(repo: Path, rev: str, path: str) -> str | None:
-    result = subprocess.run(
-        ["git", "-C", str(repo), "show", f"{rev}:{path}"],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    return result.stdout if result.returncode == 0 else None
-
-
 def _load_yaml(text: str | None) -> Mapping[str, Any] | None:
     if text is None:
         return None
@@ -244,7 +244,18 @@ def load_catalog_history(repo: Path, *, since: datetime | None = None) -> Catalo
     needs only a few revisions; an audit needs them all).
     """
     window = [] if since is None else [f"--since={since.isoformat()}"]
-    log = _git(repo, "log", "--reverse", "--format=%H %cI", *window, "--", DIDS_PATH, BINDINGS_PATH)
+    log = git_output(
+        "log",
+        "--reverse",
+        "--format=%H %cI",
+        *window,
+        "--",
+        DIDS_PATH,
+        BINDINGS_PATH,
+        repo=repo,
+        check=True,
+        timeout=GIT_TIMEOUT_S,
+    )
     snapshots = []
     for line in log.splitlines():
         rev, stamp = line.split(" ", 1)
@@ -252,8 +263,12 @@ def load_catalog_history(repo: Path, *, since: datetime | None = None) -> Catalo
             CatalogSnapshot.from_documents(
                 rev[:7],
                 datetime.fromisoformat(stamp).astimezone(UTC),
-                _load_yaml(_git_show(repo, rev, DIDS_PATH)),
-                _load_yaml(_git_show(repo, rev, BINDINGS_PATH)),
+                _load_yaml(
+                    git_output("show", f"{rev}:{DIDS_PATH}", repo=repo, timeout=GIT_TIMEOUT_S)
+                ),
+                _load_yaml(
+                    git_output("show", f"{rev}:{BINDINGS_PATH}", repo=repo, timeout=GIT_TIMEOUT_S)
+                ),
             )
         )
     current = CatalogSnapshot.from_documents(
@@ -495,11 +510,11 @@ def normalise_channel(column: str) -> str | None:
     return base
 
 
-def _did_label(entry: Mapping[str, Any]) -> str:
+def did_label(entry: Mapping[str, Any]) -> str:
     return f"DID 0x{int(entry['did']):04X} {entry.get('name')}"
 
 
-def _resolve_catalog_entry(
+def resolve_catalog_entry(
     name: str,
     kind: str,
     build: Mapping[str, Mapping[str, Any]],
@@ -528,7 +543,7 @@ def _resolve_did(
     current: CatalogSnapshot,
     renames: Sequence[Rename],
 ) -> InputLineage:
-    then, notes = _resolve_catalog_entry(name, "did", build.dids, renames)
+    then, notes = resolve_catalog_entry(name, "did", build.dids, renames)
     now = current.dids.get(name)
     if then is None:
         return InputLineage(
@@ -536,7 +551,7 @@ def _resolve_did(
             via,
             "did",
             _absent_status(via, now),
-            identity_now=_did_label(now) if now else None,
+            identity_now=did_label(now) if now else None,
             notes=(f"{name} names no DID in the catalog at {build.label}",),
         )
     key: IdentityKey = ("did", int(then["did"]))
@@ -546,7 +561,7 @@ def _resolve_did(
             via,
             "did",
             "retired",
-            _did_label(then),
+            did_label(then),
             None,
             key,
             (*notes, f"{name} is not in the current catalog"),
@@ -558,8 +573,8 @@ def _resolve_did(
             via,
             "did",
             "identity_changed",
-            _did_label(then),
-            _did_label(now),
+            did_label(then),
+            did_label(now),
             key,
             (
                 *notes,
@@ -575,13 +590,13 @@ def _resolve_did(
             via,
             "did",
             "decode_changed",
-            _did_label(then),
-            _did_label(now),
+            did_label(then),
+            did_label(now),
             key,
             (*notes, f"decode changed: {', '.join(changed)}"),
         )
     return InputLineage(
-        channel, via, "did", "unchanged", _did_label(then), _did_label(now), key, tuple(notes)
+        channel, via, "did", "unchanged", did_label(then), did_label(now), key, tuple(notes)
     )
 
 
@@ -609,7 +624,7 @@ def _as_recorded(
     specs = set()
     for snapshot in history.spanning(recorded_from, built_at):
         table = getattr(snapshot, catalog)
-        entry, _ = _resolve_catalog_entry(name, catalog_kind(catalog), table, renames)
+        entry, _ = resolve_catalog_entry(name, catalog_kind(catalog), table, renames)
         if entry is not None:
             specs.add(_spec(entry, keys))
     if len(specs) > 1:
@@ -639,7 +654,7 @@ def _resolve_memory(
     built_at: datetime,
 ) -> InputLineage:
     base = name.removesuffix("_SENTINEL")
-    then, notes = _resolve_catalog_entry(base, "memory", build.memory, renames)
+    then, notes = resolve_catalog_entry(base, "memory", build.memory, renames)
     now = current.memory.get(base)
 
     def label(entry: Mapping[str, Any] | None) -> str | None:
@@ -900,7 +915,7 @@ def resolve_input(
             )
         ]
     if prefix == "obd":
-        raw = _RAW_DID_RE.match(name)
+        raw = RAW_DID_RE.match(name)
         if raw is not None:
             did = int(raw.group("hex"), 16)
             did_then, did_now = build.did_by_id(did), current.did_by_id(did)
@@ -910,8 +925,8 @@ def resolve_input(
                     via,
                     "raw_did",
                     "unchanged",
-                    _did_label(did_then) if did_then else f"DID 0x{did:04X}",
-                    _did_label(did_now) if did_now else f"DID 0x{did:04X}",
+                    did_label(did_then) if did_then else f"DID 0x{did:04X}",
+                    did_label(did_now) if did_now else f"DID 0x{did:04X}",
                     ("did", did),
                     ("raw reply addressed by DID number; identity cannot drift",),
                 )
@@ -1285,555 +1300,10 @@ def correction_ledger(history: CatalogHistory) -> list[dict[str, Any]]:
 
 
 # --------------------------------------------------------------------------
-# Re-decoding stored raw samples
-# --------------------------------------------------------------------------
-
-
-def find_session(name: str, roots: Sequence[Path]) -> Path | None:
-    for root in roots:
-        for candidate in (root / name, root / "_archive" / name):
-            if candidate.is_dir():
-                return candidate
-    return None
-
-
-def session_obd_rows(session: Path, channels: Sequence[str]) -> list[tuple[Any, ...]]:
-    import duckdb
-
-    files = sorted(str(p) for p in session.glob("*.parquet"))
-    if not files or not channels:
-        return []
-    con = duckdb.connect()
-    try:
-        relation = con.read_parquet(files, union_by_name=True)
-        columns = set(relation.columns)
-        payload = "payload" if "payload" in columns else "NULL::BLOB"
-        text = "value_text" if "value_text" in columns else "NULL::VARCHAR"
-        listed = ", ".join("'" + c.replace("'", "''") + "'" for c in channels)
-        rows = con.execute(
-            f"SELECT channel, {payload}, value_number, {text} FROM relation "  # noqa: S608
-            f"WHERE source = 'obd' AND channel IN ({listed})"
-        ).fetchall()
-    finally:
-        con.close()
-    return [tuple(row) for row in rows]
-
-
-@dataclass
-class Mode01Recheck:
-    """Stored Mode 01 values against the PID decoder applied to their payloads."""
-
-    rows: int = 0
-    with_payload: int = 0
-    agree: int = 0
-    disagree: int = 0
-    undecodable: int = 0
-    examples: list[str] = field(default_factory=list)
-
-    def as_dict(self) -> dict[str, Any]:
-        return {
-            "rows": self.rows,
-            "with_payload": self.with_payload,
-            "agree": self.agree,
-            "disagree": self.disagree,
-            "undecodable": self.undecodable,
-            "examples": self.examples[:5],
-        }
-
-
-def recheck_mode01(rows: Iterable[tuple[Any, ...]], *, tolerance: float = 1e-6) -> Mode01Recheck:
-    out = Mode01Recheck()
-    for channel, payload, value, _text in rows:
-        pid = MODE01_PIDS.get(str(channel))
-        if pid is None:
-            continue
-        out.rows += 1
-        if payload is None:
-            continue
-        out.with_payload += 1
-        decoder = mode01_decoder(pid)
-        decoded = None if decoder is None else decoder(bytes(payload))
-        if decoded is None or value is None:
-            out.undecodable += 1
-            continue
-        if abs(float(decoded[0]) - float(value)) <= tolerance:
-            out.agree += 1
-        else:
-            out.disagree += 1
-            out.examples.append(
-                f"{channel} {bytes(payload).hex()} stored {value} decodes {decoded[0]}"
-            )
-    return out
-
-
-def _decode_did(entry: Mapping[str, Any] | None, payload_hex: Any) -> float | None:
-    if entry is None or not isinstance(payload_hex, str) or not payload_hex:
-        return None
-    try:
-        data = bytes.fromhex(payload_hex)
-    except ValueError:
-        return None
-    start = int(entry.get("byte_start", 0))
-    length = int(entry["byte_length"])
-    if len(data) < start + length:
-        return None
-    raw = int.from_bytes(
-        data[start : start + length],
-        str(entry.get("byte_order", "big")),  # type: ignore[arg-type]
-        signed=bool(entry.get("signed", False)),
-    )
-    scale = entry.get("scale")
-    if scale is None:
-        return float(raw)
-    return raw * float(scale) + float(entry.get("offset") or 0.0)
-
-
-def _memory_value(entry: Mapping[str, Any], payload: bytes, offset: int) -> float | None:
-    start = offset + int(entry.get("byte_start", 0))
-    length = int(entry["byte_length"])
-    if offset < 0 or len(payload) < start + length:
-        return None
-    raw = int.from_bytes(
-        payload[start : start + length],
-        str(entry.get("byte_order", "big")),  # type: ignore[arg-type]
-        signed=bool(entry.get("signed", False)),
-    )
-    sentinel = entry.get("sentinel_raw")
-    if sentinel is not None and raw == int(sentinel):
-        return None
-    scale = entry.get("scale")
-    if scale is None:
-        return float(raw)
-    return raw * float(scale) + float(entry.get("offset") or 0.0)
-
-
-@dataclass
-class MemoryRecheck:
-    """Stored RAM values against the stored window bytes, then and now.
-
-    A stored ``mem:`` row keeps the whole window reply, and the window's start
-    depended on which channels the capture selected, so a channel's offset in
-    the reply is not recorded. It is recovered as the offset at which the
-    catalog in force at recording reproduces the stored value (any window
-    member's address is a candidate start); those bytes are then decoded with
-    the current entry. A row no candidate reproduces is ``offset_unresolved``.
-    """
-
-    rows: int = 0
-    with_payload: int = 0
-    reproduced_at_recording: int = 0
-    agree_now: int = 0
-    disagree_now: int = 0
-    offset_unresolved: int = 0
-    examples: list[str] = field(default_factory=list)
-
-    def add(self, other: MemoryRecheck) -> None:
-        for name in (
-            "rows",
-            "with_payload",
-            "reproduced_at_recording",
-            "agree_now",
-            "disagree_now",
-            "offset_unresolved",
-        ):
-            setattr(self, name, getattr(self, name) + getattr(other, name))
-        self.examples.extend(other.examples)
-
-    def as_dict(self) -> dict[str, Any]:
-        return {
-            "rows": self.rows,
-            "with_payload": self.with_payload,
-            "reproduced_at_recording": self.reproduced_at_recording,
-            "agree_now": self.agree_now,
-            "disagree_now": self.disagree_now,
-            "offset_unresolved": self.offset_unresolved,
-            "examples": self.examples[:5],
-        }
-
-
-def recheck_memory(
-    rows: Iterable[tuple[Any, ...]],
-    name: str,
-    recorded: CatalogSnapshot,
-    current: CatalogSnapshot,
-    renames: Sequence[Rename],
-    *,
-    tolerance: float = 1e-6,
-) -> MemoryRecheck:
-    """Re-decode one RAM channel's stored rows (see :class:`MemoryRecheck`)."""
-    out = MemoryRecheck()
-    then, _ = _resolve_catalog_entry(name, "memory", recorded.memory, renames)
-    now = current.memory.get(name)
-    stored_names = {
-        f"mem:{name}",
-        *(f"mem:{old}" for old, _ in former_names(name, "memory", renames)),
-    }
-    if then is None or now is None:
-        return out
-    window = then.get("window")
-    starts = sorted(
-        {
-            int(e["address"])
-            for e in recorded.memory.values()
-            if window is not None and e.get("window") == window
-        }
-        | {int(then["address"])}
-    )
-    offsets = [int(then["address"]) - start for start in starts if start <= int(then["address"])]
-    for channel, payload, value, _text in rows:
-        if str(channel) not in stored_names:
-            continue
-        out.rows += 1
-        if payload is None or value is None:
-            continue
-        out.with_payload += 1
-        data = bytes(payload)
-        matches = [
-            o
-            for o in offsets
-            if (v := _memory_value(then, data, o)) is not None
-            and abs(v - float(value)) <= tolerance
-        ]
-        if not matches:
-            out.offset_unresolved += 1
-            continue
-        out.reproduced_at_recording += 1
-        current_values = {_memory_value(now, data, o) for o in matches}
-        if (
-            len(current_values) == 1
-            and (cv := current_values.pop()) is not None
-            and abs(cv - float(value)) <= tolerance
-        ):
-            out.agree_now += 1
-        else:
-            out.disagree_now += 1
-            out.examples.append(
-                f"{channel} {data.hex()} stored {value} now {sorted(map(str, current_values))}"
-            )
-    return out
-
-
-def redecode_raw_dids(
-    rows: Iterable[tuple[Any, ...]], build: CatalogSnapshot, current: CatalogSnapshot
-) -> dict[str, dict[str, Any]]:
-    """Each raw ``DID_<hex>`` reply decoded with the build-time and the current entry."""
-    grouped: dict[str, list[str]] = {}
-    for channel, _payload, _value, text in rows:
-        if _RAW_DID_RE.match(str(channel)):
-            grouped.setdefault(str(channel), []).append(str(text) if text is not None else "")
-    out: dict[str, dict[str, Any]] = {}
-    for channel, payloads in sorted(grouped.items()):
-        did = int(channel[4:], 16)
-        then, now = build.did_by_id(did), current.did_by_id(did)
-        old = [_decode_did(then, p) for p in payloads]
-        new = [_decode_did(now, p) for p in payloads]
-        old_ok = [v for v in old if v is not None]
-        new_ok = [v for v in new if v is not None]
-        out[channel] = {
-            "replies": len(payloads),
-            "reply_bytes": sorted({len(p) // 2 for p in payloads}),
-            "build_entry": _did_label(then) if then else None,
-            "build_decoded": len(old_ok),
-            "build_range": [min(old_ok), max(old_ok)] if old_ok else None,
-            "current_entry": _did_label(now) if now else None,
-            "current_decoded": len(new_ok),
-            "current_range": [min(new_ok), max(new_ok)] if new_ok else None,
-            "identical": old == new,
-        }
-    return out
-
-
-# --------------------------------------------------------------------------
-# Session sidecars: names stored beside a request identity
-# --------------------------------------------------------------------------
-
-
-def stale_sidecar_labels(
-    doc: Any, current: CatalogSnapshot, *, path: str = ""
-) -> list[dict[str, str]]:
-    """Name/identity pairs in a sidecar whose name no longer means that DID.
-
-    A capture manifest stores each request twice: by identity
-    (``identifier: 0x1102`` / ``transport_channel: DID_1102``) and by the
-    name the catalog gave it then (``profile_channel`` / ``channel``). The
-    identity is ground truth; a name that the current catalog gives to a
-    different DID is a stale label.
-    """
-    found: list[dict[str, str]] = []
-    if isinstance(doc, Mapping):
-        did = None
-        identifier = doc.get("identifier")
-        transport = doc.get("transport_channel") or doc.get("channel")
-        if isinstance(identifier, str) and doc.get("kind") == "did":
-            did = int(identifier, 16)
-        elif isinstance(transport, str) and _RAW_DID_RE.match(transport):
-            did = int(transport[4:], 16)
-        if did is not None:
-            for key in ("profile_channel", "channel"):
-                name = doc.get(key)
-                if not isinstance(name, str) or _RAW_DID_RE.match(name):
-                    continue
-                entry = current.dids.get(name)
-                actual = current.did_by_id(did)
-                if entry is not None and int(entry["did"]) != did:
-                    found.append(
-                        {
-                            "at": path or "/",
-                            "request": f"DID 0x{did:04X}",
-                            "stored_name": name,
-                            "stored_name_now_reads": f"DID 0x{int(entry['did']):04X}",
-                            "request_is_now": str(actual.get("name")) if actual else "uncatalogued",
-                        }
-                    )
-        for key, value in doc.items():
-            found.extend(stale_sidecar_labels(value, current, path=f"{path}/{key}"))
-    elif isinstance(doc, list):
-        for index, value in enumerate(doc):
-            found.extend(stale_sidecar_labels(value, current, path=f"{path}/{index}"))
-    return found
-
-
-# --------------------------------------------------------------------------
-# Historical derived definitions
+# Summary
 # --------------------------------------------------------------------------
 
 
 def summarize(lineages: Sequence[ArtifactLineage]) -> dict[str, int]:
     counts = Counter(lineage.verdict for lineage in lineages)
     return {key: counts.get(key, 0) for key in ("affected", "unaffected", "unverifiable")}
-
-
-# --------------------------------------------------------------------------
-# Build-time derived definitions (parsed, never imported)
-# --------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class DerivedDefinitions:
-    """Derived-channel input groups as one revision of the source declared them."""
-
-    source: str
-    inputs: Mapping[str, tuple[tuple[str, ...], ...]]
-    #: Columns read when present (``DERIVED_CHANNEL_OPTIONAL_INPUTS``); a
-    #: channel with none declared reads none.
-    optional: Mapping[str, tuple[str, ...]]
-
-
-def _string_of(node: ast.AST, constants: Mapping[str, str]) -> str | None:
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
-    if isinstance(node, ast.Name):
-        return constants.get(node.id)
-    return None
-
-
-def _groups_of(
-    nodes: Sequence[ast.AST], constants: Mapping[str, str]
-) -> tuple[tuple[str, ...], ...] | None:
-    groups: list[tuple[str, ...]] = []
-    for node in nodes:
-        if not isinstance(node, ast.Tuple):
-            return None
-        members = [_string_of(element, constants) for element in node.elts]
-        if not members or any(m is None for m in members):
-            return None
-        groups.append(tuple(m for m in members if m is not None))
-    return tuple(groups) if groups else None
-
-
-def _call_name(node: ast.Call) -> str:
-    func = node.func
-    if isinstance(func, ast.Name):
-        return func.id
-    if isinstance(func, ast.Attribute):
-        return func.attr
-    return ""
-
-
-def _module_constants(tree: ast.Module) -> dict[str, str]:
-    constants: dict[str, str] = {}
-    for statement in tree.body:
-        targets: list[ast.expr] = []
-        if isinstance(statement, ast.Assign):
-            targets, value = list(statement.targets), statement.value
-        elif isinstance(statement, ast.AnnAssign) and statement.value is not None:
-            targets, value = [statement.target], statement.value
-        else:
-            continue
-        if isinstance(value, ast.Constant) and isinstance(value.value, str):
-            for target in targets:
-                if isinstance(target, ast.Name):
-                    constants[target.id] = value.value
-    return constants
-
-
-def _literal_dicts(tree: ast.Module, name: str) -> Iterator[ast.Dict]:
-    """Every ``name = {...}`` / ``name: T = {...}`` dict assignment in ``tree``."""
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign | ast.AnnAssign):
-            target = node.targets[0] if isinstance(node, ast.Assign) else node.target
-            if (
-                isinstance(target, ast.Name)
-                and target.id == name
-                and isinstance(node.value, ast.Dict)
-            ):
-                yield node.value
-
-
-def _literal_groups(
-    tree: ast.Module, name: str, constants: Mapping[str, str]
-) -> dict[str, tuple[tuple[str, ...], ...]]:
-    """The literal ``{"derived:X": ((...), ...)}`` entries of dict ``name``."""
-    declared: dict[str, tuple[tuple[str, ...], ...]] = {}
-    for literal in _literal_dicts(tree, name):
-        for key, value in zip(literal.keys, literal.values, strict=True):
-            channel = None if key is None else _string_of(key, constants)
-            if channel is None or not isinstance(value, ast.Tuple):
-                continue
-            groups = _groups_of(value.elts, constants)
-            if groups is not None:
-                declared[channel] = groups
-    return declared
-
-
-def _literal_columns(
-    tree: ast.Module, name: str, constants: Mapping[str, str]
-) -> dict[str, tuple[str, ...]]:
-    """The literal ``{"derived:X": ("col", ...)}`` entries of dict ``name``."""
-    declared: dict[str, tuple[str, ...]] = {}
-    for literal in _literal_dicts(tree, name):
-        for key, value in zip(literal.keys, literal.values, strict=True):
-            channel = None if key is None else _string_of(key, constants)
-            if channel is None or not isinstance(value, ast.Tuple):
-                continue
-            columns = [_string_of(element, constants) for element in value.elts]
-            if columns and all(column is not None for column in columns):
-                declared[channel] = tuple(c for c in columns if c is not None)
-    return declared
-
-
-def parse_derived_definitions(source: str) -> dict[str, tuple[tuple[str, ...], ...]]:
-    """Literal derived-channel input declarations in one revision of the source.
-
-    Three forms have existed, in order of authority: the
-    ``DERIVED_CHANNEL_INPUTS`` dict's literal entries, ``DerivedSignal(name,
-    groups, ...)`` registry entries (R05.4) and the older
-    ``_append_dependency_gap(out, name, *groups)`` calls. A channel declared
-    any other way (a comprehension, a vehicle module, local variables) is
-    absent from the result: *not located*, which callers must not read as
-    "no inputs". :func:`parse_derived_sources` adds the vehicle modules.
-    """
-    tree = ast.parse(source)
-    constants = _module_constants(tree)
-    declared = _literal_groups(tree, "DERIVED_CHANNEL_INPUTS", constants)
-    registry: dict[str, tuple[tuple[str, ...], ...]] = {}
-    gaps: dict[str, tuple[tuple[str, ...], ...]] = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            called = _call_name(node)
-            if called == "DerivedSignal" and len(node.args) >= 2:
-                name = _string_of(node.args[0], constants)
-                arg = node.args[1]
-                groups = _groups_of(arg.elts, constants) if isinstance(arg, ast.Tuple) else None
-                if name is not None and groups is not None:
-                    registry.setdefault(name, groups)
-            elif called == "_append_dependency_gap" and len(node.args) >= 3:
-                name = _string_of(node.args[1], constants)
-                groups = _groups_of(node.args[2:], constants)
-                if name is not None and groups is not None:
-                    gaps.setdefault(name, groups)
-    return {**gaps, **registry, **declared}
-
-
-def _merge_vehicle_groups(
-    declarations: Sequence[tuple[tuple[str, ...], ...]],
-) -> tuple[tuple[str, ...], ...] | None:
-    """``src.signals.vehicle_signals._merge``: per group, the union of every
-    vehicle's alternatives in module order. ``None`` (not located) when the
-    vehicles disagree on the number of groups, which that function refuses."""
-    if len({len(groups) for groups in declarations}) != 1:
-        return None
-    return tuple(
-        tuple(dict.fromkeys(column for groups in declarations for column in groups[index]))
-        for index in range(len(declarations[0]))
-    )
-
-
-def parse_derived_sources(
-    derived_source: str, vehicle_sources: Sequence[str] = ()
-) -> DerivedDefinitions:
-    """Every literal derived declaration in one revision: the derived module and
-    its vehicle modules (``vehicle_signals/<profile>.py``, in module-name order).
-
-    A vehicle module's ``SIGNAL_INPUTS`` and ``DERIVED_CHANNEL_INPUTS`` /
-    ``DERIVED_CHANNEL_OPTIONAL_INPUTS`` are merged across vehicles the way
-    ``src.signals.vehicle_signals`` merges them at import. The derived module's
-    own literal forms take precedence (B08.1 made the import refuse a vehicle
-    literal that disagrees with what the code builds).
-    """
-    tree = ast.parse(derived_source)
-    constants = _module_constants(tree)
-    vehicle_groups: dict[str, list[tuple[tuple[str, ...], ...]]] = {}
-    vehicle_optional: dict[str, dict[str, None]] = {}
-    for text in vehicle_sources:
-        vehicle_tree = ast.parse(text)
-        vehicle_constants = _module_constants(vehicle_tree)
-        for name in ("SIGNAL_INPUTS", "DERIVED_CHANNEL_INPUTS"):
-            for channel, groups in _literal_groups(vehicle_tree, name, vehicle_constants).items():
-                vehicle_groups.setdefault(channel, []).append(groups)
-        optional = _literal_columns(
-            vehicle_tree, "DERIVED_CHANNEL_OPTIONAL_INPUTS", vehicle_constants
-        )
-        for channel, columns in optional.items():
-            vehicle_optional.setdefault(channel, {}).update(dict.fromkeys(columns))
-    merged = {
-        channel: merged_groups
-        for channel, declarations in vehicle_groups.items()
-        if (merged_groups := _merge_vehicle_groups(declarations)) is not None
-    }
-    inputs = {**merged, **parse_derived_definitions(derived_source)}
-    optional = {
-        **{channel: tuple(columns) for channel, columns in vehicle_optional.items()},
-        **_literal_columns(tree, "DERIVED_CHANNEL_OPTIONAL_INPUTS", constants),
-    }
-    return DerivedDefinitions("", inputs, optional)
-
-
-def _vehicle_module_paths(repo: Path, rev: str, derived_path: str) -> list[str]:
-    """The vehicle modules beside ``derived_path`` at ``rev``, in name order."""
-    directory = f"{derived_path.rsplit('/', 1)[0]}/vehicle_signals/"
-    listing = _git(repo, "ls-tree", "--name-only", rev, directory)
-    return sorted(
-        path
-        for path in listing.splitlines()
-        if path.endswith(".py") and not path.endswith("/__init__.py")
-    )
-
-
-def derived_definitions_loader(
-    repo: Path,
-) -> Callable[[datetime], DerivedDefinitions | None]:
-    """``when -> DerivedDefinitions`` from the derived module committed before ``when``."""
-    cache: dict[str, DerivedDefinitions | None] = {}
-
-    def load(when: datetime) -> DerivedDefinitions | None:
-        rev = _git(repo, "rev-list", "-1", f"--before={when.isoformat()}", "HEAD").strip()
-        if not rev:
-            return None
-        if rev not in cache:
-            found = None
-            for path in DERIVED_MODULE_PATHS:
-                text = _git_show(repo, rev, path)
-                if text is not None:
-                    vehicles = [
-                        source
-                        for vehicle_path in _vehicle_module_paths(repo, rev, path)
-                        if (source := _git_show(repo, rev, vehicle_path)) is not None
-                    ]
-                    parsed = parse_derived_sources(text, vehicles)
-                    found = DerivedDefinitions(f"{rev[:7]}:{path}", parsed.inputs, parsed.optional)
-                    break
-            cache[rev] = found
-        return cache[rev]
-
-    return load

@@ -57,7 +57,6 @@ import hmac
 import json
 import math
 import secrets
-import subprocess
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
@@ -95,6 +94,7 @@ from src.analysis.fuel_plant_eval import (
 )
 from src.analysis.lambda_delivery import load_lambda_delivery
 from src.artifact_hash import sha256_json
+from src.git_output import GitError, git_output
 from src.paths import REPO_ROOT
 from src.session import SessionKind, is_synthetic_session, iter_sessions
 from src.signals.afr import load_afr_calibration
@@ -907,12 +907,6 @@ def prediction_order(case: InterventionCase, boundary: Boundary) -> str:
     return "prior" if when < boundary.at else "post_hoc"
 
 
-def _git(repo: Path, *args: str) -> bytes:
-    return subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, capture_output=True, timeout=30
-    ).stdout
-
-
 def verify_prediction_of_record(record: PredictionOfRecord, repo: Path = REPO_ROOT) -> list[str]:
     """Where the preserved record and its commit disagree; empty when they agree.
 
@@ -920,9 +914,11 @@ def verify_prediction_of_record(record: PredictionOfRecord, repo: Path = REPO_RO
     time, and every band's ``as_written`` row. Raises ``FuelPlantRefusalError``
     (``commit_unavailable``) when the commit is not in this clone."""
     try:
-        text = _git(repo, "show", f"{record.commit}:{record.document}")
-        stamp = _git(repo, "show", "-s", "--format=%cI", record.commit).decode().strip()
-    except (subprocess.CalledProcessError, OSError, subprocess.TimeoutExpired) as exc:
+        text = git_output(
+            "show", f"{record.commit}:{record.document}", repo=repo, check=True, text=False
+        )
+        stamp = git_output("show", "-s", "--format=%cI", record.commit, repo=repo, check=True)
+    except GitError as exc:
         raise FuelPlantRefusalError(
             "commit_unavailable", f"{record.commit[:12]} is not readable here: {exc}"
         ) from exc
@@ -930,7 +926,7 @@ def verify_prediction_of_record(record: PredictionOfRecord, repo: Path = REPO_RO
     digest = hashlib.sha256(text).hexdigest()
     if digest != record.text_sha256:
         problems.append(f"document sha256 at the commit is {digest}, record {record.text_sha256}")
-    committed = datetime.fromisoformat(stamp)
+    committed = datetime.fromisoformat(stamp.strip())
     stated = (
         record.committed_at
         if record.committed_at.tzinfo

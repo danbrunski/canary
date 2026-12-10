@@ -8,15 +8,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
 from src.analysis.osiris import Container
 from src.signals.afr import TargetAfrMap, load_afr_calibration
+from src.strict_model import StrictModel
 from src.yaml_load import load_yaml
 
 
-class Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class Strict(StrictModel):
+    # Kept: ``strict=True`` refuses coercion ("1" is not an int), which the ROM
+    # target files rely on and the shared base does not.
+    model_config = ConfigDict(strict=True)
 
 
 @dataclass(frozen=True)

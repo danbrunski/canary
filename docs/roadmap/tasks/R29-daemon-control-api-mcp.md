@@ -1478,7 +1478,7 @@ it; go after that work lands.
     pytest over the touched modules' tests (`-m "" -n 4`, 789 tests) green
     after the golden update below.
 
-- [~] **R29.16 Small items.** (2026-11-13; one bullet left open)
+- [x] **R29.16 Small items.** (2026-11-13; last bullet closed 2026-12-10)
   - The active profile slug is recovered as
     `config.collection.storage_path.name` in three places
     (`routes/control/system.py`, `dashboard/status.py`,
@@ -1530,15 +1530,45 @@ it; go after that work lands.
     checksum tests assert a mismatched download is removed and a verified
     one on disk skips the network. `/companion/sessions/import` (base64
     body) still imports from bytes.
-  - [~] `CaptureProfileStore` / `CaptureAutostart` double construction: not
-    changed. The daemon passes both (`daemon/server.py` hands `profile_capture`
-    and `capture_autostart` to `create_app`); the second construction is the
-    fallback in `dashboard/api.py` (store) and `routes/control/__init__.py`
-    (session and autostart) that 55 test files reach by calling `create_app`
-    without them. Making the tests pass their own is a change to every one of
-    those call sites. A cheaper route if wanted: one `CaptureProfileStore`
-    factory over `config` for `runtime.py`, `collectors.py`, `harness.py` and
-    the fallback.
+  - [x] `CaptureProfileStore` / `CaptureAutostart` double construction
+    (2026-12-10, after R29.12's `CaptureLifecycle`). Inventory (`rg`):
+    `create_app(` is called by `daemon/server._build_app`, `scripts/serve_dashboard.py`
+    (a standalone dashboard, no daemon) and 41 test files; stores were built in
+    `daemon/runtime.py` (the session's), `collection/collectors.default_collectors`
+    (a second one, read once for the catalog), `validation/harness.resolved_plan_for`
+    and the `create_app` fallback; autostarts in `runtime.py` and the fallback.
+    The daemon already could not reach the fallback (`_build_app` passes
+    `capture.session` and `capture.autostart`, required since R29.12), but its
+    collectors held a store of their own. Outcome: the fallback stays, for the
+    apps without a daemon, and is no longer a construction of its own.
+    `CaptureProfileStore.for_config(config, behavior_models_path=None)`
+    (`collection/capture_profiles.py`) and `CaptureAutostart.standard(session,
+    live_source, replay_getter)` (`control/profile_capture.py`, tick read from
+    `AUTOSTART_TICK_SECONDS` there each tick) are the only constructions;
+    `runtime.py`, the `create_app` fallback and the harness call them, and
+    `default_collectors(config, capture_store=...)` takes the daemon's store
+    (`run_daemon` passes `capture_session.profile_store`; `None` builds one for a
+    script or test). The copies had drifted: the harness's store had no custom-PID
+    file or K-line catalog and the collectors' no K-line catalog; both now match
+    the daemon's. `AUTOSTART_TICK_SECONDS` is no longer re-exported by
+    `dashboard/routes/control` (nothing read it but the fallback);
+    `test_capture_profiles.py` shortens it where it is defined.
+    Pins (`tests/test_app_context_wiring.py`):
+    `test_the_daemons_app_builds_neither_a_store_nor_an_autostart_of_its_own`
+    (`_build_app` constructs no store, session or autostart and the context holds
+    the lifecycle's), `test_run_daemon_builds_one_store_and_one_autostart_and_the_app_drives_them`
+    (through the real `run_daemon`: one of each, held by the context, the session
+    and the autostart), `test_the_collectors_read_the_store_they_are_given`,
+    `test_a_bare_app_builds_one_store_and_one_autostart_over_its_one_session`; and
+    `tests/test_source_rules.py` rule `capture-store-built-by-hand` (src, scripts,
+    tools: `CaptureProfileStore(` / `CaptureAutostart(` outside the two defining
+    modules is a violation, allowlist empty). Refusing a half-injected
+    `create_app` (a lifecycle without its autostart) was not done: the marker
+    fixtures in `test_app_context_wiring.py` hand it stand-ins.
+    `test_app_context_wiring`, `test_daemon_components`, `test_capture_profiles`,
+    `test_profile_capture`, `test_main`, `test_record_script`,
+    `test_cold_start_imports`, `test_route_table_snapshot`,
+    `test_mcp_tool_snapshot`, `test_layering` green.
   - [x] `docs/mcp-server.md`: the eleven table cells over 900 characters
     (`get_status`, `get_binned_analysis`, `get_trip_summary`,
     `get_session_digest`, `get_behavior_deviations`, `get_delivery_error`,

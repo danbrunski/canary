@@ -14,7 +14,9 @@ import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
+
+from src.strict_model import StrictModel
 
 if TYPE_CHECKING:  # avoid importing pandas/torch-touching modules at import time
     import pandas as pd
@@ -133,7 +135,7 @@ def sequence_envelope_summary(
     return f"{lead}."
 
 
-class AnomalyEvent(BaseModel):
+class AnomalyEvent(StrictModel):
     """One anomaly detection, from either detector.
 
     ``timestamp`` is the moment the anomaly was attributed to (for the LSTM,
@@ -145,10 +147,6 @@ class AnomalyEvent(BaseModel):
     attribution of which signals drove it. Everything source-specific lands in
     ``detail`` so the schema stays stable.
     """
-
-    # protected_namespaces=() so the `model_version` field doesn't collide with
-    # Pydantic's reserved `model_*` namespace.
-    model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
     timestamp: str
     source: AnomalySource

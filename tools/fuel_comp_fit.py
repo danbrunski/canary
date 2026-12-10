@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import subprocess
 import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -68,6 +67,7 @@ from src.analysis.lambda_delivery import load_lambda_delivery
 from src.analysis.rom_map import load_rom_map
 from src.analysis.rom_trace import load_viewer_definition
 from src.analysis.target_phi import TwinRefusalError, load_twin_definition, resolve_table
+from src.git_output import GitError, git_output
 from src.paths import DIDS_YAML
 from src.signals.afr import load_afr_calibration
 from src.storage.sessions import recorded_sessions, session_started_at
@@ -194,13 +194,9 @@ def _file_record(path: Path, tracked: Path) -> dict[str, Any]:
     record: dict[str, Any] = {"path": str(path), "sha256": hashlib.sha256(data).hexdigest()}
     try:
         relative = tracked.resolve().relative_to(REPO)
-        head = subprocess.run(
-            ["git", "-C", str(REPO), "show", f"HEAD:{relative}"],
-            capture_output=True,
-            check=True,
-        ).stdout
+        head = git_output("show", f"HEAD:{relative}", repo=REPO, check=True, text=False)
         record["dirty"] = head != data
-    except (ValueError, subprocess.CalledProcessError, OSError):
+    except (ValueError, GitError):
         record["dirty"] = None  # outside the checkout or not tracked
     return record
 

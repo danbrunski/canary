@@ -142,7 +142,7 @@ def _memory_names(lineage: Any, ctx: Any) -> dict[str, list[str]]:
 
 def redecode_for(lineage: Any, ctx: Any, roots: Sequence[Path], cache: dict[str, Any]) -> Any:
     """Re-decode the stored samples of one artifact's sessions."""
-    from src.analysis.artifact_lineage import (
+    from src.analysis.lineage_recheck import (
         MemoryRecheck,
         find_session,
         recheck_memory,
@@ -230,7 +230,7 @@ def redecode_for(lineage: Any, ctx: Any, roots: Sequence[Path], cache: dict[str,
 
 def corpus_scan(roots: Sequence[Path], ctx: Any) -> dict[str, Any]:
     """Every stored session: raw corrected-DID replies and stale sidecar labels."""
-    from src.analysis.artifact_lineage import (
+    from src.analysis.lineage_recheck import (
         redecode_raw_dids,
         session_obd_rows,
         stale_sidecar_labels,
@@ -303,7 +303,7 @@ def set_rechecks(lineages: Sequence[Any], roots: Sequence[Path]) -> dict[str, An
     Per-model figures count a session once per model that lists it; this is
     the de-duplicated figure for a whole artifact file.
     """
-    from src.analysis.artifact_lineage import find_session, recheck_mode01, session_obd_rows
+    from src.analysis.lineage_recheck import find_session, recheck_mode01, session_obd_rows
 
     by_path: dict[str, tuple[set[str], set[str]]] = {}
     for lineage in lineages:

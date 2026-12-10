@@ -30,10 +30,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from src.jsonl_store import JsonlStore, latest_by_key
 from src.paths import CONTROL_DIR
+from src.strict_model import StrictModel
 
 log = logging.getLogger(__name__)
 
@@ -70,10 +71,8 @@ def anomaly_key(event: dict[str, Any]) -> str:
     return "|".join(str(event.get(field, "")) for field in ("timestamp", "source", "model_version"))
 
 
-class AnomalyFeedback(BaseModel):
+class AnomalyFeedback(StrictModel):
     """One operator verdict on one anomaly event."""
-
-    model_config = ConfigDict(extra="forbid", protected_namespaces=())
 
     anomaly_key: str
     label: FeedbackLabel

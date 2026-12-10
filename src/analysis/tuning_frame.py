@@ -8,7 +8,7 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from src.analysis.channels import (
     ChannelSpecError,
@@ -20,6 +20,7 @@ from src.paths import DIDS_YAML
 from src.signals.afr import AfrCalibration, BaroSamples, voltage_route_refusal, voltage_to_afr
 from src.signals.pairing import to_seconds
 from src.storage.capture_manifest import read_capture_manifest
+from src.strict_model import StrictModel
 from src.yaml_load import load_yaml
 
 Role = Literal[
@@ -48,7 +49,7 @@ Role = Literal[
 ]
 
 
-class Provider(BaseModel):
+class Provider(StrictModel):
     """One semantic role bound to one channel spec.
 
     ``transform: scale`` multiplies a raw register into engineering units. A
@@ -60,8 +61,6 @@ class Provider(BaseModel):
     measured constraint belongs in a schema, not a comment"), so it is
     refused at load rather than discouraged in a comment.
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     role: Role
     spec: str
@@ -109,7 +108,7 @@ class Provider(BaseModel):
         return self
 
 
-class WotCriterion(BaseModel):
+class WotCriterion(StrictModel):
     """How to recognise wide-open throttle without a load PID or a pull tag.
 
     Every value here is vehicle-specific — a throttle's mechanical stop is a
@@ -118,8 +117,6 @@ class WotCriterion(BaseModel):
     rather than defaulted for the same reason: a wrong-but-plausible default
     threshold would silently relabel part throttle as WOT.
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     role: Role = "operator_demand"
     unit: str
@@ -139,7 +136,7 @@ class WotCriterion(BaseModel):
         return self
 
 
-class LoadWotCriterion(BaseModel):
+class LoadWotCriterion(StrictModel):
     """How a Mode 01 capture recognises WOT, and the rpm bands reports use.
 
     Vehicle facts (R05.13): the load floor is where this engine's calculated
@@ -148,8 +145,6 @@ class LoadWotCriterion(BaseModel):
     a plausible default would silently relabel another vehicle's part throttle
     as WOT, or drop its top band.
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     load_floor_pct: float
     rpm_floor: float
@@ -164,9 +159,7 @@ class LoadWotCriterion(BaseModel):
         return self
 
 
-class ProviderRegistry(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class ProviderRegistry(StrictModel):
     schema_version: int = 1
     providers: list[Provider] = Field(default_factory=list)
     #: Optional: a vehicle with no measured stop cannot infer WOT, and must

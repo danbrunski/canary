@@ -35,14 +35,16 @@ from src.analysis.artifact_lineage import (
     normalise_channel,
     parse_derived_definitions,
     parse_derived_sources,
+    trim_qualification,
+)
+from src.analysis.compare import PairingPolicy, compare_channels
+from src.analysis.lineage_recheck import (
     recheck_memory,
     recheck_mode01,
     redecode_raw_dids,
     session_obd_rows,
     stale_sidecar_labels,
-    trim_qualification,
 )
-from src.analysis.compare import PairingPolicy, compare_channels
 from src.paths import REPO_ROOT
 from src.signals.derived import DERIVED_CHANNEL_INPUTS, DERIVED_CHANNEL_OPTIONAL_INPUTS
 from src.yaml_load import load_yaml

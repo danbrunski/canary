@@ -34,10 +34,11 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
 from src.atomic_write import atomic_write_text
 from src.paths import CONTROL_DIR
+from src.strict_model import StrictModel
 from src.yaml_load import load_yaml
 
 log = logging.getLogger(__name__)
@@ -67,11 +68,7 @@ DEFAULT_TUNING_AUDIT_PATH = CONTROL_DIR / "tuning_audit.jsonl"
 ANY = "*"
 
 
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", protected_namespaces=())
-
-
-class ThresholdOverride(_Strict):
+class ThresholdOverride(StrictModel):
     """Raise the effective threshold for a (model, operating-mode) scope.
 
     Exactly one of ``absolute_threshold`` / ``multiplier`` should be set.
@@ -90,7 +87,7 @@ class ThresholdOverride(_Strict):
     note: str | None = None
 
 
-class SuppressionRule(_Strict):
+class SuppressionRule(StrictModel):
     """Mute events matching a known-benign pattern.
 
     All set conditions must match (AND). ``channel_contains`` matches if any
@@ -108,7 +105,7 @@ class SuppressionRule(_Strict):
     reason: str = ""
 
 
-class DebouncePolicy(_Strict):
+class DebouncePolicy(StrictModel):
     """Debounce / hysteresis / cool-down for a (source, operating-mode) scope.
 
     * ``min_consecutive`` — require this many anomalous candidates in a row
@@ -127,7 +124,7 @@ class DebouncePolicy(_Strict):
     enabled: bool = True
 
 
-class TuningConfig(_Strict):
+class TuningConfig(StrictModel):
     """Versioned tuning state. Bump ``version`` on every change."""
 
     version: int = 1

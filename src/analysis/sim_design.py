@@ -676,6 +676,29 @@ def _battery_v(
     return float(when_unmeasured), "unmeasured"
 
 
+def _refuse_point(
+    placement: Counter[str],
+    why: str,
+    *,
+    unplaced: dict[str, float] | None = None,
+    dwell: float = 0.0,
+) -> None:
+    """Tally one candidate point the design does not place: ``why`` in ``placement`` and, in a
+    design that weighs by dwell, its ``dwell`` seconds in ``unplaced``."""
+    placement[why] += 1
+    if unplaced is not None:
+        unplaced[why] = unplaced.get(why, 0.0) + dwell
+
+
+def _place_point(placement: Counter[str], *, manifold_model: str, **values: Any) -> dict[str, Any]:
+    """The step a drive's read and a grid's cell share when a point is placed: tally it as
+    :data:`PLACED` and return its fields for ``DesignPoint(index=..., **fields)``, with the one
+    label both carry the same way: a point's MAP is the plant's manifold model, never a
+    sensor (``map_kpa_source``)."""
+    placement[PLACED] += 1
+    return {**values, "map_kpa_source": manifold_model}
+
+
 def build_drive_design(
     sessions: Sequence[Path],
     profile_dir: Path,
@@ -811,8 +834,7 @@ def build_drive_design(
                     why = MAP_ABOVE_AMBIENT_IN_BRACKET
                 if why is not None or throttle_value is None:
                     assert why is not None
-                    placement[why] += 1
-                    unplaced_dwell[why] = unplaced_dwell.get(why, 0.0) + float(dwell[k])
+                    _refuse_point(placement, why, unplaced=unplaced_dwell, dwell=float(dwell[k]))
                     continue
                 fill = fills[fill_i[i]]
                 j = int(fill_i[i])
@@ -829,35 +851,35 @@ def build_drive_design(
                 )
                 battery_used |= battery_source == "unmeasured"
                 measured = bool(row["rail_measured"])
-                placement[PLACED] += 1
                 rows.append(
-                    {
-                        "session": path.name,
-                        "t": float(row["t"]),
-                        "rpm": float(row["rpm"]),
-                        "maf_gps": float(row["maf_gps"]),
-                        "maf_source": f"read:{plant.specs.maf}",
-                        "baro_kpa": float(row["baro_kpa"]),
-                        "iat_c": float(row["iat_c"]),
-                        "coolant_c": float(row["coolant_c"]),
-                        "battery_v": battery,
-                        "battery_v_source": battery_source,
-                        "rail_kpa": float(row["rail_kpa"]) if measured else float(rail_working),
-                        "rail_kpa_source": "measured" if measured else "working_assumption",
-                        "map_kpa": float(maps[k]),
-                        "map_kpa_source": params.manifold_model,
-                        "throttle_pct": throttle_value[0],
-                        "throttle_pct_lo": throttle_value[1],
-                        "throttle_pct_hi": throttle_value[2],
-                        "throttle_pct_source": throttle_value[3],
-                        "pedal_flag": 0,
-                        "pedal_flag_source": PEDAL_NOT_LOGGED,
-                        "fill_byte_lo": int(fill.byte_lo),
-                        "fill_byte_hi": int(fill.byte_hi),
-                        "fill_byte_source": fill.route,
-                        "weight": float(dwell[k]),
-                        "regime": _regime(row["regime"]),
-                    }
+                    _place_point(
+                        placement,
+                        manifold_model=params.manifold_model,
+                        session=path.name,
+                        t=float(row["t"]),
+                        rpm=float(row["rpm"]),
+                        maf_gps=float(row["maf_gps"]),
+                        maf_source=f"read:{plant.specs.maf}",
+                        baro_kpa=float(row["baro_kpa"]),
+                        iat_c=float(row["iat_c"]),
+                        coolant_c=float(row["coolant_c"]),
+                        battery_v=battery,
+                        battery_v_source=battery_source,
+                        rail_kpa=float(row["rail_kpa"]) if measured else float(rail_working),
+                        rail_kpa_source="measured" if measured else "working_assumption",
+                        map_kpa=float(maps[k]),
+                        throttle_pct=throttle_value[0],
+                        throttle_pct_lo=throttle_value[1],
+                        throttle_pct_hi=throttle_value[2],
+                        throttle_pct_source=throttle_value[3],
+                        pedal_flag=0,
+                        pedal_flag_source=PEDAL_NOT_LOGGED,
+                        fill_byte_lo=int(fill.byte_lo),
+                        fill_byte_hi=int(fill.byte_hi),
+                        fill_byte_source=fill.route,
+                        weight=float(dwell[k]),
+                        regime=_regime(row["regime"]),
+                    )
                 )
         check = SessionCheck(
             session=path.name,
@@ -1166,41 +1188,43 @@ def build_grid_design(
         if not why and in_bracket[k]:
             why = MAP_ABOVE_AMBIENT_IN_BRACKET
         if why:
-            placement[why] += 1
+            _refuse_point(placement, why)
             continue
         raw = (load_c - offset) / scale
         lo_b, hi_b = math.floor(raw + 1e-9), math.ceil(raw - 1e-9)
         if hi_b < lo_b:
             lo_b = hi_b = round(raw)
-        placement[PLACED] += 1
         points.append(
             DesignPoint(
                 index=len(points),
-                cell_row=i,
-                cell_col=j,
-                rpm=float(rpm_c),
-                maf_gps=float(maf[k]),
-                maf_source=f"{MAF_FROM_MANIFOLD_MODEL}:{params.manifold_model}:{load_basis}",
-                baro_kpa=env.baro_kpa,
-                iat_c=env.iat_c,
-                coolant_c=env.coolant_c,
-                battery_v=env.battery_v,
-                battery_v_source="stated",
-                rail_kpa=env.rail_kpa,
-                rail_kpa_source=env.rail_kpa_source,
-                map_kpa=float(maps[k]),
-                map_kpa_source=params.manifold_model,
-                throttle_pct=env.throttle_pct,
-                throttle_pct_lo=env.throttle_pct,
-                throttle_pct_hi=env.throttle_pct,
-                throttle_pct_source="stated",
-                pedal_flag=env.pedal_flag,
-                pedal_flag_source="stated",
-                fill_byte_lo=int(lo_b),
-                fill_byte_hi=int(hi_b),
-                fill_byte_source=f"grid_cell_centre:{axis_id}",
-                weight=1.0,
-                regime="unknown",
+                **_place_point(
+                    placement,
+                    manifold_model=params.manifold_model,
+                    cell_row=i,
+                    cell_col=j,
+                    rpm=float(rpm_c),
+                    maf_gps=float(maf[k]),
+                    maf_source=f"{MAF_FROM_MANIFOLD_MODEL}:{params.manifold_model}:{load_basis}",
+                    baro_kpa=env.baro_kpa,
+                    iat_c=env.iat_c,
+                    coolant_c=env.coolant_c,
+                    battery_v=env.battery_v,
+                    battery_v_source="stated",
+                    rail_kpa=env.rail_kpa,
+                    rail_kpa_source=env.rail_kpa_source,
+                    map_kpa=float(maps[k]),
+                    throttle_pct=env.throttle_pct,
+                    throttle_pct_lo=env.throttle_pct,
+                    throttle_pct_hi=env.throttle_pct,
+                    throttle_pct_source="stated",
+                    pedal_flag=env.pedal_flag,
+                    pedal_flag_source="stated",
+                    fill_byte_lo=int(lo_b),
+                    fill_byte_hi=int(hi_b),
+                    fill_byte_source=f"grid_cell_centre:{axis_id}",
+                    weight=1.0,
+                    regime="unknown",
+                ),
             )
         )
     return SimDesign(

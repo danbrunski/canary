@@ -1,17 +1,14 @@
 """Primitives every configuration schema shares (R21).
 
-``_Strict`` (unknown keys raise, so a typo is an error and never silent
-drift) and the constants and the one validator that more than one package
-imports. Imports nothing from ``src.config``: every other module in this
-package depends on this one, and this one on none of them.
+The constants and the one validator that more than one package imports.
+Imports nothing from ``src.config``: every other module in this package
+depends on this one, and this one on none of them.
 """
 
 from __future__ import annotations
 
 import math
 from typing import Final
-
-from pydantic import BaseModel, ConfigDict
 
 # Broadcast CAN change-only storage (P02.10): the stale timeout's default and
 # floor, and the re-write lead derived from it. Defined in this base module
@@ -48,10 +45,6 @@ def validate_broadcast_stale_timeout(seconds: float) -> float:
             "timeout, so a shorter one would re-write it more than once a second"
         )
     return value
-
-
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
 
 #: Default ``CollectionConfig.obd_priority_channels`` — the OBD channels that

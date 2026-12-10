@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 from src.collection import tuning_profile
 from src.collection.can_collector import ReceiveStatsCallback, collect_can_from_config
 from src.collection.can_obd_collector import collect_can_obd_from_config
-from src.collection.capture_profiles import CaptureProfileSources, CaptureProfileStore
+from src.collection.capture_profiles import CaptureProfileStore
 from src.collection.gps_collector import GpsSpec, collect_gps_from_config
 from src.collection.gps_gpsd import GpsdSpec, collect_gpsd_from_config
 from src.collection.hat_adc_collector import Plan, collect_hat_adc_from_config
@@ -72,6 +72,7 @@ def default_collectors(
     can_receive_stats_callback: ReceiveStatsCallback | None = None,
     obd_handoff_stats_callback: Callable[[CollectorHandoffStats], None] | None = None,
     imu_health: ImuHealth | None = None,
+    capture_store: CaptureProfileStore | None = None,
 ) -> list[CollectorStarter]:
     """Config -> collector starters.
 
@@ -80,14 +81,12 @@ def default_collectors(
     standalone sniffer (OBD ``disabled``, and legacy ELM327 beside passive
     CAN); the ``canable`` branch's combined collector has its own loop.
     ``imu_health`` (H02.5) is the record the IMU collector keeps its counters
-    in, so ``/status`` can read them.
+    in, so ``/status`` can read them. ``capture_store`` is the store the daemon's
+    capture routes edit (R29.16): the catalog is read from it, so the collectors
+    and the routes cannot be looking at two stores. ``None`` (a script, a test)
+    builds one from ``config``.
     """
-    capture_store = CaptureProfileStore(
-        CaptureProfileSources.of(config.daemon),
-        config.collection,
-        config.daemon.behavior_models,
-        custom_pids_path=config.daemon.custom_pids,
-    )
+    capture_store = capture_store or CaptureProfileStore.for_config(config)
     capture_catalog = capture_store.load()
     default_capture = capture_catalog.by_name("default")
     assert default_capture is not None

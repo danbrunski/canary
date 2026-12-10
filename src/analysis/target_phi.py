@@ -37,7 +37,6 @@ from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
-from pydantic import Field, model_validator
 
 from src.analysis.channels import ChannelSpecError, read_channels
 from src.analysis.ecu_application import (
@@ -57,6 +56,21 @@ from src.analysis.rom_trace import (
     raw_counts,
     stored_decode,
 )
+
+#: The definition's schema moved to ``target_phi_definition`` (R25.9); the same objects, so an
+#: importer of the old path is unchanged.
+from src.analysis.target_phi_definition import (
+    TWIN_FILE as TWIN_FILE,
+)
+from src.analysis.target_phi_definition import (
+    MapIdentity as MapIdentity,
+)
+from src.analysis.target_phi_definition import (
+    TwinDefinition as TwinDefinition,
+)
+from src.analysis.target_phi_definition import (
+    load_twin_definition as load_twin_definition,
+)
 from src.decode.dids import DidMap, load_did_map
 from src.decode.ecm_lookup import KERNEL_VERSION, LookupResult
 from src.decode.target_phi_command import (
@@ -70,15 +84,11 @@ from src.paths import DIDS_YAML
 from src.refusal import ReasonedRefusal
 from src.signals.pairing import PairingPolicy, match_ordered, to_seconds
 from src.signals.time_lookup import MISSING, bracketing_sample_indices
-from src.strict_model import StrictModel
 from src.timefmt import format_epoch
-from src.yaml_load import load_yaml_model
 
 #: Bumped when the evaluator's states, reasons or record shape change.
 #: 2: provenance names the application model; blockers come from it (E05.1).
 EVALUATOR_VERSION = 3
-
-TWIN_FILE = "target_phi_twin.yaml"
 
 State = Literal["pending", "unevaluable", "excluded", "eligible"]
 
@@ -120,279 +130,6 @@ REASONS: dict[str, State] = {
 }
 
 
-_SPEC = r"^[a-z]+:[A-Za-z0-9_]+$"
-
-
-class VerifiedImage(StrictModel):
-    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    revision: str = Field(min_length=1)
-
-
-class Program(StrictModel):
-    calibration_id: str = Field(min_length=1)
-    verified_images: list[VerifiedImage] = Field(min_length=1)
-    evidence: str = Field(min_length=1)
-
-
-class TableAxisRef(StrictModel):
-    rom_map_axis: str = Field(min_length=1)
-    input: Literal["rpm", "load"]
-    compare_multiplier: int = Field(ge=1)
-
-
-class TableRef(StrictModel):
-    rom_map_kind: str = Field(min_length=1)
-    rows: TableAxisRef
-    columns: TableAxisRef
-    cell_to_word_shift: int = Field(ge=0, le=16)
-    evidence: str = Field(min_length=1)
-
-
-class RawInput(StrictModel):
-    """A lookup input. ``raw_counts`` is the only unit the kernel accepts: a
-    channel stored scaled is returned to whole counts through its own catalog
-    decode, never fed at its display scale."""
-
-    channel: str = Field(pattern=_SPEC)
-    units: Literal["raw_counts"]
-    bits: Literal[8, 16, 32]
-    evidence: str = Field(min_length=1)
-
-
-class FlagInput(RawInput):
-    bit: int = Field(ge=0, le=31)
-    forces: Literal["last_column"]
-
-
-class Inputs(StrictModel):
-    load: RawInput
-    rpm: RawInput
-    forced_column_flag: FlagInput
-
-    def channels(self) -> dict[str, str]:
-        return {
-            "load": self.load.channel,
-            "rpm": self.rpm.channel,
-            "flag": self.forced_column_flag.channel,
-        }
-
-
-class MagicRule(StrictModel):
-    channel: str = Field(pattern=_SPEC)
-    valid: int
-
-
-class ActiveMapRule(StrictModel):
-    channel: str = Field(pattern=_SPEC)
-    committed_min: int = Field(ge=0)
-    committed_max: int = Field(ge=0)
-
-
-class SelectorRule(StrictModel):
-    channel: str = Field(pattern=_SPEC)
-
-
-class DefaultSlot(StrictModel):
-    active_map: int
-    selector: int
-    slot: int = Field(ge=1)
-    evidence: str = Field(min_length=1)
-
-
-class MapIdentity(StrictModel):
-    magic: MagicRule
-    active_map: ActiveMapRule
-    selector: SelectorRule
-    default_slot: DefaultSlot
-    max_age_s: float = Field(gt=0)
-
-    def channels(self) -> list[str]:
-        return [self.magic.channel, self.active_map.channel, self.selector.channel]
-
-
-class Reference(StrictModel):
-    channel: str = Field(pattern=_SPEC)
-    sentinel_channel: str = Field(pattern=_SPEC)
-    q_bits: int = Field(ge=1, le=16)
-
-
-class EnrichmentGate(StrictModel):
-    floor_cell: int
-    threshold_cell: int
-    hysteresis_cells: int = Field(ge=0)
-    rom_threshold_offset: int = Field(ge=0)
-    rom_release_offset: int = Field(ge=0)
-
-
-class ScaleCurve(StrictModel):
-    rom_offset: int = Field(ge=0)
-    entries: int = Field(ge=1)
-    identity_value: int
-
-
-class FinalCommand(StrictModel):
-    """The decoded constants between the lookup and ``0xFFFF174B`` that the
-    twin implements. Whether the path on to the final word is resolved is the
-    application model's to say (``ecu_application_model.yaml``), not this
-    file's: a status here is refused."""
-
-    enrichment_gate: EnrichmentGate
-    enrichment_scale_curve: ScaleCurve
-    evidence: str = Field(min_length=1)
-
-
-class CoolantGate(StrictModel):
-    sources: list[str] = Field(min_length=1)
-    min_c: float
-    max_age_s: float = Field(gt=0)
-    status: Literal["proposed", "qualified"]
-
-
-class ModeGate(StrictModel):
-    channel: str = Field(pattern=_SPEC)
-    states: dict[int, str] = Field(min_length=1)
-    eligible: list[str] = Field(min_length=1)
-    max_age_s: float = Field(gt=0)
-    status: Literal["proposed", "qualified"]
-
-    @model_validator(mode="after")
-    def _eligible_named(self) -> ModeGate:
-        unknown = set(self.eligible) - set(self.states.values())
-        if unknown:
-            raise ValueError(f"mode gate: eligible names no declared state: {sorted(unknown)}")
-        return self
-
-
-class SteadyChannel(StrictModel):
-    channel: str = Field(pattern=_SPEC)
-    max_span: float | None = Field(default=None, gt=0)
-    max_relative_span: float | None = Field(default=None, gt=0)
-
-    @model_validator(mode="after")
-    def _one_limit(self) -> SteadyChannel:
-        if (self.max_span is None) == (self.max_relative_span is None):
-            raise ValueError(f"{self.channel}: give exactly one of max_span, max_relative_span")
-        return self
-
-
-class SteadinessGate(StrictModel):
-    dwell_s: float = Field(gt=0)
-    min_samples: int = Field(ge=2)
-    channels: list[SteadyChannel] = Field(min_length=1)
-    status: Literal["proposed", "qualified"]
-
-
-class Gates(StrictModel):
-    max_acquisition_skew_s: float = Field(gt=0)
-    clock: Literal["acquired"]
-    coolant: CoolantGate
-    mode: ModeGate
-    steadiness: SteadinessGate
-
-
-class Region(StrictModel):
-    rpm_raw: tuple[int, int]
-    load_raw: tuple[int, int] | None = None
-    status: Literal["proposed", "qualified"]
-
-
-class Regions(StrictModel):
-    ordinary: Region
-    override: Region
-
-    @model_validator(mode="after")
-    def _ordinary_bounds_load(self) -> Regions:
-        if self.ordinary.load_raw is None:
-            raise ValueError("the ordinary region needs load_raw bounds")
-        return self
-
-
-class XFormula(StrictModel):
-    bfs_channel: str = Field(pattern=_SPEC)
-    scaler_rom_map_table: str = Field(min_length=1)
-    shift: int = Field(ge=0)
-    cap: int = Field(ge=1)
-
-
-class Acquisition(StrictModel):
-    """Which memory windows the twin needs, and which must be read together.
-
-    A tuple is only as simultaneous as its reads: the command and its three
-    lookup inputs live in four windows, and on October 4 their nearest reads
-    sat a median 0.9-1.5 s from each command sample (the fixture's
-    ``accounting.input_pairing``), so no tuple fitted the skew. ``back_to_back`` names the
-    windows a capture must read consecutively, within ``max_span_s``."""
-
-    #: Window name (``data/dids.yaml`` ``window:``) -> the channels it carries.
-    windows: dict[str, list[str]] = Field(min_length=1)
-    back_to_back: list[str] = Field(min_length=2)
-    max_span_s: float = Field(gt=0)
-    evidence: str = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def _back_to_back_declared(self) -> Acquisition:
-        unknown = [w for w in self.back_to_back if w not in self.windows]
-        if unknown:
-            raise ValueError(f"acquisition.back_to_back names undeclared windows: {unknown}")
-        return self
-
-    def window_of(self, channel: str) -> str | None:
-        return next((w for w, specs in self.windows.items() if channel in specs), None)
-
-
-class TwinDefinition(StrictModel):
-    schema_version: Literal[1]
-    name: Literal["target_equiv_ratio"]
-    #: The application-model output this twin predicts (E05.1). Its blockers
-    #: decide whether any residual is qualified.
-    application_output: str = Field(min_length=1)
-    program: Program
-    table: TableRef
-    inputs: Inputs
-    map_identity: MapIdentity
-    reference: Reference
-    final_command: FinalCommand
-    gates: Gates
-    regions: Regions
-    x_formula: XFormula
-    acquisition: Acquisition
-
-    @model_validator(mode="after")
-    def _windows_cover_the_tuple(self) -> TwinDefinition:
-        acquisition = self.acquisition
-        needed = [
-            *self.inputs.channels().values(),
-            self.reference.channel,
-            *self.map_identity.channels(),
-            self.x_formula.bfs_channel,
-        ]
-        undeclared = [c for c in needed if acquisition.window_of(c) is None]
-        if undeclared:
-            raise ValueError(f"acquisition.windows declares no window for {undeclared}")
-        tuple_windows = {
-            acquisition.window_of(c)
-            for c in [*self.inputs.channels().values(), self.reference.channel]
-        }
-        missing = sorted(
-            w for w in tuple_windows if w is not None and w not in acquisition.back_to_back
-        )
-        if missing:
-            raise ValueError(
-                f"acquisition.back_to_back must include every tuple window; missing {missing}"
-            )
-        if acquisition.max_span_s > self.gates.max_acquisition_skew_s:
-            raise ValueError(
-                "acquisition.max_span_s cannot exceed gates.max_acquisition_skew_s: a "
-                "back-to-back read slower than the skew can never yield a tuple"
-            )
-        return self
-
-    def verified_revision(self, image_sha256: str) -> str | None:
-        return next(
-            (v.revision for v in self.program.verified_images if v.sha256 == image_sha256), None
-        )
-
-
 def check_windows(definition: TwinDefinition, catalog: DidMap) -> None:
     """Refuse (``window_mismatch``) unless every declared channel sits in the
     declared window of the memory catalog the session is decoded with."""
@@ -405,15 +142,6 @@ def check_windows(definition: TwinDefinition, catalog: DidMap) -> None:
                 wrong.append(f"{spec} (catalog window {actual!r}, declared {window!r})")
     if wrong:
         raise TwinRefusalError("window_mismatch", "; ".join(wrong))
-
-
-def load_twin_definition(profile_dir: Path) -> tuple[TwinDefinition, str]:
-    """The profile's twin definition and the sha256 of its file (the
-    decoder version every prediction carries). ``FileNotFoundError`` when the
-    vehicle declares none. Cached by the file's identity
-    (:func:`src.yaml_load.load_yaml_model`): **do not mutate** the instance."""
-    loaded = load_yaml_model(profile_dir / TWIN_FILE, TwinDefinition)
-    return loaded.model, loaded.sha256
 
 
 # -- refusals -----------------------------------------------------------------
@@ -799,27 +527,29 @@ def x_from_bfs(bfs: int, scaler: int, definition: TwinDefinition) -> int:
 
 
 @dataclass
-class _Series:
+class Series:
+    """One spec's reads: when each was acquired, its value, and the timestamp basis of each."""
+
     times: np.ndarray
     values: np.ndarray
     basis: list[str]
 
 
-def _series(long: pd.DataFrame, spec: str) -> _Series:
+def _series(long: pd.DataFrame, spec: str) -> Series:
     rows = long[long["spec"] == spec]
     basis = (
         rows["timestamp_basis"].astype(str).tolist()
         if "timestamp_basis" in rows
         else ["unknown"] * len(rows)
     )
-    return _Series(
+    return Series(
         times=to_seconds(rows["timestamp"]),
         values=pd.to_numeric(rows["value"], errors="coerce").to_numpy(dtype=float),
         basis=basis,
     )
 
 
-def _raw(series: _Series, spec: str, dids_path: Path, catalog: DidMap | None) -> np.ndarray:
+def _raw(series: Series, spec: str, dids_path: Path, catalog: DidMap | None) -> np.ndarray:
     """``series`` back in raw counts, or a ``wrong_units`` refusal."""
     if not len(series.values):
         return series.values
@@ -838,7 +568,7 @@ def _raw(series: _Series, spec: str, dids_path: Path, catalog: DidMap | None) ->
     return raw
 
 
-def _bracket(series: _Series, t: float, max_age: float) -> tuple[int | None, int | None]:
+def _bracket(series: Series, t: float, max_age: float) -> tuple[int | None, int | None]:
     """Indices of the latest reading at/before ``t`` and the next reading
     after that one, each within ``max_age`` of ``t`` (``None`` when missing).
 
@@ -902,19 +632,19 @@ def excluded_mode_reasons(definition: TwinDefinition) -> list[str]:
     return sorted({name for name in mode.states.values() if name not in mode.eligible})
 
 
-def _within(series: _Series, start: float | None, end: float | None) -> _Series:
+def _within(series: Series, start: float | None, end: float | None) -> Series:
     keep = np.ones(len(series.times), dtype=bool)
     if start is not None:
         keep &= series.times >= start
     if end is not None:
         keep &= series.times < end
     index = np.flatnonzero(keep)
-    return _Series(series.times[index], series.values[index], [series.basis[i] for i in index])
+    return Series(series.times[index], series.values[index], [series.basis[i] for i in index])
 
 
-def _sorted(series: _Series) -> _Series:
+def _sorted(series: Series) -> Series:
     order = np.argsort(series.times, kind="stable")
-    return _Series(series.times[order], series.values[order], [series.basis[i] for i in order])
+    return Series(series.times[order], series.values[order], [series.basis[i] for i in order])
 
 
 def evaluated_specs(definition: TwinDefinition) -> list[str]:
@@ -1090,7 +820,7 @@ def evaluate_session(
 
     first_read = first_reads(series)
     for candidate in candidates:
-        _assess(
+        assess(
             candidate,
             definition=definition,
             table=table,
@@ -1118,7 +848,7 @@ def _input_refs(
     candidate: _Candidate,
     *,
     inputs: dict[str, str],
-    series: dict[str, _Series],
+    series: dict[str, Series],
     raw: dict[str, np.ndarray],
     pairs: dict[str, dict[int, int]],
 ) -> dict[str, dict[str, Any] | None]:
@@ -1145,7 +875,7 @@ def _input_refs(
 def _identity(
     candidate: _Candidate,
     definition: TwinDefinition,
-    series: dict[str, _Series],
+    series: dict[str, Series],
     raw: dict[str, np.ndarray],
     *,
     session_end: float,
@@ -1203,12 +933,12 @@ def _identity(
     return reads[0], None, detail
 
 
-def _assess(
+def assess(
     candidate: _Candidate,
     *,
     definition: TwinDefinition,
     table: ResolvedTable,
-    series: dict[str, _Series],
+    series: dict[str, Series],
     raw: dict[str, np.ndarray],
     pairs: dict[str, dict[int, int]],
     first_read: Callable[[str], float],
@@ -1298,7 +1028,7 @@ def _assess(
     _finish(candidate, definition, tolerance_words)
 
 
-def first_reads(series: dict[str, _Series]) -> Callable[[str], float]:
+def first_reads(series: dict[str, Series]) -> Callable[[str], float]:
     """``first_read`` over whole sorted series (the stored adapter)."""
     return lambda spec: float(series[spec].times[0]) if len(series[spec].times) else math.inf
 
@@ -1328,7 +1058,7 @@ def coolant_source(
 def _gates(
     candidate: _Candidate,
     definition: TwinDefinition,
-    series: dict[str, _Series],
+    series: dict[str, Series],
     first_read: Callable[[str], float],
     session_end: float,
     session_complete: bool,
@@ -1478,7 +1208,7 @@ def _observations(record: dict[str, Any]) -> list[tuple[str, int]]:
 
 
 def _input_pairing(
-    candidates: list[_Candidate], inputs: dict[str, str], series: dict[str, _Series]
+    candidates: list[_Candidate], inputs: dict[str, str], series: dict[str, Series]
 ) -> dict[str, dict[str, Any]]:
     """Per lookup input: how many candidates it paired within the skew, and
     how far away its nearest read was (median over candidates, seconds) --
@@ -1767,9 +1497,11 @@ __all__ = [
     "Qualification",
     "REASONS",
     "ResolvedTable",
+    "Series",
     "SlotResolution",
     "TwinDefinition",
     "TwinRefusalError",
+    "assess",
     "bind_application",
     "capture_requirement",
     "captured_by",

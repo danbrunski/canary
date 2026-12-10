@@ -243,6 +243,8 @@ def lookup_2d(
     return bilinear_q16(table, row, column)
 
 
+#: Largest value a byte holds (an 8-bit table entry, a load byte, a count).
+BYTE_MAX = 0xFF
 #: Largest value a 16-bit word holds; the 1-D routines zero-extend their input
 #: (``extu.w``) and every table entry is a word.
 WORD_MAX = 0xFFFF
@@ -254,12 +256,28 @@ SHIFT12_INDEX_SHIFT = 12
 SHIFT12_LAST_ENTRY_FROM = 0xF000
 
 
-def _whole_word(name: str, value: int) -> int:
+def require_whole(name: str, value: float, lo: int, hi: int, *, within: str | None = None) -> int:
+    """``value`` as an ``int``, or ``ValueError`` unless it is a whole raw count
+    in ``lo..hi``. The one range check the decoded kernels and state models
+    share: a fractional or out-of-range count is not something the ECM ever
+    sees, so it is refused rather than truncated or wrapped. ``within`` names
+    the range for the refusal ("a byte"); without it the bounds are named."""
     if int(value) != value:
         raise ValueError(f"{name} {value!r} is not a whole raw count")
-    if not 0 <= value <= WORD_MAX:
-        raise ValueError(f"{name} {value!r} is outside a 16-bit word (0..{WORD_MAX})")
+    if not lo <= value <= hi:
+        bounds = f"{within}: outside {lo}..{hi}" if within else f"outside {lo}..{hi}"
+        raise ValueError(f"{name} {value!r} is {bounds}")
     return int(value)
+
+
+def require_byte(name: str, value: float) -> int:
+    """:func:`require_whole` over a byte, ``0..BYTE_MAX``."""
+    return require_whole(name, value, 0, BYTE_MAX, within="not a byte")
+
+
+def require_word(name: str, value: float) -> int:
+    """:func:`require_whole` over a 16-bit word, ``0..WORD_MAX``."""
+    return require_whole(name, value, 0, WORD_MAX, within="not a 16-bit word")
 
 
 def lookup_curve_q16(values: Sequence[int], breakpoints: Sequence[int], value: int) -> int:
@@ -277,7 +295,7 @@ def lookup_curve_q16(values: Sequence[int], breakpoints: Sequence[int], value: i
     """
     if len(values) != len(breakpoints) or not values:
         raise ValueError("a curve needs one entry per breakpoint")
-    hit = search_axis(breakpoints, _whole_word("curve input", value))
+    hit = search_axis(breakpoints, require_word("curve input", value))
     assert hit is not None  # a non-empty axis and a finite whole value
     fraction = hit.fraction_q16
     if not fraction:
@@ -296,7 +314,7 @@ def lookup_shift12_q16(table: Sequence[int], value: int) -> int:
     """
     if len(table) != SHIFT12_ENTRIES:
         raise ValueError(f"0x026C28 reads a {SHIFT12_ENTRIES}-entry table, not {len(table)}")
-    x = _whole_word("table input", value)
+    x = require_word("table input", value)
     if x >= SHIFT12_LAST_ENTRY_FROM:
         return int(table[-1])
     index = x >> SHIFT12_INDEX_SHIFT
@@ -308,6 +326,7 @@ __all__ = [
     "FRACTION_BITS",
     "FRACTION_ONE",
     "KERNEL_VERSION",
+    "BYTE_MAX",
     "SHIFT12_ENTRIES",
     "SHIFT12_INDEX_SHIFT",
     "SHIFT12_LAST_ENTRY_FROM",
@@ -321,5 +340,8 @@ __all__ = [
     "lookup_curve_q16",
     "lookup_shift12_q16",
     "nearest_breakpoint",
+    "require_byte",
+    "require_whole",
+    "require_word",
     "search_axis",
 ]

@@ -8,10 +8,10 @@ from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from src.config.base import _Strict
+from src.strict_model import StrictModel
 
 
-class IsolationForestConfig(_Strict):
+class IsolationForestConfig(StrictModel):
     enabled: bool
     n_estimators: int
     contamination: float
@@ -58,7 +58,7 @@ class IsolationForestConfig(_Strict):
         return value
 
 
-class AlertsConfig(_Strict):
+class AlertsConfig(StrictModel):
     """Emission policy shared by every detector (Phase 7.5; M-of-N 6.1).
 
     All defaulted so configs predating it keep loading.
@@ -106,7 +106,7 @@ class AlertsConfig(_Strict):
         return self
 
 
-class FusionConfig(_Strict):
+class FusionConfig(StrictModel):
     """Phase 7.2 — per-tick fusion of IF + LSTM + behavior residuals into one
     agreement-aware calibrated severity. All defaulted so configs predating
     7.2 keep loading with fusion on.
@@ -141,7 +141,7 @@ class FusionConfig(_Strict):
 DetectorRole = Literal["alert", "evidence"]
 
 
-class DetectorRolesConfig(_Strict):
+class DetectorRolesConfig(StrictModel):
     """A06.5 — per-detector role, the mechanism behind A06.1/A06.2.
 
     **Decided by the operator 2026-09-23** (A06.1, A06.2): both detectors
@@ -185,7 +185,7 @@ class DetectorRolesConfig(_Strict):
         return {"committee": self.committee}
 
 
-class _SequenceTrainingConfig(_Strict):
+class _SequenceTrainingConfig(StrictModel):
     """What both sequence-detector backbones train, calibrate and score with.
 
     LSTM and TCN carried 17 identical copies of these fields (R03.10), so a
@@ -266,7 +266,7 @@ class TCNAutoencoderConfig(_SequenceTrainingConfig):
     use_delta_decay: bool = True
 
 
-class ModelsConfig(_Strict):
+class ModelsConfig(StrictModel):
     isolation_forest: IsolationForestConfig
     lstm_autoencoder: LSTMAutoencoderConfig
     tcn_autoencoder: TCNAutoencoderConfig = Field(default_factory=TCNAutoencoderConfig)

@@ -105,6 +105,7 @@ def _no_numerals(value: str, *, what: str) -> str:
 
 
 class _Strict(StrictModel):
+    # Kept local: the one JSON form (`to_dict`) every card shares.
     def to_dict(self) -> dict[str, Any]:
         return self.model_dump(mode="json", by_alias=True)
 
@@ -162,7 +163,7 @@ class DifferentialCard(_Strict):
     against.
     """
 
-    model_config = ConfigDict(extra="forbid", protected_namespaces=(), populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True)
 
     schema_: Literal["llm-assist-card/2"] = Field(default=CARD_SCHEMA, alias="schema")
     card_type: Literal["differential"] = "differential"
@@ -217,7 +218,7 @@ class NarrativeCard(_Strict):
     claimed.
     """
 
-    model_config = ConfigDict(extra="forbid", protected_namespaces=(), populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True)
 
     schema_: Literal["llm-assist-card/2"] = Field(default=CARD_SCHEMA, alias="schema")
     card_type: Literal["narrative"] = "narrative"
