@@ -326,6 +326,7 @@ def dyno_power(pulls: list[PowerPull], **overrides: object) -> DynoPower | DynoR
         "pitch_offset": dyno_offset(),
         "wot": _Wot(),
         "conditions": dyno_conditions(),
+        "driven_wheel_slip": "not_measured",
     }
     kwargs.update(overrides)
     return compute_power(pulls, **kwargs)  # type: ignore[arg-type]

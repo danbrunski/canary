@@ -45,6 +45,7 @@ from src.paths import REPO_ROOT
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
 from src.vehicle.tune_revisions import TuneRevision, TuneRevisionRegistry
+from src.yaml_load import load_yaml
 from tests.app import auth_headers
 from tests.app_context import bare_context
 from tests.configs import EXAMPLE_YAML
@@ -114,6 +115,7 @@ def _profile(tmp: Path, *, measured: bool) -> Path:
             "engine_side_kg_m2": 0.18,
             "evidence": "synthetic",
         },
+        "driven_wheel_slip": "not_measured",
     }
     if measured:
         radius = 2.609 / (2 * math.pi)
@@ -267,6 +269,11 @@ def test_the_committed_xterra_profile_owes_road_load_and_squat_to_h07_12() -> No
         assert item in facts[fact]["owed_by"] and "H07.12" in facts[fact]["owed_by"]
     assert facts["inertia"]["status"] == "estimated"
     assert facts["noise_floor"]["status"] == "pending"
+    # M01.11: the measured slip band is recorded and does not block power.
+    slip = facts["driven_wheel_slip"]
+    assert slip["status"] == "recorded" and slip["blocks_power"] is False
+    assert "2: +1.9 % (resolved)" in slip["detail"] and "3: +1.2 % (resolved)" in slip["detail"]
+    assert "road ~= hub * (1 - slip)" in slip["detail"]
     # The mass is quoted with its own evidence, which says it is an estimate.
     assert facts["mass"]["status"] == "stated"
     assert "not a scale ticket" in facts["mass"]["detail"]
@@ -366,6 +373,12 @@ def test_recorded_coefficients_give_a_curve_with_conditions_flags_and_uncertaint
     # M01.10: the GPS check of each pull, and the power band it implies.
     scale = flags["speed_scale"]
     assert len(scale["residuals"]) == 2 and "squared" in scale["meaning"]
+    # M01.11: the profile says not_measured; the run carries it as said. The
+    # fixture builds its pulls directly, so none names its speed source.
+    slip = flags["driven_wheel_slip"]
+    assert slip["status"] == "not_measured" and slip["applies"] is False
+    assert slip["slip"] is None and slip["speed_sources"] == [None, None]
+    assert "hub power" in slip["meaning"]
     assert flags["squat_slope"].startswith("apparent squat")
     rpm = pd.Series(run["curve"]["rpm"])
     estimate = pd.Series(run["curve"]["engine_torque_nm_estimate"])
@@ -836,3 +849,37 @@ def test_the_forms_psi_range_is_the_daemons_kpa_range_m01_8() -> None:
         TIRE_PRESSURE_MIN_KPA,
         TIRE_PRESSURE_MAX_KPA,
     )
+
+
+def test_a_profile_silent_on_slip_blocks_power_m01_11(
+    tmp_path: Path, found_pulls: list[list[FoundPull]]
+) -> None:
+    """Silence is not "no slip": a dyno.yaml that does not state
+    driven_wheel_slip (a band, or not_measured) reports no power, and names
+    it as configuration (``missing``), not an owed measurement."""
+    profile = _profile(tmp_path, measured=True)
+    raw = load_yaml((profile / "dyno.yaml").read_text())
+    del raw["driven_wheel_slip"]
+    (profile / "dyno.yaml").write_text(yaml.safe_dump(raw, sort_keys=False))
+    session = _session(tmp_path / "storage")
+    found_pulls.append(_found())
+    result = dyno_runs(
+        [session],
+        inputs=_inputs(profile, providers=_providers(tmp_path)),
+        vehicle=VEHICLE,
+        request=REQUEST,
+    )
+    row = _facts(result["prerequisites"])["driven_wheel_slip"]
+    assert row["status"] == "missing" and row["blocks_power"] is True
+    assert "not_measured" in row["detail"]
+    assert result["unavailable_kind"] == "prerequisites_missing"
+    assert result["runs"][0]["kind"] == "prerequisites_missing"
+    assert "driven_wheel_slip" in result["reason"]
+
+
+def test_not_measured_slip_is_pending_and_does_not_block_power_m01_11(tmp_path: Path) -> None:
+    profile = load_dyno_profile(_profile(tmp_path, measured=True) / "dyno.yaml")
+    assert profile is not None and profile.driven_wheel_slip == "not_measured"
+    row = _facts(prerequisites(profile, None, VEHICLE, WOT, "x"))["driven_wheel_slip"]
+    assert row["status"] == "pending" and row["blocks_power"] is False
+    assert "M01.11" in row["owed_by"]

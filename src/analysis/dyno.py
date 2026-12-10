@@ -93,13 +93,19 @@ from src.analysis.dyno_comparison import (
     record_dyno_floor,
 )
 from src.analysis.dyno_contract import (
+    DRIVEN_WHEEL_SLIP_MEANING,
     GPS_SPEED_CHANNEL,
     MIN_SAMPLES,
+    SLIP_NOT_MEASURED,
+    DrivenWheelSlip,
     DynoRefusal,
     FloatArray,
+    ForceSlip,
+    GearSlip,
     MotionSamples,
     MotionSources,
     RefusalKind,
+    SlipDeclaration,
     SpeedSource,
 )
 from src.analysis.dyno_driveline import (
@@ -140,6 +146,7 @@ from src.analysis.dyno_power import (
     J1349Correction,
     PowerCurve,
     PowerPull,
+    SlipBand,
     compute_power,
 )
 from src.analysis.dyno_profile import (
@@ -182,7 +189,9 @@ __all__ = [
     "COAST_MIN_SPEED_SPAN_KPH",
     "CURVE_GRID_STEP_RPM",
     "DYNO_FILENAME",
+    "DRIVEN_WHEEL_SLIP_MEANING",
     "DirectionFit",
+    "DrivenWheelSlip",
     "Driveline",
     "DynoCurve",
     "DynoNoiseFloor",
@@ -197,8 +206,10 @@ __all__ = [
     "FloatArray",
     "FloorBand",
     "FloorConditions",
+    "ForceSlip",
     "GPS_SPEED_CHANNEL",
     "GearPull",
+    "GearSlip",
     "INERTIA_CONVENTION",
     "INERTIA_MIN_ALPHA_DIFFERENCE",
     "INERTIA_MIN_PER_BIN",
@@ -238,6 +249,9 @@ __all__ = [
     "SQUAT_MAX_GRADE",
     "SQUAT_MIN_ACCEL_SPAN_G",
     "SQUAT_MIN_SEGMENT_SAMPLES",
+    "SLIP_NOT_MEASURED",
+    "SlipBand",
+    "SlipDeclaration",
     "SpeedSource",
     "SquatCoefficient",
     "SquatConditions",

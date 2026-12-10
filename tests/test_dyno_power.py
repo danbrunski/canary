@@ -12,6 +12,7 @@ name its cause.
 
 from __future__ import annotations
 
+import inspect
 import json
 import math
 from dataclasses import replace
@@ -26,7 +27,9 @@ from pydantic import ValidationError
 
 from src.analysis.dyno import (
     ENGINE_ESTIMATE_LABEL,
+    DrivenWheelSlip,
     DynoPower,
+    DynoProfile,
     DynoRefusal,
     J1349Correction,
     Leg,
@@ -37,8 +40,10 @@ from src.analysis.dyno import (
     RoadLoadConditions,
     RoadLoadFit,
     SpeedSource,
+    compute_power,
     estimate_pitch_offset,
     fit_road_load,
+    load_dyno_profile,
     record_dyno_floor,
 )
 from src.analysis.dyno_inputs import (
@@ -749,3 +754,141 @@ def test_the_producer_carries_its_gps_check_into_the_pull() -> None:
     assert scale.n_unchecked == sum(r is None for r in scale.residuals) < len(pulls)
     assert scale.speed_scale_residual is not None
     assert abs(scale.speed_scale_residual) < 0.01
+
+
+# ---------------------------------------------------------------------------
+# M01.11: driven-wheel slip, stated as a band on hub power (operator 2026-12-10, (c))
+# ---------------------------------------------------------------------------
+
+XTERRA_DYNO = Path("data/nissan-xterra-2008/dyno.yaml")
+
+
+def _xterra_slip() -> DrivenWheelSlip:
+    profile = load_dyno_profile(XTERRA_DYNO)
+    assert profile is not None and isinstance(profile.driven_wheel_slip, DrivenWheelSlip)
+    return profile.driven_wheel_slip
+
+
+def test_compute_power_has_no_default_slip_so_no_caller_can_forget_it() -> None:
+    parameter = inspect.signature(compute_power).parameters["driven_wheel_slip"]
+    assert parameter.default is inspect.Parameter.empty
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+    # "None" and an empty string are not a statement: refused by name.
+    for bad in (None, "", "none", 0.0):
+        refused = _refused(dyno_power(PAIR, driven_wheel_slip=bad), "invalid_input")
+        assert "not_measured" in refused.reason and "M01.11" in refused.reason
+
+
+def test_the_xterra_band_is_the_m01_11_measurement_with_its_provenance() -> None:
+    slip = _xterra_slip()
+    assert slip.speed_channel == "decoded:VEHICLE_SPEED_2D1"
+    assert slip.reference_channel == "decoded:WHEEL_SPEED_6F7_A"
+    assert slip.measured.isoformat() == "2026-12-10"
+    assert "2026-12-10-m01-11-wheel-slip.md" in slip.evidence
+    assert "4.0 V" in slip.condition
+    assert "0.153" in slip.by_gear_baseline
+    by_gear = {g.gear: g for g in slip.by_gear}
+    assert (by_gear[2].slip, by_gear[2].ci95, by_gear[2].resolution) == (
+        0.019,
+        (0.017, 0.022),
+        "resolved",
+    )
+    assert (by_gear[3].slip, by_gear[3].ci95, by_gear[3].resolution) == (
+        0.012,
+        (0.010, 0.013),
+        "resolved",
+    )
+    # Thinly measured gears carry no CI and say so.
+    assert by_gear[1].resolution == "not_resolved" and by_gear[1].n_samples == 13
+    assert by_gear[4].resolution == by_gear[5].resolution == "thin"
+    assert by_gear[4].ci95 is None and by_gear[5].ci95 is None
+    curve = {(f.force_kn_min, f.force_kn_max): f.slip for f in slip.by_force}
+    assert curve[(-2.0, 0.0)] == -0.0030
+    assert curve[(2.0, 4.0)] == 0.0050
+    assert curve[(8.0, 10.0)] == 0.0182
+    # The band is about the dyno's own first speed source.
+    profile = load_dyno_profile(XTERRA_DYNO)
+    assert profile is not None and profile.motion_sources is not None
+    assert profile.motion_sources.speed[0].channel == slip.speed_channel
+
+
+def test_the_band_travels_with_hub_power_and_never_changes_it() -> None:
+    slip = _xterra_slip()
+    on_2d1 = [replace(p, speed_source="decoded:VEHICLE_SPEED_2D1") for p in PAIR]
+    unmeasured = _ok(dyno_power(on_2d1))
+    measured = _ok(dyno_power(on_2d1, driven_wheel_slip=slip))
+    # Stated, never applied: the curve is the same number either way (no road power).
+    np.testing.assert_array_equal(measured.curve.wheel_power_kw, unmeasured.curve.wheel_power_kw)
+    band = measured.driven_wheel_slip
+    assert band.status == "measured" and band.applies is True
+    assert band.gear == GEAR == 3
+    assert band.slip == 0.012 and band.ci95 == (0.010, 0.013)
+    assert band.resolution == "resolved"
+    assert band.speed_sources == ("decoded:VEHICLE_SPEED_2D1",) * 2
+    assert "road power ~= hub power * (1 - slip)" in band.detail
+    assert "+1.2 %" in band.detail and "decoded:WHEEL_SPEED_6F7_A" in band.detail
+    assert "hub power" in band.meaning and "never applied" in band.meaning
+    assert len(band.by_force) == len(slip.by_force)
+
+
+def test_not_measured_is_carried_as_said_not_as_zero_slip() -> None:
+    band = _ok(dyno_power(PAIR, driven_wheel_slip="not_measured")).driven_wheel_slip
+    assert band.status == "not_measured" and band.applies is False
+    assert band.slip is None and band.ci95 is None and band.resolution is None
+    assert "not measured" in band.detail
+
+
+def test_a_band_about_another_speed_does_not_describe_the_curve() -> None:
+    slip = _xterra_slip()
+    # The dyno fell back to 0x6F7_A (or GPS) for one pull: the band is about 0x2D1.
+    mixed = [
+        replace(PAIR[0], speed_source="decoded:VEHICLE_SPEED_2D1"),
+        replace(PAIR[1], speed_source="decoded:WHEEL_SPEED_6F7_A"),
+    ]
+    band = _ok(dyno_power(mixed, driven_wheel_slip=slip)).driven_wheel_slip
+    assert band.applies is False
+    assert "does not describe this curve" in band.detail
+    assert "decoded:WHEEL_SPEED_6F7_A" in band.detail
+    # A pull that never said where its speed came from is not assumed to match.
+    unsaid = _ok(dyno_power(PAIR, driven_wheel_slip=slip)).driven_wheel_slip
+    assert unsaid.applies is False and "None" in unsaid.detail
+
+
+def test_a_gear_the_band_does_not_list_is_named_not_borrowed() -> None:
+    slip = _xterra_slip().model_copy(
+        update={"by_gear": [g for g in _xterra_slip().by_gear if g.gear != GEAR]}
+    )
+    on_2d1 = [replace(p, speed_source="decoded:VEHICLE_SPEED_2D1") for p in PAIR]
+    band = _ok(dyno_power(on_2d1, driven_wheel_slip=slip)).driven_wheel_slip
+    assert band.resolution == "not_listed" and band.slip is None
+    assert f"no figure for gear {GEAR}" in band.detail
+
+
+def test_the_slip_schema_refuses_an_unsound_band() -> None:
+    raw = _xterra_slip().model_dump(mode="json")
+    gear2 = next(g for g in raw["by_gear"] if g["gear"] == 2)
+    for change, message in (
+        ({"ci95": None}, "states its 95 % CI"),
+        ({"ci95": [0.020, 0.022]}, "does not hold the median"),
+    ):
+        broken = json.loads(json.dumps(raw))
+        next(g for g in broken["by_gear"] if g["gear"] == 2).update(change)
+        with pytest.raises(ValidationError, match=message):
+            DrivenWheelSlip.model_validate(broken)
+    twice = {**raw, "by_gear": [gear2, gear2]}
+    with pytest.raises(ValidationError, match="lists a gear twice"):
+        DrivenWheelSlip.model_validate(twice)
+    overlapping = {**raw, "by_force": list(reversed(raw["by_force"]))}
+    with pytest.raises(ValidationError, match="ascending"):
+        DrivenWheelSlip.model_validate(overlapping)
+    with pytest.raises(ValidationError, match="by_force_baseline"):
+        DrivenWheelSlip.model_validate({**raw, "by_force_baseline": None})
+    # A band about a speed the dyno never lists describes no curve.
+    with pytest.raises(ValidationError, match="motion_sources.speed does not list"):
+        DynoProfile(
+            motion_sources=MotionSources(speed=[], rpm=["obd:RPM"]),
+            driven_wheel_slip=DrivenWheelSlip.model_validate(raw),
+        )
+    assert DynoProfile(driven_wheel_slip="not_measured").driven_wheel_slip == "not_measured"
+    with pytest.raises(ValidationError):
+        DynoProfile.model_validate({"driven_wheel_slip": "none"})

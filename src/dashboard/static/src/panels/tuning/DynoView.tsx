@@ -202,7 +202,23 @@ function TireReadingNote({ reading }: { reading: ReturnType<typeof readTirePsi> 
   );
 }
 
-/** The road load's air scaling, mismatches and speed scale, one line (M01.8, M01.10). */
+/** The driven-wheel slip band on hub power, as stated (M01.11). Never applied. */
+export function slipSentence(slip: DynoRunOk["flags"]["driven_wheel_slip"]): string {
+  if (slip.status === "not_measured") return "driven-wheel slip not measured (hub power)";
+  if (!slip.applies) {
+    const others = slip.speed_sources.filter((s) => s !== slip.speed_channel);
+    return `slip band not applicable (speed from ${others.map(String).join(", ")})`;
+  }
+  if (slip.slip === null) return `hub power; slip not measured in gear ${slip.gear}`;
+  const pct = (v: number) => (100 * v).toFixed(1);
+  const qualifier =
+    slip.ci95 !== null
+      ? `CI ${pct(slip.ci95[0])}–${pct(slip.ci95[1])} %`
+      : (slip.resolution ?? "").replace("_", " ");
+  return `hub power; road ≈ hub × (1 − ${pct(slip.slip)} %) (${qualifier})`;
+}
+
+/** The road load's air scaling, mismatches, speed scale and slip, one line (M01.8, M01.10, M01.11). */
 export function roadLoadAndScaleSentence(flags: DynoRunOk["flags"]): string {
   const air = flags.road_load_air;
   const scale = flags.speed_scale;
@@ -214,6 +230,7 @@ export function roadLoadAndScaleSentence(flags: DynoRunOk["flags"]): string {
       : `speed scale ${(100 * scale.speed_scale_residual).toFixed(1)} % ` +
         `(power up to ±${(100 * scale.power_band).toFixed(1)} %)` +
         (scale.n_unchecked > 0 ? `, ${scale.n_unchecked} pull(s) unchecked` : ""),
+    slipSentence(flags.driven_wheel_slip),
   ];
   return parts.join(" · ");
 }

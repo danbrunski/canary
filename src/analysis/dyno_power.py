@@ -29,12 +29,18 @@ from src.analysis.dyno_comparison import (
     rpm_grid,
 )
 from src.analysis.dyno_contract import (
+    DRIVEN_WHEEL_SLIP_MEANING,
     MIN_SAMPLES,
+    SLIP_NOT_MEASURED,
     SPEED_SCALE_POWER_MEANING,
+    DrivenWheelSlip,
     DynoRefusal,
     FloatArray,
+    ForceSlip,
     MotionSamples,
     RoadLoadLike,
+    SlipDeclaration,
+    SlipResolution,
     SquatLike,
     as_float_array,
     speed_scale_power_band,
@@ -160,6 +166,10 @@ class PowerPull:
     #: The window's GPS speed check, ``scaled / GPS − 1`` (M01.10); ``None``
     #: when it was not checked, which the result names rather than reads as 0.
     speed_scale_residual: float | None = None
+    #: The ``motion_sources.speed`` channel (or ``gps:speed``) the samples'
+    #: speed came from; ``None`` when the caller did not say (M01.11: the
+    #: driven-wheel slip band describes one speed channel).
+    speed_source: str | None = None
 
     def __post_init__(self) -> None:
         if self.demand is not None:
@@ -234,6 +244,37 @@ class SpeedScale:
 
 
 @dataclass(frozen=True)
+class SlipBand:
+    """The driven-wheel slip a run's power carries as a stated band (M01.11).
+
+    Hub power is reported; road power ~= hub power * (1 - ``slip``) is stated,
+    never computed (operator decision 2026-12-10, option (c)).
+    """
+
+    status: Literal["measured", "not_measured"]
+    gear: int
+    #: The run's gear's stated median slip (a fraction); ``None`` when not
+    #: measured, or the band lists no figure for this gear.
+    slip: float | None
+    ci95: tuple[float, float] | None
+    #: The gear's resolution, ``not_listed`` for a gear the band has no
+    #: figure for, ``None`` when not measured.
+    resolution: SlipResolution | Literal["not_listed"] | None
+    #: The speed the band is about, and what it was measured against.
+    speed_channel: str | None
+    reference_channel: str | None
+    condition: str | None
+    #: Each pull's speed source, in the order given (``None`` unstated).
+    speed_sources: tuple[str | None, ...]
+    #: True when the band was measured and every pull's speed is its channel:
+    #: only then does it describe this curve.
+    applies: bool
+    by_force: tuple[ForceSlip, ...]
+    detail: str
+    meaning: str = DRIVEN_WHEEL_SLIP_MEANING
+
+
+@dataclass(frozen=True)
 class PowerCurve:
     """Wheel and estimated engine figures against engine rpm, on one grid."""
 
@@ -292,6 +333,8 @@ class DynoPower:
     #: when mass, payload and both tire pressures all match (M01.8).
     road_load_mismatches: tuple[RoadLoadMismatch, ...]
     speed_scale: SpeedScale
+    #: The driven-wheel slip band the power carries (M01.11).
+    driven_wheel_slip: SlipBand
 
     def dyno_curve(self, quantity: Quantity) -> DynoCurve:
         """The uncorrected curve, for :func:`record_dyno_floor` / :func:`compare_runs`.
@@ -475,6 +518,74 @@ def _speed_scale(pulls: Sequence[PowerPull]) -> SpeedScale:
     )
 
 
+def _pct(value: float) -> str:
+    return f"{100 * value:+.1f} %"
+
+
+def slip_band(declaration: SlipDeclaration, gear: int, pulls: Sequence[PowerPull]) -> SlipBand:
+    """The run's slip band from the profile's declaration (M01.11)."""
+    sources = tuple(pull.speed_source for pull in pulls)
+    if not isinstance(declaration, DrivenWheelSlip):
+        if declaration != SLIP_NOT_MEASURED:
+            raise ValueError(f"driven_wheel_slip is {declaration!r}, not a band or not_measured")
+        return SlipBand(
+            status="not_measured",
+            gear=gear,
+            slip=None,
+            ci95=None,
+            resolution=None,
+            speed_channel=None,
+            reference_channel=None,
+            condition=None,
+            speed_sources=sources,
+            applies=False,
+            by_force=(),
+            detail=(
+                "driven-wheel slip is not measured for this vehicle (dyno.yaml says "
+                "not_measured): if the speed is a driven wheel's, power is hub power and road "
+                "power is lower by a slip nobody measured"
+            ),
+        )
+    entry = declaration.for_gear(gear)
+    channel = declaration.speed_channel
+    others = sorted({str(s) for s in sources if s != channel})
+    applies = not others
+    if entry is None:
+        stated = f"no figure for gear {gear} (gears {[g.gear for g in declaration.by_gear]})"
+    else:
+        ci = (
+            f", 95 % CI {_pct(entry.ci95[0])}..{_pct(entry.ci95[1])}"
+            if entry.ci95 is not None
+            else ""
+        )
+        stated = (
+            f"gear {gear}: {_pct(entry.slip)} ({entry.resolution}{ci}; {entry.n_samples} "
+            f"samples, {entry.n_sessions} session(s)) against {declaration.reference_channel}, "
+            f"{declaration.condition}"
+        )
+    if applies:
+        detail = f"hub power from {channel}; road power ~= hub power * (1 - slip); {stated}"
+    else:
+        detail = (
+            f"the slip band is about {channel}, but these pulls' speed came from "
+            f"{', '.join(others)}, so it does not describe this curve; stated band: {stated}"
+        )
+    return SlipBand(
+        status="measured",
+        gear=gear,
+        slip=None if entry is None else entry.slip,
+        ci95=None if entry is None else entry.ci95,
+        resolution="not_listed" if entry is None else entry.resolution,
+        speed_channel=channel,
+        reference_channel=declaration.reference_channel,
+        condition=declaration.condition,
+        speed_sources=sources,
+        applies=applies,
+        by_force=tuple(declaration.by_force),
+        detail=detail,
+    )
+
+
 @dataclass(frozen=True)
 class _PullPoints:
     rpm: FloatArray
@@ -628,6 +739,7 @@ def compute_power(
     pitch_offset: PitchOffset,
     wot: _WotLike,
     conditions: RunConditions,
+    driven_wheel_slip: SlipDeclaration,
     correction: J1349Correction | None = None,
     allow_single_direction: bool = False,
     min_samples: int = MIN_SAMPLES,
@@ -672,7 +784,11 @@ def compute_power(
     (``road_load_mismatches``). A corrected curve carries its J1349 range
     flag (``correction_range``, M01.9); every result carries the pulls' GPS
     speed-scale residual and the power band it implies (``speed_scale``,
-    M01.10).
+    M01.10), and the driven-wheel slip band (``driven_wheel_slip``, M01.11).
+    ``driven_wheel_slip`` is required: the profile's measured band, or
+    ``"not_measured"`` said outright, never a silent "no slip". Power stays
+    hub power (``F*v`` with ``v`` the driven wheels'); the band states what
+    road power would be and is never applied.
 
     Refusals, in order: arguments (``inputs_missing``, ``invalid_input``,
     ``conditions_mismatch``, ``single_direction`` for the road load,
@@ -687,6 +803,16 @@ def compute_power(
     name = "power"
     if not pulls:
         return DynoRefusal(name, "inputs_missing", "no pulls were given")
+    if (
+        not isinstance(driven_wheel_slip, DrivenWheelSlip)
+        and driven_wheel_slip != SLIP_NOT_MEASURED
+    ):
+        return DynoRefusal(
+            name,
+            "invalid_input",
+            f"driven_wheel_slip is {driven_wheel_slip!r}: state the measured band or "
+            f"{SLIP_NOT_MEASURED!r}; no slip is never assumed (M01.11)",
+        )
     gears = sorted({pull.gear for pull in pulls})
     if len(gears) > 1:
         return DynoRefusal(
@@ -836,4 +962,5 @@ def compute_power(
             road_load, test_mass_kg=test_mass_kg, conditions=conditions
         ),
         speed_scale=_speed_scale(pulls),
+        driven_wheel_slip=slip_band(driven_wheel_slip, gear, pulls),
     )

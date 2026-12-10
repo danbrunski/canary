@@ -44,7 +44,7 @@ import pandas as pd
 
 from src.analysis.channels import parse_spec, read_channels
 from src.analysis.dyno_comparison import RunConditions, check_tire_pressure_kpa
-from src.analysis.dyno_contract import DynoRefusal
+from src.analysis.dyno_contract import DrivenWheelSlip, DynoRefusal
 from src.analysis.dyno_driveline import Driveline
 from src.analysis.dyno_motion import Leg, estimate_pitch_offset
 from src.analysis.dyno_power import DynoPower, PowerCurve, PowerPull, compute_power
@@ -310,6 +310,7 @@ def prerequisites(
             owed_by=None if profile.noise_floors else "H07.8 three pull pairs (H07.12)",
         )
     )
+    rows.append(_slip_prerequisite(profile))
     if wot is None or demand_spec is None:
         rows.append(
             _prerequisite(
@@ -334,6 +335,39 @@ def prerequisites(
             )
         )
     return rows
+
+
+def _slip_prerequisite(profile: DynoProfile) -> dict[str, Any]:
+    """Whether the profile says what driven-wheel slip power carries (M01.11).
+
+    Silence blocks power: a curve without a stated band would read as "no
+    slip". ``not_measured`` said outright is allowed and travels on the run.
+    """
+    slip = profile.driven_wheel_slip
+    if slip is None:
+        return _prerequisite(
+            "driven_wheel_slip",
+            "missing",
+            f"{DYNO_FILENAME} does not say whether driven-wheel slip was measured: state "
+            "driven_wheel_slip as the measured band, or not_measured, before power is reported",
+            blocks=True,
+        )
+    if not isinstance(slip, DrivenWheelSlip):
+        return _prerequisite(
+            "driven_wheel_slip",
+            "pending",
+            "not measured: power is hub power and its road equivalent is lower by an unstated slip",
+            blocks=False,
+            owed_by="per-gear WOT slip against an undriven-wheel or ground speed (M01.11 method)",
+        )
+    gears = ", ".join(f"{g.gear}: {100 * g.slip:+.1f} % ({g.resolution})" for g in slip.by_gear)
+    return _prerequisite(
+        "driven_wheel_slip",
+        "recorded",
+        f"{slip.speed_channel} against {slip.reference_channel}, {slip.condition} "
+        f"({slip.measured}); by gear {gears}. Power stays hub power; road ~= hub * (1 - slip)",
+        blocks=False,
+    )
 
 
 def _demand(inputs: WorkbenchInputs) -> tuple[WotCriterion | None, str | None, str | None]:
@@ -568,6 +602,7 @@ def _power_dict(
                 "n_unchecked": power.speed_scale.n_unchecked,
                 "meaning": power.speed_scale.meaning,
             },
+            "driven_wheel_slip": _slip_dict(power),
         },
         "test_mass_kg": power.test_mass_kg,
         "effective_mass_kg": power.effective_mass_kg,
@@ -576,6 +611,25 @@ def _power_dict(
             "noise_floor": _floor(profile, power),
             "heading_spread": _heading_spread(power),
         },
+    }
+
+
+def _slip_dict(power: DynoPower) -> dict[str, Any]:
+    band = power.driven_wheel_slip
+    return {
+        "status": band.status,
+        "gear": band.gear,
+        "slip": band.slip,
+        "ci95": None if band.ci95 is None else list(band.ci95),
+        "resolution": band.resolution,
+        "speed_channel": band.speed_channel,
+        "reference_channel": band.reference_channel,
+        "condition": band.condition,
+        "speed_sources": list(band.speed_sources),
+        "applies": band.applies,
+        "by_force": [f.model_dump(mode="json") for f in band.by_force],
+        "detail": band.detail,
+        "meaning": band.meaning,
     }
 
 
@@ -644,6 +698,8 @@ def _session_runs(
             runs.append(_refused_run(session, gear, offset))
             continue
         assert request.payload_kg is not None and vehicle.mass_kg is not None
+        # The driven_wheel_slip prerequisite blocks a silent profile above.
+        assert profile.driven_wheel_slip is not None
         power = compute_power(
             pulls,
             driveline=driveline,
@@ -653,6 +709,7 @@ def _session_runs(
             pitch_offset=offset,
             wot=wot,
             conditions=conditions,
+            driven_wheel_slip=profile.driven_wheel_slip,
             allow_single_direction=request.allow_single_direction,
         )
         if isinstance(power, DynoRefusal):

@@ -284,6 +284,12 @@ EXPORTS: dict[str, tuple[str, ...]] = {
         "MotionSources",
         "RefusalKind",
         "SpeedSource",
+        "DRIVEN_WHEEL_SLIP_MEANING",
+        "SLIP_NOT_MEASURED",
+        "DrivenWheelSlip",
+        "ForceSlip",
+        "GearSlip",
+        "SlipDeclaration",
     ),
     "dyno_motion": (
         "Leg",
@@ -370,6 +376,7 @@ EXPORTS: dict[str, tuple[str, ...]] = {
         "J1349Correction",
         "PowerCurve",
         "PowerPull",
+        "SlipBand",
         "compute_power",
     ),
     "dyno_profile": (
@@ -393,6 +400,7 @@ DATA_ONLY = {
     "BandVerdictKind",
     "Quantity",
     "NoiseReferences",
+    "SlipDeclaration",
 }
 
 

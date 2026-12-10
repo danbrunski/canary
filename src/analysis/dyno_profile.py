@@ -1,7 +1,7 @@
 """A vehicle's ``dyno.yaml``: the stored dyno facts, their loading and saving.
 
 :class:`DynoProfile` holds the sections other modules own the schema of
-(motion sources, inertia, squat, road load, noise floors) and refuses a
+(motion sources, inertia, squat, road load, noise floors, driven-wheel slip) and refuses a
 profile whose stored facts are unsound. Loading refuses a truncated file
 rather than reading it as "no floor measured"; saving is atomic. The file
 lives beside the vehicle's other profile data (:func:`dyno_profile_path`),
@@ -21,7 +21,7 @@ import yaml
 from pydantic import Field, model_validator
 
 from src.analysis.dyno_comparison import FLOOR_MATCH_FIELDS, DynoNoiseFloor, Quantity, RunConditions
-from src.analysis.dyno_contract import DynoRefusal, MotionSources
+from src.analysis.dyno_contract import DrivenWheelSlip, DynoRefusal, MotionSources, SlipDeclaration
 from src.analysis.dyno_driveline import InertiaData
 from src.analysis.dyno_road_load import RoadLoadCoefficients
 from src.analysis.dyno_squat import SquatCoefficient
@@ -45,9 +45,22 @@ class DynoProfile(StrictModel):
     squat: SquatCoefficient | None = None
     road_load: RoadLoadCoefficients | None = None
     noise_floors: list[DynoNoiseFloor] = Field(default_factory=list)
+    #: Driven-wheel slip under drive force (M01.11): a measured band, or
+    #: ``not_measured`` said outright. ``None`` (the file is silent) is not "no
+    #: slip": power is not reported until the file says which (the workbench's
+    #: ``driven_wheel_slip`` prerequisite is ``missing``).
+    driven_wheel_slip: SlipDeclaration | None = None
 
     @model_validator(mode="after")
     def _stored_facts_are_sound(self) -> DynoProfile:
+        if isinstance(self.driven_wheel_slip, DrivenWheelSlip):
+            listed = [s.channel for s in (self.motion_sources.speed if self.motion_sources else [])]
+            if self.driven_wheel_slip.speed_channel not in listed:
+                raise ValueError(
+                    f"driven_wheel_slip is about {self.driven_wheel_slip.speed_channel}, which "
+                    f"motion_sources.speed does not list ({listed}); a band about a speed the "
+                    "dyno never uses describes no curve"
+                )
         if self.road_load is not None and self.road_load.directions != "pair":
             raise ValueError(
                 "road_load must come from a coast-down pair (both directions of one road); "
@@ -102,8 +115,13 @@ def load_dyno_profile(path: Path) -> DynoProfile | None:
 
 
 def save_dyno_profile(path: Path, profile: DynoProfile) -> None:
+    # A profile that states no slip is saved without the key, as before M01.11,
+    # so its bytes do not change; loading reads the absent key as ``None``.
+    silent = {"driven_wheel_slip"} if profile.driven_wheel_slip is None else None
     atomic_write_text(
-        path, yaml.safe_dump(profile.model_dump(mode="json"), sort_keys=False), mkdir=True
+        path,
+        yaml.safe_dump(profile.model_dump(mode="json", exclude=silent), sort_keys=False),
+        mkdir=True,
     )
 
 

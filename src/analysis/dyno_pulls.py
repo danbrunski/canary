@@ -239,6 +239,7 @@ def _resolve(
             samples=motion,
             demand=inputs.demand,
             speed_scale_residual=inputs.gps_check.speed_scale_residual,
+            speed_source=inputs.speed_source,
         ),
         None,
     )

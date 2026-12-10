@@ -898,7 +898,8 @@ them; absolute and "corrected" figures do not.
   driven wheels. 0x6F7_A stays within ±0.1 %/kN of GPS ground speed. WOT
   slip is +1.9 % in 2nd and +1.2 % in 3rd against 0x6F7_A (+0.8…+2.2 % and
   +0.5…+1.4 % against GPS). Dyno power reads high by it; the two-gear inertia
-  fit does not. The fixes are owed (last two boxes).*
+  fit does not. The dyno now states the slip as a band on hub power (option
+  (c), 2026-12-10); the rolling-circumference gate is owed (last box).*
   `decoded:VEHICLE_SPEED_2D1` is described in `data/bindings.yaml`
   as a vehicle speed of unknown wheel origin. It reads 0.932 × GPS while
   0x6F7 reads 0.9203 ×, consistent with different wheels, and both ratios
@@ -988,20 +989,70 @@ them; absolute and "corrected" figures do not.
       - `detect_pulls` flags 20 of 24 rises in the 11-11 capture as `dip`
         (`lift_or_shift`), including single-gear WOT pulls. The tables use
         every window's in-gear samples; the dyno-accepted subset agrees.
-  - [ ] **Dyno speed for power: hub or road** (proposed 2026-12-10, not
-    made). Keep 0x2D1 for `a` (α, the rotating-mass term, the gear check).
-    Take `v` in `P = F·v` from a ground-referenced source declared in
-    `dyno.yaml` (0x6F7_A / 0.9203, or 0x2D1 corrected by the slip curve).
-    - Expected effect at WOT: −1.9 % (2nd) and −1.2 % (3rd) against
-      0x6F7_A; −2.5 / −2.2 / −2.3 % and −1.7 / −1.5 % on the 11-11 capture's
-      pulls.
-    - Needs a second speed role in `motion_sources`. 0x6F7_A as undriven
-      rests on behavior and agrees with GPS only to ±0.1 %/kN. Hub
-      (current, the correct axle torque) against road (comparable with a
-      chassis dyno) is the operator's call.
-    - Belongs with H07.12, the first IMU drive.
-    - Also owed: the 0x6F7_A/C finding in `data/bindings.yaml`, and
-      "0x2D1 = driven wheels" in `dyno.yaml`'s evidence.
+  - [x] **Dyno speed for power: hub or road.** *Operator decision
+    2026-12-10: option (c).* Hub power stays (`F·v_wheel`, which ÷ ω_engine
+    is the correct axle torque); the measured slip is stated as a band, the
+    way `speed_scale` states its band. No road-power number (that is option
+    (b)); 0x2D1 still gives `a`, α and the gear check; the two-gear inertia
+    fit is unchanged (`dyno_inertia.py` untouched, its golden cases
+    identical).
+    - **Schema** (`dyno_contract.py`): `DrivenWheelSlip` (`speed_channel`,
+      `reference_channel`, `condition`, `by_gear_baseline`, `by_gear` of
+      `GearSlip` {`slip`, `resolution` resolved/thin/not_resolved, `ci95`
+      required when resolved and holding the median, `iqr`, `n_samples`,
+      `n_windows`, `n_sessions`, `axle_force_kn`}, `by_force` of `ForceSlip`
+      bins with a required `by_force_baseline`, `measured`, `evidence`).
+      `DynoProfile.driven_wheel_slip` is that band or the literal
+      `not_measured`; a band about a speed `motion_sources.speed` does not
+      list is refused. A silent file (`None`) is saved without the key, so
+      older profiles keep their bytes.
+    - **Required wherever power is reported.** `compute_power` takes
+      `driven_wheel_slip` keyword-only with no default (anything but a band or
+      `"not_measured"` is refused `invalid_input`). The workbench's new
+      `driven_wheel_slip` prerequisite is `missing` (blocks power,
+      `prerequisites_missing`) when `dyno.yaml` is silent, `pending`
+      (non-blocking) for `not_measured`, `recorded` for a band.
+    - **Output.** `DynoPower.driven_wheel_slip` (`SlipBand`): status, the
+      run's gear's `slip`/`ci95`/`resolution` (`not_listed` for a gear the
+      band lacks), channels, condition, the force curve, `detail` ("hub power
+      …; road power ~= hub power * (1 - slip); gear 3: +1.2 % …") and
+      `meaning` (`DRIVEN_WHEEL_SLIP_MEANING`). `PowerPull.speed_source`
+      (threaded from `DynoInputs.speed_source` in `dyno_pulls`) decides
+      `applies`: only when every pull's speed is the band's channel; a
+      fallback to 0x6F7_A or GPS, or an unstated source, says the band does
+      not describe the curve. Workbench `flags.driven_wheel_slip`; the
+      dashboard's run line adds "hub power; road ≈ hub × (1 − 1.2 %) (CI
+      1.0–1.3 %)" beside the speed scale (`slipSentence`);
+      `docs/headless-api.md` documents both.
+    - **Xterra values** (`data/nissan-xterra-2008/dyno.yaml`, measured
+      2026-12-10, against `decoded:WHEEL_SPEED_6F7_A`, full throttle ≥ 4.0 V
+      in gear, less the +0.153 % inside 0.932): 2nd +1.9 % (CI +1.7…+2.2,
+      n 429/26 windows/8 sessions), 3rd +1.2 % (+1.0…+1.3, n 503/18/10), 4th
+      +0.9 % thin (n 84), 5th +0.8 % thin (n 174), 1st +2.4 % not resolved
+      (13 samples, one session). Force curve (light-load baseline): −0.30 %
+      at −2…0 kN, +0.12 % 0…2, +0.50 % 2…4, +0.96 % 4…6, +1.37 % 6…8,
+      +1.82 % 8…10, +3.38 % 12…14. The GPS bracket (+0.8…+2.2 % 2nd,
+      +0.5…+1.4 % 3rd) and the ±0.1 %/kN caveat on 0x6F7_A are in the
+      evidence. The 0x2D1 evidence now says it follows the driven wheels.
+    - **Tests:** `tests/test_dyno_power.py`
+      `test_compute_power_has_no_default_slip_so_no_caller_can_forget_it`,
+      `test_the_xterra_band_is_the_m01_11_measurement_with_its_provenance`,
+      `test_the_band_travels_with_hub_power_and_never_changes_it` (curve
+      bit-identical with and without the band),
+      `test_not_measured_is_carried_as_said_not_as_zero_slip`,
+      `test_a_band_about_another_speed_does_not_describe_the_curve`,
+      `test_a_gear_the_band_does_not_list_is_named_not_borrowed`,
+      `test_the_slip_schema_refuses_an_unsound_band`;
+      `tests/test_dyno_workbench.py`
+      `test_a_profile_silent_on_slip_blocks_power_m01_11`,
+      `test_not_measured_slip_is_pending_and_does_not_block_power_m01_11`,
+      and the Xterra prerequisite and run-flag assertions;
+      `tests/test_dyno_pulls.py` (speed source threaded); `DynoView.test.tsx`
+      (`slipSentence`). `tests/fixtures/dyno_golden.json` grew only the new
+      keys and the 0x2D1 evidence text (every pinned number kept).
+    - **Still owed, not done here:** the 0x6F7_A/C finding in
+      `data/bindings.yaml`. Option (b), a ground-referenced `v` beside hub
+      power, would belong with H07.12.
   - [~] The same effect is in `rolling_circumference.py` (it measures the
     driven tires including slip): about 0.3–0.5 % at flat cruise and more
     with grade and headwind, the same size as the 0.15–0.43 % drive-to-drive
@@ -1023,6 +1074,62 @@ them; absolute and "corrected" figures do not.
         (`ECM_TORQUE_ARBITRATED` here). Also noted: the module's same-instant
         pairing ignores the GPS lag, worth up to ~0.2 % per pair on the USB
         receiver and ~0.02 % on the HAT.
+  - [x] **Why `detect_pulls` flags most WOT windows `dip` (checked
+    2026-12-10; real slope collapses, not sampling artifacts; nothing
+    changed).** `PullDetection()` defaults on `decoded:ECM_RPM`, reproduced:
+    `_capture-tuning-2026-11-11T174602` 24 windows / 20 `dip`;
+    `_capture-tuning-2026-11-10T235310` 45/41, `…-11-12T010305` 9/8,
+    `…-11-12T034249` 22/16 (100 windows, 85 `dip`). Scratch scripts were
+    not kept in the repo.
+    - **Not sampling.** The rpm channel is change-only (held) at a median
+      10.4 ms (p99 82 ms); within ±0.35 s of every 11-11 dip the largest gap
+      is ≤ 0.072 s but one (0.184 s, at #9's start edge). Resolution is
+      3.125 rpm, ≤ 16 rpm/s on the 0.2 s central difference against 40 %
+      thresholds of 80–480 rpm/s. The 100 ms grid is uniform, so the
+      derivative is not on uneven spacing. The raw 10 ms rows show the
+      collapses directly: 4759 → 4553 rpm over 0.16 s at 699.0 s, 4122 →
+      3991 at 674.85 s, 2628–2634 flat for 0.25 s at 629.0 s, 3816 → 3775
+      at 585.2 s. A least-squares slope on the raw timestamps (±0.15 s)
+      keeps 17 of the 20 on 11-11 and 75 of 85 over the four sessions.
+    - **What they are** (11-11, from `ECM_THROTTLE_SENSOR_V`,
+      `ECM_ACCEL_PEDAL_POS_V` and rpm / 0x2D1 at each sub-40 % sample):
+      clutch engagement, rpm/speed off every ratio (#2 start 242 → 125,
+      #13 166 → 121, #15 after the 2–3 shift, #16 38 → 51, #17 190 → 122);
+      the lift that ends the rise, throttle to 0.68 V (#0, #11 at 587.8 s,
+      #17, #20, #21); a tip-in transient, the pedal stepping up while the
+      rpm slope collapses for 0.1–0.2 s and 0x2D1 keeps accelerating (#3,
+      #9 at 453.0 s 1.56 → 4.10 V, #11 at 585.2 s, #14, #20); part-throttle
+      surging in gear at a steady ~1.3–1.6 V pedal, rpm and 0x2D1 stalling
+      together (#0, #5, #6, #8's lead-in, #10, #12, #18, #19). One sits at
+      full throttle mid-pull: #15 at 678.6 s (4.10 V, pedal 4.58 V, 3rd), rpm
+      slope 281/406/62/94/438 rpm/s per 0.1 s with 0x2D1 dipping too; cause
+      not identified (traction or torque).
+    - **The "single-gear WOT pulls" are rises with a part-throttle lead-in.**
+      Of the 26 windows (four sessions) with ≥ 5 samples at ≥ 4.0 V, only 4
+      have an interior sub-40 % sample inside the WOT stretch (11-11 #15,
+      11-12T010305 #4, 11-10T235310 #32, 11-12T034249 #12). 19 are refused
+      `lift_or_shift` for dips in the lead-in, tip-in or closing lift (11-11
+      #8, #9, #11, #14, #16). 18 of those 19 hold part-throttle samples above
+      the 2,500 rpm floor, so `compute_power` would refuse them `not_wot`
+      anyway: the dip flag costs no curve the dyno accepts today.
+    - **The edge-only four** (11-11 #1, #13, #17, #21) are real flanks: a
+      clutch engaging at the start, or a lift at the end. The window's edge
+      sample takes its slope from a stencil (3-sample median, then a central
+      difference) that reaches one or two grid steps outside the window. With
+      the detector unchanged, #1, #17 and #21 never reach full throttle and
+      #13 is 6 % WOT, so none would give a curve. Over the four sessions 14
+      windows are edge-only. One of them is a clean full-WOT pull refused
+      for its last sample alone: `_capture-tuning-2026-11-10T235310` #15
+      (3,838 → 5,866 rpm, 2nd, 100 % ≥ 4.0 V, ratio 71.8 throughout). Its
+      stencil reaches the lift 0.1 s after the window (pedal 4.58 → 0.80 V
+      at 671.75–671.85 s).
+    - **Not changed**, as the dispatch asked for a real finding. Two
+      follow-ups, for the operator: (a) leave samples whose slope stencil
+      reaches outside the window out of the dip test (would move only
+      11-10T235310 #15 from refused to accepted in these four sessions),
+      (b) trim each rise to its WOT stretch before the dip test and
+      `compute_power`, which would make the 19 lead-in windows candidate
+      pulls. Option (b) changes which pulls the dyno uses.
 
 - [x] **M01.12 Data notes in `data/nissan-xterra-2008/dyno.yaml`.**
   Wheel-side inertia is given as "about 19.4 kg m²" beside "~119 kg"; at

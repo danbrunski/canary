@@ -635,6 +635,32 @@ export interface DynoSpeedScale {
   meaning: string;
 }
 
+/** One axle-force bin of the driven-wheel slip curve (M01.11). */
+export interface DynoForceSlip {
+  force_kn_min: number;
+  force_kn_max: number;
+  slip: number;
+  n_samples: number;
+}
+
+/** The driven-wheel slip band hub power carries, stated and never applied (M01.11). */
+export interface DynoDrivenWheelSlip {
+  status: "measured" | "not_measured";
+  gear: number;
+  slip: number | null;
+  ci95: [number, number] | null;
+  resolution: "resolved" | "thin" | "not_resolved" | "not_listed" | null;
+  speed_channel: string | null;
+  reference_channel: string | null;
+  condition: string | null;
+  speed_sources: Array<string | null>;
+  /** True only when every pull's speed is the band's channel. */
+  applies: boolean;
+  by_force: DynoForceSlip[];
+  detail: string;
+  meaning: string;
+}
+
 export interface DynoFloorBand {
   rpm_min: number;
   rpm_max: number;
@@ -675,6 +701,7 @@ export interface DynoRunOk {
     road_load_air: DynoRoadLoadAir;
     road_load_mismatches: DynoRoadLoadMismatch[];
     speed_scale: DynoSpeedScale;
+    driven_wheel_slip: DynoDrivenWheelSlip;
   };
   test_mass_kg: number;
   effective_mass_kg: number;

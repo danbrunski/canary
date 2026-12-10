@@ -11,6 +11,8 @@
 #   squat        body pitch per g, fitted on flat ground (H07.4)
 #   road_load    A + B*v + C*v^2 from a neutral coast-down pair (H07.5)
 #   noise_floors same-day, same-ROM spread per rpm band (H07.8)
+#   driven_wheel_slip  the driven tires' slip under drive force, stated as a
+#                band on power (M01.11); required before power is reported
 #
 # squat, road_load and noise_floors are owed by the H07.12 NA baseline drive.
 # Each is written from a fit's `to_record(conditions)`, which will not build
@@ -38,7 +40,13 @@ motion_sources:
         committee's 0.921-0.924, so 0x2D1 reads ~1 % higher than the other
         ECU copies and does NOT share their 0.9203. The 2026-09-23T150658 HAT
         drive gave n=119 with a 0.10-1.53 per-epoch spread and is excluded
-        (GNSS integration day). Pre-HAT USB receiver.
+        (GNSS integration day). Pre-HAT USB receiver. 0x2D1 FOLLOWS THE DRIVEN
+        (REAR) WHEELS (M01.11, 2026-12-10): against the engine's speed through
+        the gear it moves only -0.03 to -0.04 % per kN of axle force, so under
+        drive force it reads above ground speed by the tires' slip
+        (driven_wheel_slip below). It stays the dyno's speed: a, alpha and the
+        gear check need the driven wheels' speed, and F * v with it is hub
+        power.
     - channel: decoded:WHEEL_SPEED_6F7_A
       ratio_to_gps: 0.9203
       evidence: >-
@@ -113,3 +121,102 @@ inertia:
 squat: null
 road_load: null
 noise_floors: []
+
+# Driven-wheel slip (M01.11; operator decision 2026-12-10, option (c)). Power
+# stays hub power, F * v with v = 0x2D1 / 0.932 (divided by engine angular
+# speed it is the axle torque over the gear). This band says how much less
+# reaches the road: road power ~= hub power * (1 - slip). It is stated on every
+# power result and never applied; a second, road-power number is option (b),
+# not made. The two-gear inertia fit is not biased by slip (alpha = N*a/r is
+# the engine's own angular acceleration because a is the driven wheels'), and
+# it does not read this block.
+driven_wheel_slip:
+  speed_channel: decoded:VEHICLE_SPEED_2D1
+  reference_channel: decoded:WHEEL_SPEED_6F7_A
+  condition: >-
+    full throttle (ECM_THROTTLE_SENSOR_V >= 4.0 V, the wot_criterion
+    threshold) and in one gear (rpm / speed within 4 % of one overall ratio,
+    held at -1.5, -0.75, +0.75 and +1.5 s, so no shift or clutch-in sample
+    counts)
+  by_gear_baseline: >-
+    median per-sample 0x2D1 / 0x6F7_A less the +0.153 % already inside 0x2D1's
+    0.932 ratio (that ratio was measured at steady cruise, |a| < 0.05 g, median
+    axle force 1.27 kN; n = 140,325 over 17 sessions). So each figure is how
+    far the dyno's scaled speed, and so its power, reads above 0x6F7_A in that
+    gear at full throttle. 95 % CI: bootstrap of the median over pull windows
+  by_gear:
+    - gear: 1
+      slip: 0.024
+      resolution: not_resolved
+      iqr: [0.018, 0.024]
+      n_samples: 13
+      n_windows: 2
+      n_sessions: 1
+      axle_force_kn: 15.2
+    - gear: 2
+      slip: 0.019
+      resolution: resolved
+      ci95: [0.017, 0.022]
+      iqr: [0.015, 0.023]
+      n_samples: 429
+      n_windows: 26
+      n_sessions: 8
+      axle_force_kn: 8.8
+    - gear: 3
+      slip: 0.012
+      resolution: resolved
+      ci95: [0.010, 0.013]
+      iqr: [0.010, 0.014]
+      n_samples: 503
+      n_windows: 18
+      n_sessions: 10
+      axle_force_kn: 6.0
+    - gear: 4
+      slip: 0.009
+      resolution: thin
+      n_samples: 84
+      n_sessions: 5
+      axle_force_kn: 4.4
+    - gear: 5
+      slip: 0.008
+      resolution: thin
+      n_samples: 174
+      n_sessions: 2
+      axle_force_kn: 3.5
+  by_force_baseline: >-
+    per-sample 0x2D1 / 0x6F7_A normalised to its own light-load median
+    (|F| < 1.5 kN, |a| < 0.2 m/s^2), pooled over 17 sessions, every in-gear
+    sample at any throttle; axle force F = ECM_TORQUE_ARBITRATED * N_gear / r
+    (r = 2.559 m / 2 pi, before driveline losses), so the kN axis carries the
+    ECM torque model's scale
+  by_force:
+    - {force_kn_min: -2.0, force_kn_max: 0.0, slip: -0.0030, n_samples: 33939}
+    - {force_kn_min: 0.0, force_kn_max: 2.0, slip: 0.0012, n_samples: 78597}
+    - {force_kn_min: 2.0, force_kn_max: 4.0, slip: 0.0050, n_samples: 39840}
+    - {force_kn_min: 4.0, force_kn_max: 6.0, slip: 0.0096, n_samples: 6535}
+    - {force_kn_min: 6.0, force_kn_max: 8.0, slip: 0.0137, n_samples: 1735}
+    - {force_kn_min: 8.0, force_kn_max: 10.0, slip: 0.0182, n_samples: 982}
+    - {force_kn_min: 12.0, force_kn_max: 14.0, slip: 0.0338, n_samples: 104}
+  measured: 2026-12-10
+  evidence: >-
+    data/analyses/2026-12-10-m01-11-wheel-slip.md (M01.11; scripts in
+    ~/canary-data/analysis-scripts/2026-12-10-m01-11/). 17 sessions with the
+    0x2D1, 0x6F7 and 0x231 broadcasts, 2026-09-20 to 2026-11-12, read
+    column-selected as can: (the same rows the decoded: bindings give), on the
+    LT285/75R16 tires at ~34 psi; 4WD use is not recorded and rear drive is
+    assumed (4WD would show less slip against 0x6F7_A, not more). Pull windows
+    are the dyno's own detect_pulls with PullDetection() defaults; every
+    window's in-gear samples were used (the dyno-accepted subset agrees at part
+    throttle). 0x6F7_A is used as the undriven reference on its behavior, not
+    a binding: against 0x2D1 it falls 0.18-0.34 %/kN in 16 of 16 sessions,
+    and against GPS on steady cruise it stays within ~0.1 %/kN (HAT -0.107 +/-
+    0.018, USB +0.061 +/- 0.068). Against GPS ground speed instead, carrying
+    the cruise slopes to WOT force, the slip is +0.8..+2.2 % in 2nd and
+    +0.5..+1.4 % in 3rd (the two receivers bound it). Falsification: the same
+    statistic on cruise against cruise differs by a median 0.026 % (16 of 17
+    sessions within +/-0.16 %), about 1/70 of the 2nd-gear figure. 1st gear at
+    full throttle is 13 samples from one session (the first-gear torque cap
+    held earlier revisions to part throttle). On
+    _capture-tuning-2026-11-11T174602's WOT pulls the dyno's power would read
+    +2.5 / +2.2 / +2.3 % (2nd) and +1.7 / +1.5 % (3rd) above 0x6F7_A.
+    Re-measure after a tire change.

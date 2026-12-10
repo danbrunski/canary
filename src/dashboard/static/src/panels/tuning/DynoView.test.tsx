@@ -13,7 +13,7 @@ import type {
 } from "../../types/workbench";
 import { AnalysisPage } from "./AnalysisPage";
 import { psiToKpa } from "../../util/pressure";
-import { DynoView, dynoEmptySentence, tiresSentence } from "./DynoView";
+import { DynoView, dynoEmptySentence, slipSentence, tiresSentence } from "./DynoView";
 
 vi.mock("../../api/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/core")>();
@@ -203,6 +203,21 @@ function computed(): DynoResponse {
         power_band: 0.026169,
         n_unchecked: 0,
         meaning: "power carries it up to squared",
+      },
+      driven_wheel_slip: {
+        status: "measured",
+        gear: 3,
+        slip: 0.012,
+        ci95: [0.01, 0.013],
+        resolution: "resolved",
+        speed_channel: "decoded:VEHICLE_SPEED_2D1",
+        reference_channel: "decoded:WHEEL_SPEED_6F7_A",
+        condition: "full throttle, in gear",
+        speed_sources: ["decoded:VEHICLE_SPEED_2D1", "decoded:VEHICLE_SPEED_2D1"],
+        applies: true,
+        by_force: [],
+        detail: "hub power from decoded:VEHICLE_SPEED_2D1; road power ~= hub power * (1 - slip)",
+        meaning: "power is hub power",
       },
     },
     test_mass_kg: 2311,
@@ -426,6 +441,8 @@ describe("DynoView", () => {
     // M01.8 / M01.10: the road load's air, what the run left unstated, the speed scale.
     expect(table).toHaveTextContent("road load C x0.988 (coasted at 81.2 kPa, run at 80.2 kPa)");
     expect(table).toHaveTextContent("speed scale -1.3 % (power up to ±2.6 %)");
+    // M01.11: the driven-wheel slip band, stated beside hub power and never applied.
+    expect(table).toHaveTextContent("hub power; road ≈ hub × (1 − 1.2 %) (CI 1.0–1.3 %)");
     expect(table).toHaveTextContent("the run states no front tire pressure");
     // A difference warns; an unstated condition is a quiet note, never a warning.
     const differs = container.querySelector('[data-mismatch="differs"]');
@@ -481,5 +498,45 @@ describe("AnalysisPage dyno tab", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(screen.getByText("Driving dyno")).toBeInTheDocument();
+  });
+});
+
+describe("slipSentence (M01.11)", () => {
+  const base = {
+    status: "measured" as const,
+    gear: 4,
+    slip: 0.009,
+    ci95: null,
+    resolution: "thin" as const,
+    speed_channel: "decoded:VEHICLE_SPEED_2D1",
+    reference_channel: "decoded:WHEEL_SPEED_6F7_A",
+    condition: "full throttle",
+    speed_sources: ["decoded:VEHICLE_SPEED_2D1"],
+    applies: true,
+    by_force: [],
+    detail: "",
+    meaning: "",
+  };
+
+  it("names a thin gear's figure without inventing a CI", () => {
+    expect(slipSentence(base)).toBe("hub power; road ≈ hub × (1 − 0.9 %) (thin)");
+  });
+
+  it("says not measured rather than reading as zero slip", () => {
+    expect(
+      slipSentence({
+        ...base,
+        status: "not_measured",
+        slip: null,
+        resolution: null,
+        applies: false,
+      }),
+    ).toBe("driven-wheel slip not measured (hub power)");
+  });
+
+  it("refuses to apply a band about another speed", () => {
+    expect(
+      slipSentence({ ...base, applies: false, speed_sources: ["decoded:WHEEL_SPEED_6F7_A"] }),
+    ).toBe("slip band not applicable (speed from decoded:WHEEL_SPEED_6F7_A)");
   });
 });

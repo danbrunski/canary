@@ -13,6 +13,7 @@ every public name.
 
 from __future__ import annotations
 
+import datetime as dt
 import math
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
@@ -260,3 +261,122 @@ class MotionSources(StrictModel):
             if len(set(names)) != len(names):
                 raise ValueError(f"motion_sources.{label} lists a channel twice: {names}")
         return self
+
+
+#: The explicit "nobody measured it" a ``dyno.yaml`` states for driven-wheel
+#: slip (M01.11). Absence is not this: a profile that says nothing about slip
+#: cannot report power (the workbench names it ``missing``).
+SLIP_NOT_MEASURED = "not_measured"
+
+#: What the driven-wheel slip band means for a power curve (M01.11; operator
+#: decision 2026-12-10, option (c): keep hub power, state the slip as a band).
+DRIVEN_WHEEL_SLIP_MEANING = (
+    "power is hub power: F * v with v the driven wheels' speed, which divided by engine "
+    "angular speed is the axle torque over the gear. Under drive force the driven tires "
+    "slip against the road, so the power that reaches the road is less: road power ~= hub "
+    "power * (1 - slip), slip being driven-wheel speed over ground speed less 1, beyond what "
+    "the speed channel's steady-cruise ratio already holds. A chassis dyno's roller sees "
+    "road power. The band is stated, never applied: no road-power figure is computed"
+)
+
+#: How well one gear's slip is known. ``resolved`` carries a 95 % CI;
+#: ``thin`` is a median from few windows or sessions; ``not_resolved`` is a
+#: median nobody should quote.
+SlipResolution = Literal["resolved", "thin", "not_resolved"]
+
+
+class GearSlip(StrictModel):
+    """Driven-wheel slip in one gear under the band's stated condition (M01.11)."""
+
+    gear: int = Field(ge=1)
+    #: Median slip, a fraction (0.019 is +1.9 %): driven over reference speed, less 1.
+    slip: float = Field(gt=-0.1, lt=0.2)
+    resolution: SlipResolution
+    #: 95 % CI of the median, ``[low, high]``; required when ``resolved``.
+    ci95: tuple[float, float] | None = None
+    #: Interquartile range of the samples, when it was measured.
+    iqr: tuple[float, float] | None = None
+    n_samples: int = Field(ge=1)
+    n_windows: int | None = Field(default=None, ge=1)
+    n_sessions: int = Field(ge=1)
+    #: Median axle force of the samples, kN.
+    axle_force_kn: float | None = None
+
+    @model_validator(mode="after")
+    def _ci_holds_the_median(self) -> GearSlip:
+        if self.resolution == "resolved" and self.ci95 is None:
+            raise ValueError(f"gear {self.gear}: a resolved slip states its 95 % CI (ci95)")
+        for label, pair in (("ci95", self.ci95), ("iqr", self.iqr)):
+            if pair is not None and not pair[0] <= self.slip <= pair[1]:
+                raise ValueError(
+                    f"gear {self.gear}: {label} {list(pair)} does not hold the median {self.slip}"
+                )
+        return self
+
+
+class ForceSlip(StrictModel):
+    """Median driven-wheel slip over one axle-force bin (the slip curve, M01.11)."""
+
+    force_kn_min: float
+    force_kn_max: float
+    slip: float = Field(gt=-0.1, lt=0.2)
+    n_samples: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> ForceSlip:
+        if self.force_kn_max <= self.force_kn_min:
+            raise ValueError(
+                f"force bin {self.force_kn_min}..{self.force_kn_max} kN is empty or reversed"
+            )
+        return self
+
+
+class DrivenWheelSlip(StrictModel):
+    """A vehicle's measured driven-wheel slip, stated as a band on power (M01.11).
+
+    A vehicle fact, so it lives in ``dyno.yaml`` with its provenance. It
+    describes one speed channel (``speed_channel``, which must be a listed
+    motion source) measured against one reference; a power curve built on
+    another speed source does not carry it.
+    """
+
+    #: The driven-wheel speed the band is about (a ``motion_sources.speed`` channel).
+    speed_channel: str = Field(min_length=1)
+    #: What the slip was measured against (an undriven-wheel or ground speed).
+    reference_channel: str = Field(min_length=1)
+    #: When the per-gear figures hold, e.g. full throttle and in gear.
+    condition: str = Field(min_length=1)
+    #: What ``by_gear`` is relative to (e.g. less the calibration ratio's own slip).
+    by_gear_baseline: str = Field(min_length=1)
+    by_gear: list[GearSlip] = Field(min_length=1)
+    #: The slip curve against axle force; each bin's baseline is ``by_force_baseline``.
+    by_force: list[ForceSlip] = Field(default_factory=list)
+    by_force_baseline: str | None = None
+    measured: dt.date
+    evidence: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _consistent(self) -> DrivenWheelSlip:
+        gears = [g.gear for g in self.by_gear]
+        if len(set(gears)) != len(gears):
+            raise ValueError(f"driven_wheel_slip.by_gear lists a gear twice: {gears}")
+        if self.speed_channel == self.reference_channel:
+            raise ValueError("driven_wheel_slip: a speed cannot be its own slip reference")
+        if self.by_force and not self.by_force_baseline:
+            raise ValueError(
+                "driven_wheel_slip.by_force needs by_force_baseline: what it is against"
+            )
+        for a, b in zip(self.by_force, self.by_force[1:], strict=False):
+            if b.force_kn_min < a.force_kn_max:
+                raise ValueError(
+                    "driven_wheel_slip.by_force bins must be ascending and not overlap: "
+                    f"{a.force_kn_min}..{a.force_kn_max} then {b.force_kn_min}..{b.force_kn_max}"
+                )
+        return self
+
+    def for_gear(self, gear: int) -> GearSlip | None:
+        return next((g for g in self.by_gear if g.gear == gear), None)
+
+
+#: What ``dyno.yaml`` states for slip: a measured band or :data:`SLIP_NOT_MEASURED`.
+SlipDeclaration = DrivenWheelSlip | Literal["not_measured"]
