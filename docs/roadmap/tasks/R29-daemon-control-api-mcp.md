@@ -20,7 +20,7 @@ status.
 `src/daemon/health.py` has another session's uncommitted edits. R29.9 touches
 it; go after that work lands.
 
-- [~] **R29.1 Whole-session analysis still runs in-process on the Pi through
+- [x] **R29.1 Whole-session analysis still runs in-process on the Pi through
   routes and tools the bounded-child rule does not cover.** R03.2 moved
   classify and digest into the workbench's single-flight child, deferred while
   a capture records. Three paths were left outside it:
@@ -66,7 +66,7 @@ it; go after that work lands.
     was added (the item did not ask, and it would be a new refusal on a public
     route): the child's `RLIMIT_AS` ceiling and 900 s timeout bound it, as 503
     `analysis_unavailable`.
-  - [~] MCP `get_delivery_error` and `compare_tuning_sessions` become proxies
+  - [x] MCP `get_delivery_error` and `compare_tuning_sessions` become proxies
     of the workbench routes (the `delivery_error` and `pull_comparison` kinds
     exist).
     **Not done: the tools are not equivalent to the routes, so a proxy would
@@ -91,6 +91,12 @@ it; go after that work lands.
     capture guard below. Decision in the report: replace them with
     pooled-route proxies and a new response contract, make the routes grow the
     missing parameters, or leave them local behind the guard (recommended).
+    **Operator decision, 2026-12-10: leave them local behind the guard.** Not
+    proxied, by decision: both tools call `capture_refusal` before reading
+    (`src/mcp_server/server.py`, `tool="get_delivery_error"` and
+    `tool="compare_tuning_sessions"`), so neither runs whole-session pandas in
+    `canary-mcp` while a capture records, which is what this item was for; and
+    they keep their single-session / A-vs-B contracts and the laptop path.
   - [x] `query_telemetry`, `get_behavior_deviations` and `search_anomaly_log`
     refuse while a capture is active, and `docs/mcp-server.md` says so.
     New `src/mcp_server/capture_guard.py::capture_refusal(client, tool=...)`
