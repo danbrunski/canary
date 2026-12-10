@@ -64,14 +64,10 @@ from src.config import CanaryConfig, rebase_state_paths
 from src.control.capture_finalize import StartEpoch, finalize_capture, record_capture_start
 from src.daemon.broadcast import Broadcaster, Subscription
 from src.daemon.components import DaemonComponents, build_components
-from src.daemon.drain import drain_queue_with_broadcast
-from src.daemon.inference import build_live_feature_source, run_live_inference
+from src.daemon.inference import build_live_feature_source
 from src.daemon.ingress import LiveIngress
-from src.daemon.runtime import (
-    can_receive_stats_observer,
-    drain_kwargs,
-    obd_handoff_stats_observer,
-)
+from src.daemon.pipeline import start_pipeline
+from src.daemon.runtime import can_receive_stats_observer, obd_handoff_stats_observer
 from src.features.live import LiveFeatureSource
 from src.models.manager import LoadedModel, default_manifest_sidecar
 from src.models.manifest import ModelManifestCommon
@@ -678,8 +674,8 @@ def _start_pipeline(
     enable_inference: bool,
 ) -> _Pipeline:
     """Writer, drain fanout, dashboard/score consumers, heartbeat and the
-    inference loop — the daemon's drain wiring composed from
-    :func:`src.daemon.runtime.drain_kwargs` (R04.13), not a copy of it."""
+    inference loop — started by :func:`src.daemon.pipeline.start_pipeline`, the
+    call ``run_daemon`` makes (R04.13, R29.12), not a copy of it."""
     writer = InstrumentedParquetWriter(
         sessions_root / label / spec.name,
         stall=spec.storage_stall,
@@ -698,22 +694,18 @@ def _start_pipeline(
     drain_stop = asyncio.Event()
     inference_stop = asyncio.Event()
     aux_stop = asyncio.Event()
-    drain_task = asyncio.create_task(
-        drain_queue_with_broadcast(
-            queue,
-            async_writer,
-            drain_stop,
-            live_source=live_source,
-            poll_interval=0.1,
-            # The daemon's wiring; the trip hooks stay unset because a trip
-            # end would schedule a whole-session digest mid-measurement.
-            **drain_kwargs(
-                config,
-                components,
-                active_session_path=lambda: writer.paths.root,
-            ),
-        ),
-        name="c10-drain",
+    # The daemon's own start (R29.12); the trip hooks stay unset because a trip
+    # end would schedule a whole-session digest mid-measurement.
+    started = start_pipeline(
+        components,
+        config,
+        queue=queue,
+        writer=async_writer,
+        stop_event=drain_stop,
+        active_session_path=lambda: writer.paths.root,
+        live_source=live_source,
+        poll_interval=0.1,
+        name_prefix="c10-",
     )
     telemetry_sub = components.telemetry_broadcaster.subscribe()
     scores_sub = components.scores_broadcaster.subscribe()
@@ -729,7 +721,7 @@ def _start_pipeline(
         collector_stop=asyncio.Event(),
         inference_stop=inference_stop,
         aux_stop=aux_stop,
-        drain_task=drain_task,
+        drain_task=started.drain_task,
         inference_task=None,
         aux_tasks=[],
         telemetry_sub=telemetry_sub,
@@ -753,11 +745,8 @@ def _start_pipeline(
         ]
     )
     if live_source is not None:
-        pipeline.inference_task = asyncio.create_task(
-            run_live_inference(
-                live_source, components, inference_stop, tick_seconds=spec.inference_tick_s
-            ),
-            name="c10-inference",
+        pipeline.inference_task = started.start_inference(
+            live_source, inference_stop, tick_seconds=spec.inference_tick_s
         )
     return pipeline
 

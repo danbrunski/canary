@@ -38,6 +38,11 @@ STORAGE_WRITE_BATCH_SIZE = 1024
 STORAGE_WRITE_BATCH_MAX_WAIT_SECONDS = 0.01
 
 
+#: Seconds :func:`drain_queue_with_broadcast` waits on an empty queue before it
+#: looks at the stop event; also the default of the pipeline that starts it
+#: (:mod:`src.daemon.pipeline`).
+DRAIN_POLL_INTERVAL_SECONDS = 0.5
+
 #: Records the fanout moves per event-loop turn once one is available. Bounds
 #: loop occupancy per turn while amortizing the per-record ``wait_for`` (a task
 #: plus a timer handle each) that dominated fanout cost under a busy bus.
@@ -700,7 +705,7 @@ async def drain_queue_with_broadcast(
     on_trip_ended: Callable[[Path], None] | None = None,
     on_trip_complete: Callable[[Path, TripEnd], None] | None = None,
     on_trip_unobservable: Callable[[Path, TripEnd], None] | None = None,
-    poll_interval: float = 0.5,
+    poll_interval: float = DRAIN_POLL_INTERVAL_SECONDS,
     storage_path: Path | None = None,
     storage_warning_mb: int | None = None,
     queue_warning_fraction: float = 0.8,

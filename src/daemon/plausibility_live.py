@@ -28,10 +28,11 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import yaml
 
+from src.daemon.live_observer import ObserverTick, TickCost
 from src.plausibility.evaluator import (
     EVIDENCE_FILENAME,
     EvidenceStore,
@@ -85,7 +86,14 @@ def _alert_sink(components: DaemonComponents) -> Callable[[EvidenceRecord], obje
 
 
 class LivePlausibility:
-    """Evaluator + evidence store + cost accounting for the live tick."""
+    """Evaluator + evidence store + cost accounting for the live tick.
+
+    A :class:`~src.daemon.live_observer.LiveObserver`: it needs no vehicle
+    state (its own freshness checks are the gate), so it runs before the tick's
+    scoring gate."""
+
+    label: ClassVar[str] = "plausibility"
+    needs_vehicle_state: ClassVar[bool] = False
 
     def __init__(
         self,
@@ -112,10 +120,9 @@ class LivePlausibility:
             alert_sink=alert_sink,
             carried=self._carried(session),
         )
-        self._last_tick_seconds = 0.0
+        self.cost = TickCost()
         self._last_observe_seconds = 0.0
         self._last_samples = 0
-        self._max_tick_seconds = 0.0
 
     @classmethod
     def build(
@@ -139,7 +146,7 @@ class LivePlausibility:
             # schema refusals (pydantic's ValidationError is one).
             log.warning("plausibility checks withheld: %s", exc)
             if recorder is not None:
-                recorder.set_plausibility({"enabled": True, "withheld": str(exc)})
+                recorder.set_block("plausibility", {"enabled": True, "withheld": str(exc)})
             return None
         session, replay_id = live_session_key(components)
         live = cls(
@@ -202,18 +209,17 @@ class LivePlausibility:
         tick_seconds = time.perf_counter() - started
         observe_seconds, samples = self._timer.take()
         total = tick_seconds + observe_seconds
-        self._last_tick_seconds = total
+        self.cost.record(total)
         self._last_observe_seconds = observe_seconds
         self._last_samples = samples
-        self._max_tick_seconds = max(self._max_tick_seconds, total)
         if self._recorder is not None:
             self._recorder.record_stage(STAGE_NAME, total)
-            self._recorder.set_plausibility(self.snapshot())
+            self._recorder.set_block("plausibility", self.snapshot())
 
-    def tick_live(self, components: DaemonComponents, now: datetime, mode: str | None) -> None:
+    def tick_live(self, components: DaemonComponents, tick: ObserverTick) -> None:
         """:meth:`tick`, scoped to the daemon's current session/replay."""
         session, replay_id = live_session_key(components)
-        self.tick(now, mode, session=session, replay_id=replay_id)
+        self.tick(tick.now, tick.operating_mode, session=session, replay_id=replay_id)
 
     def snapshot(self) -> dict[str, Any]:
         block = self.evaluator.snapshot()
@@ -221,10 +227,10 @@ class LivePlausibility:
         block["evidence_path"] = str(self._store.path)
         block["profile_path"] = self.evaluator.catalog.profile_path
         block["cost"] = {
-            "last_tick_ms": round(self._last_tick_seconds * 1000.0, 3),
+            "last_tick_ms": round(self.cost.last_ms, 3),
             "last_observe_ms": round(self._last_observe_seconds * 1000.0, 3),
             "last_tick_samples": self._last_samples,
-            "max_tick_ms": round(self._max_tick_seconds * 1000.0, 3),
+            "max_tick_ms": round(self.cost.max_ms, 3),
         }
         return block
 

@@ -43,6 +43,7 @@ from src.telemetry import TelemetryRecord
 from src.vehicle.profiles import VehicleProfile, scope_config
 from tests.builders import SLUG
 from tests.configs import isolated_config
+from tests.live_observer_builders import observer_tick
 from tests.target_phi_builders import (
     EXPECT,
     NAMED_STATES,
@@ -431,13 +432,13 @@ def test_a_replay_is_its_own_session_and_writes_nothing(tmp_path: Path) -> None:
     twin, live = live_twin(session="live")
     for record in lambda_live_records(phi_session()):
         twin.intake.observe(record)
-    twin.tick_live(components, "replay")  # type: ignore[arg-type]
+    twin.tick_live(components, observer_tick(state="replay"))  # type: ignore[arg-type]
     block = twin.snapshot()
     assert block["session"] == "_replay-r1" and block["replay"] is True
     assert block["writes"].startswith("nothing")
     assert [i["kind"] for i in block["invalidations"]] == ["session_changed"]
     replay.running = False
-    twin.tick_live(components, "engine_off")  # type: ignore[arg-type]
+    twin.tick_live(components, observer_tick(state="engine_off"))  # type: ignore[arg-type]
     assert twin.snapshot()["session"] == "live"
     assert twin.snapshot()["result"] == "inputs_not_observed"
     assert twin.snapshot()["segments"] == []
@@ -662,15 +663,28 @@ def test_build_live_twin_uses_the_shared_resolver(tmp_path: Path, frame: pd.Data
     assert not (config.daemon.memory_ledger.parent / "brain").exists()
 
 
-def test_the_twin_is_wired_into_the_inference_pipeline() -> None:
-    import inspect
+async def test_the_twin_is_wired_into_the_inference_pipeline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Built from ``twin_live.enabled``, ticked with the observers that read
+    the vehicle state (after the scoring gate), closed with the pipeline."""
+    from src.daemon import build_components
+    from src.daemon.inference import LiveInferencePipeline
 
-    from src.daemon import inference
-
-    source = inspect.getsource(inference.LiveInferencePipeline)
-    assert "build_live_twin(components, source, recorder)" in source
-    assert "self._twin.tick_live(" in source
-    assert "self._twin.close()" in source
+    config = isolated_config(tmp_path, twin_live={"enabled": True}, profiles={"enabled": False})
+    components = build_components(config)
+    source = LiveFeatureSource(config=components.config)
+    pipeline = LiveInferencePipeline(
+        source, components, interval_seconds=1.0, recorder=InferenceTimingRecorder()
+    )
+    twin = pipeline._twin
+    closed: list[bool] = []
+    assert isinstance(twin, LiveTwin)
+    monkeypatch.setattr(twin, "close", lambda: closed.append(True))
+    assert twin in pipeline._observers_after_gate
+    assert twin not in pipeline._observers_before_gate
+    await pipeline.close(timeout_seconds=1.0)
+    assert closed == [True]
 
 
 def test_identity_is_resolved_at_the_datas_own_time() -> None:

@@ -9,7 +9,6 @@ clock pinned to the data clock.
 
 from __future__ import annotations
 
-import inspect
 import shutil
 import threading
 from concurrent.futures import Executor, Future
@@ -335,13 +334,28 @@ def test_the_config_planner_names_each_kind_of_nothing(tmp_path: Path) -> None:
     assert state.result == "not_declared" and "fault_hypotheses.yaml" in state.detail
 
 
-def test_proposals_are_wired_into_the_inference_pipeline() -> None:
-    from src.daemon import inference
+async def test_proposals_are_wired_into_the_inference_pipeline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Always built, ticked with the observers that read the vehicle state
+    (after the scoring gate), closed with the pipeline."""
+    from src.daemon import build_components
+    from src.daemon.inference import LiveInferencePipeline
+    from src.features.live import LiveFeatureSource
 
-    source = inspect.getsource(inference.LiveInferencePipeline)
-    assert "build_live_proposals(components, source, recorder)" in source
-    assert "self._proposals.tick_live(" in source
-    assert "self._proposals.close()" in source
+    components = build_components(isolated_config(tmp_path, profiles={"enabled": False}))
+    source = LiveFeatureSource(config=components.config)
+    pipeline = LiveInferencePipeline(
+        source, components, interval_seconds=1.0, recorder=InferenceTimingRecorder()
+    )
+    proposals = pipeline._proposals
+    closed: list[bool] = []
+    assert isinstance(proposals, LiveProposals)
+    monkeypatch.setattr(proposals, "close", lambda: closed.append(True))
+    assert proposals in pipeline._observers_after_gate
+    assert proposals not in pipeline._observers_before_gate
+    await pipeline.close(timeout_seconds=1.0)
+    assert closed == [True]
 
 
 def test_the_tick_does_not_wait_for_a_slow_load(world: World) -> None:

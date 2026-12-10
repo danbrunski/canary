@@ -53,7 +53,7 @@ from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 import numpy as np
 import pandas as pd
@@ -79,6 +79,7 @@ from src.daemon.lambda_delivery_live import (
     _stored_seconds,
     spec_reader,
 )
+from src.daemon.live_observer import ObserverTick, TickCost, guarded_record_observer
 from src.decode.dids import DidMap, load_did_map
 from src.paths import DIDS_YAML
 from src.signals.pairing import to_seconds
@@ -261,7 +262,15 @@ RecordsSink = Callable[[int, int, list[dict[str, Any]]], None]
 
 class LiveTwin:
     """Bounded intake on the collector side, one worker for the streams, and
-    the ``/status`` block on the tick."""
+    the ``/status`` block on the tick.
+
+    A :class:`~src.daemon.live_observer.LiveObserver` that reports the tick's
+    vehicle state, so it runs after the scoring gate. It is told ``None`` when
+    nothing classified the state this tick (no row and no idle-shutdown watch);
+    it never classifies it itself."""
+
+    label: ClassVar[str] = "live twin"
+    needs_vehicle_state: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -294,7 +303,7 @@ class LiveTwin:
         self.busy_ticks = 0
         self.batches = 0
         self.worker_failures = 0
-        self._last_tick_ms = 0.0
+        self.cost = TickCost()
         self._last_eval_ms = 0.0
         self._max_eval_ms = 0.0
         # Worker-owned from here down: touched only inside _consume.
@@ -309,17 +318,18 @@ class LiveTwin:
 
     # -- loop side -----------------------------------------------------------
 
+    def _observe_failed(self) -> None:
+        self.intake.failures += 1
+
     def attach(self, source: LiveFeatureSource) -> None:
-        intake = self.intake
-
-        def observe(record: TelemetryRecord) -> None:
-            try:
-                intake.observe(record)
-            except Exception:  # noqa: BLE001 — the twin must never cost a record
-                intake.failures += 1
-                log.exception("live twin failed to take a read")
-
-        source.record_observers.append(observe)
+        source.record_observers.append(
+            guarded_record_observer(
+                self.intake.observe,
+                on_failure=self._observe_failed,
+                log=log,
+                message="live twin failed to take a read",
+            )
+        )
 
     def tick(
         self, *, session: str, vehicle_state: str | None, session_dir: Path | None = None
@@ -339,12 +349,12 @@ class LiveTwin:
             )
             if self._future.done():  # an inline executor: publish now
                 self._collect(self._future)
-        self._last_tick_ms = (time.perf_counter() - started) * 1000.0
+        seconds = self.cost.record(time.perf_counter() - started)
         if self._recorder is not None:
-            self._recorder.record_stage(STAGE_TICK, self._last_tick_ms / 1000.0)
-            self._recorder.set_twin(self.snapshot())
+            self._recorder.record_stage(STAGE_TICK, seconds)
+            self._recorder.set_block("twin", self.snapshot())
 
-    def tick_live(self, components: DaemonComponents, vehicle_state: str | None) -> None:
+    def tick_live(self, components: DaemonComponents, tick: ObserverTick) -> None:
         from src.daemon.plausibility_live import live_session_key
 
         session, replay_id = live_session_key(components)
@@ -358,7 +368,12 @@ class LiveTwin:
                 directory = components.storage_writer.paths.root
             except Exception:  # noqa: BLE001 — a writer between sessions has no paths
                 directory = None
-        self.tick(session=session, vehicle_state=vehicle_state, session_dir=directory)
+        known = tick.vehicle_state.known
+        self.tick(
+            session=session,
+            vehicle_state=None if known is None else known.state,
+            session_dir=directory,
+        )
 
     def flush(self, *, session: str | None = None, session_dir: Path | None = None) -> None:
         """Decide everything left (tests, a session's end); waits."""
@@ -404,7 +419,7 @@ class LiveTwin:
             "worker_failures": self.worker_failures,
         }
         block["cost"] = {
-            "last_tick_ms": round(self._last_tick_ms, 3),
+            "last_tick_ms": round(self.cost.last_ms, 3),
             "last_eval_ms": round(self._last_eval_ms, 3),
             "max_eval_ms": round(self._max_eval_ms, 3),
             "stages": [STAGE_TICK, STAGE_EVAL, STAGE_IDENTITY],
@@ -772,7 +787,8 @@ def build_live_twin(
     reads a file: the worker preloads on its first hand-off."""
     config = components.config
     if not config.twin_live.enabled:
-        recorder.set_twin(
+        recorder.set_block(
+            "twin",
             {
                 "enabled": False,
                 "result": "disabled",
@@ -780,7 +796,7 @@ def build_live_twin(
                     "twin_live.enabled is off: E04.3 measures the twin's cost on the Pi "
                     "before live enablement"
                 ),
-            }
+            },
         )
         return None
 
@@ -791,7 +807,7 @@ def build_live_twin(
         resolver=resolver, recorder=recorder, did_map=source.did_map, catalog=source.did_map
     )
     twin.attach(source)
-    recorder.set_twin(twin.snapshot())
+    recorder.set_block("twin", twin.snapshot())
     return twin
 
 

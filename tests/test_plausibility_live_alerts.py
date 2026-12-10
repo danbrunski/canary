@@ -27,6 +27,7 @@ from src.paths import REPO_ROOT
 from src.plausibility.limits import PLAUSIBILITY_FILENAME
 from src.telemetry import TelemetryRecord
 from tests.configs import isolated_config
+from tests.live_observer_builders import observer_tick
 
 XTERRA_PROFILE = REPO_ROOT / "data" / "nissan-xterra-2008" / PLAUSIBILITY_FILENAME
 
@@ -60,7 +61,7 @@ def _confirm_overspeed(
     for i in range(2):
         at = start.replace(second=start.second + i * 2)
         source.observe(TelemetryRecord(at, "obd", "SPEED", 400.0, "kph"))
-        live.tick_live(components, at, "city")  # type: ignore[attr-defined]
+        live.tick_live(components, observer_tick(at, mode="city"))  # type: ignore[attr-defined]
 
 
 def test_a_confirmed_detection_reaches_the_emitter_and_replay_never_pushes(

@@ -42,7 +42,7 @@ from collections.abc import Callable
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from src.analysis.delivery_investigation import open_investigation
 from src.analysis.fault_model import FAULT_MODEL_FILE, FaultModel, load_fault_model
@@ -66,6 +66,7 @@ from src.collection.capture_profiles import (
 )
 from src.collection.obd_scheduler.spec import default_bus_budget
 from src.config import CanaryConfig
+from src.daemon.live_observer import ObserverTick, TickCost, guarded_record_observer
 from src.evidence.ledger import memory_ledger_for
 from src.telemetry import TelemetryRecord
 from src.timefmt import assume_utc
@@ -220,7 +221,14 @@ def _watch_key(spec: str) -> tuple[str, str] | None:
 
 class LiveProposals:
     """Latest values on the collector side, one worker for loading and
-    ranking, :func:`propose` on the tick."""
+    ranking, :func:`propose` on the tick.
+
+    A :class:`~src.daemon.live_observer.LiveObserver` that proposes from the
+    tick's vehicle state, so it runs after the scoring gate and classifies the
+    state itself when nothing earlier did."""
+
+    label: ClassVar[str] = "live proposals"
+    needs_vehicle_state: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -257,31 +265,39 @@ class LiveProposals:
         self.worker_failures = 0
         self.propose_failures = 0
         self.observe_failures = 0
-        self._last_tick_ms = 0.0
+        self.cost = TickCost()
         self._last_refresh_ms = 0.0
+        self._guarded_observe = guarded_record_observer(
+            self._take,
+            on_failure=self._observe_failed,
+            log=log,
+            message="live proposals failed to take a read",
+        )
         self._failure: str | None = None
         self._block: dict[str, Any] = self._compose([], None, None)
 
     # -- collector side ----------------------------------------------------
 
     def attach(self, source: LiveFeatureSource) -> None:
-        source.record_observers.append(self.observe)
+        source.record_observers.append(self._guarded_observe)
 
     def observe(self, record: TelemetryRecord) -> None:
-        try:
-            spec = self._watch.get((record.source, record.channel.casefold()))
-            if spec is None:
-                return
-            value = _number(record.value)
-            if value is None:
-                return
-            acquired = _number(record.metadata.get("acquired_at"))
-            if acquired is None:
-                acquired = assume_utc(record.timestamp).timestamp()
-            self._latest[spec] = (value, acquired)
-        except Exception:  # noqa: BLE001 — proposals must never cost a record
-            self.observe_failures += 1
-            log.exception("live proposals failed to take a read")
+        self._guarded_observe(record)
+
+    def _observe_failed(self) -> None:
+        self.observe_failures += 1
+
+    def _take(self, record: TelemetryRecord) -> None:
+        spec = self._watch.get((record.source, record.channel.casefold()))
+        if spec is None:
+            return
+        value = _number(record.value)
+        if value is None:
+            return
+        acquired = _number(record.metadata.get("acquired_at"))
+        if acquired is None:
+            acquired = assume_utc(record.timestamp).timestamp()
+        self._latest[spec] = (value, acquired)
 
     # -- loop side ---------------------------------------------------------
 
@@ -307,15 +323,16 @@ class LiveProposals:
         if state is not None and state.ready:
             proposals = self._propose(state, vehicle_state, capture)
         self._block = self._compose(proposals, vehicle_state, capture)
-        self._last_tick_ms = (time.perf_counter() - started) * 1000.0
+        seconds = self.cost.record(time.perf_counter() - started)
         if self._recorder is not None:
-            self._recorder.record_stage(STAGE_TICK, self._last_tick_ms / 1000.0)
-            self._recorder.set_proposals(self.snapshot())
+            self._recorder.record_stage(STAGE_TICK, seconds)
+            self._recorder.set_block("proposals", self.snapshot())
 
-    def tick_live(self, vehicle_state: str | None) -> None:
-        """:meth:`tick` with the capture state ``/status`` reports."""
+    def tick_live(self, components: DaemonComponents, tick: ObserverTick) -> None:
+        """:meth:`tick` with the tick's vehicle state and the capture state
+        ``/status`` reports."""
         self.tick(
-            vehicle_state=vehicle_state,
+            vehicle_state=tick.vehicle_state.get().state,
             capture=CaptureState.from_snapshot(tuning_profile.snapshot()),
         )
 
@@ -444,7 +461,7 @@ class LiveProposals:
             "propose_failures": self.propose_failures,
             "observe_failures": self.observe_failures,
             "cost": {
-                "last_tick_ms": round(self._last_tick_ms, 3),
+                "last_tick_ms": round(self.cost.last_ms, 3),
                 "last_refresh_ms": round(self._last_refresh_ms, 3),
                 "stages": [STAGE_TICK, STAGE_REFRESH],
             },
@@ -460,7 +477,7 @@ def build_live_proposals(
     the worker loads on the first tick."""
     proposals = LiveProposals(planner=ConfigPlanner(components.config), recorder=recorder)
     proposals.attach(source)
-    recorder.set_proposals(proposals.snapshot())
+    recorder.set_block("proposals", proposals.snapshot())
     return proposals
 
 

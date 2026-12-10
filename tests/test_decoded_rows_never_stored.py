@@ -114,7 +114,6 @@ async def test_the_daemon_stores_no_decoded_row_whatever_config_or_profile_say(
     from src.collection import tuning_profile
     from src.collection.capture_profiles import CaptureProfile
     from src.daemon import build_components
-    from src.daemon.drain import drain_queue_with_broadcast
     from src.daemon.runtime import drain_kwargs
     from src.preprocessing.loader import read_session
     from src.storage.parquet_writer import ParquetTelemetryWriter
@@ -138,13 +137,13 @@ async def test_the_daemon_stores_no_decoded_row_whatever_config_or_profile_say(
 
     components = build_components(config, load_models=False)
     writer = ParquetTelemetryWriter(tmp_path / "storage")
-    kwargs = drain_kwargs(config, components, active_session_path=lambda: writer.paths.root)
-    assert "storage_decode" not in kwargs
+    wiring = drain_kwargs(config, components, active_session_path=lambda: writer.paths.root)
+    assert not hasattr(wiring, "storage_decode")
     tuning_profile.activate(profile, source="test")
     try:
         queue: asyncio.Queue[TelemetryRecord] = asyncio.Queue()
         stop = asyncio.Event()
-        drain = asyncio.create_task(drain_queue_with_broadcast(queue, writer, stop, **kwargs))
+        drain = asyncio.create_task(wiring.drain(queue, writer, stop))
         for i in range(20):
             counts = 6400 + i
             payload = bytes([0x20, 0x00, counts >> 8, counts & 0xFF, 0, 0, 0, 0])

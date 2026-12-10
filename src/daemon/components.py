@@ -288,9 +288,17 @@ def _loaded_for_source(components: DaemonComponents, source: str) -> Any:
     return None if manager is None else manager.current
 
 
+def canary_config_path() -> Path:
+    """The config file this daemon was started from: ``$CANARY_CONFIG``, else
+    ``canary.yaml`` in the working directory. The job controller's children and
+    the config hot-reloader (:func:`src.daemon.polling.poll_config`) both read
+    it, so the default is written once (R29.12)."""
+    return Path(os.environ.get("CANARY_CONFIG", "canary.yaml"))
+
+
 def _make_job_controller(config: CanaryConfig) -> JobController:
     repo_root = Path.cwd()
-    config_path = Path(os.environ.get("CANARY_CONFIG", "canary.yaml"))
+    config_path = canary_config_path()
     python = repo_root / ".venv" / "bin" / "python"
     if not python.exists():
         python = Path(sys.executable)

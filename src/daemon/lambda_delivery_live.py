@@ -45,7 +45,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
 import pandas as pd
@@ -61,6 +61,7 @@ from src.analysis.lambda_delivery import (
 )
 from src.analysis.lambda_delivery_stream import DEFAULT_SETTLE_S, DeliveryStream
 from src.analysis.noise_floor import NoiseFloor
+from src.daemon.live_observer import ObserverTick, TickCost, guarded_record_observer
 from src.decode.dids import FOREIGN_DID_SOURCES, DidEntry, DidMap, decode_raw_did_reading
 from src.signals.afr import AfrCalibration
 from src.signals.pairing import to_seconds
@@ -603,7 +604,13 @@ def _session(components: DaemonComponents) -> str:
 
 
 class LiveLambdaDelivery:
-    """The readout on the live tick: session scoping, cost and ``/status``."""
+    """The readout on the live tick: session scoping, cost and ``/status``.
+
+    A :class:`~src.daemon.live_observer.LiveObserver`; it reads no vehicle
+    state."""
+
+    label: ClassVar[str] = "lambda delivery readout"
+    needs_vehicle_state: ClassVar[bool] = False
 
     def __init__(
         self,
@@ -613,43 +620,41 @@ class LiveLambdaDelivery:
     ) -> None:
         self.readout = readout
         self._recorder = recorder
-        self._last_tick_ms = 0.0
-        self._max_tick_ms = 0.0
+        self.cost = TickCost()
         self.observe_failures = 0
 
+    def _observe_failed(self) -> None:
+        self.observe_failures += 1
+
     def attach(self, source: LiveFeatureSource) -> None:
-        readout = self.readout
-
-        def observe(record: TelemetryRecord) -> None:
-            try:
-                readout.observe(record)
-            except Exception:  # noqa: BLE001 — a readout must never cost a record
-                self.observe_failures += 1
-                log.exception("lambda delivery readout failed to observe a record")
-
-        source.record_observers.append(observe)
+        source.record_observers.append(
+            guarded_record_observer(
+                self.readout.observe,
+                on_failure=self._observe_failed,
+                log=log,
+                message="lambda delivery readout failed to observe a record",
+            )
+        )
 
     def tick(self, *, session: str) -> None:
         if session != self.readout.session:
             self.readout.reset(session)
         started = time.perf_counter()
         self.readout.tick()
-        seconds = time.perf_counter() - started
-        self._last_tick_ms = seconds * 1000.0
-        self._max_tick_ms = max(self._max_tick_ms, self._last_tick_ms)
+        seconds = self.cost.record(time.perf_counter() - started)
         if self._recorder is not None:
             self._recorder.record_stage(STAGE_NAME, seconds)
-            self._recorder.set_lambda_delivery(self.snapshot())
+            self._recorder.set_block("lambda_delivery", self.snapshot())
 
-    def tick_live(self, components: DaemonComponents) -> None:
+    def tick_live(self, components: DaemonComponents, tick: ObserverTick) -> None:
         """:meth:`tick`, scoped to the daemon's current session/replay."""
         self.tick(session=_session(components))
 
     def snapshot(self) -> dict[str, Any]:
         block = self.readout.snapshot()
         block["cost"] = {
-            "last_tick_ms": round(self._last_tick_ms, 3),
-            "max_tick_ms": round(self._max_tick_ms, 3),
+            "last_tick_ms": round(self.cost.last_ms, 3),
+            "max_tick_ms": round(self.cost.max_ms, 3),
             "observe_failures": self.observe_failures,
         }
         return block
@@ -676,12 +681,14 @@ def build_live_lambda_delivery(
         context = factory(components.config)
     except Exception as exc:  # noqa: BLE001 — a malformed file must not stop scoring
         log.warning("lambda delivery readout withheld: %s", exc)
-        recorder.set_lambda_delivery(
-            {"enabled": False, "result": "withheld", "reason": f"{type(exc).__name__}: {exc}"}
+        recorder.set_block(
+            "lambda_delivery",
+            {"enabled": False, "result": "withheld", "reason": f"{type(exc).__name__}: {exc}"},
         )
         return None
     if context.lambda_delivery is None:
-        recorder.set_lambda_delivery(
+        recorder.set_block(
+            "lambda_delivery",
             {
                 "enabled": False,
                 "result": "not_declared",
@@ -689,7 +696,7 @@ def build_live_lambda_delivery(
                     "this vehicle profile has no lambda_delivery.yaml, so nothing declares "
                     "the commanded target, the measured instrument or how fuel cut shows"
                 ),
-            }
+            },
         )
         return None
     did_map = source.did_map
@@ -708,7 +715,7 @@ def build_live_lambda_delivery(
     )
     live = LiveLambdaDelivery(readout, recorder=recorder)
     live.attach(source)
-    recorder.set_lambda_delivery(live.snapshot())
+    recorder.set_block("lambda_delivery", live.snapshot())
     return live
 
 

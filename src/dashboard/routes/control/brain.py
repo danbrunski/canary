@@ -49,8 +49,8 @@ def build_router(ctx: AppContext) -> APIRouter:
         the live twin's predictions/residuals/applicability (E04.1) and the
         live next-measurement proposals (E03.4)."""
         recorder = ctx.inference_timing
-        live = recorder.twin() if recorder is not None else None
-        proposals = recorder.proposals() if recorder is not None else None
+        live = recorder.block("twin") if recorder is not None else None
+        proposals = recorder.block("proposals") if recorder is not None else None
         return await read(
             lambda: brain_reads.brain_status(
                 config,

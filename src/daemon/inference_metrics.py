@@ -40,6 +40,11 @@ MISSED_COMPUTE_BUSY = "compute_busy"
 #: Default rolling-window length per stage. At 1 Hz this is five minutes.
 DEFAULT_WINDOW = 300
 
+#: The live observers' ``/status`` blocks (R29.11), in the order
+#: ``InferenceTiming`` reports them. :meth:`InferenceTimingRecorder.set_block`
+#: refuses any other name, so a misspelt one cannot publish into the void.
+LIVE_BLOCKS = ("plausibility", "committees", "lambda_delivery", "twin", "proposals")
+
 #: A01.7 — a scored sequence window whose rows cover more than this multiple
 #: of their nominal duration (``(rows - 1) x tick``) lost ticks inside it. The
 #: model reads one tick per row, so such a window is time-compressed.
@@ -349,11 +354,9 @@ class InferenceTimingRecorder:
     _windows_scored: int = field(default=0, repr=False)
     _windows_stretched: int = field(default=0, repr=False)
     _windows_unmeasured: int = field(default=0, repr=False)
-    _plausibility: Mapping[str, Any] | None = field(default=None, repr=False)
-    _committees: Mapping[str, Any] | None = field(default=None, repr=False)
-    _lambda_delivery: Mapping[str, Any] | None = field(default=None, repr=False)
-    _twin: Mapping[str, Any] | None = field(default=None, repr=False)
-    _proposals: Mapping[str, Any] | None = field(default=None, repr=False)
+    _blocks: dict[str, Mapping[str, Any] | None] = field(
+        default_factory=lambda: dict.fromkeys(LIVE_BLOCKS), repr=False
+    )
     _envelope: EnvelopeCoverageMeter = field(default_factory=EnvelopeCoverageMeter, repr=False)
     _cadence_every_n: int | None = field(default=None, repr=False)
     _cadence_scored: int = field(default=0, repr=False)
@@ -416,33 +419,19 @@ class InferenceTimingRecorder:
         """Publish the scoring worker's model-load record (A01.6)."""
         self._worker_swaps = dict(swaps)
 
-    def set_plausibility(self, block: Mapping[str, Any] | None) -> None:
-        """Publish the plausibility evaluator's live block (A05.9)."""
-        self._plausibility = dict(block) if block is not None else None
+    def set_block(self, name: str, block: Mapping[str, Any] | None) -> None:
+        """Publish live observer ``name``'s ``/status`` block (``None`` clears
+        it). ``name`` is one of :data:`LIVE_BLOCKS`."""
+        if name not in self._blocks:
+            raise ValueError(f"unknown live block {name!r}; expected one of {LIVE_BLOCKS}")
+        self._blocks[name] = dict(block) if block is not None else None
 
-    def set_committees(self, block: Mapping[str, Any] | None) -> None:
-        """Publish the sensor-committee evaluator's live block (H04.2)."""
-        self._committees = dict(block) if block is not None else None
-
-    def set_lambda_delivery(self, block: Mapping[str, Any] | None) -> None:
-        """Publish the lambda delivery readout's live block (B06.4)."""
-        self._lambda_delivery = dict(block) if block is not None else None
-
-    def set_twin(self, block: Mapping[str, Any] | None) -> None:
-        """Publish the live twin's block (E04.1)."""
-        self._twin = dict(block) if block is not None else None
-
-    def twin(self) -> Mapping[str, Any] | None:
-        """The live twin's last published block, for the brain routes."""
-        return self._twin
-
-    def set_proposals(self, block: Mapping[str, Any] | None) -> None:
-        """Publish the live measurement proposals' block (E03.4)."""
-        self._proposals = dict(block) if block is not None else None
-
-    def proposals(self) -> Mapping[str, Any] | None:
-        """The live proposals' last published block, for the brain routes."""
-        return self._proposals
+    def block(self, name: str) -> Mapping[str, Any] | None:
+        """Live observer ``name``'s last published block (the brain routes
+        read the twin's and the proposals' from here)."""
+        if name not in self._blocks:
+            raise ValueError(f"unknown live block {name!r}; expected one of {LIVE_BLOCKS}")
+        return self._blocks[name]
 
     def note_sequence_window(
         self,
@@ -534,13 +523,13 @@ class InferenceTimingRecorder:
                 for name, samples in sorted(self._stages.items())
             },
             window=self.window,
-            plausibility=self._plausibility,
+            plausibility=self._blocks["plausibility"],
             sequence_envelope=self._envelope.to_dict(),
             sequence_cadence=self._cadence_summary(),
-            committees=self._committees,
-            lambda_delivery=self._lambda_delivery,
-            twin=self._twin,
-            proposals=self._proposals,
+            committees=self._blocks["committees"],
+            lambda_delivery=self._blocks["lambda_delivery"],
+            twin=self._blocks["twin"],
+            proposals=self._blocks["proposals"],
         )
 
 
@@ -560,6 +549,7 @@ def _round(value: float) -> float:
 
 __all__ = [
     "DEFAULT_WINDOW",
+    "LIVE_BLOCKS",
     "EnvelopeCoverageMeter",
     "MISSED_COMPUTE_BUSY",
     "MISSED_OVERRUN",

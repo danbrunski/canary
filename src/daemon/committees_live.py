@@ -30,12 +30,14 @@ file withholds the evaluator and ``/status`` says why.
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import yaml
 
+from src.daemon.live_observer import ObserverTick
 from src.signals.committees import (
     IMU_ACCEL_LON_MEAN,
     CommitteeEvaluator,
@@ -51,6 +53,9 @@ if TYPE_CHECKING:
     from src.features.live import LiveFeatureSource
 
 log = logging.getLogger(__name__)
+
+#: ``/status`` ``detectors.inference.stages`` name of one committee tick.
+STAGE_NAME = "committees"
 
 
 def _session(components: DaemonComponents) -> str:
@@ -69,7 +74,13 @@ def _alert_sink(components: DaemonComponents) -> Callable[[CommitteeFlag], objec
 
 
 class LiveCommittees:
-    """Evaluator + session scoping + ``/status`` publication for the live tick."""
+    """Evaluator + session scoping + ``/status`` publication for the live tick.
+
+    A :class:`~src.daemon.live_observer.LiveObserver` that needs no vehicle
+    state (its own conditions are stricter than ``engine_running``)."""
+
+    label: ClassVar[str] = "sensor committee"
+    needs_vehicle_state: ClassVar[bool] = False
 
     def __init__(
         self,
@@ -103,7 +114,7 @@ class LiveCommittees:
         except (OSError, ValueError, yaml.YAMLError) as exc:
             log.warning("sensor committees withheld: %s", exc)
             if recorder is not None:
-                recorder.set_committees({"withheld": str(exc)})
+                recorder.set_block("committees", {"withheld": str(exc)})
             return None
         live = cls(
             CommitteeEvaluator(profile, profile_path=path, session=_session(components)),
@@ -149,19 +160,21 @@ class LiveCommittees:
         self.publish()
         return flags
 
-    def tick_live(
-        self,
-        components: DaemonComponents,
-        point: dict[str, Any] | None,
-        now: datetime,
-        mode: str | None,
-    ) -> list[CommitteeFlag]:
-        """:meth:`tick`, scoped to the daemon's current session/replay."""
-        return self.tick(point, now, mode, session=_session(components))
+    def tick_live(self, components: DaemonComponents, tick: ObserverTick) -> None:
+        """:meth:`tick`, scoped to the daemon's current session/replay, and
+        timed into the ``committees`` stage (also when it raises)."""
+        started = time.perf_counter()
+        try:
+            self.tick(
+                tick.operating_point, tick.now, tick.operating_mode, session=_session(components)
+            )
+        finally:
+            if self._recorder is not None:
+                self._recorder.record_stage(STAGE_NAME, time.perf_counter() - started)
 
     def publish(self) -> None:
         if self._recorder is not None:
-            self._recorder.set_committees(self.snapshot())
+            self._recorder.set_block("committees", self.snapshot())
 
     def snapshot(self) -> dict[str, Any]:
         block = self.evaluator.snapshot()
@@ -193,14 +206,14 @@ def build_live_committees(
     ``None`` when ``committees.enabled`` is off (``/status`` says so).
     """
     if not components.config.committees.enabled:
-        recorder.set_committees({"enabled": False})
+        recorder.set_block("committees", {"enabled": False})
         return None
     try:
         return LiveCommittees.build(components, source, recorder)
     except Exception as exc:  # noqa: BLE001 — a broken committee must not stop scoring
         log.exception("sensor committee evaluator failed to start; committees are off")
-        recorder.set_committees({"withheld": f"evaluator failed to start: {exc!r}"})
+        recorder.set_block("committees", {"withheld": f"evaluator failed to start: {exc!r}"})
         return None
 
 
-__all__ = ["LiveCommittees", "build_live_committees"]
+__all__ = ["STAGE_NAME", "LiveCommittees", "build_live_committees"]

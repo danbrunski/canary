@@ -49,10 +49,13 @@ from .inference_worker import (
     WorkerTick,
 )
 from .lambda_delivery_live import build_live_lambda_delivery
+from .live_observer import LiveObserver, ObserverTick, TickVehicleState
 from .proposals_live import build_live_proposals
 from .twin_live import build_live_twin
 
 if TYPE_CHECKING:
+    import pandas as pd
+
     # Annotation only: loaded on demand when ``plausibility.enabled``.
     from .plausibility_live import LivePlausibility
 
@@ -366,6 +369,27 @@ class _TickRequest:
 
 
 @dataclass(frozen=True)
+class _TickRow:
+    """What the row phase of a snapshot built: the feature row (``None``
+    before there is data), its canonical timestamp and operating mode, and how
+    long the tick waited on the feature process."""
+
+    frame: pd.DataFrame | None
+    timestamp_str: str | None
+    operating_mode: str | None
+    feature_wait_seconds: float
+
+
+@dataclass(frozen=True)
+class _ScoringGate:
+    """The scoring gate's verdict for one tick: whether IF and the sequence
+    detector may score it, and the capture-profile half of that."""
+
+    scoring_allowed: bool
+    profile_gate: CaptureProfileGate
+
+
+@dataclass(frozen=True)
 class _TickResult:
     """What the worker hands back: pure data plus its own stage durations
     (seconds), recorded by the loop on apply — the recorder is loop-owned."""
@@ -495,6 +519,19 @@ class LiveInferencePipeline:
         #: E03.4 — next-measurement proposals: latest values on the record
         #: path, loading/ranking on one worker, ``propose`` on the tick.
         self._proposals = build_live_proposals(components, source, recorder)
+        #: R29.11 — the five live observers behind one protocol, in the order
+        #: the tick has always run them. Those that read the tick's vehicle
+        #: state run after the scoring gate has classified it; the rest before.
+        observers: tuple[LiveObserver | None, ...] = (
+            self._plausibility,
+            self._committees,
+            self._lambda_delivery,
+            self._twin,
+            self._proposals,
+        )
+        live = [observer for observer in observers if observer is not None]
+        self._observers_before_gate = tuple(o for o in live if not o.needs_vehicle_state)
+        self._observers_after_gate = tuple(o for o in live if o.needs_vehicle_state)
         #: Tick period, for naming a compute that outran it (D02.3).
         self._interval_seconds = interval_seconds
         self._owns_executor = executor is None
@@ -625,14 +662,59 @@ class LiveInferencePipeline:
     _inflight_index: int = -1
 
     async def _snapshot(self, slot: TickSlot) -> _TickRequest:
-        """Phase 1 — everything that reads or mutates loop-owned state."""
+        """Phase 1 — everything that reads or mutates loop-owned state.
+
+        Five steps, in this order: build the row, run the observers that need
+        no vehicle state, gate scoring (which classifies it), run the ones that
+        read it, prepare each detector's job.
+        """
+        snapshot_started = time.perf_counter()
+        now = self._wall_clock()
+        built = await self._build_row(slot, now)
+        source = self._source
+        tick = ObserverTick(
+            now=now,
+            operating_mode=built.operating_mode,
+            operating_point=source.latest_operating_point,
+            vehicle_state=TickVehicleState(
+                lambda: _live_vehicle_state(source, self._components, now)
+            ),
+        )
+        self._run_observers(self._observers_before_gate, tick)
+        gate = self._gate_scoring(built, tick.vehicle_state)
+        self._run_observers(self._observers_after_gate, tick)
+        ctx = TickContext(
+            now=now,
+            operating_mode=built.operating_mode,
+            timestamp_str=built.timestamp_str,
+            scoring_allowed=gate.scoring_allowed,
+            capture_profile_allows=gate.profile_gate.scoring_allowed,
+        )
+        token = _current_generation(self._components)
+        if_job, sequence_job, residuals = self._prepare_jobs(built.frame, ctx, token)
+        snapshot_seconds = time.perf_counter() - snapshot_started
+        snapshot_loop_seconds = max(0.0, snapshot_seconds - built.feature_wait_seconds)
+        self._recorder.record_stage("snapshot", snapshot_seconds)
+        return _TickRequest(
+            slot=slot,
+            ctx=ctx,
+            token=token,
+            if_job=if_job,
+            sequence_job=sequence_job,
+            behavior_residuals=residuals,
+            snapshot_started=snapshot_started,
+            snapshot_seconds=snapshot_seconds,
+            snapshot_loop_seconds=snapshot_loop_seconds,
+        )
+
+    async def _build_row(self, slot: TickSlot, now: datetime) -> _TickRow:
+        """The tick's feature row (``None`` before there is data), then what
+        hangs off a row: the derived channels it publishes and the live
+        autotag hook."""
         import pandas as pd
 
         source = self._source
-        components = self._components
         recorder = self._recorder
-        snapshot_started = time.perf_counter()
-        now = self._wall_clock()
         stage_started = time.perf_counter()
         feature_wait_seconds = 0.0
         if self._feature_executor is None:
@@ -688,36 +770,38 @@ class LiveInferencePipeline:
             operating_mode = None if mode_val is None or pd.isna(mode_val) else str(mode_val)
             stage_started = time.perf_counter()
             await _publish_derived_channels(
-                components.telemetry_broadcaster, source, now, components.storage_writer
+                self._components.telemetry_broadcaster, source, now, self._components.storage_writer
             )
             recorder.record_stage("publish_derived", time.perf_counter() - stage_started)
             # 2a.6 — no-op while AutoTagConfig.live_enabled is False (the
             # shipped default); reads the same raw operating point the
             # behavior overlay reads, not the engineered feature row.
             self._autotag_hook.tick(source.latest_operating_point, now)
+        return _TickRow(
+            frame=row,
+            timestamp_str=timestamp_str,
+            operating_mode=operating_mode,
+            feature_wait_seconds=feature_wait_seconds,
+        )
 
-        if self._plausibility is not None:
+    def _run_observers(self, observers: tuple[LiveObserver, ...], tick: ObserverTick) -> None:
+        """Each observer, in order, each behind its own guard: one that raises
+        is logged under its label and the next still runs (R29.11)."""
+        for observer in observers:
             try:
-                self._plausibility.tick_live(components, now, operating_mode)
-            except Exception:  # noqa: BLE001 — plausibility is best-effort
-                log.exception("plausibility tick failed")
+                observer.tick_live(self._components, tick)
+            except Exception:  # noqa: BLE001 — every live observer is best-effort
+                log.exception("%s tick failed", observer.label)
 
-        if self._committees is not None:
-            stage_started = time.perf_counter()
-            try:
-                self._committees.tick_live(
-                    components, source.latest_operating_point, now, operating_mode
-                )
-            except Exception:  # noqa: BLE001 — committees are best-effort
-                log.exception("sensor committee tick failed")
-            recorder.record_stage("committees", time.perf_counter() - stage_started)
+    def _gate_scoring(self, built: _TickRow, state: TickVehicleState) -> _ScoringGate:
+        """Whether IF and the sequence detector may score this tick.
 
-        if self._lambda_delivery is not None:
-            try:
-                self._lambda_delivery.tick_live(components)
-            except Exception:  # noqa: BLE001 — a readout is best-effort
-                log.exception("lambda delivery readout tick failed")
-
+        Also what the gate publishes: the segmenter-fallback and capture-profile
+        blocks of ``/status``, the two skip counters, and the idle-shutdown
+        watch, which classifies the state on a tick that built no row.
+        """
+        source = self._source
+        components = self._components
         # 4.7 — the segmenter falling back to constant "all" mode means
         # every mode-gated behavior surface silently never fires; make
         # that visible instead of nowhere, same edge-triggered pattern as
@@ -735,7 +819,6 @@ class LiveInferencePipeline:
             )
 
         scoring_allowed = True
-        vehicle_state: VehicleState | None = None
         # R03.12 — asked every tick: the behavior detector obeys it even on a
         # tick with no feature row (R03.12b).
         profile_gate = capture_profile_gate(components)
@@ -746,9 +829,8 @@ class LiveInferencePipeline:
                 "behavior_residuals_withheld": self._behavior.withheld_by_capture_profile,
             },
         )
-        if row is not None:
-            vehicle_state = _live_vehicle_state(source, components, now)
-            scoring_allowed = vehicle_state.state in _SCORABLE_VEHICLE_STATES
+        if built.frame is not None:
+            scoring_allowed = state.get().state in _SCORABLE_VEHICLE_STATES
             # R03.12 — two gates, two counters, so an empty score stream says
             # which kind of empty it is. Vehicle state is asked first: a
             # profile refusal therefore means "the engine was running, and
@@ -765,53 +847,21 @@ class LiveInferencePipeline:
         # that matters most here (`no_data`) is exactly the one where
         # `row` is None, so the block above would never see it.
         if components.idle_shutdown is not None:
-            if vehicle_state is None:
-                vehicle_state = _live_vehicle_state(source, components, now)
-            if components.idle_shutdown.observe(state=vehicle_state.state, now=time.monotonic()):
+            if components.idle_shutdown.observe(state=state.get().state, now=time.monotonic()):
                 components.idle_shutdown.trigger()
+        return _ScoringGate(scoring_allowed=scoring_allowed, profile_gate=profile_gate)
 
-        if self._twin is not None:
-            try:
-                self._twin.tick_live(
-                    components, None if vehicle_state is None else vehicle_state.state
-                )
-            except Exception:  # noqa: BLE001 — the twin is best-effort
-                log.exception("live twin tick failed")
-
-        try:
-            if vehicle_state is None:
-                vehicle_state = _live_vehicle_state(source, components, now)
-            self._proposals.tick_live(vehicle_state.state)
-        except Exception:  # noqa: BLE001 — proposals are best-effort
-            log.exception("live proposals tick failed")
-
-        ctx = TickContext(
-            now=now,
-            operating_mode=operating_mode,
-            timestamp_str=timestamp_str,
-            scoring_allowed=scoring_allowed,
-            capture_profile_allows=profile_gate.scoring_allowed,
-        )
-        token = _current_generation(components)
-        if_job = self._if.prepare(row, ctx)
-        sequence_job = self._sequence.prepare(row, ctx, generation=token)
+    def _prepare_jobs(
+        self, frame: pd.DataFrame | None, ctx: TickContext, token: GenerationToken
+    ) -> tuple[_IFComputeJob | None, _SequenceComputeJob | None, tuple[_BehaviorResidual, ...]]:
+        """Each detector's ``prepare``: the IF and sequence jobs the worker
+        will run, and the behavior residuals (graded here, on the loop)."""
+        if_job = self._if.prepare(frame, ctx)
+        sequence_job = self._sequence.prepare(frame, ctx, generation=token)
         stage_started = time.perf_counter()
-        residuals = tuple(self._behavior.prepare(row, ctx))
-        recorder.record_stage("behavior", time.perf_counter() - stage_started)
-        snapshot_seconds = time.perf_counter() - snapshot_started
-        snapshot_loop_seconds = max(0.0, snapshot_seconds - feature_wait_seconds)
-        recorder.record_stage("snapshot", snapshot_seconds)
-        return _TickRequest(
-            slot=slot,
-            ctx=ctx,
-            token=token,
-            if_job=if_job,
-            sequence_job=sequence_job,
-            behavior_residuals=residuals,
-            snapshot_started=snapshot_started,
-            snapshot_seconds=snapshot_seconds,
-            snapshot_loop_seconds=snapshot_loop_seconds,
-        )
+        residuals = tuple(self._behavior.prepare(frame, ctx))
+        self._recorder.record_stage("behavior", time.perf_counter() - stage_started)
+        return if_job, sequence_job, residuals
 
     async def _compute_and_apply(self, request: _TickRequest) -> None:
         """Phase 2 on the worker, then phase 3 back on the loop. A worker
@@ -1019,8 +1069,8 @@ def _build_plausibility(
     except Exception as exc:  # noqa: BLE001 — a broken catalog must not stop scoring
         log.exception("plausibility evaluator failed to start; checks are off")
         # Enabled-but-broken must not read like ``enabled: false`` (null).
-        recorder.set_plausibility(
-            {"enabled": True, "withheld": f"evaluator failed to start: {exc!r}"}
+        recorder.set_block(
+            "plausibility", {"enabled": True, "withheld": f"evaluator failed to start: {exc!r}"}
         )
         return None
 

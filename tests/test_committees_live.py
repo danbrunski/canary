@@ -34,6 +34,7 @@ from src.paths import REPO_ROOT
 from src.signals.committees import COMMITTEES_FILENAME, SPEED_COMMITTEE
 from src.telemetry import TelemetryRecord
 from tests.configs import isolated_config
+from tests.live_observer_builders import observer_tick
 
 XTERRA_COMMITTEES = REPO_ROOT / "data" / "nissan-xterra-2008" / COMMITTEES_FILENAME
 RATIO = 0.9203
@@ -89,7 +90,7 @@ def _drive(
         source.observe(TelemetryRecord(at, "obd", "RPM", 2200.0, "rpm"))
         tick = at + timedelta(milliseconds=500)
         source.tick(tick)
-        live.tick_live(components, source.latest_operating_point, tick, None)
+        live.tick_live(components, observer_tick(tick, point=source.latest_operating_point))
 
 
 def _tuning_capture() -> None:

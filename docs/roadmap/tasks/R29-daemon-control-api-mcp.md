@@ -1034,7 +1034,7 @@ it; go after that work lands.
     (`_power_cache`, `_can0_baseline`, `_telemetry_sinks`, `_queues`, …) are
     gone from the monitor.
 
-- [ ] **R29.11 The live observers repeat one skeleton and `_snapshot` calls
+- [x] **R29.11 The live observers repeat one skeleton and `_snapshot` calls
   them five different ways.** `lambda_delivery_live`, `proposals_live`,
   `twin_live`, `plausibility_live` and `committees_live` each carry
   `_last_tick_ms`, an `observe_failures` counter, a guarded
@@ -1043,15 +1043,64 @@ it; go after that work lands.
   them with five argument shapes, each in its own `try / except Exception`,
   and recomputes `_live_vehicle_state` up to three times a tick.
   `InferenceTimingRecorder` has five `set_*` setters for the five blocks.
-  - [ ] A `LiveObserver` protocol and a `TickCost` helper; `_snapshot` loops
+  - [x] A `LiveObserver` protocol and a `TickCost` helper; `_snapshot` loops
     over the observers through one guard; `set_block(name, mapping)`.
-  - [ ] Split `_snapshot` into build-row, gate-scoring, run-observers and
-    prepare-jobs.
+    New `src/daemon/live_observer.py`: `LiveObserver` (`label`,
+    `needs_vehicle_state`, one `tick_live(components, tick)`), `ObserverTick`
+    (`now`, `operating_mode`, `operating_point`, `vehicle_state`),
+    `TickVehicleState` (classifies once; `.known` never classifies),
+    `TickCost` (`record`, `last_ms`, `max_ms`) and `guarded_record_observer`
+    (the collector-side hook that must never cost a record). All five
+    observers implement the protocol, hold a `TickCost` and take their
+    record hook from the guard; `_last_tick_ms` / `_max_tick_ms` /
+    `_last_tick_seconds` are gone from `src/daemon` and each `/status` block
+    keeps its own keys and rounding. `InferenceTimingRecorder.set_block(name,
+    mapping)` / `block(name)` over `LIVE_BLOCKS` replace the five `set_*`
+    setters and `twin()` / `proposals()`; an unknown name is a `ValueError`;
+    every caller was updated (`routes/control/brain.py` reads `block("twin")`
+    and `block("proposals")`). The pipeline builds its observers once, in the
+    old order, as two tuples: plausibility, committees, lambda delivery run
+    before the scoring gate; the twin and the proposals (`needs_vehicle_state`)
+    after it, so the gate's side effects (the segmenter and capture-profile
+    blocks, the two skip counters, the idle-shutdown watch) fall exactly where
+    they did. The twin is still told `None` when nothing classified the state
+    that tick (no row, no idle-shutdown watch) and the proposals still
+    classify it themselves, inside their own guard. At HEAD the state was
+    classified at most once a tick (the finding's "three" was the three call
+    sites); `TickVehicleState` makes that structural. Log lines keep their
+    wording (`"<label> tick failed"`). Regrowth guards in
+    `tests/test_source_rules.py`: `observer-cost-by-hand` and
+    `recorder-block-setter`, both with an empty allowlist.
+  - [x] Split `_snapshot` into build-row, gate-scoring, run-observers and
+    prepare-jobs. `_snapshot` is 45 lines (was 187) over `_build_row` (the
+    feature build, derived-channel publication and autotag), `_gate_scoring`
+    (the segmenter and capture-profile blocks, the two gates and counters,
+    idle shutdown), `_run_observers` (one guard, `"%s tick failed"` with the
+    observer's label) and `_prepare_jobs`. The committees' `"committees"`
+    stage moved into `LiveCommittees.tick_live` (a `finally`, so it is still
+    recorded when the tick fails).
   - Not a shared base class: cadence differs (twin and proposals hand work to
     a worker, lambda delivery runs inline). Serve path: replay a fixed session
     before and after.
+    **Replayed.** `tools/replay_event_diff.drive_session` over
+    `tests/fixtures/ground_truth/drive-slice` (45 s = 45 ticks, stub IF,
+    plausibility and the twin switched on so all five observers run), run in a
+    `git worktree` at HEAD and in this tree, each in a fresh scratch directory:
+    the 90 score messages, the 1 event, the emitter counters, the 226 recorded
+    observer calls (observer, then its arguments: time, mode, whether the point
+    is the source's own, the state each was told) and the five `/status` blocks
+    (timing and wall-clock keys stripped, absolute paths normalised), the
+    per-stage sample counts and each block's `cost` keys are byte-identical
+    (`diff` empty, twice: after R29.11 and after R29.12). Pins written against HEAD first:
+    `tests/test_snapshot_observers.py` (11: order and arguments of the five
+    observers through the real `_snapshot` on a row, on no row and with an idle
+    shutdown watch; each of the five failing in turn leaves the other four
+    called; the gate sits between the state-free and the state-reading
+    observers, observed through the skip counter and the health block; the
+    pipeline closes the twin and the proposals; the stages a tick records) and
+    `tests/test_live_observer.py` (5).
 
-- [ ] **R29.12 `run_daemon` (382 lines) keeps its start order and its
+- [~] **R29.12 `run_daemon` (382 lines) keeps its start order and its
   teardown order as two hand-maintained lists.** Tasks are created in four
   places and cancelled by a separate tuple in `finally`; a new task needs both
   edits and a missed one outlives shutdown. `DaemonComponents` has eight
@@ -1059,11 +1108,61 @@ it; go after that work lands.
   `drain_kwargs()` returns `dict[str, Any]` splatted into the 22-parameter
   `drain_queue_with_broadcast`, losing types at the seam R04.13 called
   dangerous. `CANARY_CONFIG`'s default is written in two files.
-  - [ ] A task registry (`spawn(name, coro)`, `cancel_all()` in reverse
-    order).
-  - [ ] `drain_kwargs` returns a frozen `DrainWiring` dataclass.
-  - [ ] `validation/harness._start_pipeline` is a second composition root;
-    give both one `start_pipeline(components, …)`.
+  **Done: the three sub-items and the `CANARY_CONFIG` default. Left: the eight
+  late-assigned `DaemonComponents` fields (no sub-item asked for them; they
+  change what every consumer null-checks, a wider edit than this item).**
+  `run_daemon` is still 382 lines (docstring included): the two lists went,
+  not the length.
+  - [x] A task registry (`spawn(name, coro)`, `cancel_all()` in reverse
+    order). New `src/daemon/tasks.py`: `TaskRegistry.spawn(name, coro, *,
+    group)` / `adopt(name, task, *, group)` (a duplicate name is refused),
+    `Group` (`ON_STOP`, `DRAIN`, `BACKGROUND`, `SCHEDULER`, `INFERENCE`),
+    `wait_ended`, `join_or_cancel`, `cancel(*groups)` and `cancel_all()`.
+    **Teardown at HEAD was not the reverse of start, and it is kept as it was**
+    (operator brief: record the real order and keep it). Start order, recorded
+    at HEAD by a test that stubs every worker: drain, model poll, passive TTL,
+    bus-budget TTL, retention, online training (if enabled), the collectors in
+    order, the stop waiter; then, after the live source is built, the brain
+    scheduler (if the config is vehicle-scoped), behavior-models reload, config
+    reload, inference; then the HTTP server. Teardown: `stop_event.set()`, the
+    collectors joined, the drain joined (5 s, cancelled past it), the capture
+    autostart closed, the capture stopped if one is active, the trip-end
+    fallback, then the pollers **in start order** with the brain scheduler
+    **after** the two reloaders (it started before them), inference joined (2 s,
+    cancelled past it), the event log closed, the HTTP server down. The groups
+    reproduce that and `cancel_all()` is a final net, newest first, that names
+    any task still running (warning), so a task spawned without a teardown
+    step is ended instead of outliving shutdown: one `spawn` call is the whole
+    edit. `_cancel_all` is gone; its test is now `tests/test_task_registry.py`
+    (7). Pins written against HEAD first and unchanged since:
+    `tests/test_daemon_task_order.py` (3: the exact start and teardown event
+    lists above; a capture the shutdown ends is stopped before the trip-end
+    fallback with reason `daemon_shutdown`; the keyword set and values the
+    drain is handed). The one difference in the third is mechanical: the call
+    now names `live_source=None` and `poll_interval=0.5` (the drain's own
+    default, now `DRAIN_POLL_INTERVAL_SECONDS`) instead of omitting them.
+  - [x] `drain_kwargs` returns a frozen `DrainWiring` dataclass. New
+    `src/daemon/pipeline.py`: `DrainWiring` (the 14 wired fields) with `of(...)`
+    and `drain(queue, writer, stop_event, *, live_source, live_source_ready,
+    barrier, poll_interval)`, which names every field in the call to
+    `drain_queue_with_broadcast`, so a mismatch is a mypy error and not a
+    `TypeError` at start. `runtime.drain_kwargs` keeps its name and returns it.
+    `tests/test_pipeline.py::test_every_drain_parameter_is_wired_chosen_per_call_or_named_here`
+    fails when the drain grows a parameter that is neither wired, chosen per
+    call nor listed as unwired (`on_trip_ended`, which nothing sets).
+    `tests/test_decoded_rows_never_stored.py` now starts the drain through
+    `wiring.drain`.
+  - [x] `validation/harness._start_pipeline` is a second composition root;
+    give both one `start_pipeline(components, …)`. `pipeline.start_pipeline`
+    starts the drain and returns a `Pipeline` whose `start_inference(live_source,
+    stop_event, *, tick_seconds)` starts the loop (the daemon starts it once its
+    live source exists, the harness at once); `run_daemon` and the harness both
+    call it (harness: `name_prefix="c10-"`, `poll_interval=0.1`, no trip hooks;
+    task names unchanged). The daemon adopts the two tasks into its registry.
+    Regrowth guard: source rule `drain-started-by-hand` (a call to
+    `drain_queue_with_broadcast(` outside `pipeline.py` and `drain.py`), empty
+    allowlist. `CANARY_CONFIG`'s default is `components.canary_config_path()`,
+    used by the job controller and the config reloader.
 
 - [x] **R29.13 `RomBackupJob` is a 920-line class.** Lifecycle (~150 lines),
   preconditions (90), the wire protocol (~275: `_listen`, `_send`,

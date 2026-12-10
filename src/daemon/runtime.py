@@ -4,7 +4,6 @@ import asyncio
 import functools
 import importlib
 import logging
-import os
 from collections.abc import Callable, Sequence
 from contextlib import AsyncExitStack, suppress
 from pathlib import Path
@@ -31,10 +30,11 @@ from src.storage.parquet_writer import ParquetTelemetryWriter
 from src.storage.sessions import last_heard, latest_session
 from src.telemetry import TelemetryRecord
 
-from .components import DaemonComponents, build_components
-from .drain import PipelineBarrier, drain_queue_with_broadcast
+from .components import DaemonComponents, build_components, canary_config_path
+from .drain import PipelineBarrier
 from .ingress import LiveIngress
 from .online_training import run_online_training_scheduler
+from .pipeline import DrainWiring, start_pipeline
 from .polling import (
     poll_behavior_models,
     poll_bus_budget_ttl,
@@ -44,6 +44,7 @@ from .polling import (
 )
 from .retention import _active_replay_dir, run_retention_sweeper
 from .server import serve_in_background
+from .tasks import Group, TaskRegistry
 
 if TYPE_CHECKING:
     from src.analysis.gps_tracker import TripEnd
@@ -79,7 +80,11 @@ def build_live_feature_source(components: DaemonComponents) -> LiveFeatureSource
 
 
 async def run_live_inference(
-    live_source: LiveFeatureSource, components: DaemonComponents, stop_event: asyncio.Event
+    live_source: LiveFeatureSource,
+    components: DaemonComponents,
+    stop_event: asyncio.Event,
+    *,
+    tick_seconds: float | None = None,
 ) -> None:
     """:func:`src.daemon.inference.run_live_inference`, imported on first call.
 
@@ -88,7 +93,7 @@ async def run_live_inference(
     """
     from .inference import run_live_inference as _run
 
-    await _run(live_source, components, stop_event)
+    await _run(live_source, components, stop_event, tick_seconds=tick_seconds)
 
 
 async def handle_trip_end_off_loop(
@@ -405,34 +410,25 @@ def drain_kwargs(
     active_session_path: Callable[[], Path],
     on_trip_complete: Callable[[Path, TripEnd], None] | None = None,
     on_trip_unobservable: Callable[[Path, TripEnd], None] | None = None,
-) -> dict[str, Any]:
-    """The daemon's wiring of :func:`drain_queue_with_broadcast`, as keywords.
+) -> DrainWiring:
+    """The daemon's wiring of the drain (:class:`~src.daemon.pipeline.DrainWiring`).
 
     Everything but the queue, writer, stop event and live source: the sinks'
     targets from ``components`` and the storage-warning and queue-warning
-    thresholds from ``config``. The validation harness composes this rather
-    than hand-copying the call, which is how it came to validate a drain with
-    no GPS sink and no storage warning (R04.13). The trip hooks are the
-    daemon's own business (a trip end schedules a digest), so a caller that
-    must not run one leaves them ``None``. There is no storage decode to wire:
-    decoded rows are never stored (P02.8, ``drain.storable``).
+    thresholds from ``config``. It used to be a ``dict[str, Any]`` splatted into
+    the 22-parameter ``drain_queue_with_broadcast``; it is a frozen dataclass
+    whose :meth:`~src.daemon.pipeline.DrainWiring.drain` names every field.
+    Callers start the drain through :func:`~src.daemon.pipeline.start_pipeline`
+    (R29.12). The trip hooks are the daemon's own business (a trip end
+    schedules a digest), so a caller that must not run one leaves them ``None``.
     """
-    return {
-        "telemetry_broadcaster": components.telemetry_broadcaster,
-        "gps_tracker": components.gps_tracker,
-        "dtc_state": components.dtc_state,
-        "dtc_emitter": components.emitter,
-        "monitor_state": components.monitor_state,
-        "monitor_emitter": components.emitter,
-        "vehicle_ledger": components.vehicle_ledger,
-        "active_session_path": active_session_path,
-        "on_trip_complete": on_trip_complete,
-        "on_trip_unobservable": on_trip_unobservable,
-        "storage_path": config.collection.storage_path,
-        "storage_warning_mb": config.collection.storage_warning_mb,
-        "queue_warning_fraction": config.collection.queue_warning_fraction,
-        "health_monitor": components.health_monitor,
-    }
+    return DrainWiring.of(
+        config,
+        components,
+        active_session_path=active_session_path,
+        on_trip_complete=on_trip_complete,
+        on_trip_unobservable=on_trip_unobservable,
+    )
 
 
 async def _build_live_source_off_loop(
@@ -467,18 +463,6 @@ def restore_passive_state(path: Path) -> str:
     if tx_gate.state_path() == path:
         return "already_restored"
     return tx_gate.restore_persisted(path)
-
-
-async def _cancel_all(tasks: Sequence[asyncio.Task[Any] | None]) -> None:
-    """Cancel and await each task in order, ignoring ``None`` (not started)
-    and the task's own ``CancelledError``; any other exception propagates.
-    ``run_daemon``'s teardown repeated this block seven times (R03.11)."""
-    for task in tasks:
-        if task is None:
-            continue
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
 
 
 async def run_daemon(
@@ -660,38 +644,41 @@ async def run_daemon(
     live_source_ready: asyncio.Future[LiveFeatureSource | None] | None = (
         asyncio.get_running_loop().create_future() if enable_live_inference else None
     )
-    drain_task = asyncio.create_task(
-        drain_queue_with_broadcast(
-            queue,
-            storage_writer,
-            stop_event,
-            live_source_ready=live_source_ready,
-            barrier=pipeline_barrier,
-            **drain_kwargs(
-                config,
-                components,
-                active_session_path=lambda: storage_writer.paths.root,
-                on_trip_complete=lambda session_dir, end: _run_trip_end_hook(
-                    session_dir, config, components, end
-                ),
-                on_trip_unobservable=lambda session_dir, end: _run_trip_unobservable_hook(
-                    session_dir, end.detail, config, end if end.started_epoch is not None else None
-                ),
-            ),
-        )
+    # Every task the daemon starts goes through one registry (R29.12): what is
+    # running when shutdown begins is what was spawned, not a second list.
+    tasks = TaskRegistry()
+    pipeline = start_pipeline(
+        components,
+        config,
+        queue=queue,
+        writer=storage_writer,
+        stop_event=stop_event,
+        active_session_path=lambda: storage_writer.paths.root,
+        on_trip_complete=lambda session_dir, end: _run_trip_end_hook(
+            session_dir, config, components, end
+        ),
+        on_trip_unobservable=lambda session_dir, end: _run_trip_unobservable_hook(
+            session_dir, end.detail, config, end if end.started_epoch is not None else None
+        ),
+        live_source_ready=live_source_ready,
+        barrier=pipeline_barrier,
+        run_inference=run_live_inference,
     )
-    poll_task = asyncio.create_task(
+    tasks.adopt("drain", pipeline.drain_task, group=Group.DRAIN)
+    tasks.spawn(
+        "model_poll",
         poll_model_managers(
             components.model_managers,
             stop_event,
             interval_seconds=config.daemon.model_poll_seconds,
             health=components.health_monitor,
             role_gate=components.role_gate,
-        )
+        ),
     )
-    passive_ttl_task = asyncio.create_task(poll_passive_ttl(stop_event))
-    bus_budget_ttl_task = asyncio.create_task(poll_bus_budget_ttl(stop_event))
-    retention_task = asyncio.create_task(
+    tasks.spawn("passive_ttl", poll_passive_ttl(stop_event))
+    tasks.spawn("bus_budget_ttl", poll_bus_budget_ttl(stop_event))
+    tasks.spawn(
+        "retention",
         run_retention_sweeper(
             config.collection.storage_path,
             config.collection.session_retention_days,
@@ -704,35 +691,32 @@ async def run_daemon(
             active_replay_dir=lambda: _active_replay_dir(components),
             catalog_db=config.daemon.catalog_db,
             footer_ledger=config.daemon.retention_footer_ledger,
-        )
+        ),
     )
-    online_training_task: asyncio.Task[Any] | None = None
     if config.online_training.enabled and components.job_controller is not None:
         # Task 3.2: config-gated, defaults off (see OnlineTrainingConfig). Only
         # created when explicitly enabled — an unconfigured/disabled daemon
         # behaves exactly as before, no new background task at all.
-        online_training_task = asyncio.create_task(
+        tasks.spawn(
+            "online_training",
             run_online_training_scheduler(
                 components.job_controller,
                 stop_event,
                 interval_seconds=config.online_training.interval_seconds,
                 window_days=config.online_training.window_days,
                 poll_interval_seconds=config.online_training.poll_interval_seconds,
-            )
+            ),
         )
     # Recording starts here. Everything below it is slow on a cold boot and
     # none of it is needed to record.
     collector_tasks = [
-        asyncio.create_task(starter(live_ingress, stop_event)) for starter in active_collectors
+        tasks.spawn(f"collector-{index}", starter(live_ingress, stop_event), group=Group.ON_STOP)
+        for index, starter in enumerate(active_collectors)
     ]
-    stop_task = asyncio.create_task(stop_event.wait())
+    stop_task = tasks.spawn("stop_waiter", stop_event.wait(), group=Group.ON_STOP)
     timeline.mark("collector_tasks_created")
     log.info("collectors started; building live inference and the dashboard")
 
-    behavior_models_task: asyncio.Task[Any] | None = None
-    config_task: asyncio.Task[Any] | None = None
-    brain_task: asyncio.Task[Any] | None = None
-    inference_tasks: list[asyncio.Task[Any]] = []
     # The stack enters the dashboard server last, so it exits after the
     # shutdown sequence in ``finally`` (HTTP answers while the daemon winds
     # down, as before) — and a failure while building still runs that
@@ -771,37 +755,41 @@ async def run_daemon(
             )
             # E04.4: the brain's idle-time jobs. Started after the live source
             # and replay controller, which decide whether collection is active.
-            brain_task = _start_brain_scheduler(config, components, stop_event)
+            _start_brain_scheduler(tasks, config, components, stop_event)
             if live_source is not None:
                 # Hot-reload the behavior-models YAML so refit deployments don't
                 # require a daemon restart (otherwise a ``label_sessions →
                 # refit_behavior_models → upload`` cycle stops here until the
                 # operator can ssh in and ``systemctl restart canary``).
-                behavior_models_task = asyncio.create_task(
+                tasks.spawn(
+                    "behavior_models",
                     poll_behavior_models(
                         config.daemon.behavior_models,
                         live_source,
                         stop_event,
                         interval_seconds=config.daemon.model_poll_seconds,
-                    )
+                    ),
                 )
                 # Hot-reload operating-mode config so an operating_modes edit
                 # doesn't require a restart (structural changes still do — see
                 # poll_config).
-                config_task = asyncio.create_task(
+                tasks.spawn(
+                    "config",
                     poll_config(
-                        Path(os.environ.get("CANARY_CONFIG", "canary.yaml")),
+                        canary_config_path(),
                         live_source,
                         stop_event,
                         interval_seconds=config.daemon.model_poll_seconds,
-                    )
+                    ),
                 )
                 # One unified task scores IF + LSTM + behavior per tick and
                 # fuses them (7.2). It owns the LSTM engine/hot-swap internally
                 # — the old standalone LSTM-only task was production-dead and
                 # deleted (4.1). Models still loading score as absent.
-                inference_tasks.append(
-                    asyncio.create_task(run_live_inference(live_source, components, stop_event))
+                tasks.adopt(
+                    "inference",
+                    pipeline.start_inference(live_source, stop_event),
+                    group=Group.INFERENCE,
                 )
 
             await stack.enter_async_context(serve_in_background(components))
@@ -820,18 +808,18 @@ async def run_daemon(
             if live_source_ready is not None and not live_source_ready.done():
                 live_source_ready.set_result(None)
             stop_event.set()
-            await asyncio.gather(*collector_tasks, return_exceptions=True)
+            await tasks.wait_ended(Group.ON_STOP)
             # Bound the drain: if the drain task wedged, queue.join() would block
             # forever and the collector exception below would never reach
             # asyncio.run — the unit would sit "active" with a dead port.
             try:
                 await asyncio.wait_for(queue.join(), timeout=DRAIN_SHUTDOWN_SECONDS)
-                await asyncio.wait_for(drain_task, timeout=DRAIN_SHUTDOWN_SECONDS)
+                await asyncio.wait_for(pipeline.drain_task, timeout=DRAIN_SHUTDOWN_SECONDS)
             except TimeoutError:
                 log.warning("telemetry drain shutdown timed out; cancelling")
-                drain_task.cancel()
+                pipeline.drain_task.cancel()
                 with suppress(asyncio.CancelledError):
-                    await drain_task
+                    await pipeline.drain_task
             if components.capture_autostart is not None:
                 await components.capture_autostart.aclose()
             if tuning_profile.is_active():
@@ -849,40 +837,34 @@ async def run_daemon(
                 storage_writer.paths.root,
                 deadline=stop_deadline,
             )
-            await _cancel_all(
-                (
-                    poll_task,
-                    passive_ttl_task,
-                    bus_budget_ttl_task,
-                    retention_task,
-                    online_training_task,
-                    behavior_models_task,
-                    config_task,
-                    brain_task,
-                )
-            )
-            for task in inference_tasks:
-                # Each inference task observes stop_event and returns on its
-                # own; this is the join + cancel safety net.
-                try:
-                    await asyncio.wait_for(task, timeout=2.0)
-                except (TimeoutError, asyncio.CancelledError):
-                    task.cancel()
-                    with suppress(asyncio.CancelledError):
-                        await task
+            # Not the reverse of the start order, and not meant to be: the
+            # pollers and schedulers in the order they started, then the brain
+            # scheduler (started before the reloaders, ended after them), then
+            # inference, which returns on the stop event on its own.
+            await tasks.cancel(Group.BACKGROUND, Group.SCHEDULER)
+            await tasks.join_or_cancel(Group.INFERENCE, timeout=2.0)
+            # The net for a task spawned without a step above.
+            await tasks.cancel_all()
             components.event_logger.close()
     return components
 
 
 def _start_brain_scheduler(
-    config: CanaryConfig, components: DaemonComponents, stop_event: asyncio.Event
-) -> asyncio.Task[Any] | None:
+    tasks: TaskRegistry,
+    config: CanaryConfig,
+    components: DaemonComponents,
+    stop_event: asyncio.Event,
+) -> None:
     """Run the second brain's idle-time jobs (E04.4) for a vehicle-scoped
-    daemon; ``None`` (no task) when the config names no vehicle, since brain
+    daemon; nothing (no task) when the config names no vehicle, since brain
     state is per vehicle."""
     if config.scoped_profile is None:
-        return None
-    return asyncio.create_task(_run_brain_scheduler(config, components, stop_event))
+        return
+    tasks.spawn(
+        "brain",
+        _run_brain_scheduler(config, components, stop_event),
+        group=Group.SCHEDULER,
+    )
 
 
 async def _run_brain_scheduler(

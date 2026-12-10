@@ -1732,6 +1732,56 @@ RULES: tuple[Rule, ...] = (
             "    return session_window(session)\n"
         ),
     ),
+    Rule(
+        name="observer-cost-by-hand",
+        why=(
+            "a live observer's last and worst tick is src.daemon.live_observer.TickCost (R29.11): "
+            "plausibility, lambda delivery, the twin and the proposals each kept their own "
+            "_last_tick_ms / _max_tick_ms pair with their own rounding. Hold a TickCost and read "
+            "cost.last_ms / cost.max_ms where the block is composed"
+        ),
+        roots=("src/daemon",),
+        suffixes=(".py",),
+        find=_regex_finder(r"\b_(last|max)_tick_(ms|seconds)\b"),
+        allowed={},
+        bad="self._last_tick_ms = (time.perf_counter() - started) * 1000.0\n",
+        good="seconds = self.cost.record(time.perf_counter() - started)\n",
+    ),
+    Rule(
+        name="recorder-block-setter",
+        why=(
+            "a live observer publishes its /status block with "
+            "InferenceTimingRecorder.set_block(name, mapping) (R29.11); the five set_<block> "
+            "setters were one mailbox each, and a sixth would be another copy. Add the name to "
+            "LIVE_BLOCKS instead"
+        ),
+        roots=("src", "tests", "tools", "scripts"),
+        suffixes=(".py",),
+        find=_regex_finder(
+            r"\bdef set_(plausibility|committees|lambda_delivery|twin|proposals)\b"
+            r"|\.set_(plausibility|committees|lambda_delivery|twin|proposals)\("
+        ),
+        exempt=lambda rel: rel == "tests/test_source_rules.py",
+        allowed={},
+        bad='recorder.set_twin({"enabled": False})\n',
+        good='recorder.set_block("twin", {"enabled": False})\n',
+    ),
+    Rule(
+        name="drain-started-by-hand",
+        why=(
+            "the record pipeline is started by src.daemon.pipeline.start_pipeline (R29.12): "
+            "run_daemon and the validation harness each wired drain_queue_with_broadcast, and the "
+            "harness once validated a drain with no GPS sink and no storage warning (R04.13). Call "
+            "start_pipeline, or DrainWiring.drain for a drain started on its own"
+        ),
+        roots=("src", "tools", "scripts"),
+        suffixes=(".py",),
+        find=_regex_finder(r"\bdrain_queue_with_broadcast\("),
+        exempt=lambda rel: rel in {"src/daemon/pipeline.py", "src/daemon/drain.py"},
+        allowed={},
+        bad="task = asyncio.create_task(drain_queue_with_broadcast(queue, writer, stop))\n",
+        good="started = start_pipeline(components, config, queue=queue, writer=w, stop_event=e)\n",
+    ),
 )
 
 

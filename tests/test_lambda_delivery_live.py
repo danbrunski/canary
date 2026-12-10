@@ -53,6 +53,7 @@ from src.preprocessing.loader import read_session
 from src.signals.afr import AfrCalibration, load_afr_calibration
 from src.telemetry import TelemetryRecord
 from tests.configs import isolated_config
+from tests.live_observer_builders import observer_tick
 from tests.twin_live_builders import lambda_live_records
 
 PROFILE = REPO_ROOT / "data" / "nissan-xterra-2008"
@@ -510,7 +511,7 @@ def test_it_runs_under_a_tuning_capture_and_never_alerts(
         source.observe(_read(at, "COMMANDED_EQUIV_RATIO", 1.16))
         source.observe(_read(at, "O2_WR_LAMBDA_S1", 1.2 / 1.16))
         if i % 4 == 3:
-            live.tick_live(components)
+            live.tick_live(components, observer_tick(at))
     block = recorder.snapshot().to_dict()["lambda_delivery"]
     route = _route(block, "mode01_pid_0x44", "ecm_lambda_pid_0x24")
     assert route["result"] == "eligible"

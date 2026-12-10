@@ -38,6 +38,7 @@ from src.plausibility.offline import (
     run_evaluator,
 )
 from tests.configs import EXAMPLE_YAML, example_config
+from tests.live_observer_builders import observer_tick
 
 XTERRA_PROFILE = REPO_ROOT / "data" / "nissan-xterra-2008" / PLAUSIBILITY_FILENAME
 MODES = ("koeo", "warmup", "idle", "city", "highway")
@@ -530,7 +531,7 @@ def test_live_plausibility_records_cost_and_evidence_per_tick(tmp_path: Path) ->
     for i in range(3):
         at = start.replace(second=i * 2)
         source.observe(TelemetryRecord(at, "obd", "SPEED", 400.0, "kph"))
-        live.tick_live(components, at, "city")  # type: ignore[arg-type]
+        live.tick_live(components, observer_tick(at, mode="city"))  # type: ignore[arg-type]
     timing = recorder.snapshot().to_dict()
     assert timing["stages"]["plausibility"]["max_ms"] >= 0.0
     block = timing["plausibility"]
