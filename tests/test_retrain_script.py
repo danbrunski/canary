@@ -16,7 +16,7 @@ from src.config import CanaryConfig
 from src.decode.dids import load_repo_did_map
 from src.features.feature_pipeline import load_resampled_session
 from src.models import evaluation_corpus as model_evaluation
-from src.models import training_entry
+from src.models import training_entry, training_inputs
 from src.models.evaluation import MIN_CALIBRATION_HOLDOUT_SESSIONS
 from src.models.feedback import FeedbackStore
 from src.models.publish import SEQUENCE_SOURCE
@@ -43,7 +43,7 @@ def test_retrain_calls_both_trainers(
         calls.append("build")
         return feature_frame
 
-    monkeypatch.setattr(retrain, "build_feature_frame", _build)
+    monkeypatch.setattr(training_inputs, "build_feature_frame", _build)
 
     def _if_train(*_a: object, **kwargs: object) -> None:
         assert kwargs["feature_frame"] is feature_frame
@@ -121,7 +121,7 @@ def test_retrain_applies_feedback_policy_for_single_trainer(
         calls.append("build")
         return feature_frame
 
-    monkeypatch.setattr(retrain, "build_feature_frame", _build)
+    monkeypatch.setattr(training_inputs, "build_feature_frame", _build)
 
     def _if_train(*_a: object, **kwargs: object) -> None:
         calls.append("if")
@@ -347,7 +347,7 @@ def test_retrain_since_selects_only_sessions_at_or_after_cutoff(
     for s in sessions:
         s.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: list(sessions))
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     monkeypatch.setattr(model_evaluation, "session_parquet_bytes", lambda _p: 5_000_000)
 
     seen: dict[str, object] = {}
@@ -425,7 +425,7 @@ def test_retrain_since_with_no_calibration_holdout_does_not_refuse(
     for s in sessions:
         s.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: list(sessions))
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     monkeypatch.setattr(training_entry, "train_isolation_forest", lambda *a, **k: None)
     monkeypatch.setattr(training_entry, "train_sequence_detector", lambda *a, **k: None)
 
@@ -496,7 +496,7 @@ def test_retrain_refuses_a_named_tuning_session_before_building_a_frame(
     def _must_not_run(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("refused sessions reached a frame build or trainer")
 
-    monkeypatch.setattr(retrain, "build_feature_frame", _must_not_run)
+    monkeypatch.setattr(training_inputs, "build_feature_frame", _must_not_run)
     monkeypatch.setattr(training_entry, "train_isolation_forest", _must_not_run)
     rc = retrain.main(retrain_argv(tmp_path, str(live), str(tuning)))
     assert rc == 2
@@ -512,7 +512,7 @@ def test_retrain_continues_after_first_trainer_fails(
     session = tmp_path / "sessions" / "2026-05-13T120000"
     session.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: [session])
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
 
     lstm_called: list[bool] = []
 
@@ -551,7 +551,7 @@ def test_retrain_returns_error_when_all_requested_trainers_fail(
     session = tmp_path / "sessions" / "2026-05-13T120000"
     session.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: [session])
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
 
     def _broken(*_a: object, **_k: object) -> None:
         raise RuntimeError("simulated trainer failure")
@@ -578,7 +578,7 @@ def test_retrain_skip_benchmark_flag_prevents_gate_call(
     session = tmp_path / "sessions" / "2026-05-13T120000"
     session.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: [session])
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     monkeypatch.setattr(training_entry, "train_isolation_forest", lambda *a, **k: None)
     monkeypatch.setattr(training_entry, "train_sequence_detector", lambda *a, **k: None)
 
@@ -610,7 +610,7 @@ def test_retrain_calls_benchmark_gate_with_calibration_sessions(
     session = tmp_path / "sessions" / "2026-05-13T120000"
     session.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: [session])
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     monkeypatch.setattr(training_entry, "train_isolation_forest", lambda *a, **k: None)
     monkeypatch.setattr(training_entry, "train_sequence_detector", lambda *a, **k: None)
 
@@ -647,7 +647,7 @@ def test_retrain_returns_error_when_benchmark_gate_regressed(
     session = tmp_path / "sessions" / "2026-05-13T120000"
     session.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: [session])
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     monkeypatch.setattr(training_entry, "train_isolation_forest", lambda *a, **k: None)
     monkeypatch.setattr(training_entry, "train_sequence_detector", lambda *a, **k: None)
 
@@ -680,7 +680,7 @@ def test_retrain_ok_benchmark_does_not_fail_run(
     session = tmp_path / "sessions" / "2026-05-13T120000"
     session.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: [session])
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     monkeypatch.setattr(training_entry, "train_isolation_forest", lambda *a, **k: None)
     monkeypatch.setattr(training_entry, "train_sequence_detector", lambda *a, **k: None)
 
@@ -1018,7 +1018,7 @@ def test_retrain_auto_holds_out_most_recent_session_for_calibration(
     for s in sessions:
         s.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: list(sessions))
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     # Stub session sizes so each looks "substantial" without writing parquet —
     # the auto-holdout filter is gated on parquet byte totals.
     monkeypatch.setattr(model_evaluation, "session_parquet_bytes", lambda _p: 5_000_000)
@@ -1071,7 +1071,7 @@ def test_retrain_skips_tiny_sessions_when_picking_calibration_holdout(
     for s in sessions:
         s.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: list(sessions))
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
 
     def _fake_bytes(p: Path) -> int:
         return 22_000 if p == tiny else 5_000_000
@@ -1141,7 +1141,7 @@ def test_retrain_no_calibration_holdout_keeps_full_training_set(
     for s in sessions:
         s.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: list(sessions))
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
 
     seen: dict[str, object] = {}
     monkeypatch.setattr(training_entry, "train_isolation_forest", lambda *a, **k: None)
@@ -1278,7 +1278,7 @@ def test_retrain_gives_both_detectors_the_same_pooled_holdout_frame(
         built.append(list(positional))
         return {"frame_for": tuple(p.name for p in positional)}
 
-    monkeypatch.setattr(retrain, "build_feature_frame", _build)
+    monkeypatch.setattr(training_inputs, "build_feature_frame", _build)
     seen: dict[str, dict[str, object]] = {}
     monkeypatch.setattr(
         training_entry,
@@ -1357,7 +1357,7 @@ def test_stubbed_trainer_does_not_re_ingest_the_previous_runs_manifest(
     session = tmp_path / "sessions" / "2026-05-13T120000"
     session.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: [session])
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     monkeypatch.setattr(
         training_entry, "train_isolation_forest", lambda *a, **k: None
     )  # writes nothing
@@ -1398,7 +1398,7 @@ def test_a_manifest_written_by_this_run_is_ingested_with_its_benchmark_path(
     session = tmp_path / "sessions" / "2026-05-13T120000"
     session.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: [session])
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     _write_manifest(tmp_path / "if", "isolation_forest_PREVIOUS")
     monkeypatch.setattr(
         training_entry,
@@ -1484,7 +1484,7 @@ def test_a_session_in_both_holdouts_is_refused(
 ) -> None:
     sessions = _day_sessions(tmp_path / "sessions", 5)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: list(sessions))
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     monkeypatch.setattr(
         training_entry,
         "train_isolation_forest",
@@ -1520,7 +1520,7 @@ def test_gate_scores_evaluation_drives_disjoint_from_calibration(
     """The gate used to score the calibration sessions themselves (A02.1)."""
     sessions = _day_sessions(tmp_path / "sessions", 8)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: list(sessions))
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     monkeypatch.setattr(model_evaluation, "session_parquet_bytes", lambda _p: 5_000_000)
     seen: dict[str, Any] = {}
 
@@ -1656,7 +1656,7 @@ def test_retrain_hands_the_if_trainer_its_calibration_policy_and_override(
     session = tmp_path / "sessions" / "2026-05-13T120000"
     session.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: [session])
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     seen: dict[str, object] = {}
     monkeypatch.setattr(training_entry, "train_isolation_forest", lambda *a, **k: seen.update(k))
     monkeypatch.setattr(training_entry, "train_sequence_detector", lambda *a, **k: None)
@@ -1699,11 +1699,11 @@ def test_quarantine_exclusion_applies_whichever_trainers_run(
     session.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: [session])
     frame = pd.DataFrame({"row": range(3)})
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: frame)
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: frame)
     screened = frame.assign(screened=True)
     monkeypatch.setattr(
-        retrain,
-        "_apply_quarantine_exclusion",
+        training_inputs,
+        "apply_quarantine_exclusion",
         lambda f, *_a, **_k: (screened, {"obd:RPM": 1}, {"obd:RPM": pd.Index([0])}),
     )
     seen: dict[str, dict[str, object]] = {}
@@ -1760,7 +1760,7 @@ def test_feedback_filtered_calibration_frame_goes_to_the_if_only(
         built.append(frame)
         return frame
 
-    monkeypatch.setattr(retrain, "build_feature_frame", _build)
+    monkeypatch.setattr(training_inputs, "build_feature_frame", _build)
 
     class _Labels:
         def __init__(self, *_a: object) -> None:
@@ -1778,7 +1778,7 @@ def test_feedback_filtered_calibration_frame_goes_to_the_if_only(
         enriched_labels=0,
     )
     monkeypatch.setattr(
-        retrain,
+        training_inputs,
         "apply_retraining_feedback_policy",
         lambda frame, *_a, **_k: (frame.iloc[1:], report),
     )

@@ -1624,6 +1624,17 @@ def load_behavior_models(path: Path) -> BehaviorModels:
     return models
 
 
+def load_behavior_models_if_present(path: Path) -> BehaviorModels | None:
+    """:func:`load_behavior_models`, or ``None`` when ``path`` does not exist.
+
+    A vehicle with no refit yet has no artifact, and every featurizing caller
+    treats that as "no deviation columns" (R27.8: this conditional was written
+    out eleven times across ``src/``, ``tools/`` and ``scripts/``). An artifact
+    that exists but does not load still raises.
+    """
+    return load_behavior_models(path) if path.exists() else None
+
+
 def unknown_operating_modes(
     models: BehaviorModels,
     configured_modes: Collection[str],

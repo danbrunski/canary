@@ -17,7 +17,7 @@ from typing import Any
 
 import pandas as pd
 
-from src.behavior.behavior_models import BehaviorModels, load_behavior_models
+from src.behavior.behavior_models import BehaviorModels, load_behavior_models_if_present
 from src.columns import GAP_SUFFIX
 from src.config import CanaryConfig
 from src.decode.bindings import Bindings, load_bindings
@@ -176,9 +176,7 @@ def load_decode_inputs(
 ) -> BuildDecodeInputs:
     return BuildDecodeInputs(
         bindings=load_bindings(bindings_path) if bindings_path.exists() else None,
-        behavior_models=(
-            load_behavior_models(behavior_models_path) if behavior_models_path.exists() else None
-        ),
+        behavior_models=load_behavior_models_if_present(behavior_models_path),
         dbc_database=load_dbc_dir(dbc_dir),
         did_map=load_did_map(dids_path) if dids_path.exists() else None,
     )

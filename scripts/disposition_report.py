@@ -51,16 +51,16 @@ except ImportError:  # loaded as `scripts.disposition_report` — repo root on p
         scoped_config,
     )
 
-from src.analysis.training_disposition import (  # noqa: E402
-    ChannelDisposition,
-    DispositionSummary,
-    classify_dispositions,
-)
 from src.behavior.accepted_baselines import AcceptedBaselines, load_accepted_baselines  # noqa: E402
 from src.features.feature_build import disposition_screen_frames  # noqa: E402
 from src.features.feature_policy import candidate_feature_columns  # noqa: E402
 from src.log import configure_logging  # noqa: E402
 from src.models.golden_baselines import golden_baselines_path, read_golden_baselines  # noqa: E402
+from src.models.training_disposition import (  # noqa: E402
+    ChannelDisposition,
+    DispositionSummary,
+    classify_dispositions,
+)
 from src.models.training_ledger import DEFAULT_TRAINING_LEDGER_PATH  # noqa: E402
 
 log = logging.getLogger(__name__)

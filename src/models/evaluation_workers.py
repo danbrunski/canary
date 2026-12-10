@@ -30,7 +30,7 @@ from concurrent.futures import BrokenExecutor, ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.behavior.behavior_models import load_behavior_models
+from src.behavior.behavior_models import load_behavior_models_if_present
 from src.cgroup_memory import CGROUP_ROOT, memory_limit_status
 from src.config import CanaryConfig
 from src.decode.bindings import load_bindings
@@ -146,8 +146,8 @@ def build_worker_scorer(spec: ScorerSpec) -> DriveScorer:
             )
         )
     behavior = (
-        load_behavior_models(spec.behavior_path)
-        if spec.behavior_path is not None and spec.behavior_path.exists()
+        load_behavior_models_if_present(spec.behavior_path)
+        if spec.behavior_path is not None
         else None
     )
     return DriveScorer(

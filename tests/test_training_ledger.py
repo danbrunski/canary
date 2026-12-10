@@ -11,7 +11,7 @@ import pytest
 
 import scripts.ledger as ledger_cli
 from scripts import _cli, retrain
-from src.models import training_entry
+from src.models import training_entry, training_inputs
 from src.models.feedback import FeedbackStore
 from src.models.manifest import ManifestValidationError
 from src.models.training_ledger import (
@@ -545,7 +545,7 @@ def test_retrain_ingests_ledger_when_manifest_present(
     session = tmp_path / "sessions" / "2026-05-13T120000"
     session.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: [session])
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     if_out = tmp_path / "if"
     lstm_out = tmp_path / "lstm"
 
@@ -597,7 +597,7 @@ def test_retrain_ledger_records_detector_benchmark_report_path(
     session = tmp_path / "sessions" / "2026-05-13T120000"
     session.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: [session])
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     if_out = tmp_path / "if"
     monkeypatch.setattr(
         training_entry, "train_isolation_forest", lambda *a, **k: _if_manifest(if_out, "if_run")
@@ -652,7 +652,7 @@ def test_retrain_ledger_records_feedback_policy(
     )
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: [session])
     monkeypatch.setattr(
-        retrain,
+        training_inputs,
         "build_feature_frame",
         lambda *a, **k: pd.DataFrame(
             {
@@ -710,7 +710,7 @@ def test_retrain_ledger_records_disposition_summary(
     write_records_to_parquet(records, session, max_rows=100_000)
 
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: [session])
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     if_out = tmp_path / "if"
     monkeypatch.setattr(
         training_entry, "train_isolation_forest", lambda *a, **k: _if_manifest(if_out, "if_run")
@@ -778,7 +778,7 @@ def test_retrain_excludes_quarantine_cells_from_training_matrix(
             ),
         }
     )
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: feature_frame)
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: feature_frame)
 
     captured: dict[str, object] = {}
 
@@ -840,7 +840,7 @@ def test_retrain_skip_quarantine_exclusion_flag_leaves_matrix_untouched(
             "obd:SHORT_FUEL_TRIM_1": ([500.0] * 5 + [-3.0 + (i % 61) * 0.1 for i in range(n - 5)]),
         }
     )
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: feature_frame)
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: feature_frame)
 
     captured: dict[str, object] = {}
 
@@ -906,7 +906,7 @@ def test_retrain_quarantine_exclusion_is_golden_anchored_when_declared(
             "obd:SHORT_FUEL_TRIM_1": [20.0] * n,
         }
     )
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: feature_frame)
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: feature_frame)
 
     ledger_path = tmp_path / "runs.jsonl"
     sidecar = golden_baselines_path(ledger_path, "isolation_forest")
@@ -968,7 +968,7 @@ def test_retrain_skip_disposition_summary_flag_leaves_it_none(
     write_records_to_parquet(records, session, max_rows=100_000)
 
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: [session])
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     if_out = tmp_path / "if"
     monkeypatch.setattr(
         training_entry, "train_isolation_forest", lambda *a, **k: _if_manifest(if_out, "if_run")
@@ -1004,7 +1004,7 @@ def test_retrain_ledger_hook_is_best_effort(
     session = tmp_path / "sessions" / "2026-05-13T120000"
     session.mkdir(parents=True)
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: [session])
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     # Stub trainers that write nothing — ledger ingest must not crash retrain.
     monkeypatch.setattr(training_entry, "train_isolation_forest", lambda *a, **k: None)
     monkeypatch.setattr(training_entry, "train_sequence_detector", lambda *a, **k: None)

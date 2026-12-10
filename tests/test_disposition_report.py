@@ -8,13 +8,13 @@ from pathlib import Path
 import pytest
 
 from scripts.disposition_report import build_report_markdown, main
-from src.analysis.training_disposition import ChannelDisposition, DispositionSummary
 from src.behavior.accepted_baselines import (
     AcceptedBaselineOverride,
     AcceptedBaselines,
     DirectionalBand,
     Provenance,
 )
+from src.models.training_disposition import ChannelDisposition, DispositionSummary
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
 

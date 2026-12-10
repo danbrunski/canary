@@ -34,7 +34,7 @@ from src.behavior.behavior_models import (
     BehaviorModels,
     artifact_identity,
     behavior_policy_path,
-    load_behavior_models,
+    load_behavior_models_if_present,
     policy_unmatched_entries,
     serving_status,
     validation_scope,
@@ -142,7 +142,7 @@ def build_inventory(
 ) -> dict[str, Any]:
     """The B03.1 inventory for a *profile-scoped* ``config``."""
     artifact_path = config.daemon.behavior_models
-    models = load_behavior_models(artifact_path) if artifact_path.exists() else None
+    models = load_behavior_models_if_present(artifact_path)
     policy_path = behavior_policy_path(artifact_path)
     # R05.1: the live flash registry — the operational copy once a flash was
     # recorded from the dashboard — not the tracked file beside the artifact.

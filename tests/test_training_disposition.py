@@ -7,12 +7,6 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-from src.analysis.training_disposition import (
-    MIN_BASELINE_SAMPLES,
-    classify_dispositions,
-    compute_golden_baselines,
-    compute_quarantine_mask,
-)
 from src.behavior.accepted_baselines import (
     AcceptedBaselineOverride,
     AcceptedBaselines,
@@ -20,6 +14,12 @@ from src.behavior.accepted_baselines import (
     Provenance,
 )
 from src.models.golden_baselines import ChannelBaseline, GoldenBaselines
+from src.models.training_disposition import (
+    MIN_BASELINE_SAMPLES,
+    classify_dispositions,
+    compute_golden_baselines,
+    compute_quarantine_mask,
+)
 
 
 def _override(
@@ -401,7 +401,7 @@ def test_mad_zero_does_not_quarantine_every_non_median_value() -> None:
     old band (median ± 6 x 0) quarantined every press. The fallback spread
     (scaled mean absolute deviation) keeps ordinary presses and still
     quarantines a value far outside them."""
-    from src.analysis.training_disposition import compute_quarantine_mask, robust_spread
+    from src.models.training_disposition import compute_quarantine_mask, robust_spread
 
     rng = np.random.default_rng(4)
     n = 400
@@ -422,7 +422,7 @@ def test_mad_zero_does_not_quarantine_every_non_median_value() -> None:
 
 
 def test_all_identical_values_quarantine_nothing() -> None:
-    from src.analysis.training_disposition import compute_quarantine_mask
+    from src.models.training_disposition import compute_quarantine_mask
 
     frame = pd.DataFrame(
         {"session": ["s0"] * 50, "operating_mode": ["idle"] * 50, "obd:FLAT": [3.5] * 50}

@@ -151,10 +151,10 @@ def _freeze_golden_baselines(
     try:
         import pandas as pd
 
-        from src.analysis.training_disposition import compute_golden_baselines
         from src.features.feature_build import disposition_screen_frames
         from src.features.feature_policy import candidate_feature_columns
         from src.models.golden_baselines import golden_baselines_path, write_golden_baselines
+        from src.models.training_disposition import compute_golden_baselines
 
         config = _cli.load_config(args)
         sessions = [Path(s) for s in updated.input_sessions if Path(s).exists()]

@@ -17,7 +17,7 @@ import pandas as pd
 import pytest
 
 from scripts import _cli, evaluate_detectors, retrain
-from src.models import training_entry
+from src.models import training_entry, training_inputs
 from src.models.alert_budget import (
     ALERT_BUDGET_INCIDENT,
     check_alert_budget,
@@ -277,7 +277,7 @@ def _setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         _write_span(root / name, f"2026-09-{20 + day}T12:00:00")
     sessions = [root / name for name in names]
     monkeypatch.setattr(_cli, "discover_sessions", lambda _root: list(sessions))
-    monkeypatch.setattr(retrain, "build_feature_frame", lambda *a, **k: object())
+    monkeypatch.setattr(training_inputs, "build_feature_frame", lambda *a, **k: object())
     monkeypatch.setattr(retrain, "_run_benchmark_gate", lambda *a, **k: (None, None))
     trained_into: list[Path] = []
 

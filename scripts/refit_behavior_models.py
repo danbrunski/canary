@@ -81,7 +81,7 @@ from src.behavior.behavior_models import (
     apply_behavior_policy,
     behavior_policy_path,
     dump_behavior_models,
-    load_behavior_models,
+    load_behavior_models_if_present,
     load_behavior_policy,
     serving_status,
     unknown_operating_modes,
@@ -489,7 +489,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         },
     )
 
-    existing = load_behavior_models(out) if out.exists() else None
+    existing = load_behavior_models_if_present(out)
     if existing is not None:
         log.info("loaded prior models", extra={"count": len(existing.models)})
 

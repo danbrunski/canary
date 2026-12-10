@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -28,7 +28,7 @@ from typing import Any
 import pandas as pd
 
 from src.behavior.behavior_decoder import withheld_learned_feature_columns
-from src.behavior.behavior_models import load_behavior_models
+from src.behavior.behavior_models import load_behavior_models_if_present
 from src.columns import MODE_COLUMN, SESSION_COLUMN, TIMESTAMP_COLUMN, is_flag_column
 from src.config import CanaryConfig
 from src.features.feature_build import build_feature_frame
@@ -36,6 +36,7 @@ from src.features.feature_paths import DEFAULT_BINDINGS_PATH
 from src.features.feature_policy import FeaturePolicy, resolve_feature_policy
 from src.features.feature_selection import (
     COVERAGE_FLOOR_SCHEMA_KEY,
+    DetectorFeatureSelection,
     expand_suppress_channels,
     isolation_forest_feature_selection,
     sequence_feature_columns,
@@ -67,6 +68,7 @@ from src.models.sequence_dataset import (
 from src.models.sequence_feature_set import (
     ALL_CHANNELS,
     FEATURE_SET_SCHEMA_KEY,
+    FeatureSetResolution,
     load_vehicle_sequence_roles,
     resolve_feature_set,
     sequence_roles_path,
@@ -107,186 +109,144 @@ def _config_block(config: CanaryConfig, backend: SequenceTrainingBackend) -> Any
     return getattr(config.models, backend.config_attr)
 
 
-def build_sequence_dataset(
-    backend: SequenceTrainingBackend,
+def _entry_policy(
+    session_dirs: Sequence[Path],
+    calibration_sessions: Sequence[Path] | None,
+    config: CanaryConfig,
+    *,
+    detector: str,
+    feature_policy: FeaturePolicy | None,
+    bindings_path: Path,
+) -> FeaturePolicy:
+    """Both entries' preamble: refuse non-default-profile recordings for
+    training and calibration alike (R03.12), then the feature policy (the
+    caller's, else resolved for ``config``)."""
+    refuse_non_default_profile_sessions(session_dirs, purpose=f"train {detector}")
+    refuse_non_default_profile_sessions(calibration_sessions or (), purpose=f"calibrate {detector}")
+    if feature_policy is not None:
+        return feature_policy
+    return resolve_feature_policy(config, bindings_path=bindings_path)
+
+
+def _acquire_frame(
     session_dirs: Sequence[Path],
     config: CanaryConfig,
     *,
-    bindings_path: Path = DEFAULT_BINDINGS_PATH,
-    feature_frame: pd.DataFrame | None = None,
-    feature_cache_dir: Path | None = None,
-    rebuild_feature_cache: bool = False,
-    sequence_length: int | None = None,
-    feature_columns: Sequence[str] | None = None,
-    stride: int = DEFAULT_SEQUENCE_STRIDE,
-    scaler: ZScoreScaler | None = None,
-    observation_mask: str | None = None,
-) -> SequenceWindowDataset:
-    """Build a sliding-window dataset from recorded sessions via the shared pipeline.
+    feature_frame: pd.DataFrame | None,
+    bindings_path: Path,
+    feature_cache_dir: Path | None,
+    rebuild_feature_cache: bool,
+) -> pd.DataFrame:
+    """``feature_frame`` when the caller built it, else the shared pipeline's
+    frame of ``session_dirs`` (R27.8: this call was written four times)."""
+    if feature_frame is not None:
+        return feature_frame
+    return build_feature_frame(
+        session_dirs,
+        config,
+        bindings_path=bindings_path,
+        cache_dir=feature_cache_dir,
+        force_rebuild=rebuild_feature_cache,
+    )
 
-    ``observation_mask`` (A03.1) is what the per-cell mask means. Building for
-    a trained model's schema (``feature_columns`` given) requires the model's
-    own rule (``observation_mask_from_schema``), so an artifact is never
-    scored with a mask it was not trained on; a fresh training build defaults
-    to :data:`DEFAULT_TRAINING_MASK_RULE`.
 
-    When ``feature_columns`` is given (e.g. a trained model's schema), they must
-    all be present and numeric; otherwise the trainable numeric columns are
-    discovered automatically.
+def _no_trainable_columns(bindings_path: Path) -> ValueError:
+    """The refusal when selection leaves no column, naming the catalog in use."""
+    return ValueError(
+        "no trainable feature columns — the sessions produced no numeric "
+        "signal columns. Did you convert them to Parquet, and is "
+        f"{bindings_path} present so CAN payloads get decoded?"
+    )
 
-    When ``scaler`` is given, the feature columns are z-scored before window
-    construction so the model trains on a sane numeric scale (raw OBD values
-    range from coolant ~30 to RPM ~5000, which makes MAE/MSE loss meaningless
-    without normalization).
+
+def _with_evaluation_sessions[Trained: (TrainedSequenceAutoencoder, TrainedIsolationForest)](
+    trained: Trained, evaluation_sessions: Sequence[Path] | None
+) -> Trained:
+    """``trained`` with the retrain gate's held-out sessions (A02.1) recorded
+    in its manifest; unchanged when there are none."""
+    if not evaluation_sessions:
+        return trained
+    return replace(
+        trained,
+        manifest=replace(
+            trained.manifest,
+            evaluation_sessions=tuple(Path(s).name for s in evaluation_sessions),
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class SequenceColumnPlan:
+    """What a sequence model trains on, decided from the feature frame alone (R27.8).
+
+    Everything :func:`train_sequence_detector` settles before a scaler or a
+    model exists: the parked rows dropped, the coverage-floor selection, the
+    validation drives (chosen before the scaler, A03.5), the rows the scaler is
+    fit on (A03.4), the columns dropped because only validation observed them
+    or because the config suppresses them, and the feature-set resolution.
+    :func:`_sequence_columns` builds it; nothing here needs torch or a model.
     """
-    features = (
-        feature_frame
-        if feature_frame is not None
-        else build_feature_frame(
-            session_dirs,
-            config,
-            bindings_path=bindings_path,
-            cache_dir=feature_cache_dir,
-            force_rebuild=rebuild_feature_cache,
-        )
-    )
-    columns = (
-        list(feature_columns) if feature_columns is not None else sequence_feature_columns(features)
-    )
-    if not columns:
-        raise ValueError(
-            "no trainable feature columns — the sessions produced no numeric "
-            "signal columns. Did you convert them to Parquet, and is "
-            f"{bindings_path} present so CAN payloads get decoded?"
-        )
-    length = (
-        _config_block(config, backend).sequence_length
-        if sequence_length is None
-        else sequence_length
-    )
-    # A held-out drive may lack a whole sensor family the model trained with
-    # (e.g. no GPS fix). Add those columns as all-NaN so they're scored as
-    # masked-missing rather than crashing the scaler / window slice.
-    if feature_columns is not None:
-        if observation_mask is None:
-            raise ValueError(
-                "build_dataset for an existing schema needs that model's observation_mask "
-                "(sequence_dataset.observation_mask_from_schema(manifest.schema)[0])"
-            )
-        features = align_features_to_schema(features, columns)
-    rule = DEFAULT_TRAINING_MASK_RULE if observation_mask is None else observation_mask
-    # A03.8 — the envelope is measured on raw values, before any scaling.
-    envelopes = session_envelopes(
-        features, interval_seconds=1.0 / float(config.preprocessing.resample_hz)
-    )
-    if scaler is not None:
-        # Keep only columns sequence construction/metadata needs and scale the
-        # numeric matrix as float32. ZScoreScaler.transform copies the entire
-        # wide feature frame and commonly doubles multi-GB corpus RSS. The
-        # scaling itself is serve's (R27.5: ``apply_block``, in place and in
-        # bounded float64 chunks), so a training window and the window serve
-        # scores from the same rows are the same float32 values.
-        structural = [
-            column
-            # DRIVE_COLUMN: the calibration drive floor counts physical drives.
-            for column in (SESSION_COLUMN, TIMESTAMP_COLUMN, MODE_COLUMN, DRIVE_COLUMN)
-            if column in features.columns
-        ]
-        # Both flag families: ``__gap`` and (A03.1) ``__arrived`` drive the mask.
-        flags = [column for column in features.columns if is_flag_column(column)]
-        keep = list(dict.fromkeys([*structural, *columns, *flags]))
-        compact = features.loc[:, keep].copy()
-        values = compact.loc[:, columns].to_numpy(dtype="float32", copy=True)
-        compact.loc[:, columns] = scaler.apply_block(values, columns, out=values)
-        features = compact
-    return SequenceWindowDataset(
-        features,
-        sequence_length=length,
-        stride=stride,
-        feature_columns=columns,
-        observation_mask=rule,
-        session_envelopes=envelopes,
-    )
+
+    #: The training frame with parked rows dropped.
+    features: pd.DataFrame
+    rows_without_drive: int
+    selection: DetectorFeatureSelection
+    #: The final feature columns, in schema order.
+    columns: tuple[str, ...]
+    sequence_length: int
+    stride: int
+    validation_choice: ValidationChoice
+    #: The rows the scaler is fit on: outside the validation drives, and
+    #: before the tail block when no drive could be held out.
+    scaler_rows: pd.DataFrame
+    unobserved_in_training: tuple[str, ...]
+    configured_suppress: tuple[str, ...]
+    suppressed: tuple[str, ...]
+    resolution: FeatureSetResolution
+
+    def scaler_fit_sessions(self) -> list[str]:
+        return sorted(self.scaler_rows[SESSION_COLUMN].astype(str).unique())
+
+    def scaler_fit_until(self) -> dict[str, str]:
+        """Per session, the last timestamp the scaler saw."""
+        return {
+            str(name): pd.Timestamp(stamp).isoformat()
+            for name, stamp in pd.to_datetime(self.scaler_rows[TIMESTAMP_COLUMN], utc=True)
+            .groupby(self.scaler_rows[SESSION_COLUMN].astype(str))
+            .max()
+            .items()
+        }
+
+    def schema_records(self) -> dict[str, Any]:
+        """The feature-spec entries that record this plan, in schema order."""
+        return {
+            # A01.5 — the suppress list this schema was cut with, so the daemon
+            # can name a serve-time list that differs (its thresholds would then
+            # count channels serving leaves out, or the other way round).
+            TRAINING_SUPPRESS_SCHEMA_KEY: training_suppress_record(
+                self.configured_suppress, self.suppressed
+            ),
+            # A03.2/A03.3 — what this model conditions on and what it scores.
+            FEATURE_SET_SCHEMA_KEY: dict(self.resolution.record),
+            UNOBSERVED_IN_TRAINING_SCHEMA_KEY: sorted(self.unobserved_in_training),
+            COVERAGE_FLOOR_SCHEMA_KEY: self.selection.coverage_record(),
+            ROWS_WITHOUT_DRIVE_SCHEMA_KEY: self.rows_without_drive,
+        }
 
 
-def train_sequence_detector(
-    backend: SequenceTrainingBackend,
-    session_dirs: Sequence[Path],
+def _sequence_columns(
+    features: pd.DataFrame,
     config: CanaryConfig,
-    out_dir: Path,
+    backend: SequenceTrainingBackend,
     *,
-    bindings_path: Path = DEFAULT_BINDINGS_PATH,
-    feature_frame: pd.DataFrame | None = None,
-    feature_cache_dir: Path | None = None,
-    rebuild_feature_cache: bool = False,
-    sequence_length: int | None = None,
-    stride: int | None = None,
-    device: str = "cpu",
-    model_version: str | None = None,
-    calibration_sessions: Sequence[Path] | None = None,
-    calibration_frame: pd.DataFrame | None = None,
-    feature_policy: FeaturePolicy | None = None,
-    calibration_override: str | None = None,
-    evaluation_sessions: Sequence[Path] | None = None,
-    feature_set: str = ALL_CHANNELS,
-) -> TrainedSequenceAutoencoder:
-    """Build windows, train + calibrate ``backend``'s autoencoder, write artifact + manifest.
-
-    When ``calibration_sessions`` is given (held out from ``session_dirs``), the
-    reconstruction-error thresholds are calibrated on those *unseen* clean
-    drives — out-of-sample. In-sample calibration on the training windows
-    underestimates real cross-session error and floods alerts on unseen drives;
-    a held-out calibration set produces thresholds that actually reflect what
-    fresh drives look like. Falls back to in-sample when omitted.
-
-    ``calibration_frame`` is the already-built feature frame of those held-out
-    sessions: ``scripts/retrain.py`` builds it once and hands the *same* frame
-    to the IF and to this trainer, so both detectors calibrate on one pooled
-    multi-session holdout. When omitted it is built here.
-
-    A calibration that does not cover what the model will score (fewer than
-    three physical drives, a scored mode without its own band, a channel never
-    observed) is refused before training (A02.2); ``calibration_override`` is
-    the operator's stated reason to publish anyway, stamped into the manifest.
-    ``evaluation_sessions`` (A02.1) — the held-out sessions the retrain gate
-    scores, disjoint from calibration — are recorded in the manifest too.
-
-    ``feature_set`` (A03.2/A03.3) picks what the model conditions on and what
-    it scores; the default :data:`ALL_CHANNELS` is the deployed shape. The
-    resolution is recorded in the feature spec.
-
-    The validation drives are chosen by the stated rule before the scaler is
-    fit (A03.5), and the scaler is fit on the remaining training rows only, so
-    validation statistics never leak into the scaling (A03.4).
-
-    Non-default-profile recordings are refused, for training and calibration
-    alike (R03.12; :func:`~src.models.evaluation.refuse_non_default_profile_sessions`).
-    """
-    refuse_non_default_profile_sessions(session_dirs, purpose="train the sequence detector")
-    refuse_non_default_profile_sessions(
-        calibration_sessions or (), purpose="calibrate the sequence detector"
-    )
-    policy = (
-        feature_policy
-        if feature_policy is not None
-        else resolve_feature_policy(config, bindings_path=bindings_path)
-    )
-    # Build the raw feature frame once so the scaler and the dataset see
-    # exactly the same source rows. The scaler is fit on the trainable
-    # numeric columns; the dataset then z-scores via that scaler before
-    # windowing. Inference re-applies the same scaler (loaded from the
-    # manifest) before calling SequenceInferenceEngine.score_window.
-    features = (
-        feature_frame
-        if feature_frame is not None
-        else build_feature_frame(
-            session_dirs,
-            config,
-            bindings_path=bindings_path,
-            cache_dir=feature_cache_dir,
-            force_rebuild=rebuild_feature_cache,
-        )
-    )
+    policy: FeaturePolicy,
+    bindings_path: Path,
+    sequence_length: int | None,
+    stride: int | None,
+    feature_set: str,
+) -> SequenceColumnPlan:
+    """Decide :class:`SequenceColumnPlan` from ``features``; raises
+    ``ValueError`` when nothing is left to train on."""
     # Parked rows (no vehicle activity near them) neither train nor validate:
     # a sequence model of normal driving learns nothing from a key-off truck,
     # and early stopping judged on one measures nothing. Applied here, the one
@@ -305,11 +265,7 @@ def train_sequence_detector(
     selection = sequence_feature_selection(features, policy=policy)
     columns = list(selection.columns)
     if not columns:
-        raise ValueError(
-            "no trainable feature columns — the sessions produced no numeric "
-            "signal columns. Did you convert them to Parquet, and is "
-            f"{bindings_path} present so CAN payloads get decoded?"
-        )
+        raise _no_trainable_columns(bindings_path)
     config_block = _config_block(config, backend)
     # A03.4/A03.5: fix the validation drives first; the scaler is fit on the
     # rows that train, and validation rows never move it.
@@ -365,7 +321,8 @@ def train_sequence_detector(
     # model actually scores on. The serve path also masks these at runtime —
     # belt + suspenders, and lets the operator add a noise channel mid-cycle
     # without an immediate retrain.
-    suppressed = expand_suppress_channels(tuple(config_block.suppress_channels), columns)
+    configured_suppress = tuple(config_block.suppress_channels)
+    suppressed = expand_suppress_channels(configured_suppress, columns)
     if suppressed:
         log.info(
             "excluding suppressed channels from %s training schema",
@@ -384,39 +341,144 @@ def train_sequence_detector(
             else None
         ),
     )
-    columns = list(resolution.feature_columns)
-    # GRU-D (and the TCN's delta-decay channels) handle missing values via the
-    # observed-mask, so keep EVERY row and let masking ignore the gaps.
-    # Dropping rows with any NaN here (as the IF path does — the IF can't
-    # mask) would discard every session missing a channel — e.g. all the
-    # no-GPS historical idle sessions, whose gps:speed is NaN throughout —
-    # collapsing the corpus from ~11k windows to just the few
-    # fully-instrumented drives (~3.5k) and starving the autoencoder. Fully
-    # blank rows are already removed upstream (``_drop_fully_stale_rows``). The
-    # scaler is fit skipna, so per-column means/stds use each channel's real
-    # observations regardless of other channels' gaps.
-    #
-    scaler = ZScoreScaler.fit(scaler_rows, columns=columns)
-    scaler_fit_sessions = sorted(scaler_rows[SESSION_COLUMN].astype(str).unique())
-    scaler_fit_until = {
-        str(name): pd.Timestamp(stamp).isoformat()
-        for name, stamp in pd.to_datetime(scaler_rows[TIMESTAMP_COLUMN], utc=True)
-        .groupby(scaler_rows[SESSION_COLUMN].astype(str))
-        .max()
-        .items()
-    }
+    return SequenceColumnPlan(
+        features=features,
+        rows_without_drive=rows_without_drive,
+        selection=selection,
+        columns=tuple(resolution.feature_columns),
+        sequence_length=length,
+        stride=training_stride,
+        validation_choice=validation_choice,
+        scaler_rows=scaler_rows,
+        unobserved_in_training=tuple(unobserved_in_training),
+        configured_suppress=configured_suppress,
+        suppressed=suppressed,
+        resolution=resolution,
+    )
 
+
+def build_sequence_dataset(
+    backend: SequenceTrainingBackend,
+    session_dirs: Sequence[Path],
+    config: CanaryConfig,
+    *,
+    bindings_path: Path = DEFAULT_BINDINGS_PATH,
+    feature_frame: pd.DataFrame | None = None,
+    feature_cache_dir: Path | None = None,
+    rebuild_feature_cache: bool = False,
+    sequence_length: int | None = None,
+    feature_columns: Sequence[str] | None = None,
+    stride: int = DEFAULT_SEQUENCE_STRIDE,
+    scaler: ZScoreScaler | None = None,
+    observation_mask: str | None = None,
+) -> SequenceWindowDataset:
+    """Build a sliding-window dataset from recorded sessions via the shared pipeline.
+
+    ``observation_mask`` (A03.1) is what the per-cell mask means. Building for
+    a trained model's schema (``feature_columns`` given) requires the model's
+    own rule (``observation_mask_from_schema``), so an artifact is never
+    scored with a mask it was not trained on; a fresh training build defaults
+    to :data:`DEFAULT_TRAINING_MASK_RULE`.
+
+    When ``feature_columns`` is given (e.g. a trained model's schema), they must
+    all be present and numeric; otherwise the trainable numeric columns are
+    discovered automatically.
+
+    When ``scaler`` is given, the feature columns are z-scored before window
+    construction so the model trains on a sane numeric scale (raw OBD values
+    range from coolant ~30 to RPM ~5000, which makes MAE/MSE loss meaningless
+    without normalization).
+    """
+    features = _acquire_frame(
+        session_dirs,
+        config,
+        feature_frame=feature_frame,
+        bindings_path=bindings_path,
+        feature_cache_dir=feature_cache_dir,
+        rebuild_feature_cache=rebuild_feature_cache,
+    )
+    columns = (
+        list(feature_columns) if feature_columns is not None else sequence_feature_columns(features)
+    )
+    if not columns:
+        raise _no_trainable_columns(bindings_path)
+    length = (
+        _config_block(config, backend).sequence_length
+        if sequence_length is None
+        else sequence_length
+    )
+    # A held-out drive may lack a whole sensor family the model trained with
+    # (e.g. no GPS fix). Add those columns as all-NaN so they're scored as
+    # masked-missing rather than crashing the scaler / window slice.
+    if feature_columns is not None:
+        if observation_mask is None:
+            raise ValueError(
+                "build_dataset for an existing schema needs that model's observation_mask "
+                "(sequence_dataset.observation_mask_from_schema(manifest.schema)[0])"
+            )
+        features = align_features_to_schema(features, columns)
+    rule = DEFAULT_TRAINING_MASK_RULE if observation_mask is None else observation_mask
+    # A03.8 — the envelope is measured on raw values, before any scaling.
+    envelopes = session_envelopes(
+        features, interval_seconds=1.0 / float(config.preprocessing.resample_hz)
+    )
+    if scaler is not None:
+        # Keep only columns sequence construction/metadata needs and scale the
+        # numeric matrix as float32. ZScoreScaler.transform copies the entire
+        # wide feature frame and commonly doubles multi-GB corpus RSS. The
+        # scaling itself is serve's (R27.5: ``apply_block``, in place and in
+        # bounded float64 chunks), so a training window and the window serve
+        # scores from the same rows are the same float32 values.
+        structural = [
+            column
+            # DRIVE_COLUMN: the calibration drive floor counts physical drives.
+            for column in (SESSION_COLUMN, TIMESTAMP_COLUMN, MODE_COLUMN, DRIVE_COLUMN)
+            if column in features.columns
+        ]
+        # Both flag families: ``__gap`` and (A03.1) ``__arrived`` drive the mask.
+        flags = [column for column in features.columns if is_flag_column(column)]
+        keep = list(dict.fromkeys([*structural, *columns, *flags]))
+        compact = features.loc[:, keep].copy()
+        values = compact.loc[:, columns].to_numpy(dtype="float32", copy=True)
+        compact.loc[:, columns] = scaler.apply_block(values, columns, out=values)
+        features = compact
+    return SequenceWindowDataset(
+        features,
+        sequence_length=length,
+        stride=stride,
+        feature_columns=columns,
+        observation_mask=rule,
+        session_envelopes=envelopes,
+    )
+
+
+def _sequence_datasets(
+    backend: SequenceTrainingBackend,
+    session_dirs: Sequence[Path],
+    config: CanaryConfig,
+    plan: SequenceColumnPlan,
+    scaler: ZScoreScaler,
+    *,
+    bindings_path: Path,
+    feature_cache_dir: Path | None,
+    rebuild_feature_cache: bool,
+    sequence_length: int | None,
+    calibration_sessions: Sequence[Path] | None,
+    calibration_frame: pd.DataFrame | None,
+) -> tuple[SequenceWindowDataset, SequenceWindowDataset | None]:
+    """The training windows of ``plan``, scaled by ``scaler``, and the held-out
+    calibration windows (``None``: in-sample calibration, logged)."""
     dataset = build_sequence_dataset(
         backend,
         session_dirs,
         config,
         bindings_path=bindings_path,
-        feature_frame=features,
+        feature_frame=plan.features,
         feature_cache_dir=feature_cache_dir,
         rebuild_feature_cache=rebuild_feature_cache,
         sequence_length=sequence_length,
-        stride=training_stride,
-        feature_columns=columns,
+        stride=plan.stride,
+        feature_columns=list(plan.columns),
         scaler=scaler,
         observation_mask=DEFAULT_TRAINING_MASK_RULE,
     )
@@ -437,8 +499,12 @@ def train_sequence_detector(
             feature_cache_dir=feature_cache_dir,
             rebuild_feature_cache=rebuild_feature_cache,
             sequence_length=sequence_length,
-            stride=int(getattr(config_block, "calibration_stride", DEFAULT_SEQUENCE_STRIDE)),
-            feature_columns=columns,
+            stride=int(
+                getattr(
+                    _config_block(config, backend), "calibration_stride", DEFAULT_SEQUENCE_STRIDE
+                )
+            ),
+            feature_columns=list(plan.columns),
             scaler=scaler,
             observation_mask=dataset.observation_mask,
         )
@@ -452,6 +518,120 @@ def train_sequence_detector(
             "no --calibration-sessions given; falling back to in-sample "
             "threshold calibration (cross-session FPR likely inflated)"
         )
+    return dataset, calibration_ds
+
+
+def train_sequence_detector(
+    backend: SequenceTrainingBackend,
+    session_dirs: Sequence[Path],
+    config: CanaryConfig,
+    out_dir: Path,
+    *,
+    bindings_path: Path = DEFAULT_BINDINGS_PATH,
+    feature_frame: pd.DataFrame | None = None,
+    feature_cache_dir: Path | None = None,
+    rebuild_feature_cache: bool = False,
+    sequence_length: int | None = None,
+    stride: int | None = None,
+    device: str = "cpu",
+    model_version: str | None = None,
+    calibration_sessions: Sequence[Path] | None = None,
+    calibration_frame: pd.DataFrame | None = None,
+    feature_policy: FeaturePolicy | None = None,
+    calibration_override: str | None = None,
+    evaluation_sessions: Sequence[Path] | None = None,
+    feature_set: str = ALL_CHANNELS,
+) -> TrainedSequenceAutoencoder:
+    """Build windows, train + calibrate ``backend``'s autoencoder, write artifact + manifest.
+
+    When ``calibration_sessions`` is given (held out from ``session_dirs``), the
+    reconstruction-error thresholds are calibrated on those *unseen* clean
+    drives — out-of-sample. In-sample calibration on the training windows
+    underestimates real cross-session error and floods alerts on unseen drives;
+    a held-out calibration set produces thresholds that actually reflect what
+    fresh drives look like. Falls back to in-sample when omitted.
+
+    ``calibration_frame`` is the already-built feature frame of those held-out
+    sessions: ``scripts/retrain.py`` builds it once and hands the *same* frame
+    to the IF and to this trainer, so both detectors calibrate on one pooled
+    multi-session holdout. When omitted it is built here.
+
+    A calibration that does not cover what the model will score (fewer than
+    three physical drives, a scored mode without its own band, a channel never
+    observed) is refused before training (A02.2); ``calibration_override`` is
+    the operator's stated reason to publish anyway, stamped into the manifest.
+    ``evaluation_sessions`` (A02.1) — the held-out sessions the retrain gate
+    scores, disjoint from calibration — are recorded in the manifest too.
+
+    ``feature_set`` (A03.2/A03.3) picks what the model conditions on and what
+    it scores; the default :data:`ALL_CHANNELS` is the deployed shape. The
+    resolution is recorded in the feature spec.
+
+    The validation drives are chosen by the stated rule before the scaler is
+    fit (A03.5), and the scaler is fit on the remaining training rows only, so
+    validation statistics never leak into the scaling (A03.4).
+
+    Non-default-profile recordings are refused, for training and calibration
+    alike (R03.12; :func:`~src.models.evaluation.refuse_non_default_profile_sessions`).
+    """
+    policy = _entry_policy(
+        session_dirs,
+        calibration_sessions,
+        config,
+        detector="the sequence detector",
+        feature_policy=feature_policy,
+        bindings_path=bindings_path,
+    )
+    # Build the raw feature frame once so the scaler and the dataset see
+    # exactly the same source rows. The scaler is fit on the trainable
+    # numeric columns; the dataset then z-scores via that scaler before
+    # windowing. Inference re-applies the same scaler (loaded from the
+    # manifest) before calling SequenceInferenceEngine.score_window.
+    features = _acquire_frame(
+        session_dirs,
+        config,
+        feature_frame=feature_frame,
+        bindings_path=bindings_path,
+        feature_cache_dir=feature_cache_dir,
+        rebuild_feature_cache=rebuild_feature_cache,
+    )
+    plan = _sequence_columns(
+        features,
+        config,
+        backend,
+        policy=policy,
+        bindings_path=bindings_path,
+        sequence_length=sequence_length,
+        stride=stride,
+        feature_set=feature_set,
+    )
+    config_block = _config_block(config, backend)
+    columns = list(plan.columns)
+    # GRU-D (and the TCN's delta-decay channels) handle missing values via the
+    # observed-mask, so keep EVERY row and let masking ignore the gaps.
+    # Dropping rows with any NaN here (as the IF path does — the IF can't
+    # mask) would discard every session missing a channel — e.g. all the
+    # no-GPS historical idle sessions, whose gps:speed is NaN throughout —
+    # collapsing the corpus from ~11k windows to just the few
+    # fully-instrumented drives (~3.5k) and starving the autoencoder. Fully
+    # blank rows are already removed upstream (``_drop_fully_stale_rows``). The
+    # scaler is fit skipna, so per-column means/stds use each channel's real
+    # observations regardless of other channels' gaps.
+    scaler = ZScoreScaler.fit(plan.scaler_rows, columns=columns)
+
+    dataset, calibration_ds = _sequence_datasets(
+        backend,
+        session_dirs,
+        config,
+        plan,
+        scaler,
+        bindings_path=bindings_path,
+        feature_cache_dir=feature_cache_dir,
+        rebuild_feature_cache=rebuild_feature_cache,
+        sequence_length=sequence_length,
+        calibration_sessions=calibration_sessions,
+        calibration_frame=calibration_frame,
+    )
 
     feature_spec = build_feature_spec(
         dataset.frame,
@@ -463,23 +643,9 @@ def train_sequence_detector(
         # B03.4 — record the behavior artifact set the frame was built
         # against (the sequence trainer consumes no deviation column, so
         # this pins "none", not "unknown").
-        behavior_models=(
-            load_behavior_models(config.daemon.behavior_models)
-            if config.daemon.behavior_models.exists()
-            else None
-        ),
+        behavior_models=load_behavior_models_if_present(config.daemon.behavior_models),
     )
-    # A01.5 — the suppress list this schema was cut with, so the daemon can
-    # name a serve-time list that differs (its thresholds would then count
-    # channels serving leaves out, or the other way round).
-    feature_spec[TRAINING_SUPPRESS_SCHEMA_KEY] = training_suppress_record(
-        tuple(config_block.suppress_channels), suppressed
-    )
-    # A03.2/A03.3 — what this model conditions on and what it scores.
-    feature_spec[FEATURE_SET_SCHEMA_KEY] = dict(resolution.record)
-    feature_spec[UNOBSERVED_IN_TRAINING_SCHEMA_KEY] = sorted(unobserved_in_training)
-    feature_spec[COVERAGE_FLOOR_SCHEMA_KEY] = selection.coverage_record()
-    feature_spec[ROWS_WITHOUT_DRIVE_SCHEMA_KEY] = rows_without_drive
+    feature_spec.update(plan.schema_records())
     trained = train_sequence_autoencoder(
         backend,
         dataset,
@@ -502,18 +668,11 @@ def train_sequence_detector(
         # of the script (R06.4).
         allow_in_sample_calibration=calibration_ds is None,
         calibration_override=calibration_override,
-        validation_choice=validation_choice,
-        scaler_fit_sessions=scaler_fit_sessions,
-        scaler_fit_until=scaler_fit_until,
+        validation_choice=plan.validation_choice,
+        scaler_fit_sessions=plan.scaler_fit_sessions(),
+        scaler_fit_until=plan.scaler_fit_until(),
     )
-    if evaluation_sessions:
-        trained = replace(
-            trained,
-            manifest=replace(
-                trained.manifest,
-                evaluation_sessions=tuple(Path(s).name for s in evaluation_sessions),
-            ),
-        )
+    trained = _with_evaluation_sessions(trained, evaluation_sessions)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     artifact_path = out_dir / "model.pt"
@@ -628,25 +787,21 @@ def train_isolation_forest(
     Non-default-profile recordings are refused, for training and calibration
     alike (R03.12; :func:`~src.models.evaluation.refuse_non_default_profile_sessions`).
     """
-    refuse_non_default_profile_sessions(session_dirs, purpose="train the Isolation Forest")
-    refuse_non_default_profile_sessions(
-        calibration_sessions or (), purpose="calibrate the Isolation Forest"
+    policy = _entry_policy(
+        session_dirs,
+        calibration_sessions,
+        config,
+        detector="the Isolation Forest",
+        feature_policy=feature_policy,
+        bindings_path=bindings_path,
     )
-    policy = (
-        feature_policy
-        if feature_policy is not None
-        else resolve_feature_policy(config, bindings_path=bindings_path)
-    )
-    features = (
-        feature_frame
-        if feature_frame is not None
-        else build_feature_frame(
-            session_dirs,
-            config,
-            bindings_path=bindings_path,
-            cache_dir=feature_cache_dir,
-            force_rebuild=rebuild_feature_cache,
-        )
+    features = _acquire_frame(
+        session_dirs,
+        config,
+        feature_frame=feature_frame,
+        bindings_path=bindings_path,
+        feature_cache_dir=feature_cache_dir,
+        rebuild_feature_cache=rebuild_feature_cache,
     )
     # The detector coverage floor (MIN_DETECTOR_COVERAGE, shared with the
     # sequence trainer since D03.34) plus the IF's own row-coverage requirement: a
@@ -658,10 +813,7 @@ def train_isolation_forest(
     # behavior_policy.yaml) is not selected for a *new* model. The column is
     # still produced for existing manifests; the refusal is recorded on the
     # spec so the artifact answers why it is absent.
-    behavior_models_path = config.daemon.behavior_models
-    behavior_models = (
-        load_behavior_models(behavior_models_path) if behavior_models_path.exists() else None
-    )
+    behavior_models = load_behavior_models_if_present(config.daemon.behavior_models)
     withheld = withheld_learned_feature_columns(feature_columns, behavior_models)
     if withheld:
         log.info(
@@ -670,11 +822,7 @@ def train_isolation_forest(
         )
         feature_columns = [column for column in feature_columns if column not in withheld]
     if not feature_columns:
-        raise ValueError(
-            "no trainable feature columns — the sessions produced no numeric "
-            "signal columns. Did you convert them to Parquet, and is "
-            "data/bindings.yaml present so CAN payloads get decoded?"
-        )
+        raise _no_trainable_columns(bindings_path)
 
     trained = fit_isolation_forest(
         features,
@@ -696,14 +844,15 @@ def train_isolation_forest(
         },
         fitted_at=datetime.now(UTC),
         calibration_frame=(
-            calibration_frame
-            if calibration_frame is not None or not calibration_sessions
-            else build_feature_frame(
-                calibration_sessions,
+            None
+            if calibration_frame is None and not calibration_sessions
+            else _acquire_frame(
+                calibration_sessions or (),
                 config,
+                feature_frame=calibration_frame,
                 bindings_path=bindings_path,
-                cache_dir=feature_cache_dir,
-                force_rebuild=rebuild_feature_cache,
+                feature_cache_dir=feature_cache_dir,
+                rebuild_feature_cache=rebuild_feature_cache,
             )
         ),
         quarantined_cells=quarantined_cells,
@@ -711,14 +860,7 @@ def train_isolation_forest(
         calibration_override=calibration_override,
     )
 
-    if evaluation_sessions:
-        trained = replace(
-            trained,
-            manifest=replace(
-                trained.manifest,
-                evaluation_sessions=tuple(Path(s).name for s in evaluation_sessions),
-            ),
-        )
+    trained = _with_evaluation_sessions(trained, evaluation_sessions)
     out_dir.mkdir(parents=True, exist_ok=True)
     artifact_path = out_dir / "model.joblib"
     manifest_path = default_manifest_path(artifact_path)
@@ -739,6 +881,7 @@ __all__ = [
     "ROWS_WITHOUT_DRIVE_SCHEMA_KEY",
     "SEQUENCE_BACKBONES",
     "UNOBSERVED_IN_TRAINING_SCHEMA_KEY",
+    "SequenceColumnPlan",
     "benchmark_held_out",
     "build_sequence_dataset",
     "served_suppress_channels",

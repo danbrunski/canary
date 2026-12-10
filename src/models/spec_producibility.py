@@ -328,7 +328,7 @@ def build_producible_catalog(
     vehicle parameters, AFR calibration and behavior models all decide which
     ``derived:``/``deviation:`` channels exist.
     """
-    from src.behavior.behavior_models import load_behavior_models
+    from src.behavior.behavior_models import load_behavior_models_if_present
     from src.features.feature_transform import featurize_wide_frame
 
     captured = captured_channels(bindings_path=bindings_path, dids_path=dids_path, dbc_dir=dbc_dir)
@@ -341,7 +341,7 @@ def build_producible_catalog(
     probe.insert(0, "session", "producibility-probe")
 
     models_path = behavior_models_path or config.daemon.behavior_models
-    behavior_models = load_behavior_models(models_path) if models_path.exists() else None
+    behavior_models = load_behavior_models_if_present(models_path)
     from src.decode.dids import load_did_map
 
     # The probe carries every did: column of this catalog, so it describes them.

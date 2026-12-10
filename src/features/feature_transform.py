@@ -15,7 +15,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from src.behavior.behavior_decoder import append_deviation_columns
-from src.behavior.behavior_models import BehaviorModels, load_behavior_models
+from src.behavior.behavior_models import BehaviorModels, load_behavior_models_if_present
 from src.columns import MODE_COLUMN, base_channel
 from src.config import CanaryConfig, require_profile_scoped
 from src.decode.bindings import Bindings
@@ -106,7 +106,7 @@ def configured_behavior_models(config: CanaryConfig) -> BehaviorModels | None:
     """
     require_profile_scoped(config, reader="behavior models (featurization)")
     path = config.daemon.behavior_models
-    return load_behavior_models(path) if path.exists() else None
+    return load_behavior_models_if_present(path)
 
 
 def featurize_wide_frame(

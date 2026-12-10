@@ -690,6 +690,29 @@ def _session_window_reread(rel: str, text: str) -> list[Hit]:
 
 # --- the rules ------------------------------------------------------------
 
+
+def _behavior_models_if_exists(rel: str, text: str) -> list[Hit]:
+    """``load_behavior_models(p) if p.exists() else None``, in either order."""
+    if "load_behavior_models(" not in text:
+        return []
+    tree = _parse(text)
+    hits: list[Hit] = []
+    for node in ast.walk(tree) if tree else ():
+        if not isinstance(node, ast.IfExp):
+            continue
+        branches = (node.body, node.orelse)
+        loads = any(
+            isinstance(b, ast.Call)
+            and isinstance(b.func, ast.Name | ast.Attribute)
+            and (b.func.id if isinstance(b.func, ast.Name) else b.func.attr)
+            == "load_behavior_models"
+            for b in branches
+        )
+        if loads and any(isinstance(b, ast.Constant) and b.value is None for b in branches):
+            hits.append((node.lineno, "load_behavior_models(...) if ... else None"))
+    return hits
+
+
 RULES: tuple[Rule, ...] = (
     Rule(
         name="parquet-glob-literal",
@@ -1781,6 +1804,26 @@ RULES: tuple[Rule, ...] = (
         allowed={},
         bad="task = asyncio.create_task(drain_queue_with_broadcast(queue, writer, stop))\n",
         good="started = start_pipeline(components, config, queue=queue, writer=w, stop_event=e)\n",
+    ),
+    Rule(
+        name="behavior-models-if-exists",
+        why=(
+            "an absent behavior artifact loads as None through "
+            "src.behavior.behavior_models.load_behavior_models_if_present (R27.8): the "
+            "conditional `load_behavior_models(p) if p.exists() else None` was written eleven "
+            "times across src/, tools/ and scripts/. Call the helper"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_behavior_models_if_exists,
+        exempt=lambda rel: rel == "src/behavior/behavior_models.py",
+        allowed=_grant(
+            "the daemon's model load; src/daemon/ was held by the concurrent R29.11/R29.12 "
+            "composition work when R27.8 migrated the other ten",
+            {"src/daemon/inference.py": 1},
+        ),
+        bad="models = load_behavior_models(path) if path.exists() else None\n",
+        good="models = load_behavior_models_if_present(path)\n",
     ),
 )
 

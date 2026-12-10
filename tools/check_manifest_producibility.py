@@ -59,7 +59,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
-    from src.behavior.behavior_models import load_behavior_models
+    from src.behavior.behavior_models import load_behavior_models_if_present
     from src.models.spec_producibility import (
         behavior_feature_conflicts,
         behavior_fingerprint_mismatches,
@@ -81,7 +81,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     catalog = build_producible_catalog(config)
     behavior_path = config.daemon.behavior_models
-    behavior_models = load_behavior_models(behavior_path) if behavior_path.exists() else None
+    behavior_models = load_behavior_models_if_present(behavior_path)
     report: dict[str, Any] = {}
     status = 0
     for path in manifests:

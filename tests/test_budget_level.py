@@ -391,7 +391,7 @@ def _span(session: Path, start: str) -> None:
 
 def _retrain_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     from scripts import _cli, retrain
-    from src.models import training_entry
+    from src.models import training_entry, training_inputs
 
     root = tmp_path / "sessions"
     names = ["2026-09-20T120000", "2026-09-21T120000", "2026-09-22T120000", "2026-09-23T120000"]
@@ -405,6 +405,9 @@ def _retrain_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str,
         frames.append([Path(s).name for s in session_dirs])
         return SimpleNamespace(names=[Path(s).name for s in session_dirs])
 
+    # R27.9: the training frames are built by src.models.training_inputs, the
+    # evaluation-holdout frame for the alert level by the script.
+    monkeypatch.setattr(training_inputs, "build_feature_frame", _frame)
     monkeypatch.setattr(retrain, "build_feature_frame", _frame)
     monkeypatch.setattr(retrain, "_run_benchmark_gate", lambda *a, **k: (None, None))
 

@@ -461,7 +461,7 @@ not measured.
   - Note in the close-out: the score cache's `code_version` hashes every
     `src/**/*.py`, so the next evaluation misses its cache once.
 
-- [ ] **R27.8 `train_sequence_detector` is one 322-line function and the IF
+- [x] **R27.8 `train_sequence_detector` is one 322-line function and the IF
   entry copies its preamble.** It interleaves acquiring the frame, deciding
   the columns (pure given the frame: coverage, validation drives, scaler
   rows, the unobserved and suppressed drops, feature-set resolution), building
@@ -473,14 +473,41 @@ not measured.
   `load_behavior_models(p) if p.exists() else None` appears ten times across
   `src/`, `tools/` and `scripts/` although
   `feature_transform.configured_behavior_models(config)` is the named form.
-  - [ ] `_sequence_columns(...) -> SequenceColumnPlan`, testable without a
+  - [x] `_sequence_columns(...) -> SequenceColumnPlan`, testable without a
     model; shared `_acquire_frame` and `_with_evaluation_sessions`;
     `load_behavior_models_if_present(path)` in `behavior_models.py`.
+    *Done 2026-12-09.* `training_entry.py`: `SequenceColumnPlan` (frozen; the
+    parked-row drop, coverage selection, validation choice, scaler rows,
+    unobserved and suppressed drops, feature-set resolution, plus
+    `scaler_fit_sessions()` / `scaler_fit_until()` / `schema_records()`) built
+    by `_sequence_columns`; the other steps are `_entry_policy` (both entries'
+    refusals + policy), `_acquire_frame` (all four frame builds),
+    `_sequence_datasets` (training + calibration windows),
+    `_no_trainable_columns` (the one refusal; the IF now names the catalog it
+    was given instead of a literal `data/bindings.yaml`) and
+    `_with_evaluation_sessions`. `train_sequence_detector` 322 -> 169 lines
+    (33 of them docstring); `_sequence_columns` 121. The patch targets the
+    named tests use (`train_sequence_autoencoder`, `choose_validation_sessions`,
+    `fit_isolation_forest`, `build_sequence_dataset`,
+    `benchmark_false_positives`) are still looked up in `training_entry`.
+    `load_behavior_models_if_present` replaced eleven copies (grep found
+    `models/evaluation_workers.py` as the eleventh; `feature_transform`,
+    `session_resampling`, `spec_producibility`, `training_entry` x2,
+    `analysis/{behavior_inventory,detector_evaluation_inputs,replay}`,
+    `scripts/refit_behavior_models`, `tools/check_manifest_producibility`).
+    Regrowth guard: `tests/test_source_rules.py` rule
+    `behavior-models-if-exists` (AST: an `IfExp` with a `load_behavior_models`
+    call on one side and `None` on the other); allowlist
+    `src/daemon/inference.py: 1`, held by the concurrent R29.11/12 daemon work.
+    Proof of no behaviour change: `tests/test_training_preamble_golden.py`
+    (below, R27.9) pins both entries' preambles bit for bit, generated before
+    any code moved and unchanged after; `tests/test_training_entry_plan.py`
+    (8 tests) pins the plan as what the trainer trains on.
   - Keep the public names `test_train_sequence_columns`,
     `test_train_anomaly_model`, `test_sequence_autoencoder_training` and
     `test_retrain_script` patch.
 
-- [ ] **R27.9 Which rows train is still decided in `scripts/retrain.py`.**
+- [~] **R27.9 Which rows train is still decided in `scripts/retrain.py`.**
   R06.3 split `main` into phases; the data policy stayed in the script:
   `_prepare_inputs` (174 lines), `_apply_quarantine_exclusion`,
   `_compute_disposition_summary`, `_hold_out`, the two gate runners, and the
@@ -491,9 +518,46 @@ not measured.
   return 1` blocks are copies. `scripts/evaluate_plausibility.py` `run_job`
   (159 lines) is library logic that belongs beside
   `src/plausibility/benchmark.py`.
-  - [ ] `src/models/training_inputs.py`:
+  - [x] `src/models/training_inputs.py`:
     `prepare_training_inputs(...) -> TrainingInputs`, raising a typed error
     the script maps to its report and exit code. After R27.8.
+    *Done 2026-12-09.* `prepare_training_inputs` holds the shared frame, the
+    calibration frame, the feature policy, quarantine exclusion
+    (`apply_quarantine_exclusion`), the feedback-label policy, the IF's
+    `calibration_policy` (`_if_calibration`) and the disposition summary
+    (`compute_disposition_summary`); `TrainingInputsError(message,
+    feedback_report=)` replaces the four `except → _mark_requested_failures →
+    _print_report → return 1` copies with one `except` in
+    `retrain._prepare_inputs` (174 -> 27 lines; the script still reads the
+    feedback store and passes the labels). `models` may not import `analysis`,
+    so the disposition classifier moved down a layer:
+    `src/models/training_disposition.py` (byte-identical code), with
+    `src/analysis/training_disposition.py` a re-export facade; the scripts and
+    tests import the owner. `retrain.TrainingInputs`,
+    `retrain._apply_quarantine_exclusion` and `_compute_disposition_summary`
+    stay as the same objects (`test_training_entry_plan.py::test_the_old_paths_are_the_moved_objects`,
+    with every facade name). Retargeted on purpose: 33 `build_feature_frame`
+    patches, `_apply_quarantine_exclusion` and `apply_retraining_feedback_policy`
+    now patch `src.models.training_inputs` (test_budget_level patches both,
+    since the script still builds the evaluation-holdout frame for the alert
+    level). **Goldens**, `tests/fixtures/training_preamble_golden.json`,
+    generated from the pre-refactor tree and unchanged after
+    (`tests/test_training_preamble_golden.py`, `ml_training`, 10 tests): five
+    `retrain.main` runs over a synthetic corpus (a `_capture-` recording, an
+    `_archive/` drive and a telemetry-less dir beside eight drives; a spiked
+    drive, a quarantined and a tiny holdout candidate, per-drive mode
+    coverage, operator labels; plus feedback-excludes-every-row and a corrupt
+    session) pinning trainer sessions, both holdouts, every frame by cell
+    hash, calibration policy, quarantined cells, ledger dispositions and
+    feedback report, the printed report and exit code; both entries'
+    preambles (4 cases); and a real `--skip-sequence` retrain's published
+    manifest, model scores and ledger row (clock fields removed).
+  - Not done (remainder of the parent): `_hold_out` and the two gate runners
+    are still in the script; `train_anomaly_model.py` and
+    `sequence_bakeoff.py` still call `train_isolation_forest` without
+    `prepare_training_inputs` (routing them through it would change what they
+    train on, so it needs its own deliberate change); `evaluate_plausibility.run_job`
+    not moved.
   - Large and on the deploy path. `test_retrain_script` has 52
     `monkeypatch.setattr(retrain, …)` sites to retarget on purpose, and the
     acceptance is a small-corpus retrain that stages the same artifacts and

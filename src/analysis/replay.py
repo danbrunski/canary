@@ -30,7 +30,7 @@ from typing import Any
 
 import pandas as pd
 
-from src.behavior.behavior_models import load_behavior_models
+from src.behavior.behavior_models import load_behavior_models_if_present
 from src.columns import (
     MEAN_SUFFIX,
     MODE_COLUMN,
@@ -107,9 +107,7 @@ def replay_sessions(
     resampled = _resample_numeric(wide, numeric_columns, config)
     if behavior_models_path is None:
         behavior_models_path = config.daemon.behavior_models
-    behavior_models = (
-        load_behavior_models(behavior_models_path) if behavior_models_path.exists() else None
-    )
+    behavior_models = load_behavior_models_if_present(behavior_models_path)
     # read_sessions -> to_wide decodes no Mode 22 DID, so no DID catalog
     # describes this frame (P02.14: no DID view, no DID-backed load axis).
     featurized = featurize_wide_frame(

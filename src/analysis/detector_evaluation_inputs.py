@@ -29,7 +29,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from src.behavior.behavior_models import BehaviorModels, load_behavior_models
+from src.behavior.behavior_models import BehaviorModels, load_behavior_models_if_present
 from src.config import CanaryConfig
 from src.decode.bindings import Bindings, load_bindings
 from src.models.benchmark_gate import load_sequence_artifact
@@ -237,7 +237,7 @@ def behavior_record(
 def prepare_behavior(request: EvaluationRequest, prepared: PreparedInputs) -> BehaviorInputs:
     """Load the behavior models; refuse an IF whose ``deviation:*`` columns they cannot produce."""
     path = request.behavior_path
-    behavior = load_behavior_models(path) if path.exists() else None
+    behavior = load_behavior_models_if_present(path)
     record = behavior_record(path, behavior, prepared.trained_if, request.if_path)
     absent = {
         name: entry["reason"]
