@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { DatasetHealthResponse, TrainingRunsResponse } from "../types";
 import { mockHttp } from "../test/harness";
 
-const mocks = mockHttp(["getDatasetHealth", "getTrainingRuns", "submitJob"]);
+const mocks = mockHttp(["getDatasetHealth", "getTrainingRuns", "submitJob", "approveTrainingRun"]);
 
 const { DatasetHealthPanel } = await import("./DatasetHealthPanel");
 const { TrainingPanel } = await import("./TrainingPanel");
@@ -106,6 +106,36 @@ describe("TrainingPanel", () => {
     expect(screen.getByText("1 runs")).toBeInTheDocument();
     expect(screen.getByText("budget ok")).toBeInTheDocument();
     expect(screen.getByText("score distribution")).toBeInTheDocument();
+  });
+
+  it("says so on the run's card when the list cannot be re-read after an approval", async () => {
+    const run = {
+      run_id: "lstm_v1",
+      model_type: "lstm_autoencoder",
+      model_version: "lstm_v1",
+      created_at: "2026-05-16T10:00:00+00:00",
+      status: "succeeded",
+      input_sessions: [],
+      feature_schema: [],
+      hyperparams: {},
+      metrics: {},
+      artifacts: {},
+      publish_status: "active",
+      compute_target: "pi",
+      approved: false,
+      approved_at: null,
+      notes: null,
+    };
+    mocks.getTrainingRuns
+      .mockResolvedValueOnce({ count: 1, runs: [run] })
+      .mockRejectedValue(new Error("pi went away"));
+    mocks.approveTrainingRun.mockResolvedValue({});
+    render(createElement(TrainingPanel, { token: "secret", companion: COMPANION }));
+    fireEvent.click(await screen.findByRole("button", { name: "approve" }));
+    expect(
+      await screen.findByText("Done, but the refreshed view could not be loaded: pi went away"),
+    ).toBeInTheDocument();
+    expect(mocks.approveTrainingRun).toHaveBeenCalledTimes(1);
   });
 
   it("starts a laptop training job through the companion API", async () => {

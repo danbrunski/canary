@@ -1,7 +1,9 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { usePolling, type RefreshOutcome } from "./usePolling";
+import { ANALYSIS_READ_TIMEOUT_MS } from "../api/readLimit";
+import { fetchJson } from "../api/core";
+import { READ_TIMEOUT_MS, ReadTimeoutError, usePolling, type RefreshOutcome } from "./usePolling";
 
 describe("usePolling delayFirst (R28.3)", () => {
   afterEach(() => vi.useRealTimers());
@@ -314,5 +316,188 @@ describe("usePolling refresh outcome (R28.3, operator 2026-11-15: a failed follo
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(seen.outcome).toEqual({ status: "abandoned" });
+  });
+});
+
+describe("usePolling read timeout (R28.3: a hung read must not hold a panel busy)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** A read that never answers and records whether its signal was aborted. */
+  function hung() {
+    const signals: AbortSignal[] = [];
+    const fetcher = vi.fn((signal: AbortSignal) => {
+      signals.push(signal);
+      return new Promise<number>(() => {});
+    });
+    return { fetcher, signals };
+  }
+
+  it("fails an unanswered read with ReadTimeoutError and aborts its request", async () => {
+    vi.useFakeTimers();
+    const { fetcher, signals } = hung();
+    const { result } = renderHook(() => usePolling(fetcher, { intervalMs: null }));
+    let outcome: RefreshOutcome | null = null;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    act(() => {
+      void result.current.refresh().then((o) => {
+        outcome = o;
+      });
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 1);
+    });
+    expect(outcome).toBeNull();
+    expect(signals[1].aborted).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(outcome).toMatchObject({ status: "failed", error: expect.any(ReadTimeoutError) });
+    expect(signals[1].aborted).toBe(true);
+    expect(result.current.error).toBeInstanceOf(ReadTimeoutError);
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("re-arms the poll after a timeout instead of stalling on the hung read", async () => {
+    vi.useFakeTimers();
+    const fetcher = vi
+      .fn()
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValue(7);
+    const { result } = renderHook(() => usePolling(fetcher, { intervalMs: 5000 }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+    });
+    expect(result.current.error).toBeInstanceOf(ReadTimeoutError);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(result.current.data).toBe(7);
+    expect(result.current.error).toBeNull();
+  });
+
+  it("honours a per-hook limit, and null waits for as long as the read takes", async () => {
+    vi.useFakeTimers();
+    const short = hung();
+    const quick = renderHook(() =>
+      usePolling(short.fetcher, { intervalMs: null, timeoutMs: 2000 }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(quick.result.current.error).toBeInstanceOf(ReadTimeoutError);
+
+    const long = hung();
+    const patient = renderHook(() =>
+      usePolling(long.fetcher, { intervalMs: null, timeoutMs: null }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS * 10);
+    });
+    expect(patient.result.current.error).toBeNull();
+    expect(patient.result.current.loading).toBe(true);
+  });
+
+  it("is a failure even when the fetcher rejects with AbortError on the timeout's abort", async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn(
+      (signal: AbortSignal) =>
+        new Promise<number>((_, reject) => {
+          signal.addEventListener("abort", () =>
+            reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
+          );
+        }),
+    );
+    const { result } = renderHook(() => usePolling(fetcher, { intervalMs: null }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+    });
+    expect(result.current.error).toBeInstanceOf(ReadTimeoutError);
+  });
+
+  it("a read that answers in time leaves no timer to fail it later", async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn(() => Promise.resolve(1));
+    const { result } = renderHook(() => usePolling(fetcher, { intervalMs: null }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS * 2);
+    });
+    expect(result.current.data).toBe(1);
+    expect(result.current.error).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("usePolling read timeout by route (R28.3: an analysis takes minutes)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /** A daemon that never answers; the fetcher goes through the real `fetchJson`. */
+  function silentDaemon() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_input: unknown, init?: RequestInit) =>
+          new Promise<Response>((_, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
+            );
+          }),
+      ),
+    );
+  }
+
+  it("a read of an analysis route is not cut at the 30 s default, only past the server's limit", async () => {
+    vi.useFakeTimers();
+    silentDaemon();
+    const fetcher = vi.fn((signal: AbortSignal) =>
+      fetchJson<number>("/control/sessions/s1/digest", { signal }),
+    );
+    const { result } = renderHook(() => usePolling(fetcher, { intervalMs: 5000 }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS * 4);
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(true);
+    // No second request piled on while the first is still running server-side.
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ANALYSIS_READ_TIMEOUT_MS - READ_TIMEOUT_MS * 4 - 1);
+    });
+    expect(result.current.error).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(result.current.error).toBeInstanceOf(ReadTimeoutError);
+  });
+
+  it("a read of a control route still gives up at the default", async () => {
+    vi.useFakeTimers();
+    silentDaemon();
+    const fetcher = (signal: AbortSignal) => fetchJson<number>("/control/tuning", { signal });
+    const { result } = renderHook(() => usePolling(fetcher, { intervalMs: null }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+    });
+    expect(result.current.error).toBeInstanceOf(ReadTimeoutError);
+  });
+
+  it("the class holds however the fetcher wraps the call", async () => {
+    vi.useFakeTimers();
+    silentDaemon();
+    const fetcher = async (signal: AbortSignal) => {
+      const body = await fetchJson<{ summary?: number }>("/sessions/s1/trip-summary", { signal });
+      return body.summary;
+    };
+    const { result } = renderHook(() => usePolling(fetcher, { intervalMs: null }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS * 2);
+    });
+    expect(result.current.error).toBeNull();
   });
 });

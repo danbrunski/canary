@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DiagnosticFunctionsResponse, ReadCodesResult } from "../types/diagnostics";
 
-vi.mock("../api/http", () => ({
+vi.mock("../api/http", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/http")>()),
   getDiagnosticFunctions: vi.fn(),
   clearModuleCodes: vi.fn(),
   readModuleCodes: vi.fn(),
@@ -93,6 +94,31 @@ describe("DiagnosticFunctionsPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Clear codes" }));
     fireEvent.click(screen.getByRole("button", { name: /Confirm/ }));
     expect(await screen.findByText(/Not cleared: SRS refused/)).toBeTruthy();
+  });
+
+  it("says so when the function list cannot be re-read after a clear", async () => {
+    vi.mocked(api.getDiagnosticFunctions)
+      .mockResolvedValueOnce(functions())
+      .mockRejectedValue(new Error("pi went away"));
+    vi.mocked(api.clearModuleCodes).mockResolvedValue({
+      clear_codes: {
+        kind: "clear_codes",
+        module: "SRS",
+        address: "0x58",
+        ok: true,
+        reply_hex: "54",
+        detail: "positive response",
+        started_at: 0,
+        finished_at: 1.2,
+        duration_s: 1.2,
+      },
+    });
+    render(<DiagnosticFunctionsPage token="t" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Clear codes" }));
+    fireEvent.click(screen.getByRole("button", { name: /Confirm/ }));
+    expect(
+      await screen.findByText("Done, but the refreshed view could not be loaded: pi went away"),
+    ).toBeTruthy();
   });
 
   it("disables the clear while the K-line is another tool's", async () => {

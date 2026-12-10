@@ -1,3 +1,5 @@
+import { declareReadLimit } from "./readLimit";
+
 export class HttpError extends Error {
   status: number;
   body: string;
@@ -104,6 +106,9 @@ export function apiUrl(path: string, baseUrl?: string): string {
 }
 
 export async function fetchJson<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
+  // An analysis route takes minutes, not seconds: say so on the read that
+  // asked (see `readLimit.ts`).
+  if (typeof input === "string") declareReadLimit(init?.signal, input);
   const response = await fetchOrNetworkError(input, init);
   const text = await response.text();
   if (!response.ok) {

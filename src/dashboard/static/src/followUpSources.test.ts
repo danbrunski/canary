@@ -22,6 +22,12 @@ const QUIET: Record<string, string> = {
   "panels/ControlPanel.tsx:refreshControl()": "the manual Refresh button: no action preceded it",
 };
 
+/** `file:prop` -> why a bare `refresh…` handed to that prop is deliberate. */
+const QUIET_PROPS: Record<string, string> = {
+  "panels/ExportPanel.tsx:onClick":
+    "the 'refresh status' button: a manual re-read, no action preceded it",
+};
+
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -59,7 +65,49 @@ export function discardedRefreshes(source: string): string[] {
   return found;
 }
 
+/** A read handed to a child as a bare prop (`onDone={refresh}`) is invisible to
+ *  `discardedRefreshes`: the child calls `onDone()`, and a `() => void` prop
+ *  type accepts a function that returns the outcome and lets it drop. The prop
+ *  must be declared as returning the outcome, so the child cannot ignore it
+ *  without the type saying so. */
+const OUTCOME_PROP = /\b(\w+)\??:\s*\(\)\s*=>\s*Promise<RefreshOutcome>/g;
+const REFRESH_PROP = /\b(\w+)=\{\s*[\w.]*[rR]efresh\w*\s*\}/g;
+
+/** Props declared to hand back a `RefreshOutcome`. */
+export function outcomeProps(source: string): Set<string> {
+  return new Set([...stripComments(source).matchAll(OUTCOME_PROP)].map((m) => m[1]));
+}
+
+/** JSX attributes given a bare `refresh…` whose name is not in `declared`. */
+export function untypedRefreshProps(source: string, declared: Set<string>): string[] {
+  return [...stripComments(source).matchAll(REFRESH_PROP)]
+    .map((m) => m[1])
+    .filter((name) => !declared.has(name));
+}
+
 describe("a follow-up read's outcome is never dropped", () => {
+  it("a refresh passed as a prop goes to a prop typed to return the outcome", () => {
+    const root = __dirname;
+    const paths = ["panels", "hooks", "components"].flatMap((dir) => sources(join(root, dir)));
+    const texts = paths.map((path) => [path, readFileSync(path, "utf8")] as const);
+    const declared = new Set(texts.flatMap(([, text]) => [...outcomeProps(text)]));
+    const offenders = texts.flatMap(([path, text]) =>
+      untypedRefreshProps(text, declared).map((name) => `${relative(root, path)}:${name}`),
+    );
+    expect(offenders.filter((key) => !(key in QUIET_PROPS))).toEqual([]);
+    // A stale entry hides nothing.
+    for (const key of Object.keys(QUIET_PROPS)) expect(offenders).toContain(key);
+    expect([...declared]).toEqual(expect.arrayContaining(["onLibraryChanged"]));
+  });
+
+  it("catches a `() => void` prop handed a refresh, passes one typed for the outcome", () => {
+    const declared = outcomeProps("onDone: () => Promise<RefreshOutcome>;\nonOther: () => void;");
+    expect([...declared]).toEqual(["onDone"]);
+    expect(untypedRefreshProps("<Card onOther={refresh} />", declared)).toEqual(["onOther"]);
+    expect(untypedRefreshProps("<Card onDone={polled.refresh} />", declared)).toEqual([]);
+    expect(untypedRefreshProps("<Card onDone={() => void refresh()} />", declared)).toEqual([]);
+  });
+
   it("no panel, hook or component discards a refresh() outcome unlisted", () => {
     const root = __dirname;
     const offenders: string[] = [];

@@ -221,7 +221,7 @@ neither earlier review covered.
     tests/test_dashboard_ts_contracts.py tests/test_brain_job_kinds_ts.py
     tests/test_layering.py tests/test_source_rules.py` 67 passed.
 
-- [~] **R28.3 Hand-rolled `setInterval` polling has regrown beside
+- [x] **R28.3 Hand-rolled `setInterval` polling has regrown beside
   `usePolling` (R08.9).** `panels/SessionsPanel.tsx` and
   `panels/ControlPanel.tsx` each carry the same block,
   `void load(true); const timer = window.setInterval(() => void load(false), 5000)`,
@@ -303,7 +303,7 @@ neither earlier review covered.
     `EcuBackupCard.test.tsx` (each fails with `requireFresh`/
     `followUpFailureText` made no-ops; the tread test also fails without the
     `saveError` line, the ECU refused-start test without the `started` guard).
-    Still quiet, see the open sub-item below.
+    The child callbacks that were still quiet are the next sub-item.
     Settle guarantee, also pinned: a `refresh()` in the same batch as the
     unmount settles (`usePolling.test.ts`, fails without the unmount drain);
     `delayFirst` with `intervalMs: null` is ignored, so a one-shot fetches at
@@ -319,28 +319,101 @@ neither earlier review covered.
     `finally`, before `setBusy(false)`/`setConfirming(false)`, so the card stays
     busy and the confirm stays open until the read lands; `AnomalyPanel` clears
     the hypothesis and question fields only after the read. Exposure: `fetchJson`
-    has no timeout, so a Pi that dies after a successful POST keeps these panels
-    busy until the browser gives up on the request.
-  - [ ] Control reads have no timeout; a hung follow-up read holds busy (the
-    waits above make every action's busy state as long as its read). Decide a
-    timeout in `api/core` (or a per-call `AbortSignal.timeout`); not done here
-    on purpose. A timed-out follow-up read would now surface through the loud
-    path above (a timeout that rejects the fetcher is a `failed` outcome; one
-    that aborts it would read as `abandoned`, so use a rejecting timeout).
-  - [ ] Four fire-and-forget follow-up reads are still quiet: the child
+    has no timeout, so a Pi that dies after a successful POST kept these panels
+    busy until the browser gave up on the request (closed by the timeout
+    sub-item below).
+  - [x] Control reads have no timeout; a hung follow-up read holds busy (the
+    waits above make every action's busy state as long as its read). Decided
+    and done in `hooks/usePolling.ts`, not per call site, and **split by
+    route class** because a whole-session analysis is not a control read:
+    - **30 s (`READ_TIMEOUT_MS`)** for every `usePolling` /
+      `useControlResource` read by default (the Pi's slowest control read is a
+      few seconds): the stored-sidecar, ledger, catalog and configuration
+      reads, e.g. `getTuning`, `getTrends`, `getDatasetHealth`,
+      `getObdCoverage`, `getCanCoverage`, `getRomTrace`, `getJobResult`,
+      `getTwinSession`, `getInvestigationCard`, `getLogs` (each checked against
+      its route: sidecar/config/ledger reads in a thread, none in the child).
+    - **960 s (`ANALYSIS_READ_TIMEOUT_MS` = the server's 900 s
+      `DIGEST_TIMEOUT_SECONDS` + a 60 s margin, so the daemon's own "analysis
+      did not finish within …s" is what the operator sees)** for the routes
+      the daemon runs in its bounded analysis child or defers behind a capture
+      (`ANALYSIS_ROUTES` in `api/readLimit.ts`): `/control/sessions/{id}/frame`,
+      `…/cell-residency`, `…/digest` (computes on first request through
+      `handle_trip_end_off_loop`), `/sessions/{id}/trip-summary`,
+      `/analysis/delivery-error|trim-surface|timing|dyno|pull-comparison|binned`.
+      Of these only `getFrame` (`LogViewer`), `getTripSummary` and
+      `getSessionDigest` (`TripPanel`) reach `usePolling`; the rest run through
+      `useAnalysisRun`/`useAsyncAction`, which never had a client limit.
+    The route class is a property of the request, not of a call site:
+    `fetchJson` (`api/core.ts`) calls `declareReadLimit(init.signal, url)`, and
+    the signal `usePolling` hands each read lengthens that read's clock
+    (`acceptReadLimit`, a `WeakMap` on the signal; never shortens). So
+    whichever panel built the fetcher and however it wrapped the call, an
+    analysis request carries the long limit. Mechanics: `READ_TIMEOUT_MS` on
+    `usePolling`; the read's own `AbortSignal` is aborted and the read fails
+    with `ReadTimeoutError` ("The daemon did not answer within N s…"): a
+    `failed` outcome, never `abandoned` (the rejection goes first, so a fetcher
+    that rejects with `AbortError` on the abort still loses the race; a fetcher
+    that ignores its signal, as `ControlPanel`'s `readControl` does, is covered
+    by the `Promise.race`). So the loud path above shows it ("Done, but the
+    refreshed view could not be loaded: The daemon did not answer…"), `busy`
+    releases, and a poll re-arms instead of stalling. Not a blanket limit in
+    `fetchJson`: that also carries uploads, which legitimately run long.
+    Pinned by `usePolling.test.ts` "read timeout" (5: fails at the limit not
+    before and aborts the request, poll re-arms, per-hook limit and `null`,
+    `AbortError` on the timeout's own abort is still a failure, no timer left
+    after an answer) and "by route" (3, through the real `fetchJson`: a
+    `/control/sessions/…/digest` read is not cut at 30 s and no second request
+    is piled on, only at 960 s; `/control/tuning` still fails at 30 s; the
+    class holds through an `async` wrapper); `ControlPanel.test.tsx` "releases
+    a capture start whose follow-up read never answers, and says so" (fails
+    with the default limit `null`). **The guard:** `api/readLimit.test.ts`
+    calls every api function that reaches a daemon route (10 analysis, 10
+    short; an explicit `analysis` flag per row, not derived from the table, so
+    a route dropped from `ANALYSIS_ROUTES` fails: checked by deleting
+    `/analysis/dyno`, 3 failures) with a signal a poll would register and
+    asserts it declared 960 s or nothing; a second test scans `src/api` for
+    `/analysis/*` and `sessions/${…}/<leaf>` paths and fails on one the table
+    does not classify. `tests/test_dashboard_read_limits.py` (3) ties the
+    table to the daemon: the TS constant equals `DIGEST_TIMEOUT_SECONDS`, every
+    declared route is a real route, and every GET in `routes/workbench.py` and
+    `routes/analysis_reads.py` is declared or listed `NOT_ANALYSIS` with a
+    reason, so a new analysis route cannot ship at the 30 s default.
+    Gate (both sub-items, after the split): `pnpm typecheck`, `format:check`,
+    `lint` (`eslint --max-warnings 0`, exit 0, no suppressions); `pnpm test` 155
+    files, 1653 passed; `pnpm e2e` 47 passed, 3 skipped; `pytest
+    tests/test_dashboard_ts_contracts.py tests/test_dashboard_read_limits.py
+    tests/test_source_rules.py -n0` all passed; `ruff check .`, `ruff format
+    --check` and `mypy` on the new test clean.
+  - [x] Four fire-and-forget follow-up reads are still quiet: the child
     callbacks `DiagnosticFunctionsPage` `onDone`, `TrainingPanel` `onApproved`
-    and `RomLibraryPage`/`EcuBackupCard` `onLibraryChanged` (typed
-    `() => void`, called after the child's own action), and `TestSessionPanel`'s
-    "re-run preflight" button (a manual re-read, deliberately listed in
-    `followUpSources.test.ts`). Make the first four take the outcome (or a
-    `reloaded` promise) and show it in the child's notice slot.
-    Known holes in the `followUpSources.test.ts` guard, found verifying
-    2026-11-15 (nothing in `src` uses them today): `const p = refresh();` with
-    `p` unused passes (`=` counts as consumed; ESLint `no-unused-vars` catches
-    the unused name); `refresh?.()` is not matched; a handler prop
-    (`onDone={refresh}`) is invisible to it, which is where the four callbacks
-    above live. One false positive: `then: () => refresh()` is flagged (write
-    `then: refresh`). Close the handler-prop hole with the callbacks.
+    and `RomLibraryPage`/`EcuBackupCard` `onLibraryChanged`, and
+    `TestSessionPanel`'s "re-run preflight" button (a manual re-read,
+    deliberately listed in `followUpSources.test.ts`, stays quiet on purpose).
+    The three callbacks that sat in a failed read's way are done: where the
+    child's notice would be unmounted by the read's own failure (both pages
+    turn into their error text when a read fails) the message lives on the
+    parent, above the gate: `TrainingPanel` `reloadRuns` (`await
+    reloaded(refresh())` into the panel's existing notice; `RunCard`'s
+    `onApproved` is now `() => Promise<void>` and is awaited),
+    `DiagnosticFunctionsPage` `reread` (`followUpFailureText(await refresh())`
+    shown in its error branch, which is otherwise only the read's bare error;
+    `ReadCodesAction`/`ClearCodesAction` await `onDone()`). `EcuBackupCard`
+    `onLibraryChanged` is typed `() => Promise<RefreshOutcome>` and its effect
+    puts `followUpFailureText` in the card's own notice slot (`RomLibraryPage`
+    still passes `refresh`). Tests: `Phase6Panels.test.ts` (approve, then the
+    list read fails), `DiagnosticFunctionsPage.test.tsx` (clear, then the
+    function list read fails; the `api/http` mock became a partial one so
+    `describeError` sees `NetworkError`), `EcuBackupCard.test.tsx` (stored
+    backup, library re-read fails); each shows "Done, but the refreshed view
+    could not be loaded: pi went away". The `followUpSources.test.ts` handler-
+    prop hole is closed: a bare `refresh…` given to a JSX prop must go to a
+    prop declared `() => Promise<RefreshOutcome>` (`onLibraryChanged` today,
+    plus the `refresh` field itself), or be listed in `QUIET_PROPS` with a
+    reason (`ExportPanel`'s manual "refresh status" `onClick`); a stale
+    `QUIET_PROPS` entry fails; the matcher is itself tested on both sides. The
+    other holes in that file (`const p = refresh();`, `refresh?.()`, `then: ()
+    => refresh()` flagged) are unchanged.
   - [x] `RescoreControl` becomes a `usePolling` enabled while the job runs.
     New `usePolling` option `delayFirst` keeps the old first look one 2 s
     interval after the submit; `getJob`/`getJobResult` take an optional signal.

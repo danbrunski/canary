@@ -4,6 +4,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { READ_TIMEOUT_MS } from "../hooks/usePolling";
 import { mockHttp } from "../test/harness";
 import type { CaptureState } from "../types";
 
@@ -250,6 +251,40 @@ describe("ControlPanel poll timing (R28.3)", () => {
     });
     expect(screen.getByText("capture start completed.")).toBeInTheDocument();
     expect(within(panel.querySelector("header")!).getByText("active")).toBeInTheDocument();
+  });
+  // R28.3: `fetch` has no timeout of its own, so a Pi that dies after the POST
+  // would keep Start busy for as long as the browser waits. `usePolling` gives
+  // every read a limit (`READ_TIMEOUT_MS`) and fails it like any other read.
+  it("releases a capture start whose follow-up read never answers, and says so", async () => {
+    vi.useFakeTimers();
+    serve(null);
+    render(<ControlPanel token="t" companion={COMPANION} />);
+    const panel = capturePanel();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    mocks.getCurrentCapture.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(button(panel, "Start"));
+    // Let the click's refresh start its read (React applies its tick on exit).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 1);
+    });
+    expect(button(panel, "Start")).toBeDisabled();
+    expect(screen.queryByText(/Done, but the refreshed view/)).not.toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(
+      screen.getByText(
+        /Done, but the refreshed view could not be loaded: The daemon did not answer/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("capture start completed.")).not.toBeInTheDocument();
+    expect(button(panel, "Start")).toBeEnabled();
   });
   // Operator, 2026-11-15: the action went through, so a follow-up read that
   // fails must say so instead of leaving a silently stale panel.

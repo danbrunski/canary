@@ -5,6 +5,7 @@ import { Notice } from "../../components/Notice";
 import { Panel } from "../../components/Panel";
 import { followUpFailureText } from "../../hooks/followUpRead";
 import { useControlResource } from "../../hooks/useControlResource";
+import type { RefreshOutcome } from "../../hooks/usePolling";
 import {
   backupPreconditions,
   backupStartBlocker,
@@ -58,7 +59,8 @@ export function EcuBackupCard({
   status: StatusResponse | null;
   entries: RomLibraryEntry[];
   onOpenEntry: (sha: string) => void;
-  onLibraryChanged: () => void;
+  /** The page's re-read of the library; the card shows how it ended. */
+  onLibraryChanged: () => Promise<RefreshOutcome>;
 }) {
   // The last POST's answer. It stands in for the poll only while the poll
   // still reads idle: a refusal the daemon does not keep must stay visible.
@@ -80,7 +82,15 @@ export function EcuBackupCard({
   // image: a read that could not be stored has no entry to show.
   const resultSha = job && (job.state === "done" || job.state === "failed") ? storedSha(job) : null;
   useEffect(() => {
-    if (resultSha) onLibraryChanged();
+    if (!resultSha) return;
+    let current = true;
+    void onLibraryChanged().then((outcome) => {
+      const lost = followUpFailureText(outcome);
+      if (lost && current) setNotice({ kind: "error", text: lost });
+    });
+    return () => {
+      current = false;
+    };
   }, [resultSha, onLibraryChanged]);
 
   // The daemon's own checks ride on the poll (absent while running); the

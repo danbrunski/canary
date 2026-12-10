@@ -25,6 +25,9 @@ interface Options<E> {
   /** Delay after one fetch settles before the next; `null` fetches once
    *  (and again on `refresh`). Default 8 s. */
   intervalMs?: number | null;
+  /** Give a read up after this long (default `READ_TIMEOUT_MS`); `null`
+   *  waits forever. See `usePolling`. */
+  timeoutMs?: number | null;
   /** Turn a failure into the error the caller shows. Defaults to
    *  `describeError`; the workbench passes its structured `Refusal`
    *  mapper. Need not be stable: it runs at render, not in the loop. */
@@ -39,9 +42,13 @@ interface Options<E> {
  *  inference stays clean. */
 export function useControlResource<T, E = string>(
   fetcher: (signal: AbortSignal) => Promise<T>,
-  { enabled = true, intervalMs = 8000, describe }: Options<E> = {},
+  { enabled = true, intervalMs = 8000, timeoutMs, describe }: Options<E> = {},
 ): ResourceState<T, E> {
-  const { data, error, loading, stale, refresh } = usePolling(fetcher, { enabled, intervalMs });
+  const { data, error, loading, stale, refresh } = usePolling(fetcher, {
+    enabled,
+    intervalMs,
+    timeoutMs,
+  });
   const described = useMemo<E | null>(() => {
     if (error === null) return null;
     return describe ? describe(error) : (describeError(error) as E);

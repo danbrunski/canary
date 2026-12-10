@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 
 import { clearModuleCodes, getDiagnosticFunctions, readModuleCodes } from "../api/http";
 import { Panel } from "../components/Panel";
+import { followUpFailureText } from "../hooks/followUpRead";
 import { useControlResource } from "../hooks/useControlResource";
 import { buttonClass, cn, dangerButtonClass, placeholderClass } from "../styles";
 import type {
@@ -31,6 +32,14 @@ export function DiagnosticFunctionsPage({ token }: DiagnosticFunctionsPageProps)
     enabled: Boolean(token),
     intervalMs: 5000,
   });
+  // The read after a read/clear. When it fails the page is its error text (the
+  // cards, and any message on them, are gone), so the failure is kept here and
+  // shown in that branch too: the action went through, which the error alone
+  // would not say.
+  const [lost, setLost] = useState<string | null>(null);
+  const reread = useCallback(async () => {
+    setLost(followUpFailureText(await refresh()));
+  }, [refresh]);
 
   if (!token) {
     return (
@@ -49,7 +58,7 @@ export function DiagnosticFunctionsPage({ token }: DiagnosticFunctionsPageProps)
   if (error || !data) {
     return (
       <Panel title="Diagnostic functions">
-        <p className={cn(placeholderClass, "text-bad")}>{error ?? "no data"}</p>
+        <p className={cn(placeholderClass, "text-bad")}>{lost ?? error ?? "no data"}</p>
       </Panel>
     );
   }
@@ -80,7 +89,7 @@ export function DiagnosticFunctionsPage({ token }: DiagnosticFunctionsPageProps)
               functions={group.functions}
               token={token}
               disabled={unavailable !== null}
-              onDone={refresh}
+              onDone={reread}
             />
           ))}
         </div>
@@ -115,7 +124,7 @@ interface ActionProps {
   fn: DiagnosticFunction;
   token: string;
   disabled: boolean;
-  onDone: () => void;
+  onDone: () => Promise<void>;
 }
 
 function ModuleCard({
@@ -127,7 +136,7 @@ function ModuleCard({
   functions: DiagnosticFunction[];
   token: string;
   disabled: boolean;
-  onDone: () => void;
+  onDone: () => Promise<void>;
 }) {
   const first = functions[0];
   const name = MODULE_NAMES[first.module] ?? first.module;
@@ -191,7 +200,7 @@ function ReadCodesAction({ fn, token, disabled, onDone }: ActionProps) {
       setFailure(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
-      onDone();
+      await onDone();
     }
   };
 
@@ -282,7 +291,7 @@ function ClearCodesAction({ fn, token, disabled, onDone }: ActionProps) {
       setFailure(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
-      onDone();
+      await onDone();
     }
   };
 

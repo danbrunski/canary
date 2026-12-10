@@ -112,6 +112,17 @@ export function TrainingPanel({ token, companion }: TrainingPanelProps) {
     }
   };
 
+  // After an approval: the run list is re-read, and if that fails the panel
+  // says so above the gate (a failed read turns the gate into its error text,
+  // which would take the run's own card, and any message on it, with it).
+  const reloadRuns = async (): Promise<void> => {
+    try {
+      await reloaded(refresh());
+    } catch (err) {
+      setNotice({ kind: "error", text: describeError(err) });
+    }
+  };
+
   // Newest first.
   const runs = [...(data?.runs ?? [])].reverse();
   const comparisons = useMemo(() => buildComparisons(data?.runs ?? []), [data]);
@@ -225,7 +236,7 @@ export function TrainingPanel({ token, companion }: TrainingPanelProps) {
                   comparison={comparisons.get(run.run_id) ?? null}
                   token={historyToken}
                   baseUrl={historyBase}
-                  onApproved={refresh}
+                  onApproved={reloadRuns}
                 />
               ))}
             </div>
@@ -247,7 +258,8 @@ function RunCard({
   comparison: RunComparison | null;
   token: string;
   baseUrl: string | undefined;
-  onApproved: () => void;
+  /** Re-reads the run list and reports a failure on the panel. */
+  onApproved: () => Promise<void>;
 }) {
   const [approving, setApproving] = useState(false);
   const loss = numberArray(run.metrics.loss_curve);
@@ -255,7 +267,7 @@ function RunCard({
     setApproving(true);
     try {
       await approveTrainingRun(token, run.run_id, !run.approved, baseUrl);
-      onApproved();
+      await onApproved();
     } finally {
       setApproving(false);
     }

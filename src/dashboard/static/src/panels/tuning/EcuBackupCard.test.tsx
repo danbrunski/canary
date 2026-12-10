@@ -11,6 +11,7 @@ import {
 } from "../../test/controlRoutes";
 import { ENTRY_TUNED, SHA_TUNED, backupState, readyStatus } from "../../test/romLibraryFixtures";
 import type { StatusResponse } from "../../types";
+import type { RefreshOutcome } from "../../hooks/usePolling";
 import type { RomBackupState, RomLibraryEntry } from "../../types/romLibrary";
 import { EcuBackupCard } from "./EcuBackupCard";
 
@@ -29,9 +30,16 @@ function renderCard({
   status = readyStatus(),
   entries = [ENTRY_TUNED],
   token = "t",
-}: { status?: StatusResponse | null; entries?: RomLibraryEntry[]; token?: string } = {}) {
+  libraryRead = { status: "ok" },
+}: {
+  status?: StatusResponse | null;
+  entries?: RomLibraryEntry[];
+  token?: string;
+  /** How the page's re-read of the library ended. */
+  libraryRead?: RefreshOutcome;
+} = {}) {
   const onOpenEntry = vi.fn();
-  const onLibraryChanged = vi.fn();
+  const onLibraryChanged = vi.fn(() => Promise.resolve(libraryRead));
   render(
     <EcuBackupCard
       token={token}
@@ -322,6 +330,18 @@ describe("ECU backup card (W08.8)", () => {
     const { onLibraryChanged } = renderCard({ entries: [] });
     expect(await screen.findByText(/waiting for the library list/)).toBeInTheDocument();
     expect(onLibraryChanged).toHaveBeenCalled();
+  });
+
+  it("says so when the library re-read after a stored backup fails", async () => {
+    route(backupState({ state: "done", stored: true, sha256: SHA_TUNED, bytes: 1048576 }));
+    const { onLibraryChanged } = renderCard({
+      entries: [],
+      libraryRead: { status: "failed", error: new Error("pi went away") },
+    });
+    expect(
+      await screen.findByText("Done, but the refreshed view could not be loaded: pi went away"),
+    ).toBeVisible();
+    expect(onLibraryChanged).toHaveBeenCalledTimes(1);
   });
 
   it("failed: shows the named reason", async () => {
