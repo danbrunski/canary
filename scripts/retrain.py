@@ -6,9 +6,13 @@ runs the Isolation Forest trainer and the **configured sequence-detector**
 trainer — the GRU-D LSTM or the TCN, selected by ``models.sequence_detector``
 and overridable with ``--sequence-model`` — over the same session set, side by
 side, in one process. Only the *selected* sequence backbone is trained, never
-both. Both trainers are ``src.models.training_entry`` (R06.4); the holdout
-pickers are ``src.models.evaluation``, and staging/publishing behind the
-alert-budget gate is ``src.models.publish`` (R06.3).
+both. Both trainers are ``src.models.training_entry`` (R06.4); which rows
+train is ``src.models.training_inputs`` and the holdouts are
+``src.models.evaluation_corpus.retrain_holdouts`` (R27.9); the benchmark gate is
+``src.models.benchmark_gate.run_benchmark_gate``, and staging/publishing behind
+the alert-budget gate (``run_alert_budget_gate``) is ``src.models.publish``
+(R06.3, R27.9). This script maps their refusals to exit codes and starts A02's
+harness process.
 
 Each trainer writes its own ``model.joblib`` (or ``model.pt``) +
 ``model.manifest.json`` under a dedicated output directory. The
@@ -39,16 +43,13 @@ report → exit code.
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import gc
-import json
 import logging
 import shutil
 import subprocess
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -88,14 +89,8 @@ from src.models import training_entry
 from src.models.alert_budget import (
     AlertBudgetCheck,
     alert_role_sources,
-    check_alert_budget,
-    evaluation_drives,
 )
-from src.models.benchmark_gate import (
-    DEFAULT_TOLERANCE,
-    diff_reports,
-    regression_summary,
-)
+from src.models.benchmark_gate import DEFAULT_TOLERANCE, run_benchmark_gate
 from src.models.budget_level import (
     BUDGET_LEVEL_INCIDENT,
     BudgetHoldoutError,
@@ -108,19 +103,28 @@ from src.models.evaluation import (
     HoldoutSplit,
     NonDefaultProfileTrainingError,
     PersistenceSpec,
-    holdout_by_drive,
-    pick_calibration_holdouts,
-    pick_evaluation_holdouts,
     refuse_non_default_profile_sessions,
 )
+from src.models.evaluation_corpus import (
+    CalibrationHoldoutRequiredError,
+    HoldoutRefusedError,
+    retrain_holdouts,
+)
 from src.models.feedback import DEFAULT_FEEDBACK_PATH, FeedbackStore
-from src.models.manifest import ManifestValidationError, manifest_path_for
+from src.models.gate_harness import BENCHMARK_SEED as BENCHMARK_SEED  # moved, R27.9
+from src.models.gate_harness import (
+    GateArtifacts,
+    GateHarness,
+    evaluate_on_drives,
+)
+from src.models.manifest import ManifestValidationError
 from src.models.publish import (
     ISOLATION_FOREST_SOURCE,
     SEQUENCE_SOURCE,
     UNBUDGETED_PREFIX,
     artifact_name,
     publish_staged,
+    run_alert_budget_gate,
     sequence_artifact_name,
     set_aside_refused,
     staging_dir,
@@ -133,13 +137,14 @@ from src.models.retrain_exit_codes import (
 from src.models.retraining_policy import (
     RetrainingFeedbackReport,
 )
-from src.models.sequence_registry import SequenceTrainingBackend, resolve_sequence_backend
+from src.models.sequence_registry import SequenceTrainingBackend
 from src.models.sequence_training import (
     configure_torch_threads,
     default_training_device,
 )
 from src.models.training_entry import SEQUENCE_BACKBONES
 from src.models.training_inputs import (
+    DEFAULT_FEEDBACK_WINDOW_SECONDS,
     TrainingInputs,
     TrainingInputsError,
     apply_quarantine_exclusion,
@@ -151,7 +156,7 @@ from src.models.training_ledger import (
     TrainingLedger,
     build_run_record_from_manifest,
 )
-from src.preprocessing.derived_store import on_the_pi, use_store
+from src.preprocessing.derived_store import use_store
 
 log = logging.getLogger(__name__)
 
@@ -415,7 +420,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--feedback-window-seconds",
         type=float,
-        default=30.0,
+        default=DEFAULT_FEEDBACK_WINDOW_SECONDS,
         help=(
             "Fallback margin on each side of a labelled event timestamp when "
             "the event has no explicit window. Default 30 seconds."
@@ -658,115 +663,37 @@ def _select_sessions(run: RetrainRun) -> int | None:
 
 
 def _hold_out(run: RetrainRun) -> int | None:
-    """Calibration and evaluation holdouts, by physical drive (A02.1).
-
-    Out-of-sample threshold calibration is the default: in-sample calibration
-    underestimates cross-session error and floods false positives on unseen
-    drives. Explicit ``--calibration-sessions`` wins; otherwise
-    :func:`~src.models.evaluation.pick_calibration_holdouts` picks healthy,
-    substantial sessions for mode coverage (abandoned in-progress captures
-    don't have the rows to make a useful band). With fewer than 3 sessions we
-    can't afford to hold one out, so we log and fall back to in-sample. The
-    same holdout goes to every enabled detector.
-
-    The regression gate scores sessions disjoint from calibration, grouped by
-    physical drive. ``holdout_by_drive`` expands every named or picked session
-    to its whole drive and refuses a drive on both sides; the evaluation
-    drives come from what calibration left, keeping at least two sessions for
-    training. An exit code on a refusal.
-    """
+    """Calibration and evaluation holdouts, by physical drive (A02.1):
+    :func:`~src.models.evaluation_corpus.retrain_holdouts`. An exit code on a
+    refusal: 2 for a holdout the protocol refuses, ``WINDOW_TOO_SMALL_FOR_HOLDOUT``
+    for a ``--since`` window too small to calibrate out of sample (Task 3.1:
+    a caller such as the online-training scheduler, 3.2, logs that as a
+    routine skip rather than a hard failure)."""
     args = run.args
-    sessions = run.sessions
-    pool = list(sessions)
-    calibration_sessions: list[Path] = []
-    evaluation_sessions: list[Path] = []
-    if args.calibration_sessions and args.evaluation_sessions:
-        try:
-            HoldoutSplit(
-                calibration=tuple(Path(p).name for p in args.calibration_sessions),
-                evaluation=tuple(Path(p).name for p in args.evaluation_sessions),
-            )
-        except ValueError as exc:
-            print(f"error: {exc}", file=sys.stderr)
-            return 2
-    if args.calibration_sessions:
-        requested = {Path(p).resolve() for p in args.calibration_sessions}
-        calibration_sessions = [s for s in sessions if Path(s).resolve() in requested]
-        sessions = [s for s in sessions if Path(s).resolve() not in requested]
-    elif not args.no_calibration_holdout and len(sessions) >= 3:
-        # Hold out up to 3 sessions for mode coverage, but always keep
-        # at least 2 for training.
-        holdouts = pick_calibration_holdouts(sessions, max_holdouts=min(3, len(sessions) - 2))
-        if holdouts:
-            calibration_sessions = holdouts
-            held = set(holdouts)
-            sessions = [s for s in sessions if s not in held]
-        else:
-            log.warning(
-                "no substantial session available for out-of-sample "
-                "calibration; falling back to in-sample",
-                extra={"session_count": len(sessions)},
-            )
-    elif not args.no_calibration_holdout:
-        log.warning(
-            "too few sessions for an out-of-sample calibration holdout; "
-            "falling back to in-sample (cross-session FPR likely inflated)",
-            extra={"session_count": len(sessions)},
-        )
-
     try:
-        after_calibration = holdout_by_drive(pool, calibration=calibration_sessions)
-        if args.evaluation_sessions:
-            requested = {Path(p).resolve() for p in args.evaluation_sessions}
-            evaluation_sessions = [s for s in pool if Path(s).resolve() in requested]
-        elif (
-            calibration_sessions
-            and not args.no_calibration_holdout
-            and len(after_calibration.training) > 2
-        ):
-            evaluation_sessions = pick_evaluation_holdouts(
-                after_calibration.training,
-                max_sessions=len(after_calibration.training) - 2,
-            )
-        holdout = holdout_by_drive(
-            pool, calibration=calibration_sessions, evaluation=evaluation_sessions
+        holdout = retrain_holdouts(
+            run.sessions,
+            calibration_sessions=args.calibration_sessions or (),
+            evaluation_sessions=args.evaluation_sessions or (),
+            calibration_holdout=not args.no_calibration_holdout,
+            require_calibration_holdout=args.since is not None and not run.skip_sequence,
         )
-    except ValueError as exc:
+    except HoldoutRefusedError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    moved = sorted(
-        {s.name for s in (*holdout.calibration, *holdout.evaluation)}
-        - {Path(s).name for s in (*calibration_sessions, *evaluation_sessions)}
-    )
-    if moved:
-        log.info("holdouts take the rest of their drives", extra={"sessions": moved})
-    run.sessions = list(holdout.training)
-    run.calibration_sessions = list(holdout.calibration)
-    run.evaluation_sessions = list(holdout.evaluation)
-    run.holdout_split = holdout.split
-
-    # Task 3.1: a --since window is explicitly the scheduled-retrain shape (a
-    # rolling window, not a fixed corpus). The calibration-holdout fallback
-    # above (warn + train in-sample) is the right posture for an ad hoc manual
-    # --days run with a thin corpus, but a *scheduled* run must never silently
-    # degrade to in-sample calibration (that's exactly the FPR≈1.0 flood the
-    # ml-hardening review traced to in-sample calibration). Refuse instead,
-    # with a distinct exit code so a caller (the online-training scheduler,
-    # 3.2) can log this as a routine skip rather than a hard failure.
-    if (
-        args.since is not None
-        and not run.skip_sequence
-        and not args.no_calibration_holdout
-        and not run.calibration_sessions
-    ):
+    except CalibrationHoldoutRequiredError as exc:
         print(
-            f"error: --since window ({len(run.sessions)} session(s)) is too small to "
+            f"error: --since window ({exc.training_sessions} session(s)) is too small to "
             "reserve a calibration holdout; a scheduled retrain never calibrates "
             "in-sample. Widen --since, pass explicit --calibration-sessions, or "
             "(manual runs only) --no-calibration-holdout.",
             file=sys.stderr,
         )
         return WINDOW_TOO_SMALL_FOR_HOLDOUT
+    run.sessions = list(holdout.training)
+    run.calibration_sessions = list(holdout.calibration)
+    run.evaluation_sessions = list(holdout.evaluation)
+    run.holdout_split = holdout.split
     return None
 
 
@@ -1154,14 +1081,30 @@ def _ingest_ledger(
         log.warning("ledger ingest skipped: %s", exc)
 
 
-def _prior_benchmark_reports(analyses_dir: Path) -> list[Path]:
-    """Prior benchmark reports, newest first — the gate diffs against the
-    newest one of the same drives under the same protocol parameters
-    (`benchmark_gate.incomparable_reason`). Grid-era reports (retired, R06.5)
-    share the name and are passed over as incomparable, by name."""
-    if not analyses_dir.is_dir():
-        return []
-    return sorted(analyses_dir.glob("benchmark-*.json"), reverse=True)
+def _gate_harness(run: RetrainRun) -> GateHarness:
+    """A02's harness as this run's gates call it: its own process
+    (:func:`run_evaluate_detectors`, looked up at call time)."""
+    args = run.args
+    return GateHarness(
+        config_path=str(args.config),
+        bindings_path=str(args.bindings),
+        feature_cache=Path(args.feature_cache) if args.feature_cache is not None else None,
+        derived_dir=derived_dir_for(args),
+        compute_target=getattr(args, "compute_target", None),
+        profile=str(args.profile) if args.profile else None,
+        run=lambda argv: run_evaluate_detectors(argv),
+    )
+
+
+def _gate_artifacts(run: RetrainRun) -> GateArtifacts:
+    """Where this run's artifacts were trained: what both gates score."""
+    return GateArtifacts(
+        if_model=run.train_dir(ISOLATION_FOREST_SOURCE) / "model.joblib",
+        sequence_artifact=run.train_dir(SEQUENCE_SOURCE)
+        / sequence_artifact_name(run.config, run.seq_model_type),
+        sequence_model_type=run.seq_model_type,
+        sequence_set_aside=SEQUENCE_SOURCE in run.set_aside,
+    )
 
 
 def _run_benchmark_gate(
@@ -1169,138 +1112,21 @@ def _run_benchmark_gate(
     evaluation_sessions: Sequence[Path],
     run: RetrainRun,
 ) -> tuple[Path | None, dict[str, Any] | None]:
-    """Post-retrain regression gate (Task 2.6): score the freshly-trained
-    artifacts on the evaluation holdout with A02's protocol
-    (``scripts/evaluate_detectors.py``: realistic faults swept over severities,
-    false alarms per engine-hour; R06.5 retired the synthetic-fault grid it
-    used to run) and diff against the newest comparable prior report. Returns
-    ``(report_path, diff)``, or ``(None, None)`` when the gate didn't run.
-
-    Scores the *evaluation* holdout only (A02.1). It used to score the
-    calibration sessions — the sessions the thresholds were cut from — so the
-    sequence detector's clean-alert rate read ~0.1 % by construction while it
-    flagged 38-75 % of windows on unseen drives. No evaluation holdout (a
-    corpus too small to spare one after calibration, or
-    ``--no-calibration-holdout``) means no honest benchmark, so the gate is
-    skipped — logged, not a failure — rather than silently testing on
-    calibration or training data.
-
-    Scores the artifacts where they were trained (the staging directory of an
-    alert-role source, before the budget gate publishes it), with the
-    sequence artifact's own backend (LSTM or TCN, from its manifest).
-
-    Never raises: like the trainers themselves, an unexpected failure here is
-    logged and treated as "gate didn't run", not a retrain-flow crash.
-    """
+    """Post-retrain regression gate (Task 2.6):
+    :func:`~src.models.benchmark_gate.run_benchmark_gate` on this run's
+    artifacts. ``(report_path, diff)``, or ``(None, None)`` when the gate
+    didn't run; never raises."""
     args = run.args
-    if not evaluation_sessions:
-        log.warning(
-            "no evaluation holdout for the post-retrain benchmark gate; skipping "
-            "(the gate never scores calibration sessions; see --evaluation-sessions)"
-        )
-        return None, None
-
-    if_model_path = run.train_dir(ISOLATION_FOREST_SOURCE) / "model.joblib"
-    if not if_model_path.exists():
-        log.warning("no isolation forest artifact at %s; skipping benchmark gate", if_model_path)
-        return None, None
-
-    # The artifact this run wrote (profile-scoped), never the unscoped default:
-    # the 2026-07-26 retrain looked in the pre-migration location, missed, and
-    # produced a benchmark with no LSTM coverage at all. A sequence detector
-    # disabled in config is not scored, as before.
-    written = run.train_dir(SEQUENCE_SOURCE) / sequence_artifact_name(config, run.seq_model_type)
-    # A refused sequence artifact (A02.3, no alert level) is not this run's to score.
-    sequence_path = (
-        written
-        if resolve_sequence_backend(config) is not None
-        and written.exists()
-        and SEQUENCE_SOURCE not in run.set_aside
-        else None
+    return run_benchmark_gate(
+        config,
+        evaluation_sessions,
+        harness=_gate_harness(run),
+        artifacts=_gate_artifacts(run),
+        holdout_split=run.holdout_split,
+        analyses_dir=args.analyses_dir,
+        baseline=Path(args.benchmark_baseline) if args.benchmark_baseline is not None else None,
+        tolerance=args.benchmark_tolerance,
     )
-    try:
-        # Listed before this run writes its own report into the same directory.
-        candidates = (
-            [Path(args.benchmark_baseline)]
-            if args.benchmark_baseline is not None
-            else _prior_benchmark_reports(args.analyses_dir)
-        )
-        timestamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
-        args.analyses_dir.mkdir(parents=True, exist_ok=True)
-        report_path = args.analyses_dir / f"benchmark-{timestamp}.json"
-        report = _evaluate_on_drives(
-            evaluation_sessions,
-            run,
-            if_model=if_model_path,
-            sequence_model=sequence_path,
-            out=report_path,
-            injections=True,
-        )
-        split = run.holdout_split
-        report["holdout"] = (
-            split.to_dict()
-            if split is not None
-            else {"calibration": [], "evaluation": [s.name for s in evaluation_sessions]}
-        )
-        # A02.3: the sequence level was chosen on these same drives, so its
-        # false-alarm rate here is in-sample to the level; say so in the report.
-        level = _sequence_alert_level(sequence_path)
-        if level is not None:
-            report["sequence_alert_level"] = level
-
-        diff: dict[str, Any] | None = None
-        first_reason: str | None = None
-        for baseline_path in candidates:
-            try:
-                baseline_report = json.loads(Path(baseline_path).read_text())
-            except (OSError, json.JSONDecodeError) as exc:
-                log.warning("benchmark gate: cannot read baseline %s: %s", baseline_path, exc)
-                continue
-            attempt = diff_reports(baseline_report, report, tolerance=args.benchmark_tolerance)
-            if attempt.get("comparable", True):
-                diff = {**attempt, "baseline": str(baseline_path)}
-                break
-            first_reason = first_reason or f"{Path(baseline_path).name}: {attempt['reason']}"
-        if diff is None and first_reason is not None:
-            # A02: a baseline from other drives, another protocol or the
-            # retired grid is not a regression check; say so and do not fail
-            # the retrain on it.
-            log.warning(
-                "benchmark gate: no comparable prior report (%s); nothing to regress against",
-                first_reason,
-            )
-            diff = {
-                "tolerance": args.benchmark_tolerance,
-                "regressed": False,
-                "comparable": False,
-                "reason": first_reason,
-                "cells": [],
-            }
-        if diff is not None:
-            report["regressions"] = diff
-            for detector, why in sorted((diff.get("incomparable_detectors") or {}).items()):
-                # A02.3: e.g. the sequence detector, in-sample on its level's drives.
-                log.warning("benchmark gate: %s not compared: %s", detector, why)
-            for line in regression_summary(diff) if diff["regressed"] else ():
-                log.error("benchmark gate: %s", line)
-
-        report_path.write_text(json.dumps(report, indent=2, sort_keys=True, default=str) + "\n")
-        return report_path, diff
-    except Exception as exc:  # noqa: BLE001 — the gate is best-effort, not a retrain crash
-        log.exception("benchmark gate failed", extra={"error": str(exc)})
-        return None, None
-
-
-def _sequence_alert_level(artifact: Path | None) -> dict[str, Any] | None:
-    """The ``thresholds.alert_budget`` record in ``artifact``'s manifest."""
-    if artifact is None:
-        return None
-    try:
-        manifest = json.loads(manifest_path_for(artifact).read_text())
-    except (OSError, json.JSONDecodeError):
-        return None
-    record = (manifest.get("thresholds") or {}).get("alert_budget")
-    return dict(record) if isinstance(record, dict) else None
 
 
 def run_evaluate_detectors(argv: Sequence[str]) -> int:
@@ -1314,11 +1140,6 @@ def run_evaluate_detectors(argv: Sequence[str]) -> int:
     ).returncode
 
 
-#: The benchmark gate's injection seed: fixed, so two retrains of the same
-#: holdout inject the same windows and their reports are comparable.
-BENCHMARK_SEED = 42
-
-
 def _evaluate_on_drives(
     evaluation_sessions: Sequence[Path],
     run: RetrainRun,
@@ -1328,54 +1149,16 @@ def _evaluate_on_drives(
     out: Path,
     injections: bool = False,
 ) -> dict[str, Any]:
-    """A02's harness on the evaluation drives; returns its JSON report.
-
-    Never the A02.5 baselines or the A04.1 shift test: neither gate reads
-    them. ``injections=False`` (the alert-budget gate) scores clean rows only;
-    ``injections=True`` (the benchmark gate) also sweeps every realistic fault
-    at the harness's default severities and repetitions, with a fixed seed.
-    """
-    args = run.args
-    argv = [
-        *(str(path) for path in evaluation_sessions),
-        "--config",
-        str(args.config),
-        "--bindings",
-        str(args.bindings),
-        "--if-model",
-        str(if_model),
-        "--baselines",
-        "--no-shift-test",
-        "--seed",
-        str(BENCHMARK_SEED),
-        "--out",
-        str(out),
-    ]
-    if not injections:
-        argv += ["--faults", "--injections-per-drive", "0"]
-    if args.feature_cache is not None:
-        # Beside the trainers' feature-frame cache (the harness's default when
-        # that is the default too), so a test run's cache stays in its tree.
-        argv += ["--cache-dir", str(Path(args.feature_cache).parent / "evaluation_frames")]
-    on_pi = on_the_pi() or getattr(args, "compute_target", None) == "pi"
-    if on_pi:
-        # The harness's score cache is laptop-only and refuses on the Pi
-        # (P01's rules): a Pi-side retrain scores its gates afresh (P02.5).
-        argv.append("--no-score-cache")
-    derived = derived_dir_for(args)
-    # The derived store refuses to build on the Pi too, and a refused load
-    # is a skipped session: the gate would score nothing. Reduce in memory.
-    argv += ["--no-derived-store"] if derived is None or on_pi else ["--derived-dir", str(derived)]
-    if args.profile:
-        argv += ["--profile", str(args.profile)]
-    argv += (
-        ["--no-sequence"] if sequence_model is None else ["--sequence-model", str(sequence_model)]
+    """A02's harness on the evaluation drives for this run
+    (:func:`~src.models.gate_harness.evaluate_on_drives`); its JSON report."""
+    return evaluate_on_drives(
+        _gate_harness(run),
+        evaluation_sessions,
+        if_model=if_model,
+        sequence_model=sequence_model,
+        out=out,
+        injections=injections,
     )
-    code = run_evaluate_detectors(argv)
-    if code != 0:
-        raise RuntimeError(f"evaluate_detectors exited {code}")
-    report: dict[str, Any] = json.loads(out.read_text())
-    return report
 
 
 def _run_alert_budget_gate(
@@ -1384,91 +1167,18 @@ def _run_alert_budget_gate(
     run: RetrainRun,
     published: Sequence[str],
 ) -> AlertBudgetCheck:
-    """A06.5 — at most 1 alert per engine-hour on the evaluation drives, as a
-    refusal (``src.models.alert_budget``). Only alert-role artifacts are held
-    to it; with both detectors ``evidence`` (the operator's 2026-09-23
-    decision) it returns "not required" without scoring anything.
-
-    Unlike the benchmark gate, a failure here is not "gate didn't run": an
-    alert-role artifact that could not be measured has not shown the budget,
-    and is refused like one that failed it.
-    """
+    """A06.5 — the alert budget on the evaluation drives, as a refusal:
+    :func:`~src.models.publish.run_alert_budget_gate` on this run's artifacts."""
     args = run.args
-    roles = config.models.roles.by_source()
-    override = args.accept_alert_budget
-    if not alert_role_sources(roles, published):
-        return check_alert_budget(
-            None,
-            roles_by_source=roles,
-            published_sources=published,
-            override_reason=override,
-            forward_every_n_ticks=config.models.sequence_forward_every_n_ticks,
-        )
-    if_model = run.train_dir(ISOLATION_FOREST_SOURCE) / "model.joblib"
-    sequence_model: Path | None = None
-    missing: str | None = None
-    if run.seq_model_type == "lstm_autoencoder":
-        candidate = run.train_dir(SEQUENCE_SOURCE) / Path(config.daemon.lstm_artifact).name
-        sequence_model = candidate if candidate.exists() else None
-    elif roles.get(SEQUENCE_SOURCE) == "alert" and SEQUENCE_SOURCE in published:
-        missing = f"A02's harness scores LSTM sequence artifacts only, not {run.seq_model_type}"
-    if not evaluation_sessions:
-        missing = (
-            "no evaluation holdout (a corpus too small to spare one, or --no-calibration-holdout)"
-        )
-    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
-    out = args.analyses_dir / f"alert-budget-{stamp}.json"
-    report: dict[str, Any] | None = None
-    if missing is None:
-        try:
-            args.analyses_dir.mkdir(parents=True, exist_ok=True)
-            report = _evaluate_on_drives(
-                evaluation_sessions,
-                run,
-                if_model=if_model,
-                sequence_model=sequence_model,
-                out=out,
-            )
-        except Exception as exc:  # noqa: BLE001 — unmeasured is refused below, not a crash
-            log.exception("alert-budget evaluation failed", extra={"error": str(exc)})
-            missing = f"the evaluation failed: {exc}"
-    expected = {
-        "isolation_forest": _file_sha256(if_model)
-        if ISOLATION_FOREST_SOURCE in published
-        else None,
-        "sequence": _file_sha256(sequence_model)
-        if sequence_model is not None and SEQUENCE_SOURCE in published
-        else None,
-    }
-    check = check_alert_budget(
-        report,
-        roles_by_source=roles,
-        published_sources=published,
-        override_reason=override,
-        missing_report_reason=missing,
-        expected_artifacts=expected,
-        report_path=str(out) if report is not None else None,
-        # A06.6: the report must have scored the sequence detector at the
-        # cadence this config serves it at.
-        forward_every_n_ticks=config.models.sequence_forward_every_n_ticks,
+    return run_alert_budget_gate(
+        config,
+        evaluation_sessions,
+        harness=_gate_harness(run),
+        artifacts=_gate_artifacts(run),
+        published=published,
+        analyses_dir=args.analyses_dir,
+        override_reason=args.accept_alert_budget,
     )
-    extra: dict[str, Any] = {"evaluation_drives": evaluation_drives(report)}
-    if SEQUENCE_SOURCE in published:
-        # A02.3: the sequence level was chosen on these drives; a sequence
-        # verdict here is in-sample to that level, and the record says so.
-        level = _sequence_alert_level(
-            run.train_dir(SEQUENCE_SOURCE) / sequence_artifact_name(config, run.seq_model_type)
-        )
-        if level is not None:
-            extra["sequence_alert_level"] = level
-    check = dataclasses.replace(check, extra=extra)
-    verdict_path = out.with_name(f"{out.stem}-verdict.json")
-    try:
-        args.analyses_dir.mkdir(parents=True, exist_ok=True)
-        verdict_path.write_text(json.dumps(check.to_dict(), indent=2, sort_keys=True) + "\n")
-    except OSError as exc:
-        log.warning("cannot write the alert-budget verdict %s: %s", verdict_path, exc)
-    return check
 
 
 #: R01.6: the one definition is ``src.artifact_hash.sha256_file_or_none``.

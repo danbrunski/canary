@@ -23,6 +23,17 @@ from src.yaml_load import load_yaml
 from tests.builders import write_obd_session
 from tests.configs import EXAMPLE_YAML, example_config
 
+
+@pytest.fixture(autouse=True)
+def _isolated_training_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """R27.9: the bake-off screens with the operator's feedback labels and the
+    ledger's golden baselines; never the repo's own files in a test."""
+    import scripts.sequence_bakeoff as script
+
+    monkeypatch.setattr(script, "FEEDBACK_PATH", tmp_path / "control" / "anomaly_feedback.jsonl")
+    monkeypatch.setattr(script, "LEDGER_PATH", tmp_path / "control" / "training_runs.jsonl")
+
+
 # Torch training: not a commit gate (see the pyproject test tiers).
 pytestmark = [pytest.mark.slow, pytest.mark.ml_training]
 

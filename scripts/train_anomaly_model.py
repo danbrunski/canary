@@ -58,11 +58,18 @@ from src.decode.bindings import load_bindings
 from src.features.feature_paths import DEFAULT_BINDINGS_PATH
 from src.features.feature_transform import configured_behavior_models, featurize_wide_frame
 from src.log import configure_logging
+from src.models.feedback import DEFAULT_FEEDBACK_PATH, FeedbackStore
 from src.models.isolation_forest import (
     MissingModelDependencyError,
     TrainedIsolationForest,
 )
 from src.models.training_entry import train_isolation_forest
+from src.models.training_inputs import (
+    DEFAULT_FEEDBACK_WINDOW_SECONDS,
+    TrainingInputsError,
+    prepare_training_inputs,
+)
+from src.models.training_ledger import DEFAULT_TRAINING_LEDGER_PATH
 from src.preprocessing import (
     AnomalyInjector,
     decode_can_rows,
@@ -80,6 +87,15 @@ log = logging.getLogger(__name__)
 #: The IF training entry is ``src.models.training_entry`` (R06.4); this CLI's
 #: historical name for it.
 train = train_isolation_forest
+
+#: R27.9 (operator decision 2026-12-09): this CLI trains on what ``retrain.py``
+#: trains on, through ``prepare_training_inputs``: quarantine-tier cells
+#: masked, operator-labelled anomalies dropped by the feedback-label policy,
+#: and the IF manifest's ``calibration_policy``. It has no flags for these, so
+#: it reads retrain's defaults: the operator's feedback labels, and the ledger
+#: whose golden baselines anchor the quarantine screen.
+FEEDBACK_PATH = DEFAULT_FEEDBACK_PATH
+LEDGER_PATH = DEFAULT_TRAINING_LEDGER_PATH
 
 
 def evaluate(
@@ -244,7 +260,38 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     try:
-        trained = train(sessions, config, args.out, bindings_path=args.bindings)
+        inputs = prepare_training_inputs(
+            sessions,
+            [],
+            config,
+            train_isolation_forest=True,
+            train_sequence=False,
+            bindings_path=args.bindings,
+            profile_slug=args.profile,
+            feature_cache_dir=None,
+            rebuild_feature_cache=False,
+            feedback_labels=FeedbackStore(FEEDBACK_PATH).labels(),
+            feedback_window_seconds=DEFAULT_FEEDBACK_WINDOW_SECONDS,
+            quarantine_exclusion=True,
+            ledger_path=LEDGER_PATH,
+            disposition_summary=False,
+        )
+    except TrainingInputsError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+
+    try:
+        trained = train(
+            sessions,
+            config,
+            args.out,
+            bindings_path=args.bindings,
+            feature_policy=inputs.feature_policy,
+            quarantined_cells=inputs.quarantined_cells,
+            calibration_policy=inputs.calibration_policy,
+            **inputs.if_calibration_kwargs,
+            **inputs.feature_kwargs,
+        )
     except MissingModelDependencyError as e:
         print(f"error: {e}", file=sys.stderr)
         print("Install the ML extras: pip install -e '.[ml]'", file=sys.stderr)

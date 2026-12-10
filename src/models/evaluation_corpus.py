@@ -592,6 +592,119 @@ def pick_evaluation_holdouts(
     return sorted(selected, key=_started_at_key)
 
 
+class HoldoutRefusedError(ValueError):
+    """A named holdout the protocol refuses: a session or physical drive on
+    both the calibration and the evaluation side (A02.1)."""
+
+
+class CalibrationHoldoutRequiredError(ValueError):
+    """No calibration holdout could be reserved, and the caller may not fall
+    back to in-sample calibration (a scheduled ``--since`` retrain, Task 3.1).
+    ``training_sessions`` is what the window left to train on."""
+
+    def __init__(self, training_sessions: int) -> None:
+        super().__init__(training_sessions)
+        self.training_sessions = training_sessions
+
+    def __str__(self) -> str:
+        return f"{self.training_sessions} session(s) are too few to reserve a calibration holdout"
+
+
+def retrain_holdouts(
+    sessions: Sequence[Path],
+    *,
+    calibration_sessions: Sequence[Path | str] = (),
+    evaluation_sessions: Sequence[Path | str] = (),
+    calibration_holdout: bool = True,
+    require_calibration_holdout: bool = False,
+) -> DriveHoldout:
+    """The retrain's calibration and evaluation holdouts, by physical drive (A02.1).
+
+    Out-of-sample threshold calibration is the default: in-sample calibration
+    underestimates cross-session error and floods false positives on unseen
+    drives. Explicit ``calibration_sessions`` win; otherwise
+    :func:`pick_calibration_holdouts` picks healthy, substantial sessions for
+    mode coverage (abandoned in-progress captures don't have the rows to make
+    a useful band). With fewer than 3 sessions we can't afford to hold one
+    out, so we log and fall back to in-sample. ``calibration_holdout=False``
+    (``--no-calibration-holdout``) calibrates in-sample on purpose. The same
+    holdout goes to every enabled detector.
+
+    The regression gate scores sessions disjoint from calibration, grouped by
+    physical drive. :func:`holdout_by_drive` expands every named or picked
+    session to its whole drive and refuses a drive on both sides; the
+    evaluation drives come from what calibration left, keeping at least two
+    sessions for training. Raises :class:`HoldoutRefusedError` on a refusal.
+
+    ``require_calibration_holdout`` (a ``--since`` window, the scheduled-retrain
+    shape, Task 3.1): the warn-and-train-in-sample fallback is the right
+    posture for an ad hoc manual run with a thin corpus, but a *scheduled* run
+    must never silently degrade to in-sample calibration (the FPR≈1.0 flood
+    the ml-hardening review traced to it), so
+    :class:`CalibrationHoldoutRequiredError` is raised instead, unless
+    ``calibration_holdout`` is off.
+    """
+    pool = list(sessions)
+    remaining = list(sessions)
+    calibration: list[Path] = []
+    evaluation: list[Path] = []
+    if calibration_sessions and evaluation_sessions:
+        try:
+            HoldoutSplit(
+                calibration=tuple(Path(p).name for p in calibration_sessions),
+                evaluation=tuple(Path(p).name for p in evaluation_sessions),
+            )
+        except ValueError as exc:
+            raise HoldoutRefusedError(str(exc)) from exc
+    if calibration_sessions:
+        requested = {Path(p).resolve() for p in calibration_sessions}
+        calibration = [s for s in remaining if Path(s).resolve() in requested]
+        remaining = [s for s in remaining if Path(s).resolve() not in requested]
+    elif calibration_holdout and len(remaining) >= 3:
+        # Hold out up to 3 sessions for mode coverage, but always keep
+        # at least 2 for training.
+        holdouts = pick_calibration_holdouts(remaining, max_holdouts=min(3, len(remaining) - 2))
+        if holdouts:
+            calibration = holdouts
+            held = set(holdouts)
+            remaining = [s for s in remaining if s not in held]
+        else:
+            log.warning(
+                "no substantial session available for out-of-sample "
+                "calibration; falling back to in-sample",
+                extra={"session_count": len(remaining)},
+            )
+    elif calibration_holdout:
+        log.warning(
+            "too few sessions for an out-of-sample calibration holdout; "
+            "falling back to in-sample (cross-session FPR likely inflated)",
+            extra={"session_count": len(remaining)},
+        )
+
+    try:
+        after_calibration = holdout_by_drive(pool, calibration=calibration)
+        if evaluation_sessions:
+            requested = {Path(p).resolve() for p in evaluation_sessions}
+            evaluation = [s for s in pool if Path(s).resolve() in requested]
+        elif calibration and calibration_holdout and len(after_calibration.training) > 2:
+            evaluation = pick_evaluation_holdouts(
+                after_calibration.training,
+                max_sessions=len(after_calibration.training) - 2,
+            )
+        holdout = holdout_by_drive(pool, calibration=calibration, evaluation=evaluation)
+    except ValueError as exc:
+        raise HoldoutRefusedError(str(exc)) from exc
+    moved = sorted(
+        {s.name for s in (*holdout.calibration, *holdout.evaluation)}
+        - {Path(s).name for s in (*calibration, *evaluation)}
+    )
+    if moved:
+        log.info("holdouts take the rest of their drives", extra={"sessions": moved})
+    if require_calibration_holdout and calibration_holdout and not holdout.calibration:
+        raise CalibrationHoldoutRequiredError(len(holdout.training))
+    return holdout
+
+
 @dataclass(frozen=True)
 class Fold:
     """One grouped fold: calibrate on some drives, evaluate on others, one era."""

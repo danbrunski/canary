@@ -33,6 +33,33 @@ from src.storage.parquet_writer import TELEMETRY_SCHEMA
 from src.yaml_load import load_yaml
 from tests.configs import EXAMPLE_YAML, example_config
 
+
+@pytest.fixture(autouse=True)
+def _isolated_training_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """R27.9: ``main`` screens with the operator's feedback labels and the
+    ledger's golden baselines; never the repo's own files in a test."""
+    import scripts.train_anomaly_model as script
+
+    monkeypatch.setattr(script, "FEEDBACK_PATH", tmp_path / "control" / "anomaly_feedback.jsonl")
+    monkeypatch.setattr(script, "LEDGER_PATH", tmp_path / "control" / "training_runs.jsonl")
+
+
+@pytest.fixture
+def no_quarantine_screen(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These single synthetic CAN sessions ramp coolant, which the window-local
+    quarantine screen masks (79 of 163 rows of ``__std``): enough to drop the
+    one mode below its fit-row floor. The screen ``main`` applies is pinned in
+    ``tests/test_training_preamble_golden.py`` (scripts group); here it is the
+    CLI flow under test."""
+    from src.models import training_inputs
+
+    monkeypatch.setattr(
+        training_inputs,
+        "apply_quarantine_exclusion",
+        lambda frame, _config, *, ledger_path: (frame, {}, {}),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Synthetic Parquet session + bindings fixtures
 # ---------------------------------------------------------------------------
@@ -524,6 +551,7 @@ def _one_drive_config(tmp_path: Path) -> str:
     return str(path)
 
 
+@pytest.mark.usefixtures("no_quarantine_screen")
 def test_main_refuses_a_single_drive_corpus_and_says_why(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -567,6 +595,7 @@ def test_main_errors_when_no_sessions(tmp_path: Path, capsys: pytest.CaptureFixt
     assert "no sessions" in capsys.readouterr().err
 
 
+@pytest.mark.usefixtures("no_quarantine_screen")
 def test_main_trains_and_reports(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     pytest.importorskip("joblib")
     pytest.importorskip("sklearn")
@@ -597,6 +626,7 @@ def test_main_trains_and_reports(tmp_path: Path, capsys: pytest.CaptureFixture[s
     assert (tmp_path / "model" / "model.joblib").exists()
 
 
+@pytest.mark.usefixtures("no_quarantine_screen")
 def test_main_with_evaluate(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     pytest.importorskip("joblib")
     pytest.importorskip("sklearn")

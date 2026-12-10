@@ -507,7 +507,7 @@ not measured.
     `test_train_anomaly_model`, `test_sequence_autoencoder_training` and
     `test_retrain_script` patch.
 
-- [~] **R27.9 Which rows train is still decided in `scripts/retrain.py`.**
+- [x] **R27.9 Which rows train is still decided in `scripts/retrain.py`.**
   R06.3 split `main` into phases; the data policy stayed in the script:
   `_prepare_inputs` (174 lines), `_apply_quarantine_exclusion`,
   `_compute_disposition_summary`, `_hold_out`, the two gate runners, and the
@@ -552,12 +552,94 @@ not measured.
     feedback report, the printed report and exit code; both entries'
     preambles (4 cases); and a real `--skip-sequence` retrain's published
     manifest, model scores and ledger row (clock fields removed).
-  - Not done (remainder of the parent): `_hold_out` and the two gate runners
-    are still in the script; `train_anomaly_model.py` and
-    `sequence_bakeoff.py` still call `train_isolation_forest` without
-    `prepare_training_inputs` (routing them through it would change what they
-    train on, so it needs its own deliberate change); `evaluate_plausibility.run_job`
-    not moved.
+  - [x] Holdouts and the two gate runners leave the script. *Done 2026-12-09.*
+    `_hold_out` -> `src/models/evaluation_corpus.retrain_holdouts` (raises
+    `HoldoutRefusedError`, exit 2, and `CalibrationHoldoutRequiredError`, the
+    `--since` refusal, exit `WINDOW_TOO_SMALL_FOR_HOLDOUT`; the script keeps
+    the flag wording). The harness call both gates share ->
+    `src/models/gate_harness.py` (`GateHarness`: how to run A02's harness, the
+    process itself still started by `retrain.run_evaluate_detectors`;
+    `GateArtifacts`: where this run's artifacts trained; `evaluate_on_drives`,
+    `sequence_alert_level`, `BENCHMARK_SEED`). `_run_benchmark_gate` ->
+    `benchmark_gate.run_benchmark_gate` (+ `prior_benchmark_reports`);
+    `_run_alert_budget_gate` -> `publish.run_alert_budget_gate` (not
+    `alert_budget`: `publish` imports `alert_budget`, and the runner needs
+    publish's source names). The script keeps `_hold_out`, `_run_benchmark_gate`,
+    `_evaluate_on_drives`, `_run_alert_budget_gate` as thin wrappers (phase
+    names and monkeypatch targets) and `retrain.BENCHMARK_SEED`
+    (`test_training_entry_plan.py::test_the_holdouts_and_gates_are_the_library_s`);
+    `retrain.py` 1543 -> 1253 lines. Retargeted on purpose: two monkeypatches
+    (`pick_evaluation_holdouts` -> `evaluation_corpus`, `on_the_pi` ->
+    `gate_harness`). **Goldens first:** the gates were not covered, so
+    `test_training_preamble_golden.py` gained 19 `retrain.main` cases
+    (`GATE_CASES`) generated from `1477a0db` before any code moved (stubbed
+    trainers writing placeholder artifacts, a fake harness): holdout refusals
+    (same session both sides, a drive split across sides, a too-small `--since`
+    window), the in-sample fallback, a named calibration with a picked
+    evaluation, a holdout taking the rest of its drive; the benchmark gate
+    first run with a sequence level, sequence set aside, a regression against
+    priors (grid-era and other-drive reports passed over), only incomparable
+    or unreadable priors, an explicit baseline, no evaluation holdout, a
+    failing harness; the budget gate within, refused, overridden, failing
+    harness, no evaluation holdout, both alert role. Each pins exit code,
+    stdout report, stderr, log records (level and message), harness argv,
+    every report and verdict JSON, the artifact tree and sidecars.
+    `tests/fixtures/training_preamble_golden.json` is byte-identical before
+    and after the move (`cmp`); 32 golden tests pass.
+  - [x] `evaluate_plausibility.run_job` -> beside `src/plausibility/benchmark.py`.
+    *Done 2026-12-09.* Not a "which rows train" decision (it scores drives
+    for the plausibility benchmark), but the item names it as library logic
+    in a script. `src/plausibility/drive_evaluation.py`:
+    `evaluate_drive(job, context)`, `PlausibilityJob`, `context_frame`,
+    `record_brief`; the script keeps the worker initializer and `run_job` (a
+    wrapper), and `Job`, `_record_brief`, `_context_frame` as the same
+    objects. Golden first: `tests/test_plausibility_job_golden.py` (`slow`,
+    ~10 s) runs `main` over the ground-truth drive slice (clean, five plumbing
+    kinds x two channels + an unpolled one, realistic faults on short windows:
+    graded, no-op and skipped rows) and compares the whole report;
+    `tests/fixtures/plausibility_job_golden.json` was generated before the
+    move and passes unchanged after it.
+  - [x] `train_anomaly_model.py` and `sequence_bakeoff.py` train through
+    `prepare_training_inputs`. **Operator decision 2026-12-09** (R22 operator
+    question 10): a deliberate change of what they train on. Neither CLI has
+    the flags, so both read retrain's defaults (module constants
+    `FEEDBACK_PATH` = the operator's feedback labels, `LEDGER_PATH` = the
+    ledger whose golden baselines anchor the quarantine screen;
+    `DEFAULT_FEEDBACK_WINDOW_SECONDS` = 30 s, now retrain's flag default too);
+    quarantine exclusion on, no feature cache, no disposition summary. The
+    bake-off screens once in `run_bakeoff` (`run_backbone` now requires the
+    `inputs`), so a direct caller cannot skip it. CLI flags unchanged
+    (`test_script_cli_snapshot.py`). Measured on the golden corpus (eight
+    drives, discovery; labels: true_positive on 09-02, 09-04, 09-07, ignored
+    on 09-06, false_positive on 09-05), before = `1477a0db` + the move:
+    - `train_anomaly_model` (IF, in-sample, all 8 drives both times;
+      `_capture-`, `_archive/` and the telemetry-less dir excluded both
+      times): training rows 1920 -> 1821 (99 dropped by the feedback policy:
+      the three true_positive windows, 78 rows, and the ignored one, 21; the
+      false_positive window kept); quarantine masks 37 cells
+      (`obd:RPM__std` 33, `obd:COOLANT_TEMP__mean` 3, `__std` 1), costing 33
+      complete rows; city complete rows 1680 -> 1584, fit 1344 -> 1268,
+      calibration tail 336 -> 316; threshold 0.01094 -> -0.01177, score scale
+      0.0300 -> 0.0253, achieved flag rate 0.0476 -> 0.0475; per-mode score
+      hash changed; the manifest's `calibration.policy` goes from
+      `{"note": "not recorded by the caller"}` to the quarantine/feedback
+      record retrain writes.
+    - `sequence_bakeoff` (LSTM and TCN identical; training drives 09-01,
+      09-02, 09-03, 09-07, calibration 09-04..09-06 auto-carved, evaluation
+      09-08): training rows 960 -> 898 (62 dropped by feedback: 09-02 and
+      09-07, 31 each), windows 172 -> 148, validation windows 43 -> 31;
+      calibration frame the same 720 rows (not screened; only its scaled
+      feature columns change, because the scaler is now fit on screened
+      rows). No `calibration_policy`: the sequence manifest has nowhere to
+      record it (as in retrain).
+    Pinned: `test_training_preamble_golden.py::test_the_training_scripts_train_on_the_screened_golden_inputs`
+    (3 cases, `tests/fixtures/training_scripts_inputs_golden.json`, comment
+    naming R27.9 and the decision). Adjusted on purpose: three
+    `test_train_anomaly_model.py` CLI-flow tests stub the quarantine screen
+    (their one synthetic CAN session ramps coolant, and the screen masks
+    enough rows to drop the mode below its fit floor), both scripts' tests
+    isolate `FEEDBACK_PATH`/`LEDGER_PATH`, and
+    `test_featurization_profile_scope` also captures `prepare_training_inputs`.
   - Large and on the deploy path. `test_retrain_script` has 52
     `monkeypatch.setattr(retrain, …)` sites to retarget on purpose, and the
     acceptance is a small-corpus retrain that stages the same artifacts and

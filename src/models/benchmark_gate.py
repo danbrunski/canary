@@ -19,21 +19,33 @@ protocol's.
   regression (a detector that stopped being graded has lost coverage, R04.5).
 - :func:`incomparable_reason` says why two reports cannot be compared (another
   protocol, other drives, other injection parameters, another holdout).
+- :func:`run_benchmark_gate` is retrain's post-train gate itself: the harness
+  on the evaluation holdout, diffed against the newest comparable prior report
+  (moved out of ``scripts/retrain.py``, R27.9).
 """
 
 from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from src.config import CanaryConfig
 from src.models.alert_budget import CADENCE_BOUND, CADENCE_INCIDENT, recorded_cadence
+from src.models.evaluation_corpus import HoldoutSplit
+from src.models.gate_harness import (
+    GateArtifacts,
+    GateHarness,
+    evaluate_on_drives,
+    sequence_alert_level,
+)
 from src.models.manifest import manifest_path_for
 from src.models.sequence_protocol import TrainedSequenceModel
-from src.models.sequence_registry import SEQUENCE_BACKENDS
+from src.models.sequence_registry import SEQUENCE_BACKENDS, resolve_sequence_backend
 
 log = logging.getLogger(__name__)
 
@@ -463,6 +475,144 @@ def load_sequence_artifact(path: Path) -> TrainedSequenceModel:
     return SEQUENCE_BACKENDS[selector].load_model(path)
 
 
+def prior_benchmark_reports(analyses_dir: Path) -> list[Path]:
+    """Prior benchmark reports, newest first — the gate diffs against the
+    newest one of the same drives under the same protocol parameters
+    (:func:`incomparable_reason`). Grid-era reports (retired, R06.5) share the
+    name and are passed over as incomparable, by name."""
+    if not analyses_dir.is_dir():
+        return []
+    return sorted(analyses_dir.glob("benchmark-*.json"), reverse=True)
+
+
+def run_benchmark_gate(
+    config: CanaryConfig,
+    evaluation_sessions: Sequence[Path],
+    *,
+    harness: GateHarness,
+    artifacts: GateArtifacts,
+    holdout_split: HoldoutSplit | None,
+    analyses_dir: Path,
+    baseline: Path | None = None,
+    tolerance: float = DEFAULT_TOLERANCE,
+) -> tuple[Path | None, dict[str, Any] | None]:
+    """Post-retrain regression gate (Task 2.6): score the freshly-trained
+    artifacts on the evaluation holdout with A02's protocol
+    (``scripts/evaluate_detectors.py``: realistic faults swept over severities,
+    false alarms per engine-hour; R06.5 retired the synthetic-fault grid it
+    used to run) and diff against ``baseline``, else the newest comparable
+    prior report in ``analyses_dir``. Returns ``(report_path, diff)``, or
+    ``(None, None)`` when the gate didn't run.
+
+    Scores the *evaluation* holdout only (A02.1). It used to score the
+    calibration sessions — the sessions the thresholds were cut from — so the
+    sequence detector's clean-alert rate read ~0.1 % by construction while it
+    flagged 38-75 % of windows on unseen drives. No evaluation holdout (a
+    corpus too small to spare one after calibration, or
+    ``--no-calibration-holdout``) means no honest benchmark, so the gate is
+    skipped — logged, not a failure — rather than silently testing on
+    calibration or training data.
+
+    Scores the artifacts where they were trained (``artifacts``: the staging
+    directory of an alert-role source, before the budget gate publishes it),
+    with the sequence artifact's own backend (LSTM or TCN, from its manifest).
+
+    Never raises: like the trainers themselves, an unexpected failure here is
+    logged and treated as "gate didn't run", not a retrain-flow crash.
+    """
+    if not evaluation_sessions:
+        log.warning(
+            "no evaluation holdout for the post-retrain benchmark gate; skipping "
+            "(the gate never scores calibration sessions; see --evaluation-sessions)"
+        )
+        return None, None
+
+    if_model_path = artifacts.if_model
+    if not if_model_path.exists():
+        log.warning("no isolation forest artifact at %s; skipping benchmark gate", if_model_path)
+        return None, None
+
+    # The artifact this run wrote (profile-scoped), never the unscoped default:
+    # the 2026-07-26 retrain looked in the pre-migration location, missed, and
+    # produced a benchmark with no LSTM coverage at all. A sequence detector
+    # disabled in config is not scored, as before.
+    written = artifacts.sequence_artifact
+    # A refused sequence artifact (A02.3, no alert level) is not this run's to score.
+    sequence_path = (
+        written
+        if resolve_sequence_backend(config) is not None
+        and written.exists()
+        and not artifacts.sequence_set_aside
+        else None
+    )
+    try:
+        # Listed before this run writes its own report into the same directory.
+        candidates = [baseline] if baseline is not None else prior_benchmark_reports(analyses_dir)
+        timestamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+        analyses_dir.mkdir(parents=True, exist_ok=True)
+        report_path = analyses_dir / f"benchmark-{timestamp}.json"
+        report = evaluate_on_drives(
+            harness,
+            evaluation_sessions,
+            if_model=if_model_path,
+            sequence_model=sequence_path,
+            out=report_path,
+            injections=True,
+        )
+        report["holdout"] = (
+            holdout_split.to_dict()
+            if holdout_split is not None
+            else {"calibration": [], "evaluation": [s.name for s in evaluation_sessions]}
+        )
+        # A02.3: the sequence level was chosen on these same drives, so its
+        # false-alarm rate here is in-sample to the level; say so in the report.
+        level = sequence_alert_level(sequence_path)
+        if level is not None:
+            report["sequence_alert_level"] = level
+
+        diff: dict[str, Any] | None = None
+        first_reason: str | None = None
+        for baseline_path in candidates:
+            try:
+                baseline_report = json.loads(Path(baseline_path).read_text())
+            except (OSError, json.JSONDecodeError) as exc:
+                log.warning("benchmark gate: cannot read baseline %s: %s", baseline_path, exc)
+                continue
+            attempt = diff_reports(baseline_report, report, tolerance=tolerance)
+            if attempt.get("comparable", True):
+                diff = {**attempt, "baseline": str(baseline_path)}
+                break
+            first_reason = first_reason or f"{Path(baseline_path).name}: {attempt['reason']}"
+        if diff is None and first_reason is not None:
+            # A02: a baseline from other drives, another protocol or the
+            # retired grid is not a regression check; say so and do not fail
+            # the retrain on it.
+            log.warning(
+                "benchmark gate: no comparable prior report (%s); nothing to regress against",
+                first_reason,
+            )
+            diff = {
+                "tolerance": tolerance,
+                "regressed": False,
+                "comparable": False,
+                "reason": first_reason,
+                "cells": [],
+            }
+        if diff is not None:
+            report["regressions"] = diff
+            for detector, why in sorted((diff.get("incomparable_detectors") or {}).items()):
+                # A02.3: e.g. the sequence detector, in-sample on its level's drives.
+                log.warning("benchmark gate: %s not compared: %s", detector, why)
+            for line in regression_summary(diff) if diff["regressed"] else ():
+                log.error("benchmark gate: %s", line)
+
+        report_path.write_text(json.dumps(report, indent=2, sort_keys=True, default=str) + "\n")
+        return report_path, diff
+    except Exception as exc:  # noqa: BLE001 — the gate is best-effort, not a retrain crash
+        log.exception("benchmark gate failed", extra={"error": str(exc)})
+        return None, None
+
+
 __all__ = [
     "DEFAULT_TOLERANCE",
     "PROTOCOL_NAME",
@@ -476,7 +626,9 @@ __all__ = [
     "gate_view",
     "incomparable_reason",
     "load_sequence_artifact",
+    "prior_benchmark_reports",
     "protocol_mismatch",
     "regression_summary",
+    "run_benchmark_gate",
     "sequence_backend_for_artifact",
 ]

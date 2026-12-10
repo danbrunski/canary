@@ -9,24 +9,42 @@ binary (operator decision 2026-09-23): models reach the Pi by scp and
 beside an accepted verdict that names this artifact's sha256
 (:mod:`src.models.role_gate` is the reader).
 
+:func:`run_alert_budget_gate` measures what the gate decides on: A02's harness
+on the evaluation drives, clean rows only, for the alert-role artifacts this
+run trained (moved out of ``scripts/retrain.py``, R27.9).
+
 ``scripts/retrain.py`` is the one caller; the rules live here so they are not
 a script's private functions.
 """
 
 from __future__ import annotations
 
+import dataclasses
+import json
 import logging
 import shutil
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
+from src.artifact_hash import sha256_file_or_none
 from src.config import CanaryConfig
 from src.models.alert_budget import (
     ALERT_BUDGET_VERDICT_SUFFIX,
     AlertBudgetCheck,
+    alert_role_sources,
+    check_alert_budget,
+    evaluation_drives,
     file_sha256,
     verdict_record,
     write_verdict,
+)
+from src.models.gate_harness import (
+    GateArtifacts,
+    GateHarness,
+    evaluate_on_drives,
+    sequence_alert_level,
 )
 
 log = logging.getLogger(__name__)
@@ -112,6 +130,103 @@ def set_aside_refused(staged: Path, served: Path, *, prefix: str = REFUSED_PREFI
     return target
 
 
+def run_alert_budget_gate(
+    config: CanaryConfig,
+    evaluation_sessions: Sequence[Path],
+    *,
+    harness: GateHarness,
+    artifacts: GateArtifacts,
+    published: Sequence[str],
+    analyses_dir: Path,
+    override_reason: str | None = None,
+) -> AlertBudgetCheck:
+    """A06.5 — at most 1 alert per engine-hour on the evaluation drives, as a
+    refusal (:mod:`src.models.alert_budget`). Only alert-role artifacts are
+    held to it; with both detectors ``evidence`` (the operator's 2026-09-23
+    decision) it returns "not required" without scoring anything.
+
+    Unlike the benchmark gate, a failure here is not "gate didn't run": an
+    alert-role artifact that could not be measured has not shown the budget,
+    and is refused like one that failed it. The report and the verdict are
+    written to ``analyses_dir``.
+    """
+    roles = config.models.roles.by_source()
+    if not alert_role_sources(roles, published):
+        return check_alert_budget(
+            None,
+            roles_by_source=roles,
+            published_sources=published,
+            override_reason=override_reason,
+            forward_every_n_ticks=config.models.sequence_forward_every_n_ticks,
+        )
+    if_model = artifacts.if_model
+    sequence_model: Path | None = None
+    missing: str | None = None
+    if artifacts.sequence_model_type == "lstm_autoencoder":
+        candidate = artifacts.sequence_artifact
+        sequence_model = candidate if candidate.exists() else None
+    elif roles.get(SEQUENCE_SOURCE) == "alert" and SEQUENCE_SOURCE in published:
+        missing = (
+            "A02's harness scores LSTM sequence artifacts only, "
+            f"not {artifacts.sequence_model_type}"
+        )
+    if not evaluation_sessions:
+        missing = (
+            "no evaluation holdout (a corpus too small to spare one, or --no-calibration-holdout)"
+        )
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    out = analyses_dir / f"alert-budget-{stamp}.json"
+    report: dict[str, Any] | None = None
+    if missing is None:
+        try:
+            analyses_dir.mkdir(parents=True, exist_ok=True)
+            report = evaluate_on_drives(
+                harness,
+                evaluation_sessions,
+                if_model=if_model,
+                sequence_model=sequence_model,
+                out=out,
+            )
+        except Exception as exc:  # noqa: BLE001 — unmeasured is refused below, not a crash
+            log.exception("alert-budget evaluation failed", extra={"error": str(exc)})
+            missing = f"the evaluation failed: {exc}"
+    expected = {
+        "isolation_forest": sha256_file_or_none(if_model)
+        if ISOLATION_FOREST_SOURCE in published
+        else None,
+        "sequence": sha256_file_or_none(sequence_model)
+        if sequence_model is not None and SEQUENCE_SOURCE in published
+        else None,
+    }
+    check = check_alert_budget(
+        report,
+        roles_by_source=roles,
+        published_sources=published,
+        override_reason=override_reason,
+        missing_report_reason=missing,
+        expected_artifacts=expected,
+        report_path=str(out) if report is not None else None,
+        # A06.6: the report must have scored the sequence detector at the
+        # cadence this config serves it at.
+        forward_every_n_ticks=config.models.sequence_forward_every_n_ticks,
+    )
+    extra: dict[str, Any] = {"evaluation_drives": evaluation_drives(report)}
+    if SEQUENCE_SOURCE in published:
+        # A02.3: the sequence level was chosen on these drives; a sequence
+        # verdict here is in-sample to that level, and the record says so.
+        level = sequence_alert_level(artifacts.sequence_artifact)
+        if level is not None:
+            extra["sequence_alert_level"] = level
+    check = dataclasses.replace(check, extra=extra)
+    verdict_path = out.with_name(f"{out.stem}-verdict.json")
+    try:
+        analyses_dir.mkdir(parents=True, exist_ok=True)
+        verdict_path.write_text(json.dumps(check.to_dict(), indent=2, sort_keys=True) + "\n")
+    except OSError as exc:
+        log.warning("cannot write the alert-budget verdict %s: %s", verdict_path, exc)
+    return check
+
+
 __all__ = [
     "ISOLATION_FOREST_SOURCE",
     "REFUSED_PREFIX",
@@ -119,6 +234,7 @@ __all__ = [
     "UNBUDGETED_PREFIX",
     "artifact_name",
     "publish_staged",
+    "run_alert_budget_gate",
     "sequence_artifact_name",
     "set_aside_refused",
     "staging_dir",

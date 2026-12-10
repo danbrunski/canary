@@ -16,7 +16,7 @@ from src.config import CanaryConfig
 from src.decode.dids import load_repo_did_map
 from src.features.feature_pipeline import load_resampled_session
 from src.models import evaluation_corpus as model_evaluation
-from src.models import training_entry, training_inputs
+from src.models import gate_harness, training_entry, training_inputs
 from src.models.evaluation import MIN_CALIBRATION_HOLDOUT_SESSIONS
 from src.models.feedback import FeedbackStore
 from src.models.publish import SEQUENCE_SOURCE
@@ -822,7 +822,7 @@ def test_the_gates_score_without_the_score_cache_on_the_pi(
         return 0
 
     monkeypatch.setattr(retrain, "run_evaluate_detectors", harness)
-    monkeypatch.setattr(retrain, "on_the_pi", lambda: pi_board)
+    monkeypatch.setattr(gate_harness, "on_the_pi", lambda: pi_board)
     retrain._evaluate_on_drives(
         [tmp_path / "s"],
         run,

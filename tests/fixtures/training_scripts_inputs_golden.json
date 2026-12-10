@@ -1,0 +1,2208 @@
+{
+ "sequence_bakeoff_lstm": {
+  "fit": {
+   "backend": "lstm_autoencoder",
+   "calibration_dataset": {
+    "feature_columns": [
+     "obd:COOLANT_TEMP",
+     "obd:ENGINE_LOAD",
+     "obd:RPM",
+     "obd:SPEED",
+     "obd:THROTTLE_POS",
+     "obd:INTAKE_TEMP",
+     "obd:COOLANT_TEMP__mean",
+     "obd:ENGINE_LOAD__mean",
+     "obd:RPM__mean",
+     "obd:SPEED__mean",
+     "obd:THROTTLE_POS__mean",
+     "obd:INTAKE_TEMP__mean",
+     "obd:COOLANT_TEMP__std",
+     "obd:ENGINE_LOAD__std",
+     "obd:RPM__std",
+     "obd:SPEED__std",
+     "obd:THROTTLE_POS__std",
+     "obd:INTAKE_TEMP__std",
+     "obd:COOLANT_TEMP__roc",
+     "obd:ENGINE_LOAD__roc",
+     "obd:RPM__roc",
+     "obd:SPEED__roc",
+     "obd:THROTTLE_POS__roc",
+     "obd:INTAKE_TEMP__roc"
+    ],
+    "first": [
+     "70a95c2962032e7be8be",
+     "8e427eb5836d54733876",
+     "d33310a0154a1c288082"
+    ],
+    "frame": {
+     "cells": "66ced5dd7e8bd49293f7",
+     "columns": [
+      "session",
+      "timestamp",
+      "operating_mode",
+      "physical_drive",
+      "obd:COOLANT_TEMP",
+      "obd:ENGINE_LOAD",
+      "obd:RPM",
+      "obd:SPEED",
+      "obd:THROTTLE_POS",
+      "obd:INTAKE_TEMP",
+      "obd:COOLANT_TEMP__mean",
+      "obd:ENGINE_LOAD__mean",
+      "obd:RPM__mean",
+      "obd:SPEED__mean",
+      "obd:THROTTLE_POS__mean",
+      "obd:INTAKE_TEMP__mean",
+      "obd:COOLANT_TEMP__std",
+      "obd:ENGINE_LOAD__std",
+      "obd:RPM__std",
+      "obd:SPEED__std",
+      "obd:THROTTLE_POS__std",
+      "obd:INTAKE_TEMP__std",
+      "obd:COOLANT_TEMP__roc",
+      "obd:ENGINE_LOAD__roc",
+      "obd:RPM__roc",
+      "obd:SPEED__roc",
+      "obd:THROTTLE_POS__roc",
+      "obd:INTAKE_TEMP__roc",
+      "obd:COOLANT_TEMP__gap",
+      "obd:ENGINE_LOAD__gap",
+      "obd:RPM__gap",
+      "obd:SPEED__gap",
+      "obd:THROTTLE_POS__gap",
+      "obd:COOLANT_TEMP__arrived",
+      "obd:ENGINE_LOAD__arrived",
+      "obd:RPM__arrived",
+      "obd:SPEED__arrived",
+      "obd:THROTTLE_POS__arrived"
+     ],
+     "dtypes": "aade3c0e3a3aebd81b12",
+     "per_column": {
+      "obd:COOLANT_TEMP": "71f2b6bdf42c0611212f",
+      "obd:COOLANT_TEMP__arrived": "5f89f83c72cc9358a055",
+      "obd:COOLANT_TEMP__gap": "32ead73abab870ab0c7b",
+      "obd:COOLANT_TEMP__mean": "864d3bba3c7a82b0e805",
+      "obd:COOLANT_TEMP__roc": "b8828898d962d852cdc7",
+      "obd:COOLANT_TEMP__std": "79e1cd8248c8ff36269d",
+      "obd:ENGINE_LOAD": "9adaeacf26bf478d7660",
+      "obd:ENGINE_LOAD__arrived": "5f89f83c72cc9358a055",
+      "obd:ENGINE_LOAD__gap": "32ead73abab870ab0c7b",
+      "obd:ENGINE_LOAD__mean": "85c8131c00c4dea88eb8",
+      "obd:ENGINE_LOAD__roc": "f0142028c727dfbe4e8d",
+      "obd:ENGINE_LOAD__std": "103ace584af196c91e68",
+      "obd:INTAKE_TEMP": "24b55fbf570e14f94d9b",
+      "obd:INTAKE_TEMP__mean": "24b55fbf570e14f94d9b",
+      "obd:INTAKE_TEMP__roc": "24b55fbf570e14f94d9b",
+      "obd:INTAKE_TEMP__std": "24b55fbf570e14f94d9b",
+      "obd:RPM": "adeee37a4803353d1b5c",
+      "obd:RPM__arrived": "5f89f83c72cc9358a055",
+      "obd:RPM__gap": "32ead73abab870ab0c7b",
+      "obd:RPM__mean": "b4270edca9a766823d9d",
+      "obd:RPM__roc": "01eeb4893bfa26bf3cda",
+      "obd:RPM__std": "b49919f1c4f815fe4b86",
+      "obd:SPEED": "da95e0da4a05f87fb300",
+      "obd:SPEED__arrived": "5f89f83c72cc9358a055",
+      "obd:SPEED__gap": "32ead73abab870ab0c7b",
+      "obd:SPEED__mean": "832ed2418b7e6c26a027",
+      "obd:SPEED__roc": "dda6d1bf91effd909e35",
+      "obd:SPEED__std": "15a79b98b896e3c0c5c3",
+      "obd:THROTTLE_POS": "0106bfd0514d89a19b64",
+      "obd:THROTTLE_POS__arrived": "5f89f83c72cc9358a055",
+      "obd:THROTTLE_POS__gap": "32ead73abab870ab0c7b",
+      "obd:THROTTLE_POS__mean": "490a275d102e8d90d885",
+      "obd:THROTTLE_POS__roc": "c22d2e55b861bb2ec8bb",
+      "obd:THROTTLE_POS__std": "31f10ba0b022aef3bdbf",
+      "operating_mode": "4935c23ce549f893c82f",
+      "physical_drive": "90f95e0c24d9d6f7ddb2",
+      "session": "222404cfc8081e9d5b16",
+      "timestamp": "efb5602c3120f7b2ec9d"
+     },
+     "rows": 720
+    },
+    "last": [
+     "1d13f8d9890121dbce5b",
+     "b9bf95af52d8be6bc3e9",
+     "0c4291cc7e8b3b69cea2"
+    ],
+    "observation_mask": "arrived_sample",
+    "sequence_length": 30,
+    "stride": 1,
+    "windows": 633
+   },
+   "config_block": "LSTMAutoencoderConfig",
+   "dataset": {
+    "feature_columns": [
+     "obd:COOLANT_TEMP",
+     "obd:ENGINE_LOAD",
+     "obd:RPM",
+     "obd:SPEED",
+     "obd:THROTTLE_POS",
+     "obd:INTAKE_TEMP",
+     "obd:COOLANT_TEMP__mean",
+     "obd:ENGINE_LOAD__mean",
+     "obd:RPM__mean",
+     "obd:SPEED__mean",
+     "obd:THROTTLE_POS__mean",
+     "obd:INTAKE_TEMP__mean",
+     "obd:COOLANT_TEMP__std",
+     "obd:ENGINE_LOAD__std",
+     "obd:RPM__std",
+     "obd:SPEED__std",
+     "obd:THROTTLE_POS__std",
+     "obd:INTAKE_TEMP__std",
+     "obd:COOLANT_TEMP__roc",
+     "obd:ENGINE_LOAD__roc",
+     "obd:RPM__roc",
+     "obd:SPEED__roc",
+     "obd:THROTTLE_POS__roc",
+     "obd:INTAKE_TEMP__roc"
+    ],
+    "first": [
+     "c22c12de7370b17da238",
+     "8e427eb5836d54733876",
+     "d33310a0154a1c288082"
+    ],
+    "frame": {
+     "cells": "2c77cc3d27e248678722",
+     "columns": [
+      "session",
+      "timestamp",
+      "operating_mode",
+      "physical_drive",
+      "obd:COOLANT_TEMP",
+      "obd:ENGINE_LOAD",
+      "obd:RPM",
+      "obd:SPEED",
+      "obd:THROTTLE_POS",
+      "obd:INTAKE_TEMP",
+      "obd:COOLANT_TEMP__mean",
+      "obd:ENGINE_LOAD__mean",
+      "obd:RPM__mean",
+      "obd:SPEED__mean",
+      "obd:THROTTLE_POS__mean",
+      "obd:INTAKE_TEMP__mean",
+      "obd:COOLANT_TEMP__std",
+      "obd:ENGINE_LOAD__std",
+      "obd:RPM__std",
+      "obd:SPEED__std",
+      "obd:THROTTLE_POS__std",
+      "obd:INTAKE_TEMP__std",
+      "obd:COOLANT_TEMP__roc",
+      "obd:ENGINE_LOAD__roc",
+      "obd:RPM__roc",
+      "obd:SPEED__roc",
+      "obd:THROTTLE_POS__roc",
+      "obd:INTAKE_TEMP__roc",
+      "obd:COOLANT_TEMP__gap",
+      "obd:ENGINE_LOAD__gap",
+      "obd:RPM__gap",
+      "obd:SPEED__gap",
+      "obd:THROTTLE_POS__gap",
+      "obd:COOLANT_TEMP__arrived",
+      "obd:ENGINE_LOAD__arrived",
+      "obd:RPM__arrived",
+      "obd:SPEED__arrived",
+      "obd:THROTTLE_POS__arrived",
+      "obd:INTAKE_TEMP__gap",
+      "obd:INTAKE_TEMP__arrived"
+     ],
+     "dtypes": "e42f4a8439d3fe8b89c1",
+     "per_column": {
+      "obd:COOLANT_TEMP": "d2aeab062f2f1e3938ca",
+      "obd:COOLANT_TEMP__arrived": "94874a1d3be786e49565",
+      "obd:COOLANT_TEMP__gap": "85d3477ea5610a024966",
+      "obd:COOLANT_TEMP__mean": "d282b027a9a9dba75e1d",
+      "obd:COOLANT_TEMP__roc": "7762cd1f70c763a30092",
+      "obd:COOLANT_TEMP__std": "982956e0726ce8527e93",
+      "obd:ENGINE_LOAD": "ae4964cae76deec0c7a1",
+      "obd:ENGINE_LOAD__arrived": "94874a1d3be786e49565",
+      "obd:ENGINE_LOAD__gap": "85d3477ea5610a024966",
+      "obd:ENGINE_LOAD__mean": "6406fde92aac8cce3b51",
+      "obd:ENGINE_LOAD__roc": "f88a6adad0bb4d548db5",
+      "obd:ENGINE_LOAD__std": "2e92be4be83033db23f0",
+      "obd:INTAKE_TEMP": "1294eb2c7fe8c1a4fa17",
+      "obd:INTAKE_TEMP__arrived": "bdf7b25d71a17413613b",
+      "obd:INTAKE_TEMP__gap": "c9250af7b403e9fe2dfa",
+      "obd:INTAKE_TEMP__mean": "8a1b577d7d8b222d97de",
+      "obd:INTAKE_TEMP__roc": "8b71b03c3a25d120b8e9",
+      "obd:INTAKE_TEMP__std": "c0a69b5d857973115bea",
+      "obd:RPM": "1c996fb8f052a889f556",
+      "obd:RPM__arrived": "94874a1d3be786e49565",
+      "obd:RPM__gap": "85d3477ea5610a024966",
+      "obd:RPM__mean": "76e92ccb9b728b06a0a8",
+      "obd:RPM__roc": "30226ed2de984a41f0d9",
+      "obd:RPM__std": "8fdb7ae99106cf8c817e",
+      "obd:SPEED": "d8dfd010fc2b39480db9",
+      "obd:SPEED__arrived": "94874a1d3be786e49565",
+      "obd:SPEED__gap": "85d3477ea5610a024966",
+      "obd:SPEED__mean": "b44ea57f82121c6c3352",
+      "obd:SPEED__roc": "10a59a0bd658330894ac",
+      "obd:SPEED__std": "c21f44ab9cc2c02f3ed6",
+      "obd:THROTTLE_POS": "c0b6165f21d74bb9a73e",
+      "obd:THROTTLE_POS__arrived": "94874a1d3be786e49565",
+      "obd:THROTTLE_POS__gap": "85d3477ea5610a024966",
+      "obd:THROTTLE_POS__mean": "7a7623a3e37c2c9f8e31",
+      "obd:THROTTLE_POS__roc": "b1488a3ad1c297b4fa9b",
+      "obd:THROTTLE_POS__std": "806f3784e060367c1b45",
+      "operating_mode": "0eca1ad50cb6a271e7b1",
+      "physical_drive": "6a61d392598cd87bb500",
+      "session": "074cfe080be89a07953f",
+      "timestamp": "a3e233038a0143fa3696"
+     },
+     "rows": 898
+    },
+    "last": [
+     "4b9dc7cee78f75478f2a",
+     "b9bf95af52d8be6bc3e9",
+     "ae6eae754c7727bba9f4"
+    ],
+    "observation_mask": "arrived_sample",
+    "sequence_length": 30,
+    "stride": 5,
+    "windows": 148
+   },
+   "feature_spec": {
+    "afr_calibration": {
+     "path": "<tmp><repo>/data/nissan-xterra-2008/afr_calibration.yaml",
+     "sha256": null
+    },
+    "behavior_model_columns": [],
+    "behavior_models": {
+     "path": "<tmp><repo>/data/nissan-xterra-2008/behavior_models.yaml",
+     "sha256": null
+    },
+    "broadcast_max_gap_seconds": 10.0,
+    "coverage_floor_exclusions": {
+     "columns": {},
+     "measured_over": "classified-mode rows of the training frame",
+     "min_coverage": 0.5
+    },
+    "feature_columns": [
+     "obd:COOLANT_TEMP",
+     "obd:ENGINE_LOAD",
+     "obd:RPM",
+     "obd:SPEED",
+     "obd:THROTTLE_POS",
+     "obd:INTAKE_TEMP",
+     "obd:COOLANT_TEMP__mean",
+     "obd:ENGINE_LOAD__mean",
+     "obd:RPM__mean",
+     "obd:SPEED__mean",
+     "obd:THROTTLE_POS__mean",
+     "obd:INTAKE_TEMP__mean",
+     "obd:COOLANT_TEMP__std",
+     "obd:ENGINE_LOAD__std",
+     "obd:RPM__std",
+     "obd:SPEED__std",
+     "obd:THROTTLE_POS__std",
+     "obd:INTAKE_TEMP__std",
+     "obd:COOLANT_TEMP__roc",
+     "obd:ENGINE_LOAD__roc",
+     "obd:RPM__roc",
+     "obd:SPEED__roc",
+     "obd:THROTTLE_POS__roc",
+     "obd:INTAKE_TEMP__roc"
+    ],
+    "feature_dtypes": {
+     "obd:COOLANT_TEMP": "float32",
+     "obd:COOLANT_TEMP__mean": "float32",
+     "obd:COOLANT_TEMP__roc": "float32",
+     "obd:COOLANT_TEMP__std": "float32",
+     "obd:ENGINE_LOAD": "float32",
+     "obd:ENGINE_LOAD__mean": "float32",
+     "obd:ENGINE_LOAD__roc": "float32",
+     "obd:ENGINE_LOAD__std": "float32",
+     "obd:INTAKE_TEMP": "float32",
+     "obd:INTAKE_TEMP__mean": "float32",
+     "obd:INTAKE_TEMP__roc": "float32",
+     "obd:INTAKE_TEMP__std": "float32",
+     "obd:RPM": "float32",
+     "obd:RPM__mean": "float32",
+     "obd:RPM__roc": "float32",
+     "obd:RPM__std": "float32",
+     "obd:SPEED": "float32",
+     "obd:SPEED__mean": "float32",
+     "obd:SPEED__roc": "float32",
+     "obd:SPEED__std": "float32",
+     "obd:THROTTLE_POS": "float32",
+     "obd:THROTTLE_POS__mean": "float32",
+     "obd:THROTTLE_POS__roc": "float32",
+     "obd:THROTTLE_POS__std": "float32"
+    },
+    "feature_health": {
+     "all_nan_columns": [],
+     "candidate_feature_count": 24,
+     "columns": {
+      "obd:COOLANT_TEMP": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 896
+      },
+      "obd:COOLANT_TEMP__mean": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 895,
+       "nan_count": 3,
+       "non_finite_count": 0,
+       "non_null_count": 895,
+       "unique_finite_count": 886
+      },
+      "obd:COOLANT_TEMP__roc": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 778,
+       "nan_count": 120,
+       "non_finite_count": 0,
+       "non_null_count": 778,
+       "unique_finite_count": 778
+      },
+      "obd:COOLANT_TEMP__std": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 894,
+       "nan_count": 4,
+       "non_finite_count": 0,
+       "non_null_count": 894,
+       "unique_finite_count": 894
+      },
+      "obd:ENGINE_LOAD": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 898
+      },
+      "obd:ENGINE_LOAD__mean": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 898
+      },
+      "obd:ENGINE_LOAD__roc": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 778,
+       "nan_count": 120,
+       "non_finite_count": 0,
+       "non_null_count": 778,
+       "unique_finite_count": 778
+      },
+      "obd:ENGINE_LOAD__std": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 894,
+       "nan_count": 4,
+       "non_finite_count": 0,
+       "non_null_count": 894,
+       "unique_finite_count": 894
+      },
+      "obd:INTAKE_TEMP": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 240,
+       "nan_count": 658,
+       "non_finite_count": 0,
+       "non_null_count": 240,
+       "unique_finite_count": 240
+      },
+      "obd:INTAKE_TEMP__mean": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 240,
+       "nan_count": 658,
+       "non_finite_count": 0,
+       "non_null_count": 240,
+       "unique_finite_count": 240
+      },
+      "obd:INTAKE_TEMP__roc": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 210,
+       "nan_count": 688,
+       "non_finite_count": 0,
+       "non_null_count": 210,
+       "unique_finite_count": 209
+      },
+      "obd:INTAKE_TEMP__std": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 239,
+       "nan_count": 659,
+       "non_finite_count": 0,
+       "non_null_count": 239,
+       "unique_finite_count": 239
+      },
+      "obd:RPM": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 897
+      },
+      "obd:RPM__mean": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 898
+      },
+      "obd:RPM__roc": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 778,
+       "nan_count": 120,
+       "non_finite_count": 0,
+       "non_null_count": 778,
+       "unique_finite_count": 778
+      },
+      "obd:RPM__std": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 894,
+       "nan_count": 4,
+       "non_finite_count": 0,
+       "non_null_count": 894,
+       "unique_finite_count": 894
+      },
+      "obd:SPEED": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 898
+      },
+      "obd:SPEED__mean": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 898
+      },
+      "obd:SPEED__roc": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 778,
+       "nan_count": 120,
+       "non_finite_count": 0,
+       "non_null_count": 778,
+       "unique_finite_count": 778
+      },
+      "obd:SPEED__std": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 894,
+       "nan_count": 4,
+       "non_finite_count": 0,
+       "non_null_count": 894,
+       "unique_finite_count": 894
+      },
+      "obd:THROTTLE_POS": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 898
+      },
+      "obd:THROTTLE_POS__mean": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 898
+      },
+      "obd:THROTTLE_POS__roc": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 778,
+       "nan_count": 120,
+       "non_finite_count": 0,
+       "non_null_count": 778,
+       "unique_finite_count": 778
+      },
+      "obd:THROTTLE_POS__std": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 894,
+       "nan_count": 4,
+       "non_finite_count": 0,
+       "non_null_count": 894,
+       "unique_finite_count": 894
+      }
+     },
+     "constant_columns": [],
+     "dropped_all_nan_columns": [],
+     "dropped_constant_columns": [],
+     "dropped_low_coverage_columns": {},
+     "min_selected_coverage": 0.233853,
+     "non_finite_columns": [],
+     "row_count": 898,
+     "selected_feature_count": 24
+    },
+    "feature_policy_exclusions": {},
+    "feature_policy_standing_exclusions": {
+     "derived:BASE_FUEL_SCHEDULE": "did_view: derived:BASE_FUEL_SCHEDULE is did:ECM_AIR_CHARGE times a constant (dids.yaml evidence 'uprev_stream_definition_vs_displayed_csv'); the source is the feature, and the view would be a second copy of one reading (P02.14)"
+    },
+    "feature_spec_version": 1,
+    "max_gap_seconds": 2.0,
+    "preprocessing": {
+     "operating_modes": [
+      "city",
+      "cornering",
+      "hard_brake",
+      "highway",
+      "idle",
+      "idle_high",
+      "idle_transient",
+      "koeo",
+      "launch",
+      "warmup"
+     ],
+     "resample_hz": 1.0,
+     "rolling_window_seconds": 30
+    },
+    "rows_without_physical_drive": 0,
+    "sequence_feature_set": {
+     "context_columns": [],
+     "name": "all_channels",
+     "version": 1
+    },
+    "sequence_length": 30,
+    "sequence_stride": 5,
+    "slow_channel_max_gap_seconds": 120.0,
+    "source_prefixes": [
+     "obd"
+    ],
+    "suppress_channels": {
+     "configured": [],
+     "excluded_columns": []
+    },
+    "unobserved_in_training": []
+   },
+   "rest": {
+    "allow_in_sample_calibration": false,
+    "calibration_override": "golden corpus",
+    "calibration_sessions_requested": [
+     "2026-09-04T120000",
+     "2026-09-05T120000",
+     "2026-09-06T120000"
+    ],
+    "device": "cpu",
+    "model_version": null,
+    "scaler_fit_sessions": [
+     "2026-09-01T120000",
+     "2026-09-02T120000",
+     "2026-09-03T120000"
+    ],
+    "scaler_fit_until": {
+     "2026-09-01T120000": "2026-09-01T12:03:59+00:00",
+     "2026-09-02T120000": "2026-09-02T12:03:59+00:00",
+     "2026-09-03T120000": "2026-09-03T12:03:59+00:00"
+    }
+   },
+   "scaler": {
+    "columns": [
+     "obd:COOLANT_TEMP",
+     "obd:ENGINE_LOAD",
+     "obd:RPM",
+     "obd:SPEED",
+     "obd:THROTTLE_POS",
+     "obd:INTAKE_TEMP",
+     "obd:COOLANT_TEMP__mean",
+     "obd:ENGINE_LOAD__mean",
+     "obd:RPM__mean",
+     "obd:SPEED__mean",
+     "obd:THROTTLE_POS__mean",
+     "obd:INTAKE_TEMP__mean",
+     "obd:COOLANT_TEMP__std",
+     "obd:ENGINE_LOAD__std",
+     "obd:RPM__std",
+     "obd:SPEED__std",
+     "obd:THROTTLE_POS__std",
+     "obd:INTAKE_TEMP__std",
+     "obd:COOLANT_TEMP__roc",
+     "obd:ENGINE_LOAD__roc",
+     "obd:RPM__roc",
+     "obd:SPEED__roc",
+     "obd:THROTTLE_POS__roc",
+     "obd:INTAKE_TEMP__roc"
+    ],
+    "means": {
+     "obd:COOLANT_TEMP": 84.97325466471591,
+     "obd:COOLANT_TEMP__mean": 84.97894461463807,
+     "obd:COOLANT_TEMP__roc": -0.0006615644972304967,
+     "obd:COOLANT_TEMP__std": 0.8011012874087509,
+     "obd:ENGINE_LOAD": 42.64586959971745,
+     "obd:ENGINE_LOAD__mean": 42.54335633763727,
+     "obd:ENGINE_LOAD__roc": -0.008459124987780153,
+     "obd:ENGINE_LOAD__std": 3.9123291673013836,
+     "obd:INTAKE_TEMP": 30.06720995903015,
+     "obd:INTAKE_TEMP__mean": 30.09045917193095,
+     "obd:INTAKE_TEMP__roc": 0.0005248058007314934,
+     "obd:INTAKE_TEMP__std": 1.0678491203355989,
+     "obd:RPM": 2487.5603592516895,
+     "obd:RPM__mean": 2480.4120294712106,
+     "obd:RPM__roc": -0.6507684389138609,
+     "obd:RPM__std": 239.0222447064458,
+     "obd:SPEED": 45.383306476305115,
+     "obd:SPEED__mean": 45.17601790518131,
+     "obd:SPEED__roc": -0.018468757829347468,
+     "obd:SPEED__std": 6.727150676288688,
+     "obd:THROTTLE_POS": 19.31790308751631,
+     "obd:THROTTLE_POS__mean": 19.260656187946115,
+     "obd:THROTTLE_POS__roc": -0.0038955080552642326,
+     "obd:THROTTLE_POS__std": 2.0166703213234336
+    },
+    "std_floor": 1e-09,
+    "stds": {
+     "obd:COOLANT_TEMP": 0.805590348071412,
+     "obd:COOLANT_TEMP__mean": 0.15625534652734757,
+     "obd:COOLANT_TEMP__roc": 0.03802470240271797,
+     "obd:COOLANT_TEMP__std": 0.10334217485272626,
+     "obd:ENGINE_LOAD": 10.395324699677035,
+     "obd:ENGINE_LOAD__mean": 9.502313276053131,
+     "obd:ENGINE_LOAD__roc": 0.39717162286159363,
+     "obd:ENGINE_LOAD__std": 1.1392816823407133,
+     "obd:INTAKE_TEMP": 1.0812472665027943,
+     "obd:INTAKE_TEMP__mean": 0.19913103844914726,
+     "obd:INTAKE_TEMP__roc": 0.05094988905780004,
+     "obd:INTAKE_TEMP__std": 0.18053377566479528,
+     "obd:RPM": 709.1348271246638,
+     "obd:RPM__mean": 657.0384610591375,
+     "obd:RPM__roc": 27.196319458247615,
+     "obd:RPM__std": 88.53225299170015,
+     "obd:SPEED": 20.25740453234229,
+     "obd:SPEED__mean": 18.79702145837994,
+     "obd:SPEED__roc": 0.7759998598043969,
+     "obd:SPEED__std": 2.5547235108505877,
+     "obd:THROTTLE_POS": 5.149428268652674,
+     "obd:THROTTLE_POS__mean": 4.679180647846064,
+     "obd:THROTTLE_POS__roc": 0.19868055085468464,
+     "obd:THROTTLE_POS__std": 0.5509170847656855
+    }
+   },
+   "trained_at_given": true,
+   "validation_choice": {
+    "record": {
+     "drives": [
+      [
+       "2026-09-07T120000"
+      ]
+     ],
+     "modes_covered": [
+      "city"
+     ],
+     "modes_not_covered": {},
+     "modes_scored": [
+      "city"
+     ],
+     "random_state": 42,
+     "rule": "mode_coverage_by_drive_v2",
+     "sessions": [
+      "2026-09-07T120000"
+     ],
+     "statement": "Whole physical drives are held out (sessions grouped as src.analysis.drives.piece_units groups them). Drives are taken in a seeded random order: first, while an operating mode the model will score (at least MIN_CALIBRATION_SAMPLES independent windows) is missing from validation, the drive adding the most missing modes; then drives in order until validation holds validation_fraction of the windows. A drive is skipped when taking it would put more than twice that fraction in validation, leave no drive to train on, or leave a scored mode with fewer than MIN_CALIBRATION_SAMPLES independent training windows. With one drive (or none eligible) the validation set is a contiguous tail block, gapped by one window length.",
+     "target_windows": 30,
+     "total_windows": 148,
+     "validation_fraction": 0.2,
+     "windows": 31
+    },
+    "sessions": [
+     "2026-09-07T120000"
+    ]
+   }
+  },
+  "stderr": []
+ },
+ "sequence_bakeoff_tcn": {
+  "fit": {
+   "backend": "tcn_autoencoder",
+   "calibration_dataset": {
+    "feature_columns": [
+     "obd:COOLANT_TEMP",
+     "obd:ENGINE_LOAD",
+     "obd:RPM",
+     "obd:SPEED",
+     "obd:THROTTLE_POS",
+     "obd:INTAKE_TEMP",
+     "obd:COOLANT_TEMP__mean",
+     "obd:ENGINE_LOAD__mean",
+     "obd:RPM__mean",
+     "obd:SPEED__mean",
+     "obd:THROTTLE_POS__mean",
+     "obd:INTAKE_TEMP__mean",
+     "obd:COOLANT_TEMP__std",
+     "obd:ENGINE_LOAD__std",
+     "obd:RPM__std",
+     "obd:SPEED__std",
+     "obd:THROTTLE_POS__std",
+     "obd:INTAKE_TEMP__std",
+     "obd:COOLANT_TEMP__roc",
+     "obd:ENGINE_LOAD__roc",
+     "obd:RPM__roc",
+     "obd:SPEED__roc",
+     "obd:THROTTLE_POS__roc",
+     "obd:INTAKE_TEMP__roc"
+    ],
+    "first": [
+     "70a95c2962032e7be8be",
+     "8e427eb5836d54733876",
+     "d33310a0154a1c288082"
+    ],
+    "frame": {
+     "cells": "66ced5dd7e8bd49293f7",
+     "columns": [
+      "session",
+      "timestamp",
+      "operating_mode",
+      "physical_drive",
+      "obd:COOLANT_TEMP",
+      "obd:ENGINE_LOAD",
+      "obd:RPM",
+      "obd:SPEED",
+      "obd:THROTTLE_POS",
+      "obd:INTAKE_TEMP",
+      "obd:COOLANT_TEMP__mean",
+      "obd:ENGINE_LOAD__mean",
+      "obd:RPM__mean",
+      "obd:SPEED__mean",
+      "obd:THROTTLE_POS__mean",
+      "obd:INTAKE_TEMP__mean",
+      "obd:COOLANT_TEMP__std",
+      "obd:ENGINE_LOAD__std",
+      "obd:RPM__std",
+      "obd:SPEED__std",
+      "obd:THROTTLE_POS__std",
+      "obd:INTAKE_TEMP__std",
+      "obd:COOLANT_TEMP__roc",
+      "obd:ENGINE_LOAD__roc",
+      "obd:RPM__roc",
+      "obd:SPEED__roc",
+      "obd:THROTTLE_POS__roc",
+      "obd:INTAKE_TEMP__roc",
+      "obd:COOLANT_TEMP__gap",
+      "obd:ENGINE_LOAD__gap",
+      "obd:RPM__gap",
+      "obd:SPEED__gap",
+      "obd:THROTTLE_POS__gap",
+      "obd:COOLANT_TEMP__arrived",
+      "obd:ENGINE_LOAD__arrived",
+      "obd:RPM__arrived",
+      "obd:SPEED__arrived",
+      "obd:THROTTLE_POS__arrived"
+     ],
+     "dtypes": "aade3c0e3a3aebd81b12",
+     "per_column": {
+      "obd:COOLANT_TEMP": "71f2b6bdf42c0611212f",
+      "obd:COOLANT_TEMP__arrived": "5f89f83c72cc9358a055",
+      "obd:COOLANT_TEMP__gap": "32ead73abab870ab0c7b",
+      "obd:COOLANT_TEMP__mean": "864d3bba3c7a82b0e805",
+      "obd:COOLANT_TEMP__roc": "b8828898d962d852cdc7",
+      "obd:COOLANT_TEMP__std": "79e1cd8248c8ff36269d",
+      "obd:ENGINE_LOAD": "9adaeacf26bf478d7660",
+      "obd:ENGINE_LOAD__arrived": "5f89f83c72cc9358a055",
+      "obd:ENGINE_LOAD__gap": "32ead73abab870ab0c7b",
+      "obd:ENGINE_LOAD__mean": "85c8131c00c4dea88eb8",
+      "obd:ENGINE_LOAD__roc": "f0142028c727dfbe4e8d",
+      "obd:ENGINE_LOAD__std": "103ace584af196c91e68",
+      "obd:INTAKE_TEMP": "24b55fbf570e14f94d9b",
+      "obd:INTAKE_TEMP__mean": "24b55fbf570e14f94d9b",
+      "obd:INTAKE_TEMP__roc": "24b55fbf570e14f94d9b",
+      "obd:INTAKE_TEMP__std": "24b55fbf570e14f94d9b",
+      "obd:RPM": "adeee37a4803353d1b5c",
+      "obd:RPM__arrived": "5f89f83c72cc9358a055",
+      "obd:RPM__gap": "32ead73abab870ab0c7b",
+      "obd:RPM__mean": "b4270edca9a766823d9d",
+      "obd:RPM__roc": "01eeb4893bfa26bf3cda",
+      "obd:RPM__std": "b49919f1c4f815fe4b86",
+      "obd:SPEED": "da95e0da4a05f87fb300",
+      "obd:SPEED__arrived": "5f89f83c72cc9358a055",
+      "obd:SPEED__gap": "32ead73abab870ab0c7b",
+      "obd:SPEED__mean": "832ed2418b7e6c26a027",
+      "obd:SPEED__roc": "dda6d1bf91effd909e35",
+      "obd:SPEED__std": "15a79b98b896e3c0c5c3",
+      "obd:THROTTLE_POS": "0106bfd0514d89a19b64",
+      "obd:THROTTLE_POS__arrived": "5f89f83c72cc9358a055",
+      "obd:THROTTLE_POS__gap": "32ead73abab870ab0c7b",
+      "obd:THROTTLE_POS__mean": "490a275d102e8d90d885",
+      "obd:THROTTLE_POS__roc": "c22d2e55b861bb2ec8bb",
+      "obd:THROTTLE_POS__std": "31f10ba0b022aef3bdbf",
+      "operating_mode": "4935c23ce549f893c82f",
+      "physical_drive": "90f95e0c24d9d6f7ddb2",
+      "session": "222404cfc8081e9d5b16",
+      "timestamp": "efb5602c3120f7b2ec9d"
+     },
+     "rows": 720
+    },
+    "last": [
+     "1d13f8d9890121dbce5b",
+     "b9bf95af52d8be6bc3e9",
+     "0c4291cc7e8b3b69cea2"
+    ],
+    "observation_mask": "arrived_sample",
+    "sequence_length": 30,
+    "stride": 1,
+    "windows": 633
+   },
+   "config_block": "TCNAutoencoderConfig",
+   "dataset": {
+    "feature_columns": [
+     "obd:COOLANT_TEMP",
+     "obd:ENGINE_LOAD",
+     "obd:RPM",
+     "obd:SPEED",
+     "obd:THROTTLE_POS",
+     "obd:INTAKE_TEMP",
+     "obd:COOLANT_TEMP__mean",
+     "obd:ENGINE_LOAD__mean",
+     "obd:RPM__mean",
+     "obd:SPEED__mean",
+     "obd:THROTTLE_POS__mean",
+     "obd:INTAKE_TEMP__mean",
+     "obd:COOLANT_TEMP__std",
+     "obd:ENGINE_LOAD__std",
+     "obd:RPM__std",
+     "obd:SPEED__std",
+     "obd:THROTTLE_POS__std",
+     "obd:INTAKE_TEMP__std",
+     "obd:COOLANT_TEMP__roc",
+     "obd:ENGINE_LOAD__roc",
+     "obd:RPM__roc",
+     "obd:SPEED__roc",
+     "obd:THROTTLE_POS__roc",
+     "obd:INTAKE_TEMP__roc"
+    ],
+    "first": [
+     "c22c12de7370b17da238",
+     "8e427eb5836d54733876",
+     "d33310a0154a1c288082"
+    ],
+    "frame": {
+     "cells": "2c77cc3d27e248678722",
+     "columns": [
+      "session",
+      "timestamp",
+      "operating_mode",
+      "physical_drive",
+      "obd:COOLANT_TEMP",
+      "obd:ENGINE_LOAD",
+      "obd:RPM",
+      "obd:SPEED",
+      "obd:THROTTLE_POS",
+      "obd:INTAKE_TEMP",
+      "obd:COOLANT_TEMP__mean",
+      "obd:ENGINE_LOAD__mean",
+      "obd:RPM__mean",
+      "obd:SPEED__mean",
+      "obd:THROTTLE_POS__mean",
+      "obd:INTAKE_TEMP__mean",
+      "obd:COOLANT_TEMP__std",
+      "obd:ENGINE_LOAD__std",
+      "obd:RPM__std",
+      "obd:SPEED__std",
+      "obd:THROTTLE_POS__std",
+      "obd:INTAKE_TEMP__std",
+      "obd:COOLANT_TEMP__roc",
+      "obd:ENGINE_LOAD__roc",
+      "obd:RPM__roc",
+      "obd:SPEED__roc",
+      "obd:THROTTLE_POS__roc",
+      "obd:INTAKE_TEMP__roc",
+      "obd:COOLANT_TEMP__gap",
+      "obd:ENGINE_LOAD__gap",
+      "obd:RPM__gap",
+      "obd:SPEED__gap",
+      "obd:THROTTLE_POS__gap",
+      "obd:COOLANT_TEMP__arrived",
+      "obd:ENGINE_LOAD__arrived",
+      "obd:RPM__arrived",
+      "obd:SPEED__arrived",
+      "obd:THROTTLE_POS__arrived",
+      "obd:INTAKE_TEMP__gap",
+      "obd:INTAKE_TEMP__arrived"
+     ],
+     "dtypes": "e42f4a8439d3fe8b89c1",
+     "per_column": {
+      "obd:COOLANT_TEMP": "d2aeab062f2f1e3938ca",
+      "obd:COOLANT_TEMP__arrived": "94874a1d3be786e49565",
+      "obd:COOLANT_TEMP__gap": "85d3477ea5610a024966",
+      "obd:COOLANT_TEMP__mean": "d282b027a9a9dba75e1d",
+      "obd:COOLANT_TEMP__roc": "7762cd1f70c763a30092",
+      "obd:COOLANT_TEMP__std": "982956e0726ce8527e93",
+      "obd:ENGINE_LOAD": "ae4964cae76deec0c7a1",
+      "obd:ENGINE_LOAD__arrived": "94874a1d3be786e49565",
+      "obd:ENGINE_LOAD__gap": "85d3477ea5610a024966",
+      "obd:ENGINE_LOAD__mean": "6406fde92aac8cce3b51",
+      "obd:ENGINE_LOAD__roc": "f88a6adad0bb4d548db5",
+      "obd:ENGINE_LOAD__std": "2e92be4be83033db23f0",
+      "obd:INTAKE_TEMP": "1294eb2c7fe8c1a4fa17",
+      "obd:INTAKE_TEMP__arrived": "bdf7b25d71a17413613b",
+      "obd:INTAKE_TEMP__gap": "c9250af7b403e9fe2dfa",
+      "obd:INTAKE_TEMP__mean": "8a1b577d7d8b222d97de",
+      "obd:INTAKE_TEMP__roc": "8b71b03c3a25d120b8e9",
+      "obd:INTAKE_TEMP__std": "c0a69b5d857973115bea",
+      "obd:RPM": "1c996fb8f052a889f556",
+      "obd:RPM__arrived": "94874a1d3be786e49565",
+      "obd:RPM__gap": "85d3477ea5610a024966",
+      "obd:RPM__mean": "76e92ccb9b728b06a0a8",
+      "obd:RPM__roc": "30226ed2de984a41f0d9",
+      "obd:RPM__std": "8fdb7ae99106cf8c817e",
+      "obd:SPEED": "d8dfd010fc2b39480db9",
+      "obd:SPEED__arrived": "94874a1d3be786e49565",
+      "obd:SPEED__gap": "85d3477ea5610a024966",
+      "obd:SPEED__mean": "b44ea57f82121c6c3352",
+      "obd:SPEED__roc": "10a59a0bd658330894ac",
+      "obd:SPEED__std": "c21f44ab9cc2c02f3ed6",
+      "obd:THROTTLE_POS": "c0b6165f21d74bb9a73e",
+      "obd:THROTTLE_POS__arrived": "94874a1d3be786e49565",
+      "obd:THROTTLE_POS__gap": "85d3477ea5610a024966",
+      "obd:THROTTLE_POS__mean": "7a7623a3e37c2c9f8e31",
+      "obd:THROTTLE_POS__roc": "b1488a3ad1c297b4fa9b",
+      "obd:THROTTLE_POS__std": "806f3784e060367c1b45",
+      "operating_mode": "0eca1ad50cb6a271e7b1",
+      "physical_drive": "6a61d392598cd87bb500",
+      "session": "074cfe080be89a07953f",
+      "timestamp": "a3e233038a0143fa3696"
+     },
+     "rows": 898
+    },
+    "last": [
+     "4b9dc7cee78f75478f2a",
+     "b9bf95af52d8be6bc3e9",
+     "ae6eae754c7727bba9f4"
+    ],
+    "observation_mask": "arrived_sample",
+    "sequence_length": 30,
+    "stride": 5,
+    "windows": 148
+   },
+   "feature_spec": {
+    "afr_calibration": {
+     "path": "<tmp><repo>/data/nissan-xterra-2008/afr_calibration.yaml",
+     "sha256": null
+    },
+    "behavior_model_columns": [],
+    "behavior_models": {
+     "path": "<tmp><repo>/data/nissan-xterra-2008/behavior_models.yaml",
+     "sha256": null
+    },
+    "broadcast_max_gap_seconds": 10.0,
+    "coverage_floor_exclusions": {
+     "columns": {},
+     "measured_over": "classified-mode rows of the training frame",
+     "min_coverage": 0.5
+    },
+    "feature_columns": [
+     "obd:COOLANT_TEMP",
+     "obd:ENGINE_LOAD",
+     "obd:RPM",
+     "obd:SPEED",
+     "obd:THROTTLE_POS",
+     "obd:INTAKE_TEMP",
+     "obd:COOLANT_TEMP__mean",
+     "obd:ENGINE_LOAD__mean",
+     "obd:RPM__mean",
+     "obd:SPEED__mean",
+     "obd:THROTTLE_POS__mean",
+     "obd:INTAKE_TEMP__mean",
+     "obd:COOLANT_TEMP__std",
+     "obd:ENGINE_LOAD__std",
+     "obd:RPM__std",
+     "obd:SPEED__std",
+     "obd:THROTTLE_POS__std",
+     "obd:INTAKE_TEMP__std",
+     "obd:COOLANT_TEMP__roc",
+     "obd:ENGINE_LOAD__roc",
+     "obd:RPM__roc",
+     "obd:SPEED__roc",
+     "obd:THROTTLE_POS__roc",
+     "obd:INTAKE_TEMP__roc"
+    ],
+    "feature_dtypes": {
+     "obd:COOLANT_TEMP": "float32",
+     "obd:COOLANT_TEMP__mean": "float32",
+     "obd:COOLANT_TEMP__roc": "float32",
+     "obd:COOLANT_TEMP__std": "float32",
+     "obd:ENGINE_LOAD": "float32",
+     "obd:ENGINE_LOAD__mean": "float32",
+     "obd:ENGINE_LOAD__roc": "float32",
+     "obd:ENGINE_LOAD__std": "float32",
+     "obd:INTAKE_TEMP": "float32",
+     "obd:INTAKE_TEMP__mean": "float32",
+     "obd:INTAKE_TEMP__roc": "float32",
+     "obd:INTAKE_TEMP__std": "float32",
+     "obd:RPM": "float32",
+     "obd:RPM__mean": "float32",
+     "obd:RPM__roc": "float32",
+     "obd:RPM__std": "float32",
+     "obd:SPEED": "float32",
+     "obd:SPEED__mean": "float32",
+     "obd:SPEED__roc": "float32",
+     "obd:SPEED__std": "float32",
+     "obd:THROTTLE_POS": "float32",
+     "obd:THROTTLE_POS__mean": "float32",
+     "obd:THROTTLE_POS__roc": "float32",
+     "obd:THROTTLE_POS__std": "float32"
+    },
+    "feature_health": {
+     "all_nan_columns": [],
+     "candidate_feature_count": 24,
+     "columns": {
+      "obd:COOLANT_TEMP": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 896
+      },
+      "obd:COOLANT_TEMP__mean": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 895,
+       "nan_count": 3,
+       "non_finite_count": 0,
+       "non_null_count": 895,
+       "unique_finite_count": 886
+      },
+      "obd:COOLANT_TEMP__roc": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 778,
+       "nan_count": 120,
+       "non_finite_count": 0,
+       "non_null_count": 778,
+       "unique_finite_count": 778
+      },
+      "obd:COOLANT_TEMP__std": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 894,
+       "nan_count": 4,
+       "non_finite_count": 0,
+       "non_null_count": 894,
+       "unique_finite_count": 894
+      },
+      "obd:ENGINE_LOAD": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 898
+      },
+      "obd:ENGINE_LOAD__mean": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 898
+      },
+      "obd:ENGINE_LOAD__roc": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 778,
+       "nan_count": 120,
+       "non_finite_count": 0,
+       "non_null_count": 778,
+       "unique_finite_count": 778
+      },
+      "obd:ENGINE_LOAD__std": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 894,
+       "nan_count": 4,
+       "non_finite_count": 0,
+       "non_null_count": 894,
+       "unique_finite_count": 894
+      },
+      "obd:INTAKE_TEMP": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 240,
+       "nan_count": 658,
+       "non_finite_count": 0,
+       "non_null_count": 240,
+       "unique_finite_count": 240
+      },
+      "obd:INTAKE_TEMP__mean": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 240,
+       "nan_count": 658,
+       "non_finite_count": 0,
+       "non_null_count": 240,
+       "unique_finite_count": 240
+      },
+      "obd:INTAKE_TEMP__roc": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 210,
+       "nan_count": 688,
+       "non_finite_count": 0,
+       "non_null_count": 210,
+       "unique_finite_count": 209
+      },
+      "obd:INTAKE_TEMP__std": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 239,
+       "nan_count": 659,
+       "non_finite_count": 0,
+       "non_null_count": 239,
+       "unique_finite_count": 239
+      },
+      "obd:RPM": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 897
+      },
+      "obd:RPM__mean": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 898
+      },
+      "obd:RPM__roc": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 778,
+       "nan_count": 120,
+       "non_finite_count": 0,
+       "non_null_count": 778,
+       "unique_finite_count": 778
+      },
+      "obd:RPM__std": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 894,
+       "nan_count": 4,
+       "non_finite_count": 0,
+       "non_null_count": 894,
+       "unique_finite_count": 894
+      },
+      "obd:SPEED": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 898
+      },
+      "obd:SPEED__mean": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 898
+      },
+      "obd:SPEED__roc": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 778,
+       "nan_count": 120,
+       "non_finite_count": 0,
+       "non_null_count": 778,
+       "unique_finite_count": 778
+      },
+      "obd:SPEED__std": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 894,
+       "nan_count": 4,
+       "non_finite_count": 0,
+       "non_null_count": 894,
+       "unique_finite_count": 894
+      },
+      "obd:THROTTLE_POS": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 898
+      },
+      "obd:THROTTLE_POS__mean": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 898,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 898,
+       "unique_finite_count": 898
+      },
+      "obd:THROTTLE_POS__roc": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 778,
+       "nan_count": 120,
+       "non_finite_count": 0,
+       "non_null_count": 778,
+       "unique_finite_count": 778
+      },
+      "obd:THROTTLE_POS__std": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 894,
+       "nan_count": 4,
+       "non_finite_count": 0,
+       "non_null_count": 894,
+       "unique_finite_count": 894
+      }
+     },
+     "constant_columns": [],
+     "dropped_all_nan_columns": [],
+     "dropped_constant_columns": [],
+     "dropped_low_coverage_columns": {},
+     "min_selected_coverage": 0.233853,
+     "non_finite_columns": [],
+     "row_count": 898,
+     "selected_feature_count": 24
+    },
+    "feature_policy_exclusions": {},
+    "feature_policy_standing_exclusions": {
+     "derived:BASE_FUEL_SCHEDULE": "did_view: derived:BASE_FUEL_SCHEDULE is did:ECM_AIR_CHARGE times a constant (dids.yaml evidence 'uprev_stream_definition_vs_displayed_csv'); the source is the feature, and the view would be a second copy of one reading (P02.14)"
+    },
+    "feature_spec_version": 1,
+    "max_gap_seconds": 2.0,
+    "preprocessing": {
+     "operating_modes": [
+      "city",
+      "cornering",
+      "hard_brake",
+      "highway",
+      "idle",
+      "idle_high",
+      "idle_transient",
+      "koeo",
+      "launch",
+      "warmup"
+     ],
+     "resample_hz": 1.0,
+     "rolling_window_seconds": 30
+    },
+    "rows_without_physical_drive": 0,
+    "sequence_feature_set": {
+     "context_columns": [],
+     "name": "all_channels",
+     "version": 1
+    },
+    "sequence_length": 30,
+    "sequence_stride": 5,
+    "slow_channel_max_gap_seconds": 120.0,
+    "source_prefixes": [
+     "obd"
+    ],
+    "suppress_channels": {
+     "configured": [],
+     "excluded_columns": []
+    },
+    "unobserved_in_training": []
+   },
+   "rest": {
+    "allow_in_sample_calibration": false,
+    "calibration_override": "golden corpus",
+    "calibration_sessions_requested": [
+     "2026-09-04T120000",
+     "2026-09-05T120000",
+     "2026-09-06T120000"
+    ],
+    "device": "cpu",
+    "model_version": null,
+    "scaler_fit_sessions": [
+     "2026-09-01T120000",
+     "2026-09-02T120000",
+     "2026-09-03T120000"
+    ],
+    "scaler_fit_until": {
+     "2026-09-01T120000": "2026-09-01T12:03:59+00:00",
+     "2026-09-02T120000": "2026-09-02T12:03:59+00:00",
+     "2026-09-03T120000": "2026-09-03T12:03:59+00:00"
+    }
+   },
+   "scaler": {
+    "columns": [
+     "obd:COOLANT_TEMP",
+     "obd:ENGINE_LOAD",
+     "obd:RPM",
+     "obd:SPEED",
+     "obd:THROTTLE_POS",
+     "obd:INTAKE_TEMP",
+     "obd:COOLANT_TEMP__mean",
+     "obd:ENGINE_LOAD__mean",
+     "obd:RPM__mean",
+     "obd:SPEED__mean",
+     "obd:THROTTLE_POS__mean",
+     "obd:INTAKE_TEMP__mean",
+     "obd:COOLANT_TEMP__std",
+     "obd:ENGINE_LOAD__std",
+     "obd:RPM__std",
+     "obd:SPEED__std",
+     "obd:THROTTLE_POS__std",
+     "obd:INTAKE_TEMP__std",
+     "obd:COOLANT_TEMP__roc",
+     "obd:ENGINE_LOAD__roc",
+     "obd:RPM__roc",
+     "obd:SPEED__roc",
+     "obd:THROTTLE_POS__roc",
+     "obd:INTAKE_TEMP__roc"
+    ],
+    "means": {
+     "obd:COOLANT_TEMP": 84.97325466471591,
+     "obd:COOLANT_TEMP__mean": 84.97894461463807,
+     "obd:COOLANT_TEMP__roc": -0.0006615644972304967,
+     "obd:COOLANT_TEMP__std": 0.8011012874087509,
+     "obd:ENGINE_LOAD": 42.64586959971745,
+     "obd:ENGINE_LOAD__mean": 42.54335633763727,
+     "obd:ENGINE_LOAD__roc": -0.008459124987780153,
+     "obd:ENGINE_LOAD__std": 3.9123291673013836,
+     "obd:INTAKE_TEMP": 30.06720995903015,
+     "obd:INTAKE_TEMP__mean": 30.09045917193095,
+     "obd:INTAKE_TEMP__roc": 0.0005248058007314934,
+     "obd:INTAKE_TEMP__std": 1.0678491203355989,
+     "obd:RPM": 2487.5603592516895,
+     "obd:RPM__mean": 2480.4120294712106,
+     "obd:RPM__roc": -0.6507684389138609,
+     "obd:RPM__std": 239.0222447064458,
+     "obd:SPEED": 45.383306476305115,
+     "obd:SPEED__mean": 45.17601790518131,
+     "obd:SPEED__roc": -0.018468757829347468,
+     "obd:SPEED__std": 6.727150676288688,
+     "obd:THROTTLE_POS": 19.31790308751631,
+     "obd:THROTTLE_POS__mean": 19.260656187946115,
+     "obd:THROTTLE_POS__roc": -0.0038955080552642326,
+     "obd:THROTTLE_POS__std": 2.0166703213234336
+    },
+    "std_floor": 1e-09,
+    "stds": {
+     "obd:COOLANT_TEMP": 0.805590348071412,
+     "obd:COOLANT_TEMP__mean": 0.15625534652734757,
+     "obd:COOLANT_TEMP__roc": 0.03802470240271797,
+     "obd:COOLANT_TEMP__std": 0.10334217485272626,
+     "obd:ENGINE_LOAD": 10.395324699677035,
+     "obd:ENGINE_LOAD__mean": 9.502313276053131,
+     "obd:ENGINE_LOAD__roc": 0.39717162286159363,
+     "obd:ENGINE_LOAD__std": 1.1392816823407133,
+     "obd:INTAKE_TEMP": 1.0812472665027943,
+     "obd:INTAKE_TEMP__mean": 0.19913103844914726,
+     "obd:INTAKE_TEMP__roc": 0.05094988905780004,
+     "obd:INTAKE_TEMP__std": 0.18053377566479528,
+     "obd:RPM": 709.1348271246638,
+     "obd:RPM__mean": 657.0384610591375,
+     "obd:RPM__roc": 27.196319458247615,
+     "obd:RPM__std": 88.53225299170015,
+     "obd:SPEED": 20.25740453234229,
+     "obd:SPEED__mean": 18.79702145837994,
+     "obd:SPEED__roc": 0.7759998598043969,
+     "obd:SPEED__std": 2.5547235108505877,
+     "obd:THROTTLE_POS": 5.149428268652674,
+     "obd:THROTTLE_POS__mean": 4.679180647846064,
+     "obd:THROTTLE_POS__roc": 0.19868055085468464,
+     "obd:THROTTLE_POS__std": 0.5509170847656855
+    }
+   },
+   "trained_at_given": true,
+   "validation_choice": {
+    "record": {
+     "drives": [
+      [
+       "2026-09-07T120000"
+      ]
+     ],
+     "modes_covered": [
+      "city"
+     ],
+     "modes_not_covered": {},
+     "modes_scored": [
+      "city"
+     ],
+     "random_state": 42,
+     "rule": "mode_coverage_by_drive_v2",
+     "sessions": [
+      "2026-09-07T120000"
+     ],
+     "statement": "Whole physical drives are held out (sessions grouped as src.analysis.drives.piece_units groups them). Drives are taken in a seeded random order: first, while an operating mode the model will score (at least MIN_CALIBRATION_SAMPLES independent windows) is missing from validation, the drive adding the most missing modes; then drives in order until validation holds validation_fraction of the windows. A drive is skipped when taking it would put more than twice that fraction in validation, leave no drive to train on, or leave a scored mode with fewer than MIN_CALIBRATION_SAMPLES independent training windows. With one drive (or none eligible) the validation set is a contiguous tail block, gapped by one window length.",
+     "target_windows": 30,
+     "total_windows": 148,
+     "validation_fraction": 0.2,
+     "windows": 31
+    },
+    "sessions": [
+     "2026-09-07T120000"
+    ]
+   }
+  },
+  "stderr": []
+ },
+ "train_anomaly_model": {
+  "exit_code": 0,
+  "fit": {
+   "calibration": {
+    "calibration_frame": null,
+    "calibration_override": null,
+    "calibration_policy": {
+     "feedback_labels": {
+      "applied": false,
+      "reason": "no feedback labels"
+     },
+     "quarantine": {
+      "applied": false,
+      "reason": "serve-time scoring does not quarantine; thresholds are cut on the population the served detector scores"
+     }
+    },
+    "feature_columns": [
+     "obd:COOLANT_TEMP",
+     "obd:ENGINE_LOAD",
+     "obd:RPM",
+     "obd:SPEED",
+     "obd:THROTTLE_POS",
+     "obd:COOLANT_TEMP__mean",
+     "obd:ENGINE_LOAD__mean",
+     "obd:RPM__mean",
+     "obd:SPEED__mean",
+     "obd:THROTTLE_POS__mean",
+     "obd:COOLANT_TEMP__std",
+     "obd:ENGINE_LOAD__std",
+     "obd:RPM__std",
+     "obd:SPEED__std",
+     "obd:THROTTLE_POS__std",
+     "obd:COOLANT_TEMP__roc",
+     "obd:ENGINE_LOAD__roc",
+     "obd:RPM__roc",
+     "obd:SPEED__roc",
+     "obd:THROTTLE_POS__roc"
+    ],
+    "quarantined_cells": {
+     "obd:COOLANT_TEMP__mean": {
+      "index": [
+       "240",
+       "1440",
+       "1680"
+      ]
+     },
+     "obd:COOLANT_TEMP__std": {
+      "index": [
+       "1681"
+      ]
+     },
+     "obd:RPM__std": {
+      "index": [
+       "1780",
+       "1781",
+       "1782",
+       "1783",
+       "1784",
+       "1785",
+       "1786",
+       "1787",
+       "1788",
+       "1789",
+       "1790",
+       "1791",
+       "1792",
+       "1793",
+       "1794",
+       "1795",
+       "1796",
+       "1797",
+       "1798",
+       "1799",
+       "1800",
+       "1801",
+       "1802",
+       "1803",
+       "1804",
+       "1805",
+       "1806",
+       "1807",
+       "1808",
+       "1809",
+       "1810",
+       "1811",
+       "1812"
+      ]
+     }
+    }
+   },
+   "features": {
+    "cells": "8f0d86819313f79e4ff7",
+    "columns": [
+     "session",
+     "timestamp",
+     "obd:COOLANT_TEMP",
+     "obd:ENGINE_LOAD",
+     "obd:RPM",
+     "obd:SPEED",
+     "obd:THROTTLE_POS",
+     "obd:COOLANT_TEMP__gap",
+     "obd:ENGINE_LOAD__gap",
+     "obd:RPM__gap",
+     "obd:SPEED__gap",
+     "obd:THROTTLE_POS__gap",
+     "obd:COOLANT_TEMP__arrived",
+     "obd:ENGINE_LOAD__arrived",
+     "obd:RPM__arrived",
+     "obd:SPEED__arrived",
+     "obd:THROTTLE_POS__arrived",
+     "obd:INTAKE_TEMP",
+     "obd:INTAKE_TEMP__gap",
+     "obd:INTAKE_TEMP__arrived",
+     "operating_mode",
+     "obd:COOLANT_TEMP__mean",
+     "obd:ENGINE_LOAD__mean",
+     "obd:RPM__mean",
+     "obd:SPEED__mean",
+     "obd:THROTTLE_POS__mean",
+     "obd:INTAKE_TEMP__mean",
+     "obd:COOLANT_TEMP__std",
+     "obd:ENGINE_LOAD__std",
+     "obd:RPM__std",
+     "obd:SPEED__std",
+     "obd:THROTTLE_POS__std",
+     "obd:INTAKE_TEMP__std",
+     "obd:COOLANT_TEMP__roc",
+     "obd:ENGINE_LOAD__roc",
+     "obd:RPM__roc",
+     "obd:SPEED__roc",
+     "obd:THROTTLE_POS__roc",
+     "obd:INTAKE_TEMP__roc",
+     "physical_drive"
+    ],
+    "dtypes": "bf2920aed7c893aa317b",
+    "per_column": {
+     "obd:COOLANT_TEMP": "c405e7f93c634632325f",
+     "obd:COOLANT_TEMP__arrived": "d8df9f0101895f0a269a",
+     "obd:COOLANT_TEMP__gap": "d267194fd35b83203b88",
+     "obd:COOLANT_TEMP__mean": "1b8cec098a565b58c235",
+     "obd:COOLANT_TEMP__roc": "1f5781c87fb649560e00",
+     "obd:COOLANT_TEMP__std": "c496b77fd487c7cc66e4",
+     "obd:ENGINE_LOAD": "c9e7e4c2ed9e863c63ff",
+     "obd:ENGINE_LOAD__arrived": "d8df9f0101895f0a269a",
+     "obd:ENGINE_LOAD__gap": "d267194fd35b83203b88",
+     "obd:ENGINE_LOAD__mean": "bb2af3b9b15c4b979eab",
+     "obd:ENGINE_LOAD__roc": "20888961af027ca592c4",
+     "obd:ENGINE_LOAD__std": "5e47cb50b4abd6ebdf5e",
+     "obd:INTAKE_TEMP": "b64446b320f5f40036be",
+     "obd:INTAKE_TEMP__arrived": "38a02c9a184a39144f35",
+     "obd:INTAKE_TEMP__gap": "8f3a7dcb214013d190c2",
+     "obd:INTAKE_TEMP__mean": "9b8084b0b0fa9719f320",
+     "obd:INTAKE_TEMP__roc": "09049b86b0ce05ed9a90",
+     "obd:INTAKE_TEMP__std": "d3c948fdeb37e3867047",
+     "obd:RPM": "6bdb46b7a7b07c485847",
+     "obd:RPM__arrived": "d8df9f0101895f0a269a",
+     "obd:RPM__gap": "d267194fd35b83203b88",
+     "obd:RPM__mean": "99b8ccbcf68767ca86ca",
+     "obd:RPM__roc": "bea596ad32c621d1c425",
+     "obd:RPM__std": "fb7a9f6dcb4dbb858e1e",
+     "obd:SPEED": "1b08a06655eac860c60f",
+     "obd:SPEED__arrived": "d8df9f0101895f0a269a",
+     "obd:SPEED__gap": "d267194fd35b83203b88",
+     "obd:SPEED__mean": "e11b00448232946f463d",
+     "obd:SPEED__roc": "8248d62b3ca8037245ec",
+     "obd:SPEED__std": "36e1750371d804a29aca",
+     "obd:THROTTLE_POS": "156fc278c247a5b060cd",
+     "obd:THROTTLE_POS__arrived": "d8df9f0101895f0a269a",
+     "obd:THROTTLE_POS__gap": "d267194fd35b83203b88",
+     "obd:THROTTLE_POS__mean": "5ad135ab0c702d2329d3",
+     "obd:THROTTLE_POS__roc": "6584511bc203204fd201",
+     "obd:THROTTLE_POS__std": "561b7e19e061edc8e30a",
+     "operating_mode": "cd4cec2c9625233a9427",
+     "physical_drive": "db204f931deddaea0452",
+     "session": "f329d10c190adf92de2d",
+     "timestamp": "af707d6e69ab4be70c20"
+    },
+    "rows": 1821
+   }
+  },
+  "manifest": {
+   "artifact_format_version": 1,
+   "calibration": {
+    "configured_holdout_fraction": 0.2,
+    "episode_gap_seconds": 30.0,
+    "holdout_fraction": 0.2,
+    "min_calibration_drives_per_mode": 1,
+    "min_exceedance_episodes": 10,
+    "override": null,
+    "policy": {
+     "feedback_labels": {
+      "applied": false,
+      "reason": "no feedback labels"
+     },
+     "quarantine": {
+      "applied": false,
+      "reason": "serve-time scoring does not quarantine; thresholds are cut on the population the served detector scores"
+     }
+    },
+    "source": "internal_tail"
+   },
+   "calibration_sessions": [],
+   "complete_rows": 1584,
+   "dropped_missing_feature_rows": 237,
+   "evaluation_sessions": [],
+   "hyperparams": {
+    "calibration_holdout_fraction": 0.2,
+    "configured_calibration_holdout_fraction": 0.2,
+    "contamination": 0.01,
+    "min_calibration_drives_per_mode": 1,
+    "min_samples_per_mode": 100,
+    "min_training_drives_per_mode": 1,
+    "n_estimators": 600,
+    "n_jobs": 4,
+    "per_mode_contamination": {},
+    "random_state": 42,
+    "stability_seeds": 4,
+    "target_flag_rate": 0.001
+   },
+   "input_rows": 1821,
+   "mode_feature_medians": {
+    "city": {
+     "obd:COOLANT_TEMP": 84.98812866210938,
+     "obd:COOLANT_TEMP__mean": 84.9769058227539,
+     "obd:COOLANT_TEMP__roc": 0.0019064585212618113,
+     "obd:COOLANT_TEMP__std": 0.8048253059387207,
+     "obd:ENGINE_LOAD": 44.03896713256836,
+     "obd:ENGINE_LOAD__mean": 46.27988052368164,
+     "obd:ENGINE_LOAD__roc": -0.008055305108428001,
+     "obd:ENGINE_LOAD__std": 3.9568862915039062,
+     "obd:RPM": 2559.92822265625,
+     "obd:RPM__mean": 2738.88134765625,
+     "obd:RPM__roc": -1.0759663581848145,
+     "obd:RPM__std": 248.49942016601562,
+     "obd:SPEED": 47.73590850830078,
+     "obd:SPEED__mean": 52.53435516357422,
+     "obd:SPEED__roc": -0.02692463994026184,
+     "obd:SPEED__std": 7.060512542724609,
+     "obd:THROTTLE_POS": 20.062044143676758,
+     "obd:THROTTLE_POS__mean": 21.095294952392578,
+     "obd:THROTTLE_POS__roc": -0.007896455004811287,
+     "obd:THROTTLE_POS__std": 1.9966769218444824
+    }
+   },
+   "model_type": "isolation_forest",
+   "modes": [
+    {
+     "achieved_episodes_per_hour": 20.630372492836678,
+     "achieved_flag_rate": 0.04746835443037975,
+     "calibration_drives": 2,
+     "calibration_end_timestamp": "2026-09-08T12:03:59Z",
+     "calibration_override": null,
+     "calibration_sessions": [
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ],
+     "calibration_start_timestamp": "2026-09-07T12:01:41Z",
+     "contamination": 0.01,
+     "end_timestamp": "2026-09-08T12:03:59Z",
+     "exceedance_episodes": 2,
+     "holdout_samples": 316,
+     "mode": "city",
+     "n_samples": 1584,
+     "requested_flag_rate": 0.001,
+     "required_channels": [
+      "obd:COOLANT_TEMP",
+      "obd:ENGINE_LOAD",
+      "obd:RPM",
+      "obd:SPEED",
+      "obd:THROTTLE_POS"
+     ],
+     "resolvable_flag_rate": 0.03164556962025317,
+     "row_accounting": {
+      "calibration_rows": 316,
+      "complete_rows": 1584,
+      "complete_without_quarantine": 1617,
+      "fit_rows": 1268,
+      "lost_to_quarantine": 33,
+      "mode_rows": 1821
+     },
+     "score_scale": 0.02533210643531818,
+     "score_threshold": -0.011773609630426174,
+     "seed_agreement": {
+      "flag_rate": 0.04746835443037975,
+      "mean_jaccard": 0.6804437564499483,
+      "min_jaccard": 0.5,
+      "n_estimators": 600,
+      "seeds": 5
+     },
+     "sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-03T120000",
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000",
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ],
+     "start_timestamp": "2026-09-01T12:00:30Z",
+     "target_flag_rate": 0.04746835443037975,
+     "target_unresolvable": true,
+     "training_drives": 7
+    }
+   ],
+   "scaler": {
+    "columns": [
+     "obd:COOLANT_TEMP",
+     "obd:ENGINE_LOAD",
+     "obd:RPM",
+     "obd:SPEED",
+     "obd:THROTTLE_POS",
+     "obd:COOLANT_TEMP__mean",
+     "obd:ENGINE_LOAD__mean",
+     "obd:RPM__mean",
+     "obd:SPEED__mean",
+     "obd:THROTTLE_POS__mean",
+     "obd:COOLANT_TEMP__std",
+     "obd:ENGINE_LOAD__std",
+     "obd:RPM__std",
+     "obd:SPEED__std",
+     "obd:THROTTLE_POS__std",
+     "obd:COOLANT_TEMP__roc",
+     "obd:ENGINE_LOAD__roc",
+     "obd:RPM__roc",
+     "obd:SPEED__roc",
+     "obd:THROTTLE_POS__roc"
+    ],
+    "means": {
+     "obd:COOLANT_TEMP": 84.97713972266165,
+     "obd:COOLANT_TEMP__mean": 84.98360717484627,
+     "obd:COOLANT_TEMP__roc": -9.618814353534014e-05,
+     "obd:COOLANT_TEMP__std": 0.8037545182727489,
+     "obd:ENGINE_LOAD": 42.20593037138978,
+     "obd:ENGINE_LOAD__mean": 42.73151910944316,
+     "obd:ENGINE_LOAD__roc": -0.012380033592643563,
+     "obd:ENGINE_LOAD__std": 3.9497359969450474,
+     "obd:RPM": 2456.8314081908024,
+     "obd:RPM__mean": 2493.590943249242,
+     "obd:RPM__roc": -0.8897298957744161,
+     "obd:RPM__std": 241.8685153756608,
+     "obd:SPEED": 44.4749466936671,
+     "obd:SPEED__mean": 45.521917781619244,
+     "obd:SPEED__roc": -0.02494425249318313,
+     "obd:SPEED__std": 6.818278100588344,
+     "obd:THROTTLE_POS": 19.105581741227713,
+     "obd:THROTTLE_POS__mean": 19.367003316758936,
+     "obd:THROTTLE_POS__roc": -0.006292819084836209,
+     "obd:THROTTLE_POS__std": 1.996386906608046
+    },
+    "std_floor": 1e-09,
+    "stds": {
+     "obd:COOLANT_TEMP": 0.8138415559238692,
+     "obd:COOLANT_TEMP__mean": 0.15368655591319827,
+     "obd:COOLANT_TEMP__roc": 0.03789573826056931,
+     "obd:COOLANT_TEMP__std": 0.10200580761589842,
+     "obd:ENGINE_LOAD": 10.702596668487914,
+     "obd:ENGINE_LOAD__mean": 9.973398439786367,
+     "obd:ENGINE_LOAD__roc": 0.39557695136713905,
+     "obd:ENGINE_LOAD__std": 1.2125908141919057,
+     "obd:RPM": 735.3107965159387,
+     "obd:RPM__mean": 695.1170264997033,
+     "obd:RPM__roc": 27.01208181983733,
+     "obd:RPM__std": 91.0758163642664,
+     "obd:SPEED": 21.01574898938953,
+     "obd:SPEED__mean": 19.886494388116745,
+     "obd:SPEED__roc": 0.7713679383047791,
+     "obd:SPEED__std": 2.6511499280644975,
+     "obd:THROTTLE_POS": 5.327900515297686,
+     "obd:THROTTLE_POS__mean": 4.956070235950124,
+     "obd:THROTTLE_POS__roc": 0.19762461093000205,
+     "obd:THROTTLE_POS__std": 0.5803668448021952
+    }
+   },
+   "schema": {
+    "afr_calibration": {
+     "path": "<tmp><repo>/data/nissan-xterra-2008/afr_calibration.yaml",
+     "sha256": null
+    },
+    "behavior_learned_feature_withheld": {},
+    "behavior_model_columns": [],
+    "behavior_models": {
+     "path": "<tmp><repo>/data/nissan-xterra-2008/behavior_models.yaml",
+     "sha256": null
+    },
+    "broadcast_max_gap_seconds": 10.0,
+    "coverage_floor_exclusions": {
+     "columns": {
+      "obd:INTAKE_TEMP": {
+       "coverage": 0.131796,
+       "measured_on": "obd:INTAKE_TEMP",
+       "reason": "below_row_coverage"
+      },
+      "obd:INTAKE_TEMP__mean": {
+       "coverage": 0.131796,
+       "measured_on": "obd:INTAKE_TEMP__mean",
+       "reason": "below_row_coverage"
+      },
+      "obd:INTAKE_TEMP__roc": {
+       "coverage": 0.115321,
+       "measured_on": "obd:INTAKE_TEMP__roc",
+       "reason": "below_row_coverage"
+      },
+      "obd:INTAKE_TEMP__std": {
+       "coverage": 0.131247,
+       "measured_on": "obd:INTAKE_TEMP__std",
+       "reason": "below_row_coverage"
+      }
+     },
+     "measured_over": "classified-mode rows of the training frame",
+     "min_coverage": 0.5
+    },
+    "feature_columns": [
+     "obd:COOLANT_TEMP",
+     "obd:ENGINE_LOAD",
+     "obd:RPM",
+     "obd:SPEED",
+     "obd:THROTTLE_POS",
+     "obd:COOLANT_TEMP__mean",
+     "obd:ENGINE_LOAD__mean",
+     "obd:RPM__mean",
+     "obd:SPEED__mean",
+     "obd:THROTTLE_POS__mean",
+     "obd:COOLANT_TEMP__std",
+     "obd:ENGINE_LOAD__std",
+     "obd:RPM__std",
+     "obd:SPEED__std",
+     "obd:THROTTLE_POS__std",
+     "obd:COOLANT_TEMP__roc",
+     "obd:ENGINE_LOAD__roc",
+     "obd:RPM__roc",
+     "obd:SPEED__roc",
+     "obd:THROTTLE_POS__roc"
+    ],
+    "feature_dtypes": {
+     "obd:COOLANT_TEMP": "float32",
+     "obd:COOLANT_TEMP__mean": "float32",
+     "obd:COOLANT_TEMP__roc": "float32",
+     "obd:COOLANT_TEMP__std": "float32",
+     "obd:ENGINE_LOAD": "float32",
+     "obd:ENGINE_LOAD__mean": "float32",
+     "obd:ENGINE_LOAD__roc": "float32",
+     "obd:ENGINE_LOAD__std": "float32",
+     "obd:RPM": "float32",
+     "obd:RPM__mean": "float32",
+     "obd:RPM__roc": "float32",
+     "obd:RPM__std": "float32",
+     "obd:SPEED": "float32",
+     "obd:SPEED__mean": "float32",
+     "obd:SPEED__roc": "float32",
+     "obd:SPEED__std": "float32",
+     "obd:THROTTLE_POS": "float32",
+     "obd:THROTTLE_POS__mean": "float32",
+     "obd:THROTTLE_POS__roc": "float32",
+     "obd:THROTTLE_POS__std": "float32"
+    },
+    "feature_health": {
+     "all_nan_columns": [],
+     "candidate_feature_count": 24,
+     "columns": {
+      "obd:COOLANT_TEMP": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1821,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 1821,
+       "unique_finite_count": 1813
+      },
+      "obd:COOLANT_TEMP__mean": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1818,
+       "nan_count": 3,
+       "non_finite_count": 0,
+       "non_null_count": 1818,
+       "unique_finite_count": 1796
+      },
+      "obd:COOLANT_TEMP__roc": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1617,
+       "nan_count": 204,
+       "non_finite_count": 0,
+       "non_null_count": 1617,
+       "unique_finite_count": 1617
+      },
+      "obd:COOLANT_TEMP__std": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1813,
+       "nan_count": 8,
+       "non_finite_count": 0,
+       "non_null_count": 1813,
+       "unique_finite_count": 1812
+      },
+      "obd:ENGINE_LOAD": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1821,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 1821,
+       "unique_finite_count": 1821
+      },
+      "obd:ENGINE_LOAD__mean": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1821,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 1821,
+       "unique_finite_count": 1821
+      },
+      "obd:ENGINE_LOAD__roc": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1617,
+       "nan_count": 204,
+       "non_finite_count": 0,
+       "non_null_count": 1617,
+       "unique_finite_count": 1617
+      },
+      "obd:ENGINE_LOAD__std": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1814,
+       "nan_count": 7,
+       "non_finite_count": 0,
+       "non_null_count": 1814,
+       "unique_finite_count": 1814
+      },
+      "obd:RPM": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1821,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 1821,
+       "unique_finite_count": 1817
+      },
+      "obd:RPM__mean": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1821,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 1821,
+       "unique_finite_count": 1821
+      },
+      "obd:RPM__roc": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1617,
+       "nan_count": 204,
+       "non_finite_count": 0,
+       "non_null_count": 1617,
+       "unique_finite_count": 1617
+      },
+      "obd:RPM__std": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1781,
+       "nan_count": 40,
+       "non_finite_count": 0,
+       "non_null_count": 1781,
+       "unique_finite_count": 1781
+      },
+      "obd:SPEED": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1821,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 1821,
+       "unique_finite_count": 1821
+      },
+      "obd:SPEED__mean": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1821,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 1821,
+       "unique_finite_count": 1821
+      },
+      "obd:SPEED__roc": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1617,
+       "nan_count": 204,
+       "non_finite_count": 0,
+       "non_null_count": 1617,
+       "unique_finite_count": 1617
+      },
+      "obd:SPEED__std": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1814,
+       "nan_count": 7,
+       "non_finite_count": 0,
+       "non_null_count": 1814,
+       "unique_finite_count": 1814
+      },
+      "obd:THROTTLE_POS": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1821,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 1821,
+       "unique_finite_count": 1821
+      },
+      "obd:THROTTLE_POS__mean": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1821,
+       "nan_count": 0,
+       "non_finite_count": 0,
+       "non_null_count": 1821,
+       "unique_finite_count": 1821
+      },
+      "obd:THROTTLE_POS__roc": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1617,
+       "nan_count": 204,
+       "non_finite_count": 0,
+       "non_null_count": 1617,
+       "unique_finite_count": 1617
+      },
+      "obd:THROTTLE_POS__std": {
+       "constant": false,
+       "dtype": "float32",
+       "finite_count": 1814,
+       "nan_count": 7,
+       "non_finite_count": 0,
+       "non_null_count": 1814,
+       "unique_finite_count": 1814
+      }
+     },
+     "constant_columns": [],
+     "dropped_all_nan_columns": [],
+     "dropped_constant_columns": [],
+     "dropped_low_coverage_columns": {
+      "obd:INTAKE_TEMP": 0.131796,
+      "obd:INTAKE_TEMP__mean": 0.131796,
+      "obd:INTAKE_TEMP__roc": 0.115321,
+      "obd:INTAKE_TEMP__std": 0.131247
+     },
+     "min_selected_coverage": 0.887974,
+     "non_finite_columns": [],
+     "row_count": 1821,
+     "selected_feature_count": 20
+    },
+    "feature_policy_exclusions": {},
+    "feature_policy_standing_exclusions": {
+     "derived:BASE_FUEL_SCHEDULE": "did_view: derived:BASE_FUEL_SCHEDULE is did:ECM_AIR_CHARGE times a constant (dids.yaml evidence 'uprev_stream_definition_vs_displayed_csv'); the source is the feature, and the view would be a second copy of one reading (P02.14)"
+    },
+    "feature_spec_version": 1,
+    "label_column": "isolation_forest_label",
+    "max_gap_seconds": 2.0,
+    "mode_column": "operating_mode",
+    "mode_feature_columns": {
+     "city": [
+      "obd:COOLANT_TEMP",
+      "obd:ENGINE_LOAD",
+      "obd:RPM",
+      "obd:SPEED",
+      "obd:THROTTLE_POS",
+      "obd:ENGINE_LOAD__mean",
+      "obd:RPM__mean",
+      "obd:SPEED__mean",
+      "obd:THROTTLE_POS__mean",
+      "obd:COOLANT_TEMP__mean",
+      "obd:ENGINE_LOAD__std",
+      "obd:SPEED__std",
+      "obd:THROTTLE_POS__std",
+      "obd:COOLANT_TEMP__std",
+      "obd:RPM__std",
+      "obd:COOLANT_TEMP__roc",
+      "obd:ENGINE_LOAD__roc",
+      "obd:RPM__roc",
+      "obd:SPEED__roc",
+      "obd:THROTTLE_POS__roc"
+     ]
+    },
+    "preprocessing": {
+     "operating_modes": [
+      "city",
+      "cornering",
+      "hard_brake",
+      "highway",
+      "idle",
+      "idle_high",
+      "idle_transient",
+      "koeo",
+      "launch",
+      "warmup"
+     ],
+     "resample_hz": 1.0,
+     "rolling_window_seconds": 30
+    },
+    "score_column": "isolation_forest_score",
+    "session_column": "session",
+    "slow_channel_max_gap_seconds": 120.0,
+    "source_prefixes": [
+     "obd"
+    ],
+    "timestamp_column": "timestamp"
+   },
+   "skipped_modes": [],
+   "training_data_hash": "sha256:3b8f13d0fb5a114cb1da56699864f101f039d01e5884ba0193acdf5fb08df642",
+   "training_end_timestamp": "2026-09-08T12:03:59Z",
+   "training_sessions": [
+    "2026-09-01T120000",
+    "2026-09-02T120000",
+    "2026-09-03T120000",
+    "2026-09-04T120000",
+    "2026-09-05T120000",
+    "2026-09-06T120000",
+    "2026-09-07T120000",
+    "2026-09-08T120000"
+   ],
+   "training_start_timestamp": "2026-09-01T12:00:30Z"
+  },
+  "scores": {
+   "city": "f11339321e105fbd72df"
+  },
+  "stderr": [],
+  "stdout": [
+   "Trained Isolation Forest saved to <tmp>/if/",
+   "  feature columns: 20",
+   "  operating modes: ['city']"
+  ]
+ }
+}

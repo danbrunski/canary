@@ -23,7 +23,15 @@ from src.behavior.behavior_models import load_behavior_models_if_present  # noqa
 from src.config import CanaryConfig  # noqa: E402
 from src.features.feature_build import build_feature_frame  # noqa: E402
 from src.features.feature_policy import resolve_feature_policy  # noqa: E402
-from src.models import training_disposition, training_entry, training_inputs  # noqa: E402
+from src.models import (  # noqa: E402
+    benchmark_gate,
+    evaluation_corpus,
+    gate_harness,
+    publish,
+    training_disposition,
+    training_entry,
+    training_inputs,
+)
 from src.models.feedback import FeedbackStore  # noqa: E402
 from src.models.sequence_training import ValidationChoice  # noqa: E402
 from src.paths import BINDINGS_YAML  # noqa: E402
@@ -212,6 +220,18 @@ def test_the_old_paths_are_the_moved_objects() -> None:
     for name in old_disposition.__all__:
         assert getattr(old_disposition, name) is getattr(training_disposition, name), name
     assert set(training_disposition.__all__) <= set(old_disposition.__all__)
+
+
+def test_the_holdouts_and_gates_are_the_library_s() -> None:
+    """R27.9: holdout selection and both post-retrain gates moved into the
+    library; the script's ``_hold_out``, ``_run_benchmark_gate``,
+    ``_evaluate_on_drives`` and ``_run_alert_budget_gate`` are thin wrappers
+    (kept as phase names and monkeypatch targets) over these objects."""
+    assert vars(retrain)["retrain_holdouts"] is evaluation_corpus.retrain_holdouts
+    assert vars(retrain)["run_benchmark_gate"] is benchmark_gate.run_benchmark_gate
+    assert vars(retrain)["run_alert_budget_gate"] is publish.run_alert_budget_gate
+    assert vars(retrain)["evaluate_on_drives"] is gate_harness.evaluate_on_drives
+    assert retrain.BENCHMARK_SEED is gate_harness.BENCHMARK_SEED
 
 
 def _labelled_frame(tmp_path: Path) -> tuple[pd.DataFrame, dict[str, Any]]:

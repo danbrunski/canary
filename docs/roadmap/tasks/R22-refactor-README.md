@@ -156,3 +156,8 @@ Collected from the files; each blocks only its own item.
 8. The fuel-pump change (2026-10-10..26) has no `labelled_events.yaml` entry;
    is it a `corpus_boundary`? (L01)
 9. Does the Fuel Comp fit keep purge-active samples on purpose? (M01.18)
+10. ~~Should `scripts/train_anomaly_model.py` and `scripts/sequence_bakeoff.py`
+    train through `prepare_training_inputs`? They would then apply quarantine
+    exclusion, feedback-label screening and the IF's `calibration_policy`,
+    which changes what they train on.~~ Answered 2026-12-09: yes, as its own
+    sub-item with a before/after diff. (R27.9)

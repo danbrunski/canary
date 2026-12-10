@@ -2129,6 +2129,2880 @@
    }
   }
  },
+ "gates": {
+  "benchmark_explicit_baseline": {
+   "analyses": {
+    "benchmark-<stamp>.json": {
+     "artifacts": {
+      "isolation_forest": {
+       "sha256": "b63866a2afa5586af416c278b1500907f7328290738ec565baf9138d379a6553"
+      }
+     },
+     "detectors": [
+      "isolation_forest",
+      "lstm_autoencoder"
+     ],
+     "drives": [
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 0
+        },
+        "lstm_autoencoder": {
+         "false_alarm_episodes": 0
+        }
+       },
+       "drive": "2026-09-23T150658",
+       "engine_hours": 100.0,
+       "sessions": [
+        "2026-09-23T150658"
+       ]
+      }
+     ],
+     "holdout": {
+      "calibration": [
+       "2026-09-04T120000",
+       "2026-09-05T120000",
+       "2026-09-06T120000"
+      ],
+      "evaluation": [
+       "2026-09-01T120000",
+       "2026-09-02T120000",
+       "2026-09-03T120000"
+      ]
+     },
+     "protocol": {
+      "faults": [
+       "maf_gain"
+      ],
+      "grace_seconds": 60.0,
+      "injections_per_drive": 2,
+      "lead_seconds": 240.0,
+      "name": "evaluate_detectors",
+      "persistence": {
+       "required": 3,
+       "window": 5,
+       "window_seconds": 10.0
+      },
+      "seed": 42,
+      "version": 1,
+      "window_seconds": 240.0
+     },
+     "recall": {
+      "isolation_forest": {
+       "maf_gain": {
+        "0.1": {
+         "detected": 10,
+         "graded": 20,
+         "injections": 20,
+         "masked": 0,
+         "median_time_to_detect_seconds": 1.0,
+         "withheld": 0
+        }
+       }
+      }
+     },
+     "regressions": {
+      "baseline": "<tmp>/baseline.json",
+      "cells": [
+       {
+        "detector": "isolation_forest",
+        "fault_kind": "false_alarms",
+        "metrics": {
+         "per_hour": {
+          "baseline": 0.0,
+          "current": 0.0,
+          "regressed": false
+         }
+        },
+        "regressed": false,
+        "severity": null,
+        "status": "compared"
+       },
+       {
+        "detector": "isolation_forest",
+        "fault_kind": "maf_gain",
+        "metrics": {
+         "median_time_to_detect_seconds": {
+          "baseline": 1.0,
+          "current": 1.0,
+          "regressed": false
+         },
+         "recall": {
+          "baseline": 0.6,
+          "current": 0.5,
+          "regressed": false
+         }
+        },
+        "regressed": false,
+        "severity": 0.1,
+        "status": "compared"
+       }
+      ],
+      "comparable": true,
+      "incomparable_detectors": {},
+      "regressed": false,
+      "tolerance": 0.5
+     },
+     "withheld_detectors": {}
+    }
+   },
+   "exit_code": 0,
+   "harness": [
+    [
+     "<tmp>/sessions/2026-09-01T120000",
+     "<tmp>/sessions/2026-09-02T120000",
+     "<tmp>/sessions/2026-09-03T120000",
+     "--config",
+     "<tmp>/canary.golden.yaml",
+     "--bindings",
+     "<repo>/data/bindings.yaml",
+     "--if-model",
+     "<tmp>/_retrain/isolation_forest/model.joblib",
+     "--baselines",
+     "--no-shift-test",
+     "--seed",
+     "42",
+     "--out",
+     "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "--cache-dir",
+     "<tmp>/_retrain/evaluation_frames",
+     "--derived-dir",
+     "<tmp>/_retrain/derived_sessions",
+     "--no-sequence"
+    ]
+   ],
+   "ledger": [
+    {
+     "benchmark": "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "status": "succeeded"
+    }
+   ],
+   "logs": [
+    [
+     "INFO",
+     "skipping unhealthy calibration holdout"
+    ],
+    [
+     "INFO",
+     "starting retrain"
+    ]
+   ],
+   "outputs": [
+    "isolation_forest/model.joblib",
+    "isolation_forest/model.manifest.json"
+   ],
+   "report": [
+    "========================================================================",
+    "RETRAIN  (2 sessions)",
+    "========================================================================",
+    "  calibration holdout  \u2192  2026-09-04T120000, 2026-09-05T120000, 2026-09-06T120000",
+    "  evaluation holdout   \u2192  2026-09-01T120000, 2026-09-02T120000, 2026-09-03T120000",
+    "  \u2713 isolation_forest  \u2192  <tmp>/_retrain/isolation_forest  ok",
+    "  \u2713 benchmark  \u2192  <tmp>/_retrain/analyses/benchmark-<stamp>.json  ok",
+    ""
+   ],
+   "sidecars": {},
+   "stderr": [],
+   "trainers": {
+    "isolation_forest": {
+     "calibration_sessions": [
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000"
+     ],
+     "evaluation_sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-03T120000"
+     ],
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "sessions": [
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    }
+   }
+  },
+  "benchmark_first_run_with_sequence": {
+   "analyses": {
+    "benchmark-<stamp>.json": {
+     "artifacts": {
+      "isolation_forest": {
+       "sha256": "b63866a2afa5586af416c278b1500907f7328290738ec565baf9138d379a6553"
+      },
+      "sequence": {
+       "sha256": "14b43071bd58bb8253194aef4c86e05fe5cb1bc197b0c2b474b4d8b97c1a3f52"
+      }
+     },
+     "detectors": [
+      "isolation_forest",
+      "lstm_autoencoder"
+     ],
+     "drives": [
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 0
+        },
+        "lstm_autoencoder": {
+         "false_alarm_episodes": 0
+        }
+       },
+       "drive": "2026-09-23T150658",
+       "engine_hours": 100.0,
+       "sessions": [
+        "2026-09-23T150658"
+       ]
+      }
+     ],
+     "holdout": {
+      "calibration": [
+       "2026-09-04T120000",
+       "2026-09-05T120000",
+       "2026-09-06T120000"
+      ],
+      "evaluation": [
+       "2026-09-01T120000",
+       "2026-09-02T120000",
+       "2026-09-03T120000"
+      ]
+     },
+     "protocol": {
+      "faults": [
+       "maf_gain"
+      ],
+      "grace_seconds": 60.0,
+      "injections_per_drive": 2,
+      "lead_seconds": 240.0,
+      "name": "evaluate_detectors",
+      "persistence": {
+       "required": 3,
+       "window": 5,
+       "window_seconds": 10.0
+      },
+      "seed": 42,
+      "version": 1,
+      "window_seconds": 240.0
+     },
+     "recall": {
+      "isolation_forest": {
+       "maf_gain": {
+        "0.1": {
+         "detected": 10,
+         "graded": 20,
+         "injections": 20,
+         "masked": 0,
+         "median_time_to_detect_seconds": 1.0,
+         "withheld": 0
+        }
+       }
+      }
+     },
+     "sequence_alert_level": {
+      "budget_per_engine_hour": 1.0,
+      "level": 1.5,
+      "sessions": [
+       "golden"
+      ]
+     },
+     "withheld_detectors": {}
+    }
+   },
+   "exit_code": 0,
+   "harness": [
+    [
+     "<tmp>/sessions/2026-09-01T120000",
+     "<tmp>/sessions/2026-09-02T120000",
+     "<tmp>/sessions/2026-09-03T120000",
+     "--config",
+     "<tmp>/canary.golden.yaml",
+     "--bindings",
+     "<repo>/data/bindings.yaml",
+     "--if-model",
+     "<tmp>/_retrain/isolation_forest/model.joblib",
+     "--baselines",
+     "--no-shift-test",
+     "--seed",
+     "42",
+     "--out",
+     "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "--cache-dir",
+     "<tmp>/_retrain/evaluation_frames",
+     "--derived-dir",
+     "<tmp>/_retrain/derived_sessions",
+     "--sequence-model",
+     "<tmp>/_retrain/_staging-sequence/model.pt"
+    ]
+   ],
+   "ledger": [
+    {
+     "benchmark": "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "status": "succeeded"
+    },
+    {
+     "benchmark": "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "out_dir": "<tmp>/_retrain/sequence",
+     "status": "succeeded"
+    }
+   ],
+   "logs": [
+    [
+     "INFO",
+     "skipping unhealthy calibration holdout"
+    ],
+    [
+     "INFO",
+     "starting retrain"
+    ],
+    [
+     1.5,
+     "sequence alert level set from the alert budget"
+    ]
+   ],
+   "outputs": [
+    "isolation_forest/model.joblib",
+    "isolation_forest/model.manifest.json",
+    "sequence/model.manifest.json",
+    "sequence/model.pt"
+   ],
+   "report": [
+    "========================================================================",
+    "RETRAIN  (2 sessions)",
+    "========================================================================",
+    "  calibration holdout  \u2192  2026-09-04T120000, 2026-09-05T120000, 2026-09-06T120000",
+    "  evaluation holdout   \u2192  2026-09-01T120000, 2026-09-02T120000, 2026-09-03T120000",
+    "  \u2713 isolation_forest  \u2192  <tmp>/_retrain/isolation_forest  ok",
+    "  \u2713 lstm_autoencoder  \u2192  <tmp>/_retrain/sequence  ok",
+    "  \u2713 benchmark  \u2192  <tmp>/_retrain/analyses/benchmark-<stamp>.json  ok (no prior baseline to compare)",
+    ""
+   ],
+   "sidecars": {},
+   "stderr": [],
+   "trainers": {
+    "isolation_forest": {
+     "calibration_sessions": [
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000"
+     ],
+     "evaluation_sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-03T120000"
+     ],
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "sessions": [
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    },
+    "sequence": {
+     "calibration_sessions": [
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000"
+     ],
+     "evaluation_sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-03T120000"
+     ],
+     "out_dir": "<tmp>/_retrain/_staging-sequence",
+     "sessions": [
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    }
+   }
+  },
+  "benchmark_harness_fails": {
+   "analyses": {},
+   "exit_code": 0,
+   "harness": [
+    [
+     "<tmp>/sessions/2026-09-01T120000",
+     "<tmp>/sessions/2026-09-02T120000",
+     "<tmp>/sessions/2026-09-03T120000",
+     "--config",
+     "<tmp>/canary.golden.yaml",
+     "--bindings",
+     "<repo>/data/bindings.yaml",
+     "--if-model",
+     "<tmp>/_retrain/isolation_forest/model.joblib",
+     "--baselines",
+     "--no-shift-test",
+     "--seed",
+     "42",
+     "--out",
+     "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "--cache-dir",
+     "<tmp>/_retrain/evaluation_frames",
+     "--derived-dir",
+     "<tmp>/_retrain/derived_sessions",
+     "--no-sequence"
+    ]
+   ],
+   "ledger": [
+    {
+     "benchmark": "None",
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "status": "succeeded"
+    }
+   ],
+   "logs": [
+    [
+     "INFO",
+     "skipping unhealthy calibration holdout"
+    ],
+    [
+     "INFO",
+     "starting retrain"
+    ],
+    [
+     "ERROR",
+     "benchmark gate failed"
+    ]
+   ],
+   "outputs": [
+    "isolation_forest/model.joblib",
+    "isolation_forest/model.manifest.json"
+   ],
+   "report": [
+    "========================================================================",
+    "RETRAIN  (2 sessions)",
+    "========================================================================",
+    "  calibration holdout  \u2192  2026-09-04T120000, 2026-09-05T120000, 2026-09-06T120000",
+    "  evaluation holdout   \u2192  2026-09-01T120000, 2026-09-02T120000, 2026-09-03T120000",
+    "  \u2713 isolation_forest  \u2192  <tmp>/_retrain/isolation_forest  ok",
+    ""
+   ],
+   "sidecars": {},
+   "stderr": [],
+   "trainers": {
+    "isolation_forest": {
+     "calibration_sessions": [
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000"
+     ],
+     "evaluation_sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-03T120000"
+     ],
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "sessions": [
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    }
+   }
+  },
+  "benchmark_no_evaluation_holdout": {
+   "analyses": {},
+   "exit_code": 0,
+   "harness": [],
+   "ledger": [
+    {
+     "benchmark": "None",
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "status": "succeeded"
+    }
+   ],
+   "logs": [
+    [
+     "INFO",
+     "starting retrain"
+    ],
+    [
+     "WARNING",
+     "no evaluation holdout for the post-retrain benchmark gate; skipping (the gate never scores calibration sessions; see --evaluation-sessions)"
+    ]
+   ],
+   "outputs": [
+    "isolation_forest/model.joblib",
+    "isolation_forest/model.manifest.json"
+   ],
+   "report": [
+    "========================================================================",
+    "RETRAIN  (8 sessions)",
+    "========================================================================",
+    "  calibration holdout  \u2192  none",
+    "  evaluation holdout   \u2192  none (gate skipped)",
+    "  \u2713 isolation_forest  \u2192  <tmp>/_retrain/isolation_forest  ok",
+    ""
+   ],
+   "sidecars": {},
+   "stderr": [],
+   "trainers": {
+    "isolation_forest": {
+     "calibration_sessions": [],
+     "evaluation_sessions": [],
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-03T120000",
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000",
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    }
+   }
+  },
+  "benchmark_only_incomparable_priors": {
+   "analyses": {
+    "benchmark-<stamp>.json": {
+     "artifacts": {
+      "isolation_forest": {
+       "sha256": "b63866a2afa5586af416c278b1500907f7328290738ec565baf9138d379a6553"
+      }
+     },
+     "detectors": [
+      "isolation_forest",
+      "lstm_autoencoder"
+     ],
+     "drives": [
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 0
+        },
+        "lstm_autoencoder": {
+         "false_alarm_episodes": 0
+        }
+       },
+       "drive": "2026-09-23T150658",
+       "engine_hours": 100.0,
+       "sessions": [
+        "2026-09-23T150658"
+       ]
+      }
+     ],
+     "holdout": {
+      "calibration": [
+       "2026-09-04T120000",
+       "2026-09-05T120000",
+       "2026-09-06T120000"
+      ],
+      "evaluation": [
+       "2026-09-01T120000",
+       "2026-09-02T120000",
+       "2026-09-03T120000"
+      ]
+     },
+     "protocol": {
+      "faults": [
+       "maf_gain"
+      ],
+      "grace_seconds": 60.0,
+      "injections_per_drive": 2,
+      "lead_seconds": 240.0,
+      "name": "evaluate_detectors",
+      "persistence": {
+       "required": 3,
+       "window": 5,
+       "window_seconds": 10.0
+      },
+      "seed": 42,
+      "version": 1,
+      "window_seconds": 240.0
+     },
+     "recall": {
+      "isolation_forest": {
+       "maf_gain": {
+        "0.1": {
+         "detected": 10,
+         "graded": 20,
+         "injections": 20,
+         "masked": 0,
+         "median_time_to_detect_seconds": 1.0,
+         "withheld": 0
+        }
+       }
+      }
+     },
+     "regressions": {
+      "cells": [],
+      "comparable": false,
+      "reason": "benchmark-<stamp>.json: baseline: report is from the retired detector_benchmark grid (R06.5); re-run scripts/evaluate_detectors.py on it",
+      "regressed": false,
+      "tolerance": 0.15
+     },
+     "withheld_detectors": {}
+    }
+   },
+   "exit_code": 0,
+   "harness": [
+    [
+     "<tmp>/sessions/2026-09-01T120000",
+     "<tmp>/sessions/2026-09-02T120000",
+     "<tmp>/sessions/2026-09-03T120000",
+     "--config",
+     "<tmp>/canary.golden.yaml",
+     "--bindings",
+     "<repo>/data/bindings.yaml",
+     "--if-model",
+     "<tmp>/_retrain/isolation_forest/model.joblib",
+     "--baselines",
+     "--no-shift-test",
+     "--seed",
+     "42",
+     "--out",
+     "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "--cache-dir",
+     "<tmp>/_retrain/evaluation_frames",
+     "--derived-dir",
+     "<tmp>/_retrain/derived_sessions",
+     "--no-sequence"
+    ]
+   ],
+   "ledger": [
+    {
+     "benchmark": "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "status": "succeeded"
+    }
+   ],
+   "logs": [
+    [
+     "INFO",
+     "skipping unhealthy calibration holdout"
+    ],
+    [
+     "INFO",
+     "starting retrain"
+    ],
+    [
+     "WARNING",
+     "benchmark gate: cannot read baseline <tmp>/_retrain/analyses/benchmark-<stamp>.json: Expecting value: line 1 column 1 (char 0)"
+    ],
+    [
+     "WARNING",
+     "benchmark gate: no comparable prior report (benchmark-<stamp>.json: baseline: report is from the retired detector_benchmark grid (R06.5); re-run scripts/evaluate_detectors.py on it); nothing to regress against"
+    ]
+   ],
+   "outputs": [
+    "isolation_forest/model.joblib",
+    "isolation_forest/model.manifest.json"
+   ],
+   "report": [
+    "========================================================================",
+    "RETRAIN  (2 sessions)",
+    "========================================================================",
+    "  calibration holdout  \u2192  2026-09-04T120000, 2026-09-05T120000, 2026-09-06T120000",
+    "  evaluation holdout   \u2192  2026-09-01T120000, 2026-09-02T120000, 2026-09-03T120000",
+    "  \u2713 isolation_forest  \u2192  <tmp>/_retrain/isolation_forest  ok",
+    "  \u25cb benchmark  \u2192  <tmp>/_retrain/analyses/benchmark-<stamp>.json  not compared: benchmark-<stamp>.json: baseline: report is from the retired detector_benchmark grid (R06.5); re-run scripts/evaluate_detectors.py on it",
+    ""
+   ],
+   "sidecars": {},
+   "stderr": [],
+   "trainers": {
+    "isolation_forest": {
+     "calibration_sessions": [
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000"
+     ],
+     "evaluation_sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-03T120000"
+     ],
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "sessions": [
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    }
+   }
+  },
+  "benchmark_regression_against_priors": {
+   "analyses": {
+    "benchmark-<stamp>.json": {
+     "detectors": [
+      "isolation_forest",
+      "lstm_autoencoder"
+     ],
+     "drives": [],
+     "protocol": {
+      "faults": [
+       "maf_gain"
+      ],
+      "grace_seconds": 60.0,
+      "injections_per_drive": 2,
+      "lead_seconds": 240.0,
+      "name": "evaluate_detectors",
+      "persistence": {
+       "required": 3,
+       "window": 5,
+       "window_seconds": 10.0
+      },
+      "seed": 42,
+      "version": 1,
+      "window_seconds": 240.0
+     },
+     "recall": {
+      "isolation_forest": {
+       "maf_gain": {
+        "0.1": {
+         "detected": 20,
+         "graded": 20,
+         "injections": 20,
+         "masked": 0,
+         "median_time_to_detect_seconds": 1.0,
+         "withheld": 0
+        }
+       }
+      }
+     },
+     "withheld_detectors": {}
+    }
+   },
+   "exit_code": 1,
+   "harness": [
+    [
+     "<tmp>/sessions/2026-09-01T120000",
+     "<tmp>/sessions/2026-09-02T120000",
+     "<tmp>/sessions/2026-09-03T120000",
+     "--config",
+     "<tmp>/canary.golden.yaml",
+     "--bindings",
+     "<repo>/data/bindings.yaml",
+     "--if-model",
+     "<tmp>/_retrain/isolation_forest/model.joblib",
+     "--baselines",
+     "--no-shift-test",
+     "--seed",
+     "42",
+     "--out",
+     "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "--cache-dir",
+     "<tmp>/_retrain/evaluation_frames",
+     "--derived-dir",
+     "<tmp>/_retrain/derived_sessions",
+     "--no-sequence"
+    ]
+   ],
+   "ledger": [
+    {
+     "benchmark": "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "status": "succeeded"
+    }
+   ],
+   "logs": [
+    [
+     "INFO",
+     "skipping unhealthy calibration holdout"
+    ],
+    [
+     "INFO",
+     "starting retrain"
+    ],
+    [
+     "ERROR",
+     "benchmark gate: isolation_forest maf_gain @0.1: graded in the baseline, not graded now"
+    ],
+    [
+     "ERROR",
+     "post-retrain benchmark regression detected vs baseline"
+    ]
+   ],
+   "outputs": [
+    "isolation_forest/model.joblib",
+    "isolation_forest/model.manifest.json"
+   ],
+   "report": [
+    "========================================================================",
+    "RETRAIN  (2 sessions)",
+    "========================================================================",
+    "  calibration holdout  \u2192  2026-09-04T120000, 2026-09-05T120000, 2026-09-06T120000",
+    "  evaluation holdout   \u2192  2026-09-01T120000, 2026-09-02T120000, 2026-09-03T120000",
+    "  \u2713 isolation_forest  \u2192  <tmp>/_retrain/isolation_forest  ok",
+    "  \u2717 benchmark  \u2192  <tmp>/_retrain/analyses/benchmark-<stamp>.json  regression detected vs baseline",
+    ""
+   ],
+   "sidecars": {},
+   "stderr": [],
+   "trainers": {
+    "isolation_forest": {
+     "calibration_sessions": [
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000"
+     ],
+     "evaluation_sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-03T120000"
+     ],
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "sessions": [
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    }
+   }
+  },
+  "benchmark_sequence_set_aside": {
+   "analyses": {
+    "benchmark-<stamp>.json": {
+     "artifacts": {
+      "isolation_forest": {
+       "sha256": "b63866a2afa5586af416c278b1500907f7328290738ec565baf9138d379a6553"
+      }
+     },
+     "detectors": [
+      "isolation_forest",
+      "lstm_autoencoder"
+     ],
+     "drives": [
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 0
+        },
+        "lstm_autoencoder": {
+         "false_alarm_episodes": 0
+        }
+       },
+       "drive": "2026-09-23T150658",
+       "engine_hours": 100.0,
+       "sessions": [
+        "2026-09-23T150658"
+       ]
+      }
+     ],
+     "holdout": {
+      "calibration": [
+       "2026-09-04T120000",
+       "2026-09-05T120000",
+       "2026-09-06T120000"
+      ],
+      "evaluation": [
+       "2026-09-01T120000",
+       "2026-09-02T120000",
+       "2026-09-03T120000"
+      ]
+     },
+     "protocol": {
+      "faults": [
+       "maf_gain"
+      ],
+      "grace_seconds": 60.0,
+      "injections_per_drive": 2,
+      "lead_seconds": 240.0,
+      "name": "evaluate_detectors",
+      "persistence": {
+       "required": 3,
+       "window": 5,
+       "window_seconds": 10.0
+      },
+      "seed": 42,
+      "version": 1,
+      "window_seconds": 240.0
+     },
+     "recall": {
+      "isolation_forest": {
+       "maf_gain": {
+        "0.1": {
+         "detected": 10,
+         "graded": 20,
+         "injections": 20,
+         "masked": 0,
+         "median_time_to_detect_seconds": 1.0,
+         "withheld": 0
+        }
+       }
+      }
+     },
+     "withheld_detectors": {}
+    }
+   },
+   "exit_code": 0,
+   "harness": [
+    [
+     "<tmp>/sessions/2026-09-01T120000",
+     "<tmp>/sessions/2026-09-02T120000",
+     "<tmp>/sessions/2026-09-03T120000",
+     "--config",
+     "<tmp>/canary.golden.yaml",
+     "--bindings",
+     "<repo>/data/bindings.yaml",
+     "--if-model",
+     "<tmp>/_retrain/isolation_forest/model.joblib",
+     "--baselines",
+     "--no-shift-test",
+     "--seed",
+     "42",
+     "--out",
+     "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "--cache-dir",
+     "<tmp>/_retrain/evaluation_frames",
+     "--derived-dir",
+     "<tmp>/_retrain/derived_sessions",
+     "--no-sequence"
+    ]
+   ],
+   "ledger": [
+    {
+     "benchmark": "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "status": "succeeded"
+    },
+    {
+     "benchmark": "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "out_dir": "<tmp>/_retrain/_refused-unbudgeted-<stamp>-sequence",
+     "status": "failed"
+    }
+   ],
+   "logs": [
+    [
+     "INFO",
+     "skipping unhealthy calibration holdout"
+    ],
+    [
+     "INFO",
+     "starting retrain"
+    ],
+    [
+     "ERROR",
+     "sequence alert level refused: golden: too little engine time to set a level"
+    ],
+    [
+     "WARNING",
+     "partial retrain \u2014 ok: isolation_forest; failed: lstm_autoencoder"
+    ]
+   ],
+   "outputs": [
+    "_refused-unbudgeted-<stamp>-sequence/model.manifest.json",
+    "_refused-unbudgeted-<stamp>-sequence/model.pt",
+    "isolation_forest/model.joblib",
+    "isolation_forest/model.manifest.json"
+   ],
+   "report": [
+    "========================================================================",
+    "RETRAIN  (2 sessions)",
+    "========================================================================",
+    "  calibration holdout  \u2192  2026-09-04T120000, 2026-09-05T120000, 2026-09-06T120000",
+    "  evaluation holdout   \u2192  2026-09-01T120000, 2026-09-02T120000, 2026-09-03T120000",
+    "  \u2713 isolation_forest  \u2192  <tmp>/_retrain/isolation_forest  ok",
+    "  \u2717 lstm_autoencoder  \u2192  <tmp>/_retrain/sequence  failed: alert level refused: golden: too little engine time to set a level",
+    "  \u2713 benchmark  \u2192  <tmp>/_retrain/analyses/benchmark-<stamp>.json  ok (no prior baseline to compare)",
+    ""
+   ],
+   "sidecars": {},
+   "stderr": [],
+   "trainers": {
+    "isolation_forest": {
+     "calibration_sessions": [
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000"
+     ],
+     "evaluation_sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-03T120000"
+     ],
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "sessions": [
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    },
+    "sequence": {
+     "calibration_sessions": [
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000"
+     ],
+     "evaluation_sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-03T120000"
+     ],
+     "out_dir": "<tmp>/_retrain/_staging-sequence",
+     "sessions": [
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    }
+   }
+  },
+  "budget_both_alert_role": {
+   "analyses": {
+    "alert-budget-<stamp>-verdict.json": {
+     "alert_sources": [
+      "isolation_forest",
+      "lstm_autoencoder"
+     ],
+     "bound": "max(drive-bootstrap, exact Poisson) 97.5% upper bound",
+     "budget_per_engine_hour": 1.0,
+     "detectors": [
+      {
+       "bootstrap_upper_per_engine_hour": 0.0,
+       "detector": "isolation_forest",
+       "drives": 5,
+       "engine_hours": 5.0,
+       "estimate_per_engine_hour": 0.0,
+       "false_alarm_episodes": 0,
+       "passed": true,
+       "poisson_upper_per_engine_hour": 0.7377758908227873,
+       "reason": "0 false alarm(s) in 5.00 engine-h over 5 drive(s): 0.00/h, upper bound 0.74/h within 1/h",
+       "upper_per_engine_hour": 0.7377758908227873
+      },
+      {
+       "bootstrap_upper_per_engine_hour": null,
+       "detector": "sequence",
+       "drives": 0,
+       "engine_hours": null,
+       "estimate_per_engine_hour": null,
+       "false_alarm_episodes": null,
+       "passed": false,
+       "poisson_upper_per_engine_hour": null,
+       "reason": "not measured: the evaluation did not score it",
+       "upper_per_engine_hour": null
+      }
+     ],
+     "evaluation_drives": [
+      {
+       "drive": "d0",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d1",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d2",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d3",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d4",
+       "engine_hours": 1.0,
+       "sessions": null
+      }
+     ],
+     "incident": "2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out)",
+     "note": "",
+     "override_reason": null,
+     "refused": true,
+     "report": "<tmp>/_retrain/analyses/alert-budget-<stamp>.json",
+     "required": true,
+     "sequence_alert_level": {
+      "budget_per_engine_hour": 1.0,
+      "level": 1.5,
+      "sessions": [
+       "golden"
+      ]
+     },
+     "sequence_forward_every_n_ticks": 1,
+     "violations": [
+      "sequence: not measured: the evaluation did not score it"
+     ]
+    },
+    "alert-budget-<stamp>.json": {
+     "artifacts": {
+      "isolation_forest": {
+       "sha256": "b63866a2afa5586af416c278b1500907f7328290738ec565baf9138d379a6553"
+      },
+      "sequence": {
+       "sha256": "14b43071bd58bb8253194aef4c86e05fe5cb1bc197b0c2b474b4d8b97c1a3f52"
+      }
+     },
+     "detectors": [
+      "isolation_forest"
+     ],
+     "drives": [
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 0,
+         "rows": 100,
+         "withheld_rows": 0
+        }
+       },
+       "drive": "d0",
+       "engine_hours": 1.0
+      },
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 0,
+         "rows": 100,
+         "withheld_rows": 0
+        }
+       },
+       "drive": "d1",
+       "engine_hours": 1.0
+      },
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 0,
+         "rows": 100,
+         "withheld_rows": 0
+        }
+       },
+       "drive": "d2",
+       "engine_hours": 1.0
+      },
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 0,
+         "rows": 100,
+         "withheld_rows": 0
+        }
+       },
+       "drive": "d3",
+       "engine_hours": 1.0
+      },
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 0,
+         "rows": 100,
+         "withheld_rows": 0
+        }
+       },
+       "drive": "d4",
+       "engine_hours": 1.0
+      }
+     ],
+     "false_alarms": {
+      "isolation_forest": {
+       "false_alarms_per_engine_hour": {
+        "high": 0.0
+       }
+      }
+     },
+     "roles": {
+      "isolation_forest": "alert"
+     }
+    },
+    "benchmark-<stamp>.json": {
+     "artifacts": {
+      "isolation_forest": {
+       "sha256": "b63866a2afa5586af416c278b1500907f7328290738ec565baf9138d379a6553"
+      },
+      "sequence": {
+       "sha256": "14b43071bd58bb8253194aef4c86e05fe5cb1bc197b0c2b474b4d8b97c1a3f52"
+      }
+     },
+     "detectors": [
+      "isolation_forest",
+      "lstm_autoencoder"
+     ],
+     "drives": [
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 0
+        },
+        "lstm_autoencoder": {
+         "false_alarm_episodes": 0
+        }
+       },
+       "drive": "2026-09-23T150658",
+       "engine_hours": 100.0,
+       "sessions": [
+        "2026-09-23T150658"
+       ]
+      }
+     ],
+     "holdout": {
+      "calibration": [
+       "2026-09-04T120000",
+       "2026-09-05T120000",
+       "2026-09-06T120000"
+      ],
+      "evaluation": [
+       "2026-09-01T120000",
+       "2026-09-02T120000",
+       "2026-09-03T120000"
+      ]
+     },
+     "protocol": {
+      "faults": [
+       "maf_gain"
+      ],
+      "grace_seconds": 60.0,
+      "injections_per_drive": 2,
+      "lead_seconds": 240.0,
+      "name": "evaluate_detectors",
+      "persistence": {
+       "required": 3,
+       "window": 5,
+       "window_seconds": 10.0
+      },
+      "seed": 42,
+      "version": 1,
+      "window_seconds": 240.0
+     },
+     "recall": {
+      "isolation_forest": {
+       "maf_gain": {
+        "0.1": {
+         "detected": 10,
+         "graded": 20,
+         "injections": 20,
+         "masked": 0,
+         "median_time_to_detect_seconds": 1.0,
+         "withheld": 0
+        }
+       }
+      }
+     },
+     "sequence_alert_level": {
+      "budget_per_engine_hour": 1.0,
+      "level": 1.5,
+      "sessions": [
+       "golden"
+      ]
+     },
+     "withheld_detectors": {}
+    }
+   },
+   "exit_code": 4,
+   "harness": [
+    [
+     "<tmp>/sessions/2026-09-01T120000",
+     "<tmp>/sessions/2026-09-02T120000",
+     "<tmp>/sessions/2026-09-03T120000",
+     "--config",
+     "<tmp>/canary.golden-alert.yaml",
+     "--bindings",
+     "<repo>/data/bindings.yaml",
+     "--if-model",
+     "<tmp>/_retrain/_staging-isolation_forest/model.joblib",
+     "--baselines",
+     "--no-shift-test",
+     "--seed",
+     "42",
+     "--out",
+     "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "--cache-dir",
+     "<tmp>/_retrain/evaluation_frames",
+     "--derived-dir",
+     "<tmp>/_retrain/derived_sessions",
+     "--sequence-model",
+     "<tmp>/_retrain/_staging-sequence/model.pt"
+    ],
+    [
+     "<tmp>/sessions/2026-09-01T120000",
+     "<tmp>/sessions/2026-09-02T120000",
+     "<tmp>/sessions/2026-09-03T120000",
+     "--config",
+     "<tmp>/canary.golden-alert.yaml",
+     "--bindings",
+     "<repo>/data/bindings.yaml",
+     "--if-model",
+     "<tmp>/_retrain/_staging-isolation_forest/model.joblib",
+     "--baselines",
+     "--no-shift-test",
+     "--seed",
+     "42",
+     "--out",
+     "<tmp>/_retrain/analyses/alert-budget-<stamp>.json",
+     "--faults",
+     "--injections-per-drive",
+     "0",
+     "--cache-dir",
+     "<tmp>/_retrain/evaluation_frames",
+     "--derived-dir",
+     "<tmp>/_retrain/derived_sessions",
+     "--sequence-model",
+     "<tmp>/_retrain/_staging-sequence/model.pt"
+    ]
+   ],
+   "ledger": [
+    {
+     "benchmark": "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "out_dir": "<tmp>/_retrain/_refused-alert-budget-<stamp>-isolation_forest",
+     "status": "failed"
+    },
+    {
+     "benchmark": "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "out_dir": "<tmp>/_retrain/_refused-alert-budget-<stamp>-sequence",
+     "status": "failed"
+    }
+   ],
+   "logs": [
+    [
+     "INFO",
+     "skipping unhealthy calibration holdout"
+    ],
+    [
+     "INFO",
+     "starting retrain"
+    ],
+    [
+     1.5,
+     "sequence alert level set from the alert budget"
+    ],
+    [
+     "ERROR",
+     "alert budget (1 alert per engine-hour, upper bound, held-out drives) not met by alert-role detector(s): sequence: not measured: the evaluation did not score it. Refused because of 2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out). Keep the detector's role `evidence` (models.roles), evaluate on more held-out driving, or publish anyway with --accept-alert-budget '<reason>'."
+    ]
+   ],
+   "outputs": [
+    "_refused-alert-budget-<stamp>-isolation_forest/model.joblib",
+    "_refused-alert-budget-<stamp>-isolation_forest/model.joblib.alert-budget.json",
+    "_refused-alert-budget-<stamp>-isolation_forest/model.manifest.json",
+    "_refused-alert-budget-<stamp>-sequence/model.manifest.json",
+    "_refused-alert-budget-<stamp>-sequence/model.pt",
+    "_refused-alert-budget-<stamp>-sequence/model.pt.alert-budget.json"
+   ],
+   "report": [
+    "========================================================================",
+    "RETRAIN  (2 sessions)",
+    "========================================================================",
+    "  calibration holdout  \u2192  2026-09-04T120000, 2026-09-05T120000, 2026-09-06T120000",
+    "  evaluation holdout   \u2192  2026-09-01T120000, 2026-09-02T120000, 2026-09-03T120000",
+    "  \u2717 isolation_forest  \u2192  <tmp>/_retrain/isolation_forest  refused: alert budget (see the alert-budget report)",
+    "  \u2717 lstm_autoencoder  \u2192  <tmp>/_retrain/sequence  refused: alert budget (see the alert-budget report)",
+    "  \u2713 benchmark  \u2192  <tmp>/_retrain/analyses/benchmark-<stamp>.json  ok (no prior baseline to compare)",
+    "  \u2717 alert budget  \u2192  <tmp>/_retrain/analyses/alert-budget-<stamp>.json  refused: sequence: not measured: the evaluation did not score it",
+    ""
+   ],
+   "sidecars": {
+    "_refused-alert-budget-<stamp>-isolation_forest/model.joblib.alert-budget.json": {
+     "accepted": false,
+     "alert_sources": [
+      "isolation_forest",
+      "lstm_autoencoder"
+     ],
+     "artifact": "model.joblib",
+     "bound": "max(drive-bootstrap, exact Poisson) 97.5% upper bound",
+     "budget_per_engine_hour": 1.0,
+     "detectors": [
+      {
+       "bootstrap_upper_per_engine_hour": 0.0,
+       "detector": "isolation_forest",
+       "drives": 5,
+       "engine_hours": 5.0,
+       "estimate_per_engine_hour": 0.0,
+       "false_alarm_episodes": 0,
+       "passed": true,
+       "poisson_upper_per_engine_hour": 0.7377758908227873,
+       "reason": "0 false alarm(s) in 5.00 engine-h over 5 drive(s): 0.00/h, upper bound 0.74/h within 1/h",
+       "upper_per_engine_hour": 0.7377758908227873
+      },
+      {
+       "bootstrap_upper_per_engine_hour": null,
+       "detector": "sequence",
+       "drives": 0,
+       "engine_hours": null,
+       "estimate_per_engine_hour": null,
+       "false_alarm_episodes": null,
+       "passed": false,
+       "poisson_upper_per_engine_hour": null,
+       "reason": "not measured: the evaluation did not score it",
+       "upper_per_engine_hour": null
+      }
+     ],
+     "evaluation_drives": [
+      {
+       "drive": "d0",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d1",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d2",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d3",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d4",
+       "engine_hours": 1.0,
+       "sessions": null
+      }
+     ],
+     "incident": "2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out)",
+     "note": "",
+     "override_reason": null,
+     "passed": false,
+     "refused": true,
+     "report": "<tmp>/_retrain/analyses/alert-budget-<stamp>.json",
+     "required": true,
+     "schema_version": 1,
+     "sequence_alert_level": {
+      "budget_per_engine_hour": 1.0,
+      "level": 1.5,
+      "sessions": [
+       "golden"
+      ]
+     },
+     "sequence_forward_every_n_ticks": 1,
+     "sha256": "b63866a2afa5586af416c278b1500907f7328290738ec565baf9138d379a6553",
+     "source": "isolation_forest",
+     "violations": [
+      "sequence: not measured: the evaluation did not score it"
+     ]
+    },
+    "_refused-alert-budget-<stamp>-sequence/model.pt.alert-budget.json": {
+     "accepted": false,
+     "alert_sources": [
+      "isolation_forest",
+      "lstm_autoencoder"
+     ],
+     "artifact": "model.pt",
+     "bound": "max(drive-bootstrap, exact Poisson) 97.5% upper bound",
+     "budget_per_engine_hour": 1.0,
+     "detectors": [
+      {
+       "bootstrap_upper_per_engine_hour": 0.0,
+       "detector": "isolation_forest",
+       "drives": 5,
+       "engine_hours": 5.0,
+       "estimate_per_engine_hour": 0.0,
+       "false_alarm_episodes": 0,
+       "passed": true,
+       "poisson_upper_per_engine_hour": 0.7377758908227873,
+       "reason": "0 false alarm(s) in 5.00 engine-h over 5 drive(s): 0.00/h, upper bound 0.74/h within 1/h",
+       "upper_per_engine_hour": 0.7377758908227873
+      },
+      {
+       "bootstrap_upper_per_engine_hour": null,
+       "detector": "sequence",
+       "drives": 0,
+       "engine_hours": null,
+       "estimate_per_engine_hour": null,
+       "false_alarm_episodes": null,
+       "passed": false,
+       "poisson_upper_per_engine_hour": null,
+       "reason": "not measured: the evaluation did not score it",
+       "upper_per_engine_hour": null
+      }
+     ],
+     "evaluation_drives": [
+      {
+       "drive": "d0",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d1",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d2",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d3",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d4",
+       "engine_hours": 1.0,
+       "sessions": null
+      }
+     ],
+     "incident": "2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out)",
+     "note": "",
+     "override_reason": null,
+     "passed": false,
+     "refused": true,
+     "report": "<tmp>/_retrain/analyses/alert-budget-<stamp>.json",
+     "required": true,
+     "schema_version": 1,
+     "sequence_alert_level": {
+      "budget_per_engine_hour": 1.0,
+      "level": 1.5,
+      "sessions": [
+       "golden"
+      ]
+     },
+     "sequence_forward_every_n_ticks": 1,
+     "sha256": "14b43071bd58bb8253194aef4c86e05fe5cb1bc197b0c2b474b4d8b97c1a3f52",
+     "source": "lstm_autoencoder",
+     "violations": [
+      "sequence: not measured: the evaluation did not score it"
+     ]
+    }
+   },
+   "stderr": [
+    "error: alert budget (1 alert per engine-hour, upper bound, held-out drives) not met by alert-role detector(s): sequence: not measured: the evaluation did not score it. Refused because of 2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out). Keep the detector's role `evidence` (models.roles), evaluate on more held-out driving, or publish anyway with --accept-alert-budget '<reason>'."
+   ],
+   "trainers": {
+    "isolation_forest": {
+     "calibration_sessions": [
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000"
+     ],
+     "evaluation_sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-03T120000"
+     ],
+     "out_dir": "<tmp>/_retrain/_staging-isolation_forest",
+     "sessions": [
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    },
+    "sequence": {
+     "calibration_sessions": [
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000"
+     ],
+     "evaluation_sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-03T120000"
+     ],
+     "out_dir": "<tmp>/_retrain/_staging-sequence",
+     "sessions": [
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    }
+   }
+  },
+  "budget_harness_fails": {
+   "analyses": {
+    "alert-budget-<stamp>-verdict.json": {
+     "alert_sources": [
+      "isolation_forest"
+     ],
+     "bound": "max(drive-bootstrap, exact Poisson) 97.5% upper bound",
+     "budget_per_engine_hour": 1.0,
+     "detectors": [
+      {
+       "bootstrap_upper_per_engine_hour": null,
+       "detector": "isolation_forest",
+       "drives": 0,
+       "engine_hours": null,
+       "estimate_per_engine_hour": null,
+       "false_alarm_episodes": null,
+       "passed": false,
+       "poisson_upper_per_engine_hour": null,
+       "reason": "not measured: the evaluation failed: evaluate_detectors exited 2",
+       "upper_per_engine_hour": null
+      }
+     ],
+     "evaluation_drives": [],
+     "incident": "2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out)",
+     "note": "",
+     "override_reason": null,
+     "refused": true,
+     "report": null,
+     "required": true,
+     "sequence_forward_every_n_ticks": 1,
+     "violations": [
+      "isolation_forest: not measured: the evaluation failed: evaluate_detectors exited 2"
+     ]
+    }
+   },
+   "exit_code": 4,
+   "harness": [
+    [
+     "<tmp>/sessions/2026-09-01T120000",
+     "<tmp>/sessions/2026-09-02T120000",
+     "<tmp>/sessions/2026-09-03T120000",
+     "--config",
+     "<tmp>/canary.golden-alert.yaml",
+     "--bindings",
+     "<repo>/data/bindings.yaml",
+     "--if-model",
+     "<tmp>/_retrain/_staging-isolation_forest/model.joblib",
+     "--baselines",
+     "--no-shift-test",
+     "--seed",
+     "42",
+     "--out",
+     "<tmp>/_retrain/analyses/alert-budget-<stamp>.json",
+     "--faults",
+     "--injections-per-drive",
+     "0",
+     "--cache-dir",
+     "<tmp>/_retrain/evaluation_frames",
+     "--derived-dir",
+     "<tmp>/_retrain/derived_sessions",
+     "--no-sequence"
+    ]
+   ],
+   "ledger": [
+    {
+     "benchmark": "None",
+     "out_dir": "<tmp>/_retrain/_refused-alert-budget-<stamp>-isolation_forest",
+     "status": "failed"
+    }
+   ],
+   "logs": [
+    [
+     "INFO",
+     "skipping unhealthy calibration holdout"
+    ],
+    [
+     "INFO",
+     "starting retrain"
+    ],
+    [
+     "ERROR",
+     "alert-budget evaluation failed"
+    ],
+    [
+     "ERROR",
+     "alert budget (1 alert per engine-hour, upper bound, held-out drives) not met by alert-role detector(s): isolation_forest: not measured: the evaluation failed: evaluate_detectors exited 2. Refused because of 2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out). Keep the detector's role `evidence` (models.roles), evaluate on more held-out driving, or publish anyway with --accept-alert-budget '<reason>'."
+    ]
+   ],
+   "outputs": [
+    "_refused-alert-budget-<stamp>-isolation_forest/model.joblib",
+    "_refused-alert-budget-<stamp>-isolation_forest/model.joblib.alert-budget.json",
+    "_refused-alert-budget-<stamp>-isolation_forest/model.manifest.json"
+   ],
+   "report": [
+    "========================================================================",
+    "RETRAIN  (2 sessions)",
+    "========================================================================",
+    "  calibration holdout  \u2192  2026-09-04T120000, 2026-09-05T120000, 2026-09-06T120000",
+    "  evaluation holdout   \u2192  2026-09-01T120000, 2026-09-02T120000, 2026-09-03T120000",
+    "  \u2717 isolation_forest  \u2192  <tmp>/_retrain/isolation_forest  refused: alert budget (see the alert-budget report)",
+    "  \u2717 alert budget  \u2192  no report  refused: isolation_forest: not measured: the evaluation failed: evaluate_detectors exited 2",
+    ""
+   ],
+   "sidecars": {
+    "_refused-alert-budget-<stamp>-isolation_forest/model.joblib.alert-budget.json": {
+     "accepted": false,
+     "alert_sources": [
+      "isolation_forest"
+     ],
+     "artifact": "model.joblib",
+     "bound": "max(drive-bootstrap, exact Poisson) 97.5% upper bound",
+     "budget_per_engine_hour": 1.0,
+     "detectors": [
+      {
+       "bootstrap_upper_per_engine_hour": null,
+       "detector": "isolation_forest",
+       "drives": 0,
+       "engine_hours": null,
+       "estimate_per_engine_hour": null,
+       "false_alarm_episodes": null,
+       "passed": false,
+       "poisson_upper_per_engine_hour": null,
+       "reason": "not measured: the evaluation failed: evaluate_detectors exited 2",
+       "upper_per_engine_hour": null
+      }
+     ],
+     "evaluation_drives": [],
+     "incident": "2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out)",
+     "note": "",
+     "override_reason": null,
+     "passed": false,
+     "refused": true,
+     "report": null,
+     "required": true,
+     "schema_version": 1,
+     "sequence_forward_every_n_ticks": 1,
+     "sha256": "b63866a2afa5586af416c278b1500907f7328290738ec565baf9138d379a6553",
+     "source": "isolation_forest",
+     "violations": [
+      "isolation_forest: not measured: the evaluation failed: evaluate_detectors exited 2"
+     ]
+    }
+   },
+   "stderr": [
+    "error: alert budget (1 alert per engine-hour, upper bound, held-out drives) not met by alert-role detector(s): isolation_forest: not measured: the evaluation failed: evaluate_detectors exited 2. Refused because of 2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out). Keep the detector's role `evidence` (models.roles), evaluate on more held-out driving, or publish anyway with --accept-alert-budget '<reason>'."
+   ],
+   "trainers": {
+    "isolation_forest": {
+     "calibration_sessions": [
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000"
+     ],
+     "evaluation_sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-03T120000"
+     ],
+     "out_dir": "<tmp>/_retrain/_staging-isolation_forest",
+     "sessions": [
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    }
+   }
+  },
+  "budget_no_evaluation_holdout": {
+   "analyses": {
+    "alert-budget-<stamp>-verdict.json": {
+     "alert_sources": [
+      "isolation_forest"
+     ],
+     "bound": "max(drive-bootstrap, exact Poisson) 97.5% upper bound",
+     "budget_per_engine_hour": 1.0,
+     "detectors": [
+      {
+       "bootstrap_upper_per_engine_hour": null,
+       "detector": "isolation_forest",
+       "drives": 0,
+       "engine_hours": null,
+       "estimate_per_engine_hour": null,
+       "false_alarm_episodes": null,
+       "passed": false,
+       "poisson_upper_per_engine_hour": null,
+       "reason": "not measured: no evaluation holdout (a corpus too small to spare one, or --no-calibration-holdout)",
+       "upper_per_engine_hour": null
+      }
+     ],
+     "evaluation_drives": [],
+     "incident": "2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out)",
+     "note": "",
+     "override_reason": null,
+     "refused": true,
+     "report": null,
+     "required": true,
+     "sequence_forward_every_n_ticks": 1,
+     "violations": [
+      "isolation_forest: not measured: no evaluation holdout (a corpus too small to spare one, or --no-calibration-holdout)"
+     ]
+    }
+   },
+   "exit_code": 4,
+   "harness": [],
+   "ledger": [
+    {
+     "benchmark": "None",
+     "out_dir": "<tmp>/_retrain/_refused-alert-budget-<stamp>-isolation_forest",
+     "status": "failed"
+    }
+   ],
+   "logs": [
+    [
+     "INFO",
+     "starting retrain"
+    ],
+    [
+     "WARNING",
+     "no evaluation holdout for the post-retrain benchmark gate; skipping (the gate never scores calibration sessions; see --evaluation-sessions)"
+    ],
+    [
+     "ERROR",
+     "alert budget (1 alert per engine-hour, upper bound, held-out drives) not met by alert-role detector(s): isolation_forest: not measured: no evaluation holdout (a corpus too small to spare one, or --no-calibration-holdout). Refused because of 2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out). Keep the detector's role `evidence` (models.roles), evaluate on more held-out driving, or publish anyway with --accept-alert-budget '<reason>'."
+    ]
+   ],
+   "outputs": [
+    "_refused-alert-budget-<stamp>-isolation_forest/model.joblib",
+    "_refused-alert-budget-<stamp>-isolation_forest/model.joblib.alert-budget.json",
+    "_refused-alert-budget-<stamp>-isolation_forest/model.manifest.json"
+   ],
+   "report": [
+    "========================================================================",
+    "RETRAIN  (8 sessions)",
+    "========================================================================",
+    "  calibration holdout  \u2192  none",
+    "  evaluation holdout   \u2192  none (gate skipped)",
+    "  \u2717 isolation_forest  \u2192  <tmp>/_retrain/isolation_forest  refused: alert budget (see the alert-budget report)",
+    "  \u2717 alert budget  \u2192  no report  refused: isolation_forest: not measured: no evaluation holdout (a corpus too small to spare one, or --no-calibration-holdout)",
+    ""
+   ],
+   "sidecars": {
+    "_refused-alert-budget-<stamp>-isolation_forest/model.joblib.alert-budget.json": {
+     "accepted": false,
+     "alert_sources": [
+      "isolation_forest"
+     ],
+     "artifact": "model.joblib",
+     "bound": "max(drive-bootstrap, exact Poisson) 97.5% upper bound",
+     "budget_per_engine_hour": 1.0,
+     "detectors": [
+      {
+       "bootstrap_upper_per_engine_hour": null,
+       "detector": "isolation_forest",
+       "drives": 0,
+       "engine_hours": null,
+       "estimate_per_engine_hour": null,
+       "false_alarm_episodes": null,
+       "passed": false,
+       "poisson_upper_per_engine_hour": null,
+       "reason": "not measured: no evaluation holdout (a corpus too small to spare one, or --no-calibration-holdout)",
+       "upper_per_engine_hour": null
+      }
+     ],
+     "evaluation_drives": [],
+     "incident": "2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out)",
+     "note": "",
+     "override_reason": null,
+     "passed": false,
+     "refused": true,
+     "report": null,
+     "required": true,
+     "schema_version": 1,
+     "sequence_forward_every_n_ticks": 1,
+     "sha256": "b63866a2afa5586af416c278b1500907f7328290738ec565baf9138d379a6553",
+     "source": "isolation_forest",
+     "violations": [
+      "isolation_forest: not measured: no evaluation holdout (a corpus too small to spare one, or --no-calibration-holdout)"
+     ]
+    }
+   },
+   "stderr": [
+    "error: alert budget (1 alert per engine-hour, upper bound, held-out drives) not met by alert-role detector(s): isolation_forest: not measured: no evaluation holdout (a corpus too small to spare one, or --no-calibration-holdout). Refused because of 2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out). Keep the detector's role `evidence` (models.roles), evaluate on more held-out driving, or publish anyway with --accept-alert-budget '<reason>'."
+   ],
+   "trainers": {
+    "isolation_forest": {
+     "calibration_sessions": [],
+     "evaluation_sessions": [],
+     "out_dir": "<tmp>/_retrain/_staging-isolation_forest",
+     "sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-03T120000",
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000",
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    }
+   }
+  },
+  "budget_override": {
+   "analyses": {
+    "alert-budget-<stamp>-verdict.json": {
+     "alert_sources": [
+      "isolation_forest"
+     ],
+     "bound": "max(drive-bootstrap, exact Poisson) 97.5% upper bound",
+     "budget_per_engine_hour": 1.0,
+     "detectors": [
+      {
+       "bootstrap_upper_per_engine_hour": null,
+       "detector": "isolation_forest",
+       "drives": 1,
+       "engine_hours": 1.0,
+       "estimate_per_engine_hour": 12.0,
+       "false_alarm_episodes": 12,
+       "passed": false,
+       "poisson_upper_per_engine_hour": 20.961585048176957,
+       "reason": "12 false alarm(s) in 1.00 engine-h over 1 drive(s): 12.00/h, upper bound 20.96/h over 1/h",
+       "upper_per_engine_hour": 20.961585048176957
+      }
+     ],
+     "evaluation_drives": [
+      {
+       "drive": "d0",
+       "engine_hours": 1.0,
+       "sessions": null
+      }
+     ],
+     "incident": "2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out)",
+     "note": "",
+     "override_reason": "golden bench drive",
+     "refused": false,
+     "report": "<tmp>/_retrain/analyses/alert-budget-<stamp>.json",
+     "required": true,
+     "sequence_forward_every_n_ticks": 1,
+     "violations": [
+      "isolation_forest: 12 false alarm(s) in 1.00 engine-h over 1 drive(s): 12.00/h, upper bound 20.96/h over 1/h"
+     ]
+    },
+    "alert-budget-<stamp>.json": {
+     "artifacts": {
+      "isolation_forest": {
+       "sha256": "b63866a2afa5586af416c278b1500907f7328290738ec565baf9138d379a6553"
+      }
+     },
+     "detectors": [
+      "isolation_forest"
+     ],
+     "drives": [
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 12,
+         "rows": 100,
+         "withheld_rows": 0
+        }
+       },
+       "drive": "d0",
+       "engine_hours": 1.0
+      }
+     ],
+     "false_alarms": {
+      "isolation_forest": {
+       "false_alarms_per_engine_hour": {
+        "high": null
+       }
+      }
+     },
+     "roles": {
+      "isolation_forest": "alert"
+     }
+    }
+   },
+   "exit_code": 0,
+   "harness": [
+    [
+     "<tmp>/sessions/2026-09-01T120000",
+     "<tmp>/sessions/2026-09-02T120000",
+     "<tmp>/sessions/2026-09-03T120000",
+     "--config",
+     "<tmp>/canary.golden-alert.yaml",
+     "--bindings",
+     "<repo>/data/bindings.yaml",
+     "--if-model",
+     "<tmp>/_retrain/_staging-isolation_forest/model.joblib",
+     "--baselines",
+     "--no-shift-test",
+     "--seed",
+     "42",
+     "--out",
+     "<tmp>/_retrain/analyses/alert-budget-<stamp>.json",
+     "--faults",
+     "--injections-per-drive",
+     "0",
+     "--cache-dir",
+     "<tmp>/_retrain/evaluation_frames",
+     "--derived-dir",
+     "<tmp>/_retrain/derived_sessions",
+     "--no-sequence"
+    ]
+   ],
+   "ledger": [
+    {
+     "benchmark": "None",
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "status": "succeeded"
+    }
+   ],
+   "logs": [
+    [
+     "INFO",
+     "skipping unhealthy calibration holdout"
+    ],
+    [
+     "INFO",
+     "starting retrain"
+    ],
+    [
+     "WARNING",
+     "alert budget not met; published under --accept-alert-budget 'golden bench drive': isolation_forest: 12 false alarm(s) in 1.00 engine-h over 1 drive(s): 12.00/h, upper bound 20.96/h over 1/h"
+    ]
+   ],
+   "outputs": [
+    "isolation_forest/model.joblib",
+    "isolation_forest/model.joblib.alert-budget.json",
+    "isolation_forest/model.manifest.json"
+   ],
+   "report": [
+    "========================================================================",
+    "RETRAIN  (2 sessions)",
+    "========================================================================",
+    "  calibration holdout  \u2192  2026-09-04T120000, 2026-09-05T120000, 2026-09-06T120000",
+    "  evaluation holdout   \u2192  2026-09-01T120000, 2026-09-02T120000, 2026-09-03T120000",
+    "  \u2713 isolation_forest  \u2192  <tmp>/_retrain/isolation_forest  ok",
+    "  ! alert budget  \u2192  <tmp>/_retrain/analyses/alert-budget-<stamp>.json  accepted over budget: golden bench drive",
+    ""
+   ],
+   "sidecars": {
+    "isolation_forest/model.joblib.alert-budget.json": {
+     "accepted": true,
+     "alert_sources": [
+      "isolation_forest"
+     ],
+     "artifact": "model.joblib",
+     "bound": "max(drive-bootstrap, exact Poisson) 97.5% upper bound",
+     "budget_per_engine_hour": 1.0,
+     "detectors": [
+      {
+       "bootstrap_upper_per_engine_hour": null,
+       "detector": "isolation_forest",
+       "drives": 1,
+       "engine_hours": 1.0,
+       "estimate_per_engine_hour": 12.0,
+       "false_alarm_episodes": 12,
+       "passed": false,
+       "poisson_upper_per_engine_hour": 20.961585048176957,
+       "reason": "12 false alarm(s) in 1.00 engine-h over 1 drive(s): 12.00/h, upper bound 20.96/h over 1/h",
+       "upper_per_engine_hour": 20.961585048176957
+      }
+     ],
+     "evaluation_drives": [
+      {
+       "drive": "d0",
+       "engine_hours": 1.0,
+       "sessions": null
+      }
+     ],
+     "incident": "2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out)",
+     "note": "",
+     "override_reason": "golden bench drive",
+     "passed": false,
+     "refused": false,
+     "report": "<tmp>/_retrain/analyses/alert-budget-<stamp>.json",
+     "required": true,
+     "schema_version": 1,
+     "sequence_forward_every_n_ticks": 1,
+     "sha256": "b63866a2afa5586af416c278b1500907f7328290738ec565baf9138d379a6553",
+     "source": "isolation_forest",
+     "violations": [
+      "isolation_forest: 12 false alarm(s) in 1.00 engine-h over 1 drive(s): 12.00/h, upper bound 20.96/h over 1/h"
+     ]
+    }
+   },
+   "stderr": [],
+   "trainers": {
+    "isolation_forest": {
+     "calibration_sessions": [
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000"
+     ],
+     "evaluation_sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-03T120000"
+     ],
+     "out_dir": "<tmp>/_retrain/_staging-isolation_forest",
+     "sessions": [
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    }
+   }
+  },
+  "budget_refused": {
+   "analyses": {
+    "alert-budget-<stamp>-verdict.json": {
+     "alert_sources": [
+      "isolation_forest"
+     ],
+     "bound": "max(drive-bootstrap, exact Poisson) 97.5% upper bound",
+     "budget_per_engine_hour": 1.0,
+     "detectors": [
+      {
+       "bootstrap_upper_per_engine_hour": null,
+       "detector": "isolation_forest",
+       "drives": 1,
+       "engine_hours": 1.0,
+       "estimate_per_engine_hour": 12.0,
+       "false_alarm_episodes": 12,
+       "passed": false,
+       "poisson_upper_per_engine_hour": 20.961585048176957,
+       "reason": "12 false alarm(s) in 1.00 engine-h over 1 drive(s): 12.00/h, upper bound 20.96/h over 1/h",
+       "upper_per_engine_hour": 20.961585048176957
+      }
+     ],
+     "evaluation_drives": [
+      {
+       "drive": "d0",
+       "engine_hours": 1.0,
+       "sessions": null
+      }
+     ],
+     "incident": "2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out)",
+     "note": "",
+     "override_reason": null,
+     "refused": true,
+     "report": "<tmp>/_retrain/analyses/alert-budget-<stamp>.json",
+     "required": true,
+     "sequence_forward_every_n_ticks": 1,
+     "violations": [
+      "isolation_forest: 12 false alarm(s) in 1.00 engine-h over 1 drive(s): 12.00/h, upper bound 20.96/h over 1/h"
+     ]
+    },
+    "alert-budget-<stamp>.json": {
+     "artifacts": {
+      "isolation_forest": {
+       "sha256": "b63866a2afa5586af416c278b1500907f7328290738ec565baf9138d379a6553"
+      }
+     },
+     "detectors": [
+      "isolation_forest"
+     ],
+     "drives": [
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 12,
+         "rows": 100,
+         "withheld_rows": 0
+        }
+       },
+       "drive": "d0",
+       "engine_hours": 1.0
+      }
+     ],
+     "false_alarms": {
+      "isolation_forest": {
+       "false_alarms_per_engine_hour": {
+        "high": null
+       }
+      }
+     },
+     "roles": {
+      "isolation_forest": "alert"
+     }
+    },
+    "benchmark-<stamp>.json": {
+     "artifacts": {
+      "isolation_forest": {
+       "sha256": "b63866a2afa5586af416c278b1500907f7328290738ec565baf9138d379a6553"
+      }
+     },
+     "detectors": [
+      "isolation_forest",
+      "lstm_autoencoder"
+     ],
+     "drives": [
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 0
+        },
+        "lstm_autoencoder": {
+         "false_alarm_episodes": 0
+        }
+       },
+       "drive": "2026-09-23T150658",
+       "engine_hours": 100.0,
+       "sessions": [
+        "2026-09-23T150658"
+       ]
+      }
+     ],
+     "holdout": {
+      "calibration": [
+       "2026-09-04T120000",
+       "2026-09-05T120000",
+       "2026-09-06T120000"
+      ],
+      "evaluation": [
+       "2026-09-01T120000",
+       "2026-09-02T120000",
+       "2026-09-03T120000"
+      ]
+     },
+     "protocol": {
+      "faults": [
+       "maf_gain"
+      ],
+      "grace_seconds": 60.0,
+      "injections_per_drive": 2,
+      "lead_seconds": 240.0,
+      "name": "evaluate_detectors",
+      "persistence": {
+       "required": 3,
+       "window": 5,
+       "window_seconds": 10.0
+      },
+      "seed": 42,
+      "version": 1,
+      "window_seconds": 240.0
+     },
+     "recall": {
+      "isolation_forest": {
+       "maf_gain": {
+        "0.1": {
+         "detected": 10,
+         "graded": 20,
+         "injections": 20,
+         "masked": 0,
+         "median_time_to_detect_seconds": 1.0,
+         "withheld": 0
+        }
+       }
+      }
+     },
+     "withheld_detectors": {}
+    }
+   },
+   "exit_code": 4,
+   "harness": [
+    [
+     "<tmp>/sessions/2026-09-01T120000",
+     "<tmp>/sessions/2026-09-02T120000",
+     "<tmp>/sessions/2026-09-03T120000",
+     "--config",
+     "<tmp>/canary.golden-alert.yaml",
+     "--bindings",
+     "<repo>/data/bindings.yaml",
+     "--if-model",
+     "<tmp>/_retrain/_staging-isolation_forest/model.joblib",
+     "--baselines",
+     "--no-shift-test",
+     "--seed",
+     "42",
+     "--out",
+     "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "--cache-dir",
+     "<tmp>/_retrain/evaluation_frames",
+     "--derived-dir",
+     "<tmp>/_retrain/derived_sessions",
+     "--no-sequence"
+    ],
+    [
+     "<tmp>/sessions/2026-09-01T120000",
+     "<tmp>/sessions/2026-09-02T120000",
+     "<tmp>/sessions/2026-09-03T120000",
+     "--config",
+     "<tmp>/canary.golden-alert.yaml",
+     "--bindings",
+     "<repo>/data/bindings.yaml",
+     "--if-model",
+     "<tmp>/_retrain/_staging-isolation_forest/model.joblib",
+     "--baselines",
+     "--no-shift-test",
+     "--seed",
+     "42",
+     "--out",
+     "<tmp>/_retrain/analyses/alert-budget-<stamp>.json",
+     "--faults",
+     "--injections-per-drive",
+     "0",
+     "--cache-dir",
+     "<tmp>/_retrain/evaluation_frames",
+     "--derived-dir",
+     "<tmp>/_retrain/derived_sessions",
+     "--no-sequence"
+    ]
+   ],
+   "ledger": [
+    {
+     "benchmark": "<tmp>/_retrain/analyses/benchmark-<stamp>.json",
+     "out_dir": "<tmp>/_retrain/_refused-alert-budget-<stamp>-isolation_forest",
+     "status": "failed"
+    }
+   ],
+   "logs": [
+    [
+     "INFO",
+     "skipping unhealthy calibration holdout"
+    ],
+    [
+     "INFO",
+     "starting retrain"
+    ],
+    [
+     "ERROR",
+     "alert budget (1 alert per engine-hour, upper bound, held-out drives) not met by alert-role detector(s): isolation_forest: 12 false alarm(s) in 1.00 engine-h over 1 drive(s): 12.00/h, upper bound 20.96/h over 1/h. Refused because of 2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out). Keep the detector's role `evidence` (models.roles), evaluate on more held-out driving, or publish anyway with --accept-alert-budget '<reason>'."
+    ]
+   ],
+   "outputs": [
+    "_refused-alert-budget-<stamp>-isolation_forest/model.joblib",
+    "_refused-alert-budget-<stamp>-isolation_forest/model.joblib.alert-budget.json",
+    "_refused-alert-budget-<stamp>-isolation_forest/model.manifest.json"
+   ],
+   "report": [
+    "========================================================================",
+    "RETRAIN  (2 sessions)",
+    "========================================================================",
+    "  calibration holdout  \u2192  2026-09-04T120000, 2026-09-05T120000, 2026-09-06T120000",
+    "  evaluation holdout   \u2192  2026-09-01T120000, 2026-09-02T120000, 2026-09-03T120000",
+    "  \u2717 isolation_forest  \u2192  <tmp>/_retrain/isolation_forest  refused: alert budget (see the alert-budget report)",
+    "  \u2713 benchmark  \u2192  <tmp>/_retrain/analyses/benchmark-<stamp>.json  ok (no prior baseline to compare)",
+    "  \u2717 alert budget  \u2192  <tmp>/_retrain/analyses/alert-budget-<stamp>.json  refused: isolation_forest: 12 false alarm(s) in 1.00 engine-h over 1 drive(s): 12.00/h, upper bound 20.96/h over 1/h",
+    ""
+   ],
+   "sidecars": {
+    "_refused-alert-budget-<stamp>-isolation_forest/model.joblib.alert-budget.json": {
+     "accepted": false,
+     "alert_sources": [
+      "isolation_forest"
+     ],
+     "artifact": "model.joblib",
+     "bound": "max(drive-bootstrap, exact Poisson) 97.5% upper bound",
+     "budget_per_engine_hour": 1.0,
+     "detectors": [
+      {
+       "bootstrap_upper_per_engine_hour": null,
+       "detector": "isolation_forest",
+       "drives": 1,
+       "engine_hours": 1.0,
+       "estimate_per_engine_hour": 12.0,
+       "false_alarm_episodes": 12,
+       "passed": false,
+       "poisson_upper_per_engine_hour": 20.961585048176957,
+       "reason": "12 false alarm(s) in 1.00 engine-h over 1 drive(s): 12.00/h, upper bound 20.96/h over 1/h",
+       "upper_per_engine_hour": 20.961585048176957
+      }
+     ],
+     "evaluation_drives": [
+      {
+       "drive": "d0",
+       "engine_hours": 1.0,
+       "sessions": null
+      }
+     ],
+     "incident": "2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out)",
+     "note": "",
+     "override_reason": null,
+     "passed": false,
+     "refused": true,
+     "report": "<tmp>/_retrain/analyses/alert-budget-<stamp>.json",
+     "required": true,
+     "schema_version": 1,
+     "sequence_forward_every_n_ticks": 1,
+     "sha256": "b63866a2afa5586af416c278b1500907f7328290738ec565baf9138d379a6553",
+     "source": "isolation_forest",
+     "violations": [
+      "isolation_forest: 12 false alarm(s) in 1.00 engine-h over 1 drive(s): 12.00/h, upper bound 20.96/h over 1/h"
+     ]
+    }
+   },
+   "stderr": [
+    "error: alert budget (1 alert per engine-hour, upper bound, held-out drives) not met by alert-role detector(s): isolation_forest: 12 false alarm(s) in 1.00 engine-h over 1 drive(s): 12.00/h, upper bound 20.96/h over 1/h. Refused because of 2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out). Keep the detector's role `evidence` (models.roles), evaluate on more held-out driving, or publish anyway with --accept-alert-budget '<reason>'."
+   ],
+   "trainers": {
+    "isolation_forest": {
+     "calibration_sessions": [
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000"
+     ],
+     "evaluation_sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-03T120000"
+     ],
+     "out_dir": "<tmp>/_retrain/_staging-isolation_forest",
+     "sessions": [
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    }
+   }
+  },
+  "budget_within": {
+   "analyses": {
+    "alert-budget-<stamp>-verdict.json": {
+     "alert_sources": [
+      "isolation_forest"
+     ],
+     "bound": "max(drive-bootstrap, exact Poisson) 97.5% upper bound",
+     "budget_per_engine_hour": 1.0,
+     "detectors": [
+      {
+       "bootstrap_upper_per_engine_hour": 0.0,
+       "detector": "isolation_forest",
+       "drives": 5,
+       "engine_hours": 5.0,
+       "estimate_per_engine_hour": 0.0,
+       "false_alarm_episodes": 0,
+       "passed": true,
+       "poisson_upper_per_engine_hour": 0.7377758908227873,
+       "reason": "0 false alarm(s) in 5.00 engine-h over 5 drive(s): 0.00/h, upper bound 0.74/h within 1/h",
+       "upper_per_engine_hour": 0.7377758908227873
+      }
+     ],
+     "evaluation_drives": [
+      {
+       "drive": "d0",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d1",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d2",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d3",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d4",
+       "engine_hours": 1.0,
+       "sessions": null
+      }
+     ],
+     "incident": "2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out)",
+     "note": "",
+     "override_reason": null,
+     "refused": false,
+     "report": "<tmp>/_retrain/analyses/alert-budget-<stamp>.json",
+     "required": true,
+     "sequence_forward_every_n_ticks": 1,
+     "violations": []
+    },
+    "alert-budget-<stamp>.json": {
+     "artifacts": {
+      "isolation_forest": {
+       "sha256": "b63866a2afa5586af416c278b1500907f7328290738ec565baf9138d379a6553"
+      }
+     },
+     "detectors": [
+      "isolation_forest"
+     ],
+     "drives": [
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 0,
+         "rows": 100,
+         "withheld_rows": 0
+        }
+       },
+       "drive": "d0",
+       "engine_hours": 1.0
+      },
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 0,
+         "rows": 100,
+         "withheld_rows": 0
+        }
+       },
+       "drive": "d1",
+       "engine_hours": 1.0
+      },
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 0,
+         "rows": 100,
+         "withheld_rows": 0
+        }
+       },
+       "drive": "d2",
+       "engine_hours": 1.0
+      },
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 0,
+         "rows": 100,
+         "withheld_rows": 0
+        }
+       },
+       "drive": "d3",
+       "engine_hours": 1.0
+      },
+      {
+       "cross_era": false,
+       "detectors": {
+        "isolation_forest": {
+         "false_alarm_episodes": 0,
+         "rows": 100,
+         "withheld_rows": 0
+        }
+       },
+       "drive": "d4",
+       "engine_hours": 1.0
+      }
+     ],
+     "false_alarms": {
+      "isolation_forest": {
+       "false_alarms_per_engine_hour": {
+        "high": 0.0
+       }
+      }
+     },
+     "roles": {
+      "isolation_forest": "alert"
+     }
+    }
+   },
+   "exit_code": 0,
+   "harness": [
+    [
+     "<tmp>/sessions/2026-09-01T120000",
+     "<tmp>/sessions/2026-09-02T120000",
+     "<tmp>/sessions/2026-09-03T120000",
+     "--config",
+     "<tmp>/canary.golden-alert.yaml",
+     "--bindings",
+     "<repo>/data/bindings.yaml",
+     "--if-model",
+     "<tmp>/_retrain/_staging-isolation_forest/model.joblib",
+     "--baselines",
+     "--no-shift-test",
+     "--seed",
+     "42",
+     "--out",
+     "<tmp>/_retrain/analyses/alert-budget-<stamp>.json",
+     "--faults",
+     "--injections-per-drive",
+     "0",
+     "--cache-dir",
+     "<tmp>/_retrain/evaluation_frames",
+     "--derived-dir",
+     "<tmp>/_retrain/derived_sessions",
+     "--no-sequence"
+    ]
+   ],
+   "ledger": [
+    {
+     "benchmark": "None",
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "status": "succeeded"
+    }
+   ],
+   "logs": [
+    [
+     "INFO",
+     "skipping unhealthy calibration holdout"
+    ],
+    [
+     "INFO",
+     "starting retrain"
+    ]
+   ],
+   "outputs": [
+    "isolation_forest/model.joblib",
+    "isolation_forest/model.joblib.alert-budget.json",
+    "isolation_forest/model.manifest.json"
+   ],
+   "report": [
+    "========================================================================",
+    "RETRAIN  (2 sessions)",
+    "========================================================================",
+    "  calibration holdout  \u2192  2026-09-04T120000, 2026-09-05T120000, 2026-09-06T120000",
+    "  evaluation holdout   \u2192  2026-09-01T120000, 2026-09-02T120000, 2026-09-03T120000",
+    "  \u2713 isolation_forest  \u2192  <tmp>/_retrain/isolation_forest  ok",
+    "  \u2713 alert budget  \u2192  <tmp>/_retrain/analyses/alert-budget-<stamp>.json  within budget",
+    ""
+   ],
+   "sidecars": {
+    "isolation_forest/model.joblib.alert-budget.json": {
+     "accepted": true,
+     "alert_sources": [
+      "isolation_forest"
+     ],
+     "artifact": "model.joblib",
+     "bound": "max(drive-bootstrap, exact Poisson) 97.5% upper bound",
+     "budget_per_engine_hour": 1.0,
+     "detectors": [
+      {
+       "bootstrap_upper_per_engine_hour": 0.0,
+       "detector": "isolation_forest",
+       "drives": 5,
+       "engine_hours": 5.0,
+       "estimate_per_engine_hour": 0.0,
+       "false_alarm_episodes": 0,
+       "passed": true,
+       "poisson_upper_per_engine_hour": 0.7377758908227873,
+       "reason": "0 false alarm(s) in 5.00 engine-h over 5 drive(s): 0.00/h, upper bound 0.74/h within 1/h",
+       "upper_per_engine_hour": 0.7377758908227873
+      }
+     ],
+     "evaluation_drives": [
+      {
+       "drive": "d0",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d1",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d2",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d3",
+       "engine_hours": 1.0,
+       "sessions": null
+      },
+      {
+       "drive": "d4",
+       "engine_hours": 1.0,
+       "sessions": null
+      }
+     ],
+     "incident": "2026-09-10: the sequence detector raised ~117 events per engine-hour live and in replay against a budget of 1, because its false-alarm check scored the sessions its thresholds were cut from (A02.11 measured 45.4 per engine-hour as served, held out)",
+     "note": "",
+     "override_reason": null,
+     "passed": true,
+     "refused": false,
+     "report": "<tmp>/_retrain/analyses/alert-budget-<stamp>.json",
+     "required": true,
+     "schema_version": 1,
+     "sequence_forward_every_n_ticks": 1,
+     "sha256": "b63866a2afa5586af416c278b1500907f7328290738ec565baf9138d379a6553",
+     "source": "isolation_forest",
+     "violations": []
+    }
+   },
+   "stderr": [],
+   "trainers": {
+    "isolation_forest": {
+     "calibration_sessions": [
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000"
+     ],
+     "evaluation_sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-03T120000"
+     ],
+     "out_dir": "<tmp>/_retrain/_staging-isolation_forest",
+     "sessions": [
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    }
+   }
+  },
+  "holdout_calibration_named_evaluation_picked": {
+   "analyses": {},
+   "exit_code": 0,
+   "harness": [],
+   "ledger": [
+    {
+     "benchmark": "None",
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "status": "succeeded"
+    }
+   ],
+   "logs": [
+    [
+     "INFO",
+     "starting retrain"
+    ]
+   ],
+   "outputs": [
+    "isolation_forest/model.joblib",
+    "isolation_forest/model.manifest.json"
+   ],
+   "report": [
+    "========================================================================",
+    "RETRAIN  (4 sessions)",
+    "========================================================================",
+    "  calibration holdout  \u2192  2026-09-04T120000",
+    "  evaluation holdout   \u2192  2026-09-03T120000, 2026-09-05T120000, 2026-09-06T120000",
+    "  \u2713 isolation_forest  \u2192  <tmp>/_retrain/isolation_forest  ok",
+    ""
+   ],
+   "sidecars": {},
+   "stderr": [],
+   "trainers": {
+    "isolation_forest": {
+     "calibration_sessions": [
+      "2026-09-04T120000"
+     ],
+     "evaluation_sessions": [
+      "2026-09-03T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000"
+     ],
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "sessions": [
+      "2026-09-01T120000",
+      "2026-09-02T120000",
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    }
+   }
+  },
+  "holdout_drive_split_across_sides": {
+   "analyses": {},
+   "exit_code": 2,
+   "harness": [],
+   "ledger": [],
+   "logs": [],
+   "outputs": [],
+   "report": [],
+   "sidecars": {},
+   "stderr": [
+    "error: session(s) ['2026-09-02T120000', '2026-09-02T120500'] are in both the calibration and the evaluation holdout; a gate that scores thresholds on the sessions they were cut from measures nothing (A02.1)"
+   ],
+   "trainers": {}
+  },
+  "holdout_in_sample_fallback": {
+   "analyses": {},
+   "exit_code": 0,
+   "harness": [],
+   "ledger": [
+    {
+     "benchmark": "None",
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "status": "succeeded"
+    }
+   ],
+   "logs": [
+    [
+     "WARNING",
+     "too few sessions for an out-of-sample calibration holdout; falling back to in-sample (cross-session FPR likely inflated)"
+    ],
+    [
+     "INFO",
+     "starting retrain"
+    ]
+   ],
+   "outputs": [
+    "isolation_forest/model.joblib",
+    "isolation_forest/model.manifest.json"
+   ],
+   "report": [
+    "========================================================================",
+    "RETRAIN  (2 sessions)",
+    "========================================================================",
+    "  calibration holdout  \u2192  none",
+    "  evaluation holdout   \u2192  none (gate skipped)",
+    "  \u2713 isolation_forest  \u2192  <tmp>/_retrain/isolation_forest  ok",
+    ""
+   ],
+   "sidecars": {},
+   "stderr": [],
+   "trainers": {
+    "isolation_forest": {
+     "calibration_sessions": [],
+     "evaluation_sessions": [],
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "sessions": [
+      "2026-09-02T120000",
+      "2026-09-03T120000"
+     ]
+    }
+   }
+  },
+  "holdout_same_session_both_sides": {
+   "analyses": {},
+   "exit_code": 2,
+   "harness": [],
+   "ledger": [],
+   "logs": [],
+   "outputs": [],
+   "report": [],
+   "sidecars": {},
+   "stderr": [
+    "error: session(s) ['2026-09-02T120000'] are in both the calibration and the evaluation holdout; a gate that scores thresholds on the sessions they were cut from measures nothing (A02.1)"
+   ],
+   "trainers": {}
+  },
+  "holdout_since_window_too_small": {
+   "analyses": {},
+   "exit_code": 3,
+   "harness": [],
+   "ledger": [],
+   "logs": [
+    [
+     "WARNING",
+     "too few sessions for an out-of-sample calibration holdout; falling back to in-sample (cross-session FPR likely inflated)"
+    ]
+   ],
+   "outputs": [],
+   "report": [],
+   "sidecars": {},
+   "stderr": [
+    "error: --since window (2 session(s)) is too small to reserve a calibration holdout; a scheduled retrain never calibrates in-sample. Widen --since, pass explicit --calibration-sessions, or (manual runs only) --no-calibration-holdout."
+   ],
+   "trainers": {}
+  },
+  "holdout_takes_the_rest_of_its_drive": {
+   "analyses": {},
+   "exit_code": 0,
+   "harness": [],
+   "ledger": [
+    {
+     "benchmark": "None",
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "status": "succeeded"
+    }
+   ],
+   "logs": [
+    [
+     "INFO",
+     "holdouts take the rest of their drives"
+    ],
+    [
+     "INFO",
+     "starting retrain"
+    ]
+   ],
+   "outputs": [
+    "isolation_forest/model.joblib",
+    "isolation_forest/model.manifest.json"
+   ],
+   "report": [
+    "========================================================================",
+    "RETRAIN  (4 sessions)",
+    "========================================================================",
+    "  calibration holdout  \u2192  2026-09-02T120000, 2026-09-02T120500",
+    "  evaluation holdout   \u2192  2026-09-04T120000, 2026-09-05T120000, 2026-09-06T120000",
+    "  \u2713 isolation_forest  \u2192  <tmp>/_retrain/isolation_forest  ok",
+    ""
+   ],
+   "sidecars": {},
+   "stderr": [],
+   "trainers": {
+    "isolation_forest": {
+     "calibration_sessions": [
+      "2026-09-02T120000",
+      "2026-09-02T120500"
+     ],
+     "evaluation_sessions": [
+      "2026-09-04T120000",
+      "2026-09-05T120000",
+      "2026-09-06T120000"
+     ],
+     "out_dir": "<tmp>/_retrain/isolation_forest",
+     "sessions": [
+      "2026-09-01T120000",
+      "2026-09-03T120000",
+      "2026-09-07T120000",
+      "2026-09-08T120000"
+     ]
+    }
+   }
+  }
+ },
  "real_if_retrain": {
   "artifacts": {
    "_retrain/isolation_forest": {

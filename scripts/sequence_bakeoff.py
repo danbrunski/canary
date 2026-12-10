@@ -58,6 +58,7 @@ from src.models.evaluation import (
     pick_calibration_holdouts,
 )
 from src.models.false_positive_benchmark import FalsePositiveBenchmarkReport
+from src.models.feedback import DEFAULT_FEEDBACK_PATH, FeedbackStore
 from src.models.sequence_registry import SequenceTrainingBackend
 from src.models.sequence_training import (
     configure_torch_threads,
@@ -69,6 +70,13 @@ from src.models.training_entry import (
     benchmark_held_out,
     train_sequence_detector,
 )
+from src.models.training_inputs import (
+    DEFAULT_FEEDBACK_WINDOW_SECONDS,
+    TrainingInputs,
+    TrainingInputsError,
+    prepare_training_inputs,
+)
+from src.models.training_ledger import DEFAULT_TRAINING_LEDGER_PATH
 from src.preprocessing import discover_sessions
 
 log = logging.getLogger(__name__)
@@ -78,6 +86,15 @@ log = logging.getLogger(__name__)
 #: else (broadcast CAN ``decoded:``/``dbc:`` and ``derived:`` combinations) is
 #: treated as dense ~1 Hz. This is the seam GRU-D masking targets.
 SLOW_CHANNEL_PREFIXES = ("obd", "did", "gps")
+
+#: R27.9 (operator decision 2026-12-09): the backbones train on what
+#: ``retrain.py``'s sequence trainer trains on, through
+#: ``prepare_training_inputs``: quarantine-tier cells masked and
+#: operator-labelled anomalies dropped from the shared training frame. No flags
+#: for these, so retrain's defaults: the operator's feedback labels, and the
+#: ledger whose golden baselines anchor the quarantine screen.
+FEEDBACK_PATH = DEFAULT_FEEDBACK_PATH
+LEDGER_PATH = DEFAULT_TRAINING_LEDGER_PATH
 
 
 @dataclass(frozen=True)
@@ -179,13 +196,16 @@ def run_backbone(
     k_grid: Sequence[float] | None = None,
     calibration_sessions: Sequence[Path] | None = None,
     calibration_override: str | None = None,
+    inputs: TrainingInputs,
 ) -> BackboneResult:
     """Train one backbone, benchmark it on held-out sessions, summarize.
 
     ``calibration_sessions`` (held out from training, and distinct from the
     eval sessions) drives the trainer's out-of-sample threshold calibration
     so the bake-off's FPR reflects production firing on unseen drives instead
-    of the in-sample memorization artifact.
+    of the in-sample memorization artifact. ``inputs`` is the screened
+    training and calibration frames and the feature policy
+    (:func:`run_bakeoff` builds them once for every backbone, R27.9).
     """
     trained = train_sequence_detector(
         backbone.backend,
@@ -195,7 +215,10 @@ def run_backbone(
         bindings_path=bindings_path,
         device=device,
         calibration_sessions=calibration_sessions,
+        feature_policy=inputs.feature_policy,
         calibration_override=calibration_override,
+        **inputs.calibration_kwargs,
+        **inputs.feature_kwargs,
     )
     artifact_path = out_dir / "model.pt"
     # The served rule on the held-out sessions: the model's own scaler and
@@ -248,7 +271,32 @@ def run_bakeoff(
     thresholds are calibrated on those *unseen* drives (out-of-sample) rather
     than the training windows. They must be distinct from ``eval_sessions`` so
     the FP benchmark stays a true held-out test.
+
+    Both backbones train on one screened frame
+    (:func:`~src.models.training_inputs.prepare_training_inputs`, R27.9):
+    quarantine-tier cells masked, operator-labelled anomalies
+    (:data:`FEEDBACK_PATH`) dropped. Raises ``ValueError`` when screening
+    leaves nothing to train on or preprocessing fails.
     """
+    try:
+        inputs = prepare_training_inputs(
+            train_sessions,
+            list(calibration_sessions or ()),
+            config,
+            train_isolation_forest=False,
+            train_sequence=True,
+            bindings_path=bindings_path,
+            profile_slug=None,
+            feature_cache_dir=None,
+            rebuild_feature_cache=False,
+            feedback_labels=FeedbackStore(FEEDBACK_PATH).labels(),
+            feedback_window_seconds=DEFAULT_FEEDBACK_WINDOW_SECONDS,
+            quarantine_exclusion=True,
+            ledger_path=LEDGER_PATH,
+            disposition_summary=False,
+        )
+    except TrainingInputsError as exc:
+        raise ValueError(str(exc)) from exc
     results: list[BackboneResult] = []
     for key in backbones:
         backbone = _BACKBONES[key]
@@ -268,6 +316,7 @@ def run_bakeoff(
                 k_grid=k_grid,
                 calibration_sessions=calibration_sessions,
                 calibration_override=calibration_override,
+                inputs=inputs,
             )
         )
     return results

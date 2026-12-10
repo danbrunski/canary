@@ -17,7 +17,7 @@ import pandas as pd
 import pytest
 
 from scripts import _cli, evaluate_detectors, retrain
-from src.models import training_entry, training_inputs
+from src.models import evaluation_corpus, training_entry, training_inputs
 from src.models.alert_budget import (
     ALERT_BUDGET_INCIDENT,
     check_alert_budget,
@@ -440,7 +440,7 @@ def test_retrain_refuses_an_alert_role_artifact_with_no_evaluation_drive(
     calls: list[list[str]] = []
     monkeypatch.setattr(retrain, "run_evaluate_detectors", _fake_harness({}, calls))
     # Nothing spared for evaluation (the auto-pick would otherwise take one).
-    monkeypatch.setattr(retrain, "pick_evaluation_holdouts", lambda *a, **k: [])
+    monkeypatch.setattr(evaluation_corpus, "pick_evaluation_holdouts", lambda *a, **k: [])
     argv = [
         a for a in _argv(tmp_path, _alert_config(tmp_path), setup) if a != "--evaluation-sessions"
     ]

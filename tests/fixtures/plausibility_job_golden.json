@@ -1,0 +1,843 @@
+{
+ "exit_code": 0,
+ "report": {
+  "config": "<repo>/canary.example.yaml",
+  "drives": [
+   {
+    "clean": {
+     "confirmed": 0,
+     "confirmed_records": [],
+     "pending": 0,
+     "pending_by_check": {},
+     "pending_records": []
+    },
+    "coverage": {
+     "channels_per_check": {
+      "freshness": 2,
+      "range": 15,
+      "slew": 3,
+      "stuck": 2
+     },
+     "observed_channels_checked": 15,
+     "observed_channels_unchecked": 2
+    },
+    "modes": {
+     "city": 23349,
+     "highway": 15008,
+     "idle": 1035,
+     "idle_transient": 1266,
+     "unknown": 297
+    },
+    "name": "drive-slice",
+    "plumbing": [
+     {
+      "changed_samples": 22,
+      "channel": "obd:RPM",
+      "checks": [
+       "range",
+       "slew"
+      ],
+      "confirm_latency_seconds": 2.61,
+      "confirmed": true,
+      "detected": true,
+      "end": 1785799419.8929548,
+      "kind": "spike",
+      "latency_seconds": 1.21,
+      "parameter": 22500.0,
+      "result": "graded",
+      "run": 0,
+      "start": 1785799379.8929548
+     },
+     {
+      "changed_samples": 29,
+      "channel": "obd:RPM",
+      "checks": [
+       "range",
+       "slew"
+      ],
+      "confirm_latency_seconds": 1.419,
+      "confirmed": true,
+      "detected": true,
+      "end": 1785799386.8929548,
+      "kind": "spike",
+      "latency_seconds": 0.415,
+      "parameter": 22500.0,
+      "result": "graded",
+      "run": 1,
+      "start": 1785799346.8929548
+     },
+     {
+      "changed_samples": 25,
+      "channel": "obd:RPM",
+      "checks": [
+       "range",
+       "slew"
+      ],
+      "confirm_latency_seconds": 29.61,
+      "confirmed": true,
+      "detected": true,
+      "end": 1785799392.8929548,
+      "kind": "drift",
+      "latency_seconds": 28.21,
+      "parameter": 6999.937551598264,
+      "result": "graded",
+      "run": 0,
+      "start": 1785799352.8929548
+     },
+     {
+      "changed_samples": 22,
+      "channel": "obd:RPM",
+      "checks": [
+       "range"
+      ],
+      "confirm_latency_seconds": 31.689,
+      "confirmed": true,
+      "detected": true,
+      "end": 1785799414.8929548,
+      "kind": "drift",
+      "latency_seconds": 29.684,
+      "parameter": 6999.937551598264,
+      "result": "graded",
+      "run": 1,
+      "start": 1785799374.8929548
+     },
+     {
+      "changed_samples": 30,
+      "channel": "obd:RPM",
+      "checks": [],
+      "confirm_latency_seconds": null,
+      "confirmed": false,
+      "detected": false,
+      "end": 1785799381.8929548,
+      "kind": "dropout",
+      "latency_seconds": null,
+      "parameter": null,
+      "result": "graded",
+      "run": 0,
+      "start": 1785799341.8929548
+     },
+     {
+      "changed_samples": 24,
+      "channel": "obd:RPM",
+      "checks": [],
+      "confirm_latency_seconds": null,
+      "confirmed": false,
+      "detected": false,
+      "end": 1785799401.8929548,
+      "kind": "dropout",
+      "latency_seconds": null,
+      "parameter": null,
+      "result": "graded",
+      "run": 1,
+      "start": 1785799361.8929548
+     },
+     {
+      "changed_samples": 23,
+      "channel": "obd:RPM",
+      "checks": [],
+      "confirm_latency_seconds": null,
+      "confirmed": false,
+      "detected": false,
+      "end": 1785799407.8929548,
+      "kind": "stuck",
+      "latency_seconds": null,
+      "parameter": 2312.5,
+      "result": "graded",
+      "run": 0,
+      "start": 1785799367.8929548
+     },
+     {
+      "changed_samples": 27,
+      "channel": "obd:RPM",
+      "checks": [],
+      "confirm_latency_seconds": null,
+      "confirmed": false,
+      "detected": false,
+      "end": 1785799344.8929548,
+      "kind": "stuck",
+      "latency_seconds": null,
+      "parameter": 2662.5,
+      "result": "graded",
+      "run": 1,
+      "start": 1785799304.8929548
+     },
+     {
+      "changed_samples": 30,
+      "channel": "obd:RPM",
+      "checks": [
+       "range",
+       "slew"
+      ],
+      "confirm_latency_seconds": 11.598,
+      "confirmed": true,
+      "detected": true,
+      "end": 1785799326.8929548,
+      "kind": "scale",
+      "latency_seconds": 10.466,
+      "parameter": 5.0,
+      "result": "graded",
+      "run": 0,
+      "start": 1785799286.8929548
+     },
+     {
+      "changed_samples": 27,
+      "channel": "obd:RPM",
+      "checks": [
+       "range",
+       "slew"
+      ],
+      "confirm_latency_seconds": 1.331,
+      "confirmed": true,
+      "detected": true,
+      "end": 1785799352.8929548,
+      "kind": "scale",
+      "latency_seconds": 0.331,
+      "parameter": 5.0,
+      "result": "graded",
+      "run": 1,
+      "start": 1785799312.8929548
+     },
+     {
+      "changed_samples": 10,
+      "channel": "obd:COOLANT_TEMP",
+      "checks": [
+       "range",
+       "slew"
+      ],
+      "confirm_latency_seconds": 11.637,
+      "confirmed": true,
+      "detected": true,
+      "end": 1785799419.8929548,
+      "kind": "spike",
+      "latency_seconds": 5.379,
+      "parameter": 1460.0,
+      "result": "graded",
+      "run": 0,
+      "start": 1785799379.8929548
+     },
+     {
+      "changed_samples": 10,
+      "channel": "obd:COOLANT_TEMP",
+      "checks": [
+       "range",
+       "slew"
+      ],
+      "confirm_latency_seconds": 6.186,
+      "confirmed": true,
+      "detected": true,
+      "end": 1785799386.8929548,
+      "kind": "spike",
+      "latency_seconds": 3.059,
+      "parameter": 1460.0,
+      "result": "graded",
+      "run": 1,
+      "start": 1785799346.8929548
+     },
+     {
+      "changed_samples": 10,
+      "channel": "obd:COOLANT_TEMP",
+      "checks": [
+       "range",
+       "slew"
+      ],
+      "confirm_latency_seconds": 7.072,
+      "confirmed": true,
+      "detected": true,
+      "end": 1785799392.8929548,
+      "kind": "drift",
+      "latency_seconds": 4.078,
+      "parameter": 121.41669112338923,
+      "result": "graded",
+      "run": 0,
+      "start": 1785799352.8929548
+     },
+     {
+      "changed_samples": 9,
+      "channel": "obd:COOLANT_TEMP",
+      "checks": [
+       "range",
+       "slew"
+      ],
+      "confirm_latency_seconds": 10.379,
+      "confirmed": true,
+      "detected": true,
+      "end": 1785799414.8929548,
+      "kind": "drift",
+      "latency_seconds": 2.684,
+      "parameter": 121.41669112338923,
+      "result": "graded",
+      "run": 1,
+      "start": 1785799374.8929548
+     },
+     {
+      "changed_samples": 10,
+      "channel": "obd:COOLANT_TEMP",
+      "checks": [],
+      "confirm_latency_seconds": null,
+      "confirmed": false,
+      "detected": false,
+      "end": 1785799381.8929548,
+      "kind": "dropout",
+      "latency_seconds": null,
+      "parameter": null,
+      "result": "graded",
+      "run": 0,
+      "start": 1785799341.8929548
+     },
+     {
+      "changed_samples": 10,
+      "channel": "obd:COOLANT_TEMP",
+      "checks": [],
+      "confirm_latency_seconds": null,
+      "confirmed": false,
+      "detected": false,
+      "end": 1785799401.8929548,
+      "kind": "dropout",
+      "latency_seconds": null,
+      "parameter": null,
+      "result": "graded",
+      "run": 1,
+      "start": 1785799361.8929548
+     },
+     {
+      "changed_samples": 8,
+      "channel": "obd:COOLANT_TEMP",
+      "checks": [],
+      "confirm_latency_seconds": null,
+      "confirmed": false,
+      "detected": false,
+      "end": 1785799407.8929548,
+      "kind": "stuck",
+      "latency_seconds": null,
+      "parameter": 92.0,
+      "result": "graded",
+      "run": 0,
+      "start": 1785799367.8929548
+     },
+     {
+      "changed_samples": 3,
+      "channel": "obd:COOLANT_TEMP",
+      "checks": [],
+      "confirm_latency_seconds": null,
+      "confirmed": false,
+      "detected": false,
+      "end": 1785799344.8929548,
+      "kind": "stuck",
+      "latency_seconds": null,
+      "parameter": 89.0,
+      "result": "graded",
+      "run": 1,
+      "start": 1785799304.8929548
+     },
+     {
+      "changed_samples": 10,
+      "channel": "obd:COOLANT_TEMP",
+      "checks": [
+       "range",
+       "slew"
+      ],
+      "confirm_latency_seconds": 7.065,
+      "confirmed": true,
+      "detected": true,
+      "end": 1785799326.8929548,
+      "kind": "scale",
+      "latency_seconds": 4.078,
+      "parameter": 5.0,
+      "result": "graded",
+      "run": 0,
+      "start": 1785799286.8929548
+     },
+     {
+      "changed_samples": 6,
+      "channel": "obd:COOLANT_TEMP",
+      "checks": [
+       "range",
+       "slew"
+      ],
+      "confirm_latency_seconds": 3.716,
+      "confirmed": true,
+      "detected": true,
+      "end": 1785799352.8929548,
+      "kind": "scale",
+      "latency_seconds": 0.773,
+      "parameter": 5.0,
+      "result": "graded",
+      "run": 1,
+      "start": 1785799312.8929548
+     },
+     {
+      "channel": "obd:NOT_A_CHANNEL",
+      "kind": "spike",
+      "reason": "channel not observed on this drive",
+      "result": "no-op"
+     },
+     {
+      "channel": "obd:NOT_A_CHANNEL",
+      "kind": "drift",
+      "reason": "channel not observed on this drive",
+      "result": "no-op"
+     },
+     {
+      "channel": "obd:NOT_A_CHANNEL",
+      "kind": "dropout",
+      "reason": "channel not observed on this drive",
+      "result": "no-op"
+     },
+     {
+      "channel": "obd:NOT_A_CHANNEL",
+      "kind": "stuck",
+      "reason": "channel not observed on this drive",
+      "result": "no-op"
+     },
+     {
+      "channel": "obd:NOT_A_CHANNEL",
+      "kind": "scale",
+      "reason": "channel not observed on this drive",
+      "result": "no-op"
+     }
+    ],
+    "realistic": [
+     {
+      "changed_samples": 10,
+      "checks": [],
+      "confirm_latency_seconds": null,
+      "confirmed": false,
+      "detected": false,
+      "kind": "maf_gain",
+      "latency_seconds": null,
+      "not_perturbed": {
+       "decoded:ECM_AIRFLOW_233_B2": "absent",
+       "decoded:ECM_CALC_LOAD_A": "absent",
+       "did:ECM_AIR_CHARGE": "absent",
+       "obd:ABSOLUTE_LOAD": "absent",
+       "obd:MAF": "absent",
+       "obd:SHORT_FUEL_TRIM_1": "absent",
+       "obd:SHORT_FUEL_TRIM_2": "absent"
+      },
+      "perturbed": [
+       "obd:ENGINE_LOAD"
+      ],
+      "rep": 0,
+      "result": "graded",
+      "severity": 0.9,
+      "severity_unit": "MAF gain"
+     },
+     {
+      "changed_samples": 10,
+      "checks": [],
+      "confirm_latency_seconds": null,
+      "confirmed": false,
+      "detected": false,
+      "kind": "maf_gain",
+      "latency_seconds": null,
+      "not_perturbed": {
+       "decoded:ECM_AIRFLOW_233_B2": "absent",
+       "decoded:ECM_CALC_LOAD_A": "absent",
+       "did:ECM_AIR_CHARGE": "absent",
+       "obd:ABSOLUTE_LOAD": "absent",
+       "obd:MAF": "absent",
+       "obd:SHORT_FUEL_TRIM_1": "absent",
+       "obd:SHORT_FUEL_TRIM_2": "absent"
+      },
+      "perturbed": [
+       "obd:ENGINE_LOAD"
+      ],
+      "rep": 0,
+      "result": "graded",
+      "severity": 0.93,
+      "severity_unit": "MAF gain"
+     },
+     {
+      "changed_samples": 10,
+      "checks": [],
+      "confirm_latency_seconds": null,
+      "confirmed": false,
+      "detected": false,
+      "kind": "maf_gain",
+      "latency_seconds": null,
+      "not_perturbed": {
+       "decoded:ECM_AIRFLOW_233_B2": "absent",
+       "decoded:ECM_CALC_LOAD_A": "absent",
+       "did:ECM_AIR_CHARGE": "absent",
+       "obd:ABSOLUTE_LOAD": "absent",
+       "obd:MAF": "absent",
+       "obd:SHORT_FUEL_TRIM_1": "absent",
+       "obd:SHORT_FUEL_TRIM_2": "absent"
+      },
+      "perturbed": [
+       "obd:ENGINE_LOAD"
+      ],
+      "rep": 0,
+      "result": "graded",
+      "severity": 0.95,
+      "severity_unit": "MAF gain"
+     },
+     {
+      "changed_samples": 10,
+      "checks": [],
+      "confirm_latency_seconds": null,
+      "confirmed": false,
+      "detected": false,
+      "kind": "maf_gain",
+      "latency_seconds": null,
+      "not_perturbed": {
+       "decoded:ECM_AIRFLOW_233_B2": "absent",
+       "decoded:ECM_CALC_LOAD_A": "absent",
+       "did:ECM_AIR_CHARGE": "absent",
+       "obd:ABSOLUTE_LOAD": "absent",
+       "obd:MAF": "absent",
+       "obd:SHORT_FUEL_TRIM_1": "absent",
+       "obd:SHORT_FUEL_TRIM_2": "absent"
+      },
+      "perturbed": [
+       "obd:ENGINE_LOAD"
+      ],
+      "rep": 0,
+      "result": "graded",
+      "severity": 0.97,
+      "severity_unit": "MAF gain"
+     },
+     {
+      "kind": "lazy_o2",
+      "reason": "no 20 s stretch meets the lazy_o2 condition",
+      "rep": 0,
+      "result": "skipped"
+     },
+     {
+      "changed_samples": 532,
+      "checks": [],
+      "confirm_latency_seconds": null,
+      "confirmed": false,
+      "detected": false,
+      "kind": "thermostat",
+      "latency_seconds": null,
+      "not_perturbed": {},
+      "perturbed": [
+       "obd:COOLANT_TEMP",
+       "decoded:ECM_COOLANT_TEMP",
+       "decoded:ECM_COOLANT_TEMP_233",
+       "decoded:ECM_COOLANT_TEMP_23D"
+      ],
+      "rep": 0,
+      "result": "graded",
+      "severity": 3.0,
+      "severity_unit": "coolant plateau drop degC"
+     },
+     {
+      "changed_samples": 532,
+      "checks": [],
+      "confirm_latency_seconds": null,
+      "confirmed": false,
+      "detected": false,
+      "kind": "thermostat",
+      "latency_seconds": null,
+      "not_perturbed": {},
+      "perturbed": [
+       "obd:COOLANT_TEMP",
+       "decoded:ECM_COOLANT_TEMP",
+       "decoded:ECM_COOLANT_TEMP_233",
+       "decoded:ECM_COOLANT_TEMP_23D"
+      ],
+      "rep": 0,
+      "result": "graded",
+      "severity": 6.0,
+      "severity_unit": "coolant plateau drop degC"
+     },
+     {
+      "changed_samples": 532,
+      "checks": [],
+      "confirm_latency_seconds": null,
+      "confirmed": false,
+      "detected": false,
+      "kind": "thermostat",
+      "latency_seconds": null,
+      "not_perturbed": {},
+      "perturbed": [
+       "obd:COOLANT_TEMP",
+       "decoded:ECM_COOLANT_TEMP",
+       "decoded:ECM_COOLANT_TEMP_233",
+       "decoded:ECM_COOLANT_TEMP_23D"
+      ],
+      "rep": 0,
+      "result": "graded",
+      "severity": 10.0,
+      "severity_unit": "coolant plateau drop degC"
+     },
+     {
+      "changed_samples": 532,
+      "checks": [],
+      "confirm_latency_seconds": null,
+      "confirmed": false,
+      "detected": false,
+      "kind": "thermostat",
+      "latency_seconds": null,
+      "not_perturbed": {},
+      "perturbed": [
+       "obd:COOLANT_TEMP",
+       "decoded:ECM_COOLANT_TEMP",
+       "decoded:ECM_COOLANT_TEMP_233",
+       "decoded:ECM_COOLANT_TEMP_23D"
+      ],
+      "rep": 0,
+      "result": "graded",
+      "severity": 15.0,
+      "severity_unit": "coolant plateau drop degC"
+     },
+     {
+      "changed_samples": 0,
+      "kind": "bank_imbalance",
+      "not_perturbed": {
+       "obd:SHORT_FUEL_TRIM_1": "absent"
+      },
+      "perturbed": [],
+      "reason": "no role channel arrived in the window",
+      "rep": 0,
+      "result": "no-op",
+      "severity": 2.0,
+      "severity_unit": "bank-1 lean %"
+     },
+     {
+      "changed_samples": 0,
+      "kind": "bank_imbalance",
+      "not_perturbed": {
+       "obd:SHORT_FUEL_TRIM_1": "absent"
+      },
+      "perturbed": [],
+      "reason": "no role channel arrived in the window",
+      "rep": 0,
+      "result": "no-op",
+      "severity": 4.0,
+      "severity_unit": "bank-1 lean %"
+     },
+     {
+      "changed_samples": 0,
+      "kind": "bank_imbalance",
+      "not_perturbed": {
+       "obd:SHORT_FUEL_TRIM_1": "absent"
+      },
+      "perturbed": [],
+      "reason": "no role channel arrived in the window",
+      "rep": 0,
+      "result": "no-op",
+      "severity": 6.0,
+      "severity_unit": "bank-1 lean %"
+     },
+     {
+      "changed_samples": 0,
+      "kind": "bank_imbalance",
+      "not_perturbed": {
+       "obd:SHORT_FUEL_TRIM_1": "absent"
+      },
+      "perturbed": [],
+      "reason": "no role channel arrived in the window",
+      "rep": 0,
+      "result": "no-op",
+      "severity": 10.0,
+      "severity_unit": "bank-1 lean %"
+     },
+     {
+      "kind": "idle_air_leak",
+      "reason": "no 20 s stretch meets the idle_air_leak condition",
+      "rep": 0,
+      "result": "skipped"
+     }
+    ],
+    "result": "scored_quiet",
+    "samples": 40955,
+    "session": "<repo>/tests/fixtures/ground_truth/drive-slice",
+    "span_seconds": 420.0,
+    "started_at": null
+   }
+  ],
+  "fault_channels": [
+   "obd:RPM",
+   "obd:COOLANT_TEMP",
+   "obd:NOT_A_CHANNEL"
+  ],
+  "fault_kinds": [
+   "spike",
+   "drift",
+   "dropout",
+   "stuck",
+   "scale"
+  ],
+  "grace_seconds": 60.0,
+  "n_injections": 2,
+  "profile": "nissan-xterra-2008",
+  "seed": 7,
+  "summary": {
+   "clean_confirmed_total": 0,
+   "clean_drives": [
+    {
+     "confirmed": 0,
+     "pending": 0,
+     "reason": null,
+     "result": "scored_quiet",
+     "session": "drive-slice",
+     "span_seconds": 420.0,
+     "started_at": null
+    }
+   ],
+   "clean_hours": 0.117,
+   "plumbing_by_channel_kind": {
+    "obd:COOLANT_TEMP drift": {
+     "confirmed": 2,
+     "detected": 2,
+     "graded": 2
+    },
+    "obd:COOLANT_TEMP dropout": {
+     "confirmed": 0,
+     "detected": 0,
+     "graded": 2
+    },
+    "obd:COOLANT_TEMP scale": {
+     "confirmed": 2,
+     "detected": 2,
+     "graded": 2
+    },
+    "obd:COOLANT_TEMP spike": {
+     "confirmed": 2,
+     "detected": 2,
+     "graded": 2
+    },
+    "obd:COOLANT_TEMP stuck": {
+     "confirmed": 0,
+     "detected": 0,
+     "graded": 2
+    },
+    "obd:NOT_A_CHANNEL drift": {
+     "no_op": 1
+    },
+    "obd:NOT_A_CHANNEL dropout": {
+     "no_op": 1
+    },
+    "obd:NOT_A_CHANNEL scale": {
+     "no_op": 1
+    },
+    "obd:NOT_A_CHANNEL spike": {
+     "no_op": 1
+    },
+    "obd:NOT_A_CHANNEL stuck": {
+     "no_op": 1
+    },
+    "obd:RPM drift": {
+     "confirmed": 2,
+     "detected": 2,
+     "graded": 2
+    },
+    "obd:RPM dropout": {
+     "confirmed": 0,
+     "detected": 0,
+     "graded": 2
+    },
+    "obd:RPM scale": {
+     "confirmed": 2,
+     "detected": 2,
+     "graded": 2
+    },
+    "obd:RPM spike": {
+     "confirmed": 2,
+     "detected": 2,
+     "graded": 2
+    },
+    "obd:RPM stuck": {
+     "confirmed": 0,
+     "detected": 0,
+     "graded": 2
+    }
+   },
+   "plumbing_by_kind": {
+    "drift": {
+     "confirmed": 4,
+     "detected": 4,
+     "graded": 4,
+     "no_op": 1
+    },
+    "dropout": {
+     "confirmed": 0,
+     "detected": 0,
+     "graded": 4,
+     "no_op": 1
+    },
+    "scale": {
+     "confirmed": 4,
+     "detected": 4,
+     "graded": 4,
+     "no_op": 1
+    },
+    "spike": {
+     "confirmed": 4,
+     "detected": 4,
+     "graded": 4,
+     "no_op": 1
+    },
+    "stuck": {
+     "confirmed": 0,
+     "detected": 0,
+     "graded": 4,
+     "no_op": 1
+    }
+   },
+   "realistic": {
+    "bank_imbalance 10.0": {
+     "no-op": 1
+    },
+    "bank_imbalance 2.0": {
+     "no-op": 1
+    },
+    "bank_imbalance 4.0": {
+     "no-op": 1
+    },
+    "bank_imbalance 6.0": {
+     "no-op": 1
+    },
+    "idle_air_leak -": {
+     "skipped": 1
+    },
+    "lazy_o2 -": {
+     "skipped": 1
+    },
+    "maf_gain 0.9": {
+     "confirmed": 0,
+     "detected": 0,
+     "graded": 1
+    },
+    "maf_gain 0.93": {
+     "confirmed": 0,
+     "detected": 0,
+     "graded": 1
+    },
+    "maf_gain 0.95": {
+     "confirmed": 0,
+     "detected": 0,
+     "graded": 1
+    },
+    "maf_gain 0.97": {
+     "confirmed": 0,
+     "detected": 0,
+     "graded": 1
+    },
+    "thermostat 10.0": {
+     "confirmed": 0,
+     "detected": 0,
+     "graded": 1
+    },
+    "thermostat 15.0": {
+     "confirmed": 0,
+     "detected": 0,
+     "graded": 1
+    },
+    "thermostat 3.0": {
+     "confirmed": 0,
+     "detected": 0,
+     "graded": 1
+    },
+    "thermostat 6.0": {
+     "confirmed": 0,
+     "detected": 0,
+     "graded": 1
+    }
+   }
+  }
+ }
+}

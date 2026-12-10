@@ -320,6 +320,9 @@ def test_train_anomaly_model_trains_on_the_scoped_config(
     import scripts.train_anomaly_model as script
 
     monkeypatch.setattr(script, "train", _capture)
+    # R27.9: the training frame is screened before the trainer runs, on the
+    # same scoped config.
+    monkeypatch.setattr(script, "prepare_training_inputs", _capture)
     session = tmp_path / "2026-09-20T152758"
     session.mkdir()
     with pytest.raises(_CapturedError) as captured:

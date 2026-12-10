@@ -57,6 +57,11 @@ from src.preprocessing.quality_gate import apply_quarantine_gate
 
 log = logging.getLogger(__name__)
 
+#: Fallback margin on each side of a labelled event timestamp when the event
+#: has no explicit window (``retrain.py --feedback-window-seconds``; the CLIs
+#: without that flag use it as is).
+DEFAULT_FEEDBACK_WINDOW_SECONDS = 30.0
+
 
 class TrainingInputsError(Exception):
     """A shared screening step failed, so no requested trainer can run.
@@ -395,6 +400,7 @@ def compute_disposition_summary(
 
 
 __all__ = [
+    "DEFAULT_FEEDBACK_WINDOW_SECONDS",
     "TrainingInputs",
     "TrainingInputsError",
     "apply_quarantine_exclusion",
