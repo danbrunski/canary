@@ -87,12 +87,7 @@ from src.analysis.fuel_plant import (
     resolve_parameters,
 )
 from src.analysis.fuel_plant_eval import (
-    _bracketed,
-    _nearest_value,
-    _pair,
-    _series,
     _stats,
-    _window,
     build_samples,
     check_drive_independence,
     check_origin,
@@ -104,6 +99,13 @@ from src.paths import REPO_ROOT
 from src.session import SessionKind, is_synthetic_session, iter_sessions
 from src.signals.afr import load_afr_calibration
 from src.signals.pairing import PairingPolicy, match_ordered, to_seconds
+from src.signals.series import (
+    held_value,
+    nearest_value,
+    pair_series,
+    series_of,
+    steady_over_window,
+)
 from src.storage.sessions import session_started_at
 from src.strict_model import StrictModel
 from src.timefmt import format_epoch
@@ -977,9 +979,9 @@ def build_case_samples(
         return frame.assign(load_input=pd.Series(dtype=float))
     long = read_channels(session, [case.load_input], acquired_time=True)
     frame = frame.copy()
-    frame["load_input"] = _pair(
+    frame["load_input"] = pair_series(
         frame["t"].to_numpy(dtype=float),
-        _series(long, case.load_input),
+        series_of(long, case.load_input),
         case.load_input_pair_tolerance_s,
     )
     return frame
@@ -1889,7 +1891,9 @@ def pre_observed(
         long = read_channels(path, [s.observed for s in rules.outputs], acquired_time=True)
         t = out.loc[idx, "t"].to_numpy(dtype=float)
         for spec in rules.outputs:
-            out.loc[idx, f"observed:{spec.id}"] = _pair(t, _series(long, spec.observed), tol)
+            out.loc[idx, f"observed:{spec.id}"] = pair_series(
+                t, series_of(long, spec.observed), tol
+            )
     return out
 
 
@@ -1959,7 +1963,7 @@ def ecu_output_reads(
         long = read_channels(session, specs, acquired_time=True)
     except FileNotFoundError:
         long = pd.DataFrame(columns=["timestamp", "spec", "value"])
-    obs = _series(long, output.observed)
+    obs = series_of(long, output.observed)
     t = obs.times
     if not len(t):
         return pd.DataFrame({c: pd.Series([], dtype=object) for c in ECU_READ_COLUMNS})
@@ -1974,23 +1978,29 @@ def ecu_output_reads(
             f"{session.name} has {output.observed} reads at or after {boundary.at.isoformat()}",
         )
     frame = pd.DataFrame({"session": session.name, "t": t, "observed": obs.values})
-    rpm_s, maf_s = _series(long, s.rpm), _series(long, s.maf)
-    frame["rpm"] = _pair(t, rpm_s, rule.pair_tolerance_s)
-    frame["maf_gps"] = _pair(t, maf_s, rule.pair_tolerance_s)
-    frame["baro_kpa"] = _nearest_value(_series(long, s.baro), t, rule.slow_max_age_s)
-    frame["iat_c"] = _nearest_value(_series(long, s.intake_temp), t, rule.slow_max_age_s)
-    frame["coolant_c"] = _nearest_value(_series(long, s.coolant), t, rule.slow_max_age_s)
-    phi = _bracketed(_series(long, s.reference_phi), t, rule.reference_phi_max_age_s)
+    rpm_s, maf_s = series_of(long, s.rpm), series_of(long, s.maf)
+    frame["rpm"] = pair_series(t, rpm_s, rule.pair_tolerance_s)
+    frame["maf_gps"] = pair_series(t, maf_s, rule.pair_tolerance_s)
+    frame["baro_kpa"] = nearest_value(series_of(long, s.baro), t, rule.slow_max_age_s)
+    frame["iat_c"] = nearest_value(series_of(long, s.intake_temp), t, rule.slow_max_age_s)
+    frame["coolant_c"] = nearest_value(series_of(long, s.coolant), t, rule.slow_max_age_s)
+    phi = held_value(series_of(long, s.reference_phi), t, rule.reference_phi_max_age_s)
     frame["regime"] = _regime_labels(phi, delay.closed_loop_band)
-    rmin, rmax, rn = _window(rpm_s, t, rule.window_s, 0.0)
-    mmin, mmax, mn = _window(maf_s, t, rule.window_s, 0.0)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        steady = (
-            ((rmax - rmin) / frame["rpm"].to_numpy() <= rule.rpm_span)
-            & ((mmax - mmin) / frame["maf_gps"].to_numpy() <= rule.maf_span)
-            & (rn >= rule.min_rpm_reads)
-            & (mn >= rule.min_maf_reads)
-        )
+    steady = steady_over_window(
+        rpm_s,
+        t,
+        window_s=rule.window_s,
+        centre=frame["rpm"].to_numpy(),
+        max_span=rule.rpm_span,
+        min_reads=rule.min_rpm_reads,
+    ) & steady_over_window(
+        maf_s,
+        t,
+        window_s=rule.window_s,
+        centre=frame["maf_gps"].to_numpy(),
+        max_span=rule.maf_span,
+        min_reads=rule.min_maf_reads,
+    )
     fill_reason, load_lo, load_hi = _pair_fill(t, fill, rule.pair_tolerance_s, image_sha256)
     frame["load_lo"], frame["load_hi"] = load_lo, load_hi
     needed = frame[["rpm", "baro_kpa", "iat_c", "coolant_c"]].to_numpy(dtype=float)

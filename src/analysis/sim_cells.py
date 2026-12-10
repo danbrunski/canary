@@ -21,7 +21,9 @@ on each axis (so at least a quarter of the lookup, the largest share of the
 four cells read), and an edit there shows there first. (Membership by the interval between
 breakpoints would make a grid cell straddle two table cells and leave the
 edited cell's own points split across four.) The axis hit is the firmware's
-one search, :func:`~src.decode.ecm_lookup.search_axis`, never a second copy.
+one search, :func:`~src.decode.ecm_lookup.search_axis`, and the nearest breakpoint
+is :func:`~src.decode.ecm_lookup.nearest_breakpoint` (:attr:`AxisHit.nearest`), never a
+second copy.
 
 **A pair is placed by what that pair ran.** A design point's fill byte is an
 interval and each draw samples it, so each (point, draw) pair goes in the cell
@@ -99,7 +101,12 @@ from src.analysis.paired_scenarios import (
     timing_cell_summary,
     timing_tables,
 )
-from src.analysis.paired_steady import COMPUTED_HERE, SETPOINT_MOVED, TRIM_AUTHORITY_UNDECODED
+from src.analysis.paired_steady import (
+    COMPUTED_HERE,
+    FILL_BYTE,
+    SETPOINT_MOVED,
+    TRIM_AUTHORITY_UNDECODED,
+)
 from src.analysis.rom_effects import EffectReport, compare_roms
 from src.analysis.rom_image import sha256_hex
 from src.analysis.sim_contract import SimContract, SimulationRefusalError
@@ -113,7 +120,7 @@ from src.analysis.target_phi import (
     x_from_bfs,
 )
 from src.analysis.target_phi import predict as predict_phi
-from src.decode.ecm_lookup import AxisHit, search_axis
+from src.decode.ecm_lookup import nearest_breakpoint
 from src.strict_model import FrozenStrictModel
 
 #: Bump when the table's shape or meaning changes.
@@ -284,7 +291,7 @@ def fuel_comp_axes(kit: SimKit, base_image: bytes, *, slot: int) -> CellAxes:
     )
     cols = GridAxis(
         table=col_table.id,
-        coordinate="fuel_comp_load_byte",
+        coordinate=FILL_BYTE,
         raw=cal.fuel_comp_load_axis,
         breakpoints=cal.fuel_comp_load_axis,
         values=tuple(
@@ -373,22 +380,6 @@ def target_afr_axes(kit: SimKit, base_image: bytes, *, slot: int) -> CellAxes:
         target=table,
         twin=kit.twin,
     )
-
-
-def nearest_index(hit: AxisHit) -> int:
-    """The breakpoint carrying the larger interpolation weight of one axis hit;
-    an exact half goes to the lower one (the hit's own index)."""
-    if not hit.numerator:
-        return hit.index
-    return hit.index + 1 if 2 * hit.numerator > hit.span else hit.index
-
-
-def nearest_breakpoint(breakpoints: Sequence[int], value: int) -> int:
-    """:func:`nearest_index` of the firmware's search for ``value``."""
-    hit = search_axis(breakpoints, value)
-    if hit is None:
-        raise SimulationRefusalError("coordinate_invalid", f"{value!r} on {list(breakpoints)}")
-    return nearest_index(hit)
 
 
 def cell_ranges(breakpoints: Sequence[int]) -> list[tuple[int | None, int | None]]:
@@ -784,7 +775,7 @@ def _coordinates(
             key = (x, words[i], p.pedal_flag)
             if key not in cache:
                 hit = predict_phi(table, twin, load_raw=x, rpm_raw=words[i], flag_raw=p.pedal_flag)
-                cache[key] = nearest_index(hit.lookup.column)
+                cache[key] = hit.lookup.column.nearest
             cols[i, k] = cache[key]
     return rows, cols, reason
 
@@ -1531,6 +1522,5 @@ __all__ = [
     "cell_table_schema",
     "fuel_comp_axes",
     "nearest_breakpoint",
-    "nearest_index",
     "target_afr_axes",
 ]

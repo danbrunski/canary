@@ -547,6 +547,119 @@ def _vehicle_default(rel: str, text: str) -> list[Hit]:
     return sorted(set(hits))
 
 
+# --- R25: one kit, one source vocabulary, one nearest-breakpoint rule -----
+
+
+def _base_name(base: ast.expr) -> str:
+    return base.id if isinstance(base, ast.Name) else getattr(base, "attr", "")
+
+
+#: What a kit holds besides its contract (``twin_runner.TwinKit``).
+_KIT_FIELDS = frozenset(
+    {"model_sha256", "rom_map", "twin", "twin_sha256", "viewer", "plant", "delay"}
+)
+
+
+def _restated_kit_type(rel: str, text: str) -> list[Hit]:
+    """A class that declares four or more of ``TwinKit``'s fields without deriving it."""
+    if "viewer" not in text or "delay" not in text:
+        return []
+    tree = _parse(text)
+    hits: list[Hit] = []
+    for node in ast.walk(tree) if tree else ():
+        if not isinstance(node, ast.ClassDef):
+            continue
+        declared = {
+            stmt.target.id
+            for stmt in node.body
+            if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)
+        }
+        if len(declared & _KIT_FIELDS) >= 4 and not any(
+            _base_name(b) == "TwinKit" for b in node.bases
+        ):
+            hits.append((node.lineno, f"class {node.name} restates TwinKit's fields"))
+    return sorted(hits)
+
+
+_KIT_LOADER_NAME = re.compile(r"^load_(?:\w+_)?kit$")
+
+
+def _kit_loader(rel: str, text: str) -> list[Hit]:
+    """``def load_kit`` / ``def load_<x>_kit``: a function that builds a kit."""
+    if "kit" not in text:
+        return []
+    tree = _parse(text)
+    walked = ast.walk(tree) if tree else ()
+    return sorted(
+        (node.lineno, f"def {node.name}")
+        for node in walked
+        if isinstance(node, ast.FunctionDef) and _KIT_LOADER_NAME.match(node.name)
+    )
+
+
+#: Where each operating-point type lives; one of the same name anywhere else is a copy.
+_POINT_TYPE_HOMES = {
+    "DesignPoint": "src/analysis/sim_design.py",
+    "OperatingPoint": "src/analysis/paired_scenarios.py",
+    "McPoint": "src/analysis/sim_montecarlo.py",
+}
+
+
+def _operating_point_type_elsewhere(rel: str, text: str) -> list[Hit]:
+    if not any(name in text for name in _POINT_TYPE_HOMES):
+        return []
+    tree = _parse(text)
+    walked = ast.walk(tree) if tree else ()
+    return sorted(
+        (node.lineno, f"class {node.name}")
+        for node in walked
+        if isinstance(node, ast.ClassDef) and _POINT_TYPE_HOMES.get(node.name, rel) != rel
+    )
+
+
+#: The labels a point's MAP, rail and battery may come from (``paired_scenarios``).
+_POINT_SOURCE_WORDS = frozenset(
+    {"stated", "measured", "working_assumption", "unmeasured", "plant_model"}
+)
+
+
+def _point_source_literal(rel: str, text: str) -> list[Hit]:
+    """A ``Literal[...]`` naming two or more of the point-source labels."""
+    if "Literal[" not in text:
+        return []
+    tree = _parse(text)
+    hits: list[Hit] = []
+    for node in ast.walk(tree) if tree else ():
+        if not (isinstance(node, ast.Subscript) and _base_name(node.value) == "Literal"):
+            continue
+        members = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+        words = {
+            m.value for m in members if isinstance(m, ast.Constant) and isinstance(m.value, str)
+        }
+        if len(words & _POINT_SOURCE_WORDS) >= 2:
+            hits.append((node.lineno, f"Literal{sorted(words)}"))
+    return sorted(hits)
+
+
+_NEAREST_NAME = re.compile(r"^nearest_(?:cell_)?(?:index|breakpoint)")
+
+
+def _nearest_breakpoint_derived(rel: str, text: str) -> list[Hit]:
+    """A ``nearest_*`` function, or a comparison of an axis hit's numerator with its span."""
+    if "nearest" not in text and "numerator" not in text:
+        return []
+    tree = _parse(text)
+    hits: list[Hit] = []
+    for node in ast.walk(tree) if tree else ():
+        if isinstance(node, ast.FunctionDef) and _NEAREST_NAME.match(node.name):
+            hits.append((node.lineno, f"def {node.name}"))
+        elif isinstance(node, ast.Compare):
+            attributes = {a.attr for a in ast.walk(node) if isinstance(a, ast.Attribute)}
+            if {"numerator", "span"} <= attributes:
+                hits.append((node.lineno, "numerator compared with span"))
+    return sorted(hits)
+
+
 # --- the rules ------------------------------------------------------------
 
 RULES: tuple[Rule, ...] = (
@@ -1121,6 +1234,179 @@ RULES: tuple[Rule, ...] = (
         ),
     ),
     Rule(
+        name="inline-timezone-coercion",
+        why=(
+            "a naive-versus-aware check on a datetime is written once, in src/timefmt.py "
+            "(R24.4): `_aware` was defined 8 times, `_utc` twice and `_iso` 13 times, and the "
+            "copies disagreed (some `replace(tzinfo=UTC)` and leave a non-UTC value alone, some "
+            "`astimezone(UTC)` and convert), so the same instant was stored with different text "
+            "by different writers. Use timefmt.as_utc (naive is UTC, aware is converted), "
+            "assume_utc (naive is UTC, an aware value untouched), utc_datetime or "
+            "utc_timestamp (any stamp-like value), or parse_iso_utc. A site that REFUSES a "
+            "naive value, or must return one, has a different contract: allowlist it with that"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_regex_finder(r"\btzinfo is (?:not )?None\b"),
+        exempt=lambda rel: rel == "src/timefmt.py",
+        allowed={
+            "src/telemetry.py": (
+                1,
+                "TelemetryRecord.__post_init__ keeps its `is UTC` fast path inline: timefmt "
+                "imports pandas and telemetry is a layer-0 module imported by pandas-free "
+                "processes (importing it must not load pandas)",
+            ),
+            "scripts/tag.py": (
+                3,
+                "naive-is-UTC on ISO text, the assume_utc rule; the CLI imports no pandas and "
+                "timefmt does, and a tag is stamped in the operator's seconds, not a hot path",
+            ),
+            "src/analysis/cold_start_inventory.py": (
+                1,
+                "a pandas stamp localized to UTC but an aware non-UTC value kept as it is "
+                "(`.to_pydatetime()`); utc_datetime would convert it and floor to microseconds",
+            ),
+            "src/analysis/workbench.py": (
+                1,
+                "localizes a naive pandas stamp and keeps an aware one's own offset, and the "
+                "`flashed_at` text it writes carries that offset; utc_timestamp would convert",
+            ),
+            "src/analysis/dyno_inputs.py": (
+                1,
+                "refuses a naive window bound (`invalid_input`); it does not coerce one",
+            ),
+            "src/control/brain_reads.py": (
+                1,
+                "refuses a naive time with a 400 `bad_time`; it does not coerce one",
+            ),
+            "src/control/updater.py": (
+                1,
+                "a naive stamp is not an instant here: `parse_iso` answers None for it",
+            ),
+            "src/evidence/ledger.py": (
+                1,
+                "a validator that refuses a naive query bound",
+            ),
+            "src/evidence/records.py": (
+                1,
+                "a validator that refuses a naive record time",
+            ),
+            "src/models/change_detection.py": (
+                1,
+                "a validator that refuses a naive reference time",
+            ),
+            "src/storage/telemetry_query.py": (
+                1,
+                "the opposite contract: a bound is returned as NAIVE UTC so it compares against "
+                "the naive session-id parse",
+            ),
+            "tools/import_uprev_log.py": (
+                1,
+                "refuses a naive --started-at (guessing its zone would shift the session clock)",
+            ),
+            "tools/memory.py": (
+                1,
+                "refuses a naive instant on the command line; it does not coerce one",
+            ),
+        },
+        bad=(
+            "def _aware(moment):\n"
+            "    if moment.tzinfo is None:\n"
+            "        return moment.replace(tzinfo=UTC)\n"
+            "    return moment\n"
+        ),
+        good=(
+            "from src.timefmt import assume_utc\n"
+            "moment = assume_utc(moment)\n"
+            "tz = moment.tzinfo  # reading the zone is not coercing it\n"
+        ),
+    ),
+    Rule(
+        name="hand-written-previous-read-lookup",
+        why=(
+            '`searchsorted(times, at, side="right") - 1` is the latest read at or before an '
+            "instant, and R11 made src.signals.time_lookup.previous_sample_indices the one place "
+            "that answers it, with its age bound and its NaN, infinity and equal-stamp rules "
+            "(R24.7: fuel_comp_inputs, BaroSamples.as_of, delivery_evidence and analog_pulsation "
+            "each still carried their own). Call previous_sample_indices (or "
+            "bracketing_sample_indices for the read on each side), or src.signals.series for a "
+            "window or a held state. A bin or breakpoint lookup is a different question "
+            "(src.signals.bins) and a first argument named `edges` is not flagged"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_regex_finder(r"searchsorted\((?!edges\b).*side=[\"']right[\"']\)\)?\s*-\s*1"),
+        exempt=lambda rel: rel in ("src/signals/time_lookup.py", "src/signals/series.py"),
+        allowed={
+            "src/analysis/fuel_plant_eval.py": (
+                1,
+                "`_last_event_before`: seconds since the latest event, sorted here; it differs "
+                "from time_lookup on a NaN instant (NaN age, not inf), so it is left",
+            ),
+            "src/analysis/fuel_comp_samples.py": (
+                2,
+                "`_seconds_since` (the same seconds-since-the-latest-cut arithmetic) and the "
+                "first read at or before a hull's start in the delay-bracket walk; age and "
+                "hull arithmetic on a pre-sorted series. Not migrated in R24.7, which named "
+                "the value lookups",
+            ),
+            "src/analysis/fuel_comp_restore.py": (
+                1,
+                "`_bracket` is at-or-AFTER on purpose (a byte read on an rpm read is bracketed "
+                "by that read twice); its docstring says why (R24.7)",
+            ),
+            "src/analysis/behavior_validation_inputs.py": (
+                1,
+                "the resampler grid row of a read's second (a floor plus a 1 us nudge), not a "
+                "bounded read lookup",
+            ),
+            "src/analysis/lambda_delivery.py": (
+                1,
+                "the first read at or before `time - dwell` in a steady-dwell walk; not "
+                "reviewed in R24.7",
+            ),
+            "scripts/lambda_delivery_evidence.py": (
+                2,
+                "previous rpm and previous state read per time; a script copy of "
+                "lambda_delivery, not reviewed in R24.7",
+            ),
+            "src/analysis/compare.py": (
+                1,
+                "the age of the held read behind each reference read pairing refused: an account "
+                "of the pairing, not a contextual lookup; not reviewed in R24.7",
+            ),
+            "src/analysis/pulls.py": (
+                1,
+                "a held series sampled on a grid, the index clipped to the first read: a "
+                "resample with no age bound",
+            ),
+            "src/plausibility/offline.py": (
+                2,
+                "the mode-label grid row in force at each sample (the grid is the time base): "
+                "a hold with no age bound",
+            ),
+            "src/analysis/engine_dynamics.py": (
+                2,
+                "`hold_on_grid` and `hold_gap_on_grid`: a read held across a grid with no age "
+                "bound, the gap it is held across reported beside it",
+            ),
+            "src/signals/afr/flash_history.py": (
+                1,
+                "the revision in force at a time, clipped to the first: a registry lookup "
+                "with no age bound",
+            ),
+            "src/vehicle/tune_revisions.py": (
+                1,
+                "the revision in force at each instant: a registry lookup with no age bound",
+            ),
+        },
+        bad='index = np.searchsorted(times, at, side="right") - 1\n',
+        good=(
+            "index = previous_sample_indices(times, at, max_age_s=2.0)\n"
+            'slot = np.searchsorted(edges, rpm, side="right") - 1\n'
+        ),
+    ),
+    Rule(
         name="stdlib-urlopen-outside-daemon-http",
         why=(
             "three stdlib HTTP clients (canaryctl, passive_client, three sites in canary_desk) "
@@ -1143,6 +1429,229 @@ RULES: tuple[Rule, ...] = (
         },
         bad="with urlopen(req, timeout=5) as r:\n    pass\nurllib.request.urlopen(url)\n",
         good="with open_url(url, timeout=5) as r:\n    pass\n",
+    ),
+    Rule(
+        name="kit-type-restates-twin-kit",
+        why=(
+            "the simulator's kit is the runner's kit plus a contract: `SimKit(TwinKit)` (R25.4). "
+            "Two classes holding the same eight fields needed a `RunnerKit` protocol to bridge "
+            "them, and a field added to one was missing from the other. Derive from "
+            "twin_runner.TwinKit instead of restating its fields"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_restated_kit_type,
+        exempt=lambda rel: rel == "src/analysis/twin_runner.py",
+        allowed={},
+        bad=(
+            "class MyKit:\n"
+            "    model_sha256: str\n"
+            "    rom_map: object\n"
+            "    twin: object\n"
+            "    viewer: object\n"
+            "    plant: object\n"
+            "    delay: object\n"
+        ),
+        good=(
+            "class SimKit(TwinKit):\n"
+            "    contract: object\n"
+            "class Other:\n"
+            "    plant: object\n"
+            "    delay: object\n"
+            "    viewer: object\n"
+        ),
+    ),
+    Rule(
+        name="kit-loader-copies",
+        why=(
+            "`paired_scenarios.load_kit(profile_dir, *, plant_version=None)` is the one kit "
+            "loader (R25.4): `engine_dynamics.load_kit` (a different 3-tuple) shared its name and "
+            "`load_sim_kit` loaded the plant, then loaded it again. A new `load_<x>_kit` is "
+            "another path that parses the profile's files; take `plant_version=` on load_kit, "
+            "or list the new loader here with what it returns that load_kit does not"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_kit_loader,
+        allowed={
+            "src/analysis/paired_scenarios.py": (
+                1,
+                "load_kit: the simulator's kit (TwinKit plus the contract)",
+            ),
+            "src/analysis/twin_runner.py": (
+                1,
+                "load_twin_kit: the runner's kit, whose plant version is required and never "
+                "defaulted (E07.3's pins are fuel-mv-1, the simulator's is sim_kit.yaml's)",
+            ),
+            "src/analysis/sim_montecarlo.py": (
+                1,
+                "load_sim_kit: load_kit on the plant sim_kit.yaml declares, with that plant's "
+                "uncertainty declaration checked against it",
+            ),
+            "src/analysis/engine_dynamics.py": (
+                1,
+                "load_manifold_kit: the contract, manifold plant and fuel plant the manifold "
+                "checks read; not a simulator kit (renamed from load_kit, R25.4)",
+            ),
+        },
+        bad="def load_kit(profile_dir):\n    return profile_dir\n",
+        good="def load_manifold_checks(profile_dir):\n    return profile_dir\nkit = load_kit(p)\n",
+    ),
+    Rule(
+        name="uncached-yaml-model-load-in-analysis",
+        why=(
+            "`Model.model_validate(load_yaml(path.read_bytes()))` re-parses its file on every "
+            "call: ecu_application_model.yaml (~30 ms) was read independently by six callers "
+            "per request (R25.4). Read a profile file through src.yaml_load.load_yaml_model "
+            "(cached by the file's identity, the error names the file, sha256 over the raw "
+            "bytes), and treat the instance as read-only. The other sites migrate when their "
+            "file is next touched (R24.3)"
+        ),
+        roots=("src/analysis",),
+        suffixes=(".py",),
+        find=_located(
+            re.compile(r"\.model_validate\(\s*(?:load_yaml|_parsed)\("),
+            "model_validate(load_yaml(...))",
+        ),
+        allowed={
+            **_grant(
+                "R24.3: not yet moved to load_yaml_model (not on the simulator's kit path)",
+                {
+                    "src/analysis/behavior_validation_schema.py": 1,
+                    "src/analysis/fuel_comp_inputs.py": 1,
+                    "src/analysis/fuel_plant.py": 1,
+                    "src/analysis/known_cases.py": 1,
+                    "src/analysis/labelled_events.py": 1,
+                    "src/analysis/lambda_delivery.py": 1,
+                    "src/analysis/memory_verification.py": 1,
+                    "src/analysis/noise_floor.py": 2,
+                    "src/analysis/operating_context.py": 1,
+                    "src/analysis/rom_editor.py": 1,
+                    "src/analysis/rom_targets.py": 1,
+                    "src/analysis/torque_plant.py": 1,
+                    "src/analysis/tuning_frame.py": 1,
+                },
+            ),
+        },
+        bad="model = Profile.model_validate(load_yaml(path.read_bytes()))\n",
+        good=(
+            "model = load_yaml_model(path, Profile).model\n"
+            "bad = load_yaml(text)  # a parse alone is not a model load\n"
+        ),
+    ),
+    Rule(
+        name="operating-point-type-copies",
+        why=(
+            "there are three operating-point types, each with one job (R25.8): "
+            "sim_design.DesignPoint (the stored, hashed design), "
+            "paired_scenarios.OperatingPoint (what a paired run takes) and "
+            "sim_montecarlo.McPoint (a design point with its fill-byte interval). The Monte "
+            "Carlo one was also called DesignPoint, and an import of either read as the other. "
+            "Do not define a class of one of these names anywhere but its home"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_operating_point_type_elsewhere,
+        allowed={},
+        bad="class DesignPoint:\n    rpm: float\n",
+        good="class GridPoint:\n    rpm: float\nclass McPointFixture:\n    rpm: float\n",
+    ),
+    Rule(
+        name="point-source-literal-restated",
+        why=(
+            "the MAP, rail and battery source labels are declared once, as paired_scenarios."
+            "MapSource, RailSource, BatterySource and GridRailSource (R25.8); sim_design "
+            "declared them again in a different order and sim_montecarlo twice more as identity "
+            "dicts whose only job was to narrow a str. Import the alias (typing.get_args "
+            "lists its members)"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_point_source_literal,
+        exempt=lambda rel: rel == "src/analysis/paired_scenarios.py",
+        allowed={},
+        bad='rail: Literal["measured", "working_assumption", "stated"]\n',
+        good=(
+            "rail: RailSource\n"
+            'origin: Literal["working_assumption", "baseline_interval"]\n'
+            'one: Literal["stated"]\n'
+        ),
+    ),
+    Rule(
+        name="fill-byte-literal",
+        why=(
+            "the contract quantity every steady point must state is "
+            "paired_steady.FILL_BYTE (R25.8): it was a constant in one module, an alias in two "
+            "and a bare literal in two more. Import it. A `Literal[...]` type cannot name a "
+            "constant, so the one that lists the coordinates keeps the text "
+            "(tests/test_paired_vocabulary.py pins that they agree)"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_regex_finder(r"""["']fuel_comp_load_byte["']"""),
+        exempt=lambda rel: rel == "src/analysis/paired_steady.py",
+        allowed={
+            "src/analysis/sim_cells.py": (
+                1,
+                "`Coordinate = Literal[...]`: a type, which cannot name FILL_BYTE",
+            ),
+        },
+        bad='conditioned = {"fuel_comp_load_byte": 60.0}\n',
+        good="conditioned = {FILL_BYTE: 60.0}\nnote = 'fuel_comp_load_byte_x'\n",
+    ),
+    Rule(
+        name="lumped-scale-literal",
+        why=(
+            "the fuel plant's lumped identified scale is fuel_plant.LUMPED_SCALE (R25.8): the "
+            'name `"stoich_air_per_open_ms"` was a literal in three files and a constant in a '
+            "fourth, so renaming the parameter would have missed a copy. Import the constant"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_regex_finder(r"""["']stoich_air_per_open_ms["']"""),
+        exempt=lambda rel: rel == "src/analysis/fuel_plant.py",
+        allowed={},
+        bad='scale = baseline.values["stoich_air_per_open_ms"]\n',
+        good="scale = baseline.values[LUMPED_SCALE]\n",
+    ),
+    Rule(
+        name="phi-q14-literal",
+        why=(
+            "the Q14 scale of an equivalence ratio is injector_pulse.PHI_Q14 (R25.8); "
+            "fuel_plant_eval multiplied by a literal 16384 beside it. Import the constant"
+        ),
+        roots=("src/analysis",),
+        suffixes=(".py",),
+        find=_regex_finder(r"\b16384\b"),
+        exempt=lambda rel: rel == "src/analysis/injector_pulse.py",
+        allowed={},
+        bad='phi_q14 = frame["reference_phi"] * 16384\n',
+        good='phi_q14 = frame["reference_phi"] * PHI_Q14\n',
+    ),
+    Rule(
+        name="nearest-breakpoint-derived",
+        why=(
+            'the nearest breakpoint, "an exact half goes to the lower one", is '
+            "src.decode.ecm_lookup.AxisHit.nearest / nearest_breakpoint (R25.10): it was derived "
+            "three times (sim_cells.nearest_index on integers, rom_trace.nearest_cell_index on a "
+            "float position, rom_trace.nearest_index), one name with two signatures. Take the "
+            "hit's .nearest, or call nearest_breakpoint(breakpoints, value); a copy of the tie "
+            "rule is a copy that can disagree about a cell"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_nearest_breakpoint_derived,
+        exempt=lambda rel: rel == "src/decode/ecm_lookup.py",
+        allowed={},
+        bad=(
+            "def nearest_index(hit):\n"
+            "    return hit.index + 1 if 2 * hit.numerator > hit.span else hit.index\n"
+        ),
+        good=(
+            "from src.decode.ecm_lookup import nearest_breakpoint\n"
+            "cell = hit.nearest\n"
+            "weight = float(hit.numerator) / float(hit.span)\n"
+        ),
     ),
 )
 

@@ -68,6 +68,7 @@ from src.collection.obd_scheduler.spec import default_bus_budget
 from src.config import CanaryConfig
 from src.evidence.ledger import memory_ledger_for
 from src.telemetry import TelemetryRecord
+from src.timefmt import assume_utc
 from src.vehicle.profiles import profile_dir
 
 if TYPE_CHECKING:
@@ -276,10 +277,7 @@ class LiveProposals:
                 return
             acquired = _number(record.metadata.get("acquired_at"))
             if acquired is None:
-                stamp = record.timestamp
-                if stamp.tzinfo is None:
-                    stamp = stamp.replace(tzinfo=UTC)
-                acquired = stamp.timestamp()
+                acquired = assume_utc(record.timestamp).timestamp()
             self._latest[spec] = (value, acquired)
         except Exception:  # noqa: BLE001 — proposals must never cost a record
             self.observe_failures += 1

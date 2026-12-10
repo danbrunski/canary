@@ -46,7 +46,6 @@ Vehicle facts live in the profile's ``fuel_plant.yaml``; this module is generic.
 from __future__ import annotations
 
 import functools
-import hashlib
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -61,7 +60,7 @@ from pydantic import Field, model_validator
 from src.artifact_hash import sha256_json
 from src.refusal import ReasonedRefusal
 from src.strict_model import StrictModel
-from src.yaml_load import load_yaml
+from src.yaml_load import load_yaml, load_yaml_model
 
 PLANT_FILE = "fuel_plant.yaml"
 #: Each fuel plant version's stated limits (M01.19), beside the frozen plant
@@ -81,9 +80,12 @@ _INDEPENDENT_SOURCES: frozenset[str] = frozenset(
     {"profile_fact", "datasheet", "firmware", "physics", "measurement"}
 )
 
+#: The lumped identified scale: grams of stoichiometric air one open
+#: millisecond meters at the reference pressure drop (R25.8: one declaration).
+LUMPED_SCALE = "stoich_air_per_open_ms"
 #: The parameters the plant reads. A profile missing one is refused by name.
 PLANT_READS: tuple[str, ...] = (
-    "stoich_air_per_open_ms",
+    LUMPED_SCALE,
     "reference_delta_p",
     "injector_flow_exponent",
     "injector_dead_time",
@@ -908,7 +910,11 @@ def load_fuel_plant(
     """A plant declaration and the sha256 of its file.
 
     ``None`` reads ``fuel_plant.yaml``, the version the contract runs; a named
-    version is found among :func:`plant_files` and must declare that version."""
+    version is found among :func:`plant_files` and must declare that version.
+    The file is read through :func:`src.yaml_load.load_yaml_model` (cached by
+    its identity, ``sha256`` over its raw bytes), and the returned profile is a
+    copy carrying the limitations, so it shares the cached model's parts:
+    **do not mutate** it."""
     if plant_version is None:
         path = profile_dir / PLANT_FILE
     else:
@@ -919,13 +925,13 @@ def load_fuel_plant(
                 f"{profile_dir} declares no fuel plant {plant_version!r} (has {sorted(files)})",
             )
         path = files[plant_version]
-    text = path.read_bytes()
-    profile = FuelPlantProfile.model_validate(_parsed(text))
+    loaded = load_yaml_model(path, FuelPlantProfile)
+    profile = loaded.model
     if plant_version is not None and profile.plant_version != plant_version:
         raise FuelPlantRefusalError("plant_version_mismatch", f"{path.name} is not {plant_version}")
     refuse_spent_elsewhere(profile_dir, profile, profile.split.held_out)
     limits = plant_limitations(profile_dir)[profile.plant_version]
-    return profile.model_copy(update={"limitations": limits}), hashlib.sha256(text).hexdigest()
+    return profile.model_copy(update={"limitations": limits}), loaded.sha256
 
 
 def refuse_spent_elsewhere(
@@ -1489,7 +1495,7 @@ def predict(inputs: PlantInputs, params: ResolvedParameters, geometry: Geometry)
     rail = np.where(measured, inputs.rail_kpa, v["rail_pressure"])
     dp = injector_delta_p_kpa(rail, inputs.baro_kpa, map_kpa)
     ff = flow_factor(dp, v["reference_delta_p"], v["injector_flow_exponent"])
-    equiv = v["stoich_air_per_open_ms"] * ff * te
+    equiv = v[LUMPED_SCALE] * ff * te
     lam = delivered_lambda(air, equiv)
     return PlantOutput(
         air_g=air,

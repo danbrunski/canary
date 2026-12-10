@@ -35,6 +35,9 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from src.signals.pairing import to_seconds
+from src.signals.time_lookup import previous_sample_indices, values_or_nan
+
 #: firmware/usb-adc v2's output rate, nominal; the measured one is the slope
 #: of the stamps over the sequence numbers.
 NOMINAL_RATE_HZ = 503.905
@@ -42,6 +45,8 @@ WINDOW_SAMPLES = 2048
 SEGMENT_SAMPLES = 1024
 RPM_STEADY_FRACTION = 0.04
 RPM_BAND_WIDTH = 300.0
+#: How old an rpm read may be and still stand for a pressure sample (seconds).
+RPM_MAX_AGE_S = 1.0
 #: A peak must stand this far above the spectrum's median to count.
 PEAK_FACTOR = 8.0
 TOP_PEAKS = 6
@@ -180,18 +185,17 @@ def _peaks(freqs: np.ndarray, psd: np.ndarray, rpm: float, low_hz: float = 5.0) 
 
 
 def _rpm_by_seq(series: pd.DataFrame, rpm: pd.DataFrame) -> np.ndarray:
-    """rpm at each sample: the latest rpm reading at or before its stamp."""
+    """rpm at each sample: the latest rpm reading at or before its stamp, and
+    no older than :data:`RPM_MAX_AGE_S`."""
     if rpm.empty:
         return np.full(len(series), np.nan)
     rpm = rpm.sort_values("timestamp")
-    joined = pd.merge_asof(
-        series[["timestamp"]].reset_index(),
-        rpm[["timestamp", "value"]].rename(columns={"value": "rpm"}),
-        on="timestamp",
-        direction="backward",
-        tolerance=pd.Timedelta(seconds=1),
-    ).sort_values("index")
-    return joined["rpm"].to_numpy(dtype=float)
+    index = previous_sample_indices(
+        to_seconds(rpm["timestamp"]),
+        to_seconds(series["timestamp"]),
+        max_age_s=RPM_MAX_AGE_S,
+    )
+    return values_or_nan(rpm["value"].to_numpy(dtype=float), index)
 
 
 def analyse(series: pd.DataFrame, rpm: pd.DataFrame) -> PulsationReport:

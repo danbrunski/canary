@@ -28,7 +28,6 @@ A learned constraint is a field there, not a comment here.
 
 from __future__ import annotations
 
-import hashlib
 import math
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -73,7 +72,7 @@ from src.signals.pairing import PairingPolicy, match_ordered, to_seconds
 from src.signals.time_lookup import MISSING, bracketing_sample_indices
 from src.strict_model import StrictModel
 from src.timefmt import format_epoch
-from src.yaml_load import load_yaml
+from src.yaml_load import load_yaml_model
 
 #: Bumped when the evaluator's states, reasons or record shape change.
 #: 2: provenance names the application model; blockers come from it (E05.1).
@@ -411,13 +410,10 @@ def check_windows(definition: TwinDefinition, catalog: DidMap) -> None:
 def load_twin_definition(profile_dir: Path) -> tuple[TwinDefinition, str]:
     """The profile's twin definition and the sha256 of its file (the
     decoder version every prediction carries). ``FileNotFoundError`` when the
-    vehicle declares none."""
-    path = profile_dir / TWIN_FILE
-    text = path.read_bytes()
-    return (
-        TwinDefinition.model_validate(load_yaml(text)),
-        hashlib.sha256(text).hexdigest(),
-    )
+    vehicle declares none. Cached by the file's identity
+    (:func:`src.yaml_load.load_yaml_model`): **do not mutate** the instance."""
+    loaded = load_yaml_model(profile_dir / TWIN_FILE, TwinDefinition)
+    return loaded.model, loaded.sha256
 
 
 # -- refusals -----------------------------------------------------------------

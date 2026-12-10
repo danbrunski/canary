@@ -321,7 +321,7 @@ did not change.
       `ltft_pct` and `stft_pct` in the typical-values list and in the request
       paragraph.
 
-- [ ] **R25.4 Three kit types, three `load_kit`s, and the same YAML parsed
+- [x] **R25.4 Three kit types, three `load_kit`s, and the same YAML parsed
   several times per request.** `paired_scenarios.SimKit` and
   `twin_runner.TwinKit` share eight fields; the `RunnerKit` Protocol exists
   only to bridge them, and `TwinKit` has no importer outside its module.
@@ -334,11 +334,74 @@ did not change.
   independently from `control/brain_state`, `control/twin_identity` (twice),
   `dashboard/routes/rom_maps`, `paired_scenarios.load_kit` and
   `twin_runner.load_twin_kit`, with no cache.
-  - [ ] `SimKit(TwinKit)`; delete `RunnerKit`;
+  - [x] `SimKit(TwinKit)`; delete `RunnerKit`;
     `load_kit(profile_dir, *, plant_version=None)` with one plant load; rename
     `engine_dynamics.load_kit`.
-  - [ ] The loaders go through R24.3's cached `load_yaml_model`. The sha256
+    *(2026-12-09.)* `SimKit(TwinKit)` adds only `contract`, `contract_sha256`
+    and `plant_file`; `RunnerKit` is deleted (every `kit: RunnerKit` is
+    `TwinKit`). `twin_runner.twin_kit_for_plant(profile_dir, plant)` builds the
+    eight shared fields and both `load_twin_kit` and
+    `paired_scenarios.load_kit(profile_dir, *, plant_version=None)` call it.
+    `load_kit` loads the plant once (`_plant_declaration`: `None` is
+    `fuel_plant.yaml`; a name is refused unless frozen, `plant_not_frozen`, and
+    takes its file name from `plant_files`, as `kit_for_plant` did);
+    `kit_for_plant` moved beside it and shares `_plant_declaration`, with
+    `sim_montecarlo.kit_for_plant` the same object (`is` test).
+    `load_sim_kit` is now `load_kit(profile_dir, plant_version=version)`: one
+    `load_fuel_plant` and one `load_b06`, where it made two of each
+    (`tests/test_kit_loading.py`, spies on both). `engine_dynamics.load_kit` is
+    `load_manifold_kit` (`tools/manifold_check.py` and
+    `tests/test_engine_dynamics.py` repointed; no alias kept, since the shared
+    name was the defect; `hasattr` test). Persisted values unchanged: a golden
+    script (`run_paired(...).to_dict()`, a 20-draw seed-1 Monte Carlo's
+    `digest()`, `traces()`, provenance and drawn parameters, every kit sha256
+    and `plant_file`, `kit_for_plant` on fuel-mv-1/2/3, a grid design's sha256
+    and its Monte Carlo adaptation) printed identical digests at HEAD (detached
+    worktree) and on the tree. Regrowth guards (`tests/test_source_rules.py`):
+    `kit-type-restates-twin-kit` (empty allowlist) and `kit-loader-copies`
+    (the four sanctioned loaders, one each; a fifth fails).
+  - [x] The loaders go through R24.3's cached `load_yaml_model`. The sha256
     stays the hash of the raw file bytes.
+    *(2026-12-09.)* Through `load_yaml_model`: `load_application_model`,
+    `load_contract`, `load_twin_definition`, `load_rom_map` (and the
+    `rom_targets.yaml` it cross-checks against, on every call),
+    `load_viewer_definition`, `load_fuel_plant`, `load_manifold_plant`,
+    `load_sim_kit_declaration` and `load_uncertainty`; every `sha256` is the
+    cached helper's hash of the raw bytes. `load_application_model` (the six
+    callers `brain_state`, `twin_identity` x2, `rom_maps`, `load_kit`,
+    `load_twin_kit`, `plant_validation`) is cached in the function, so none of
+    them changed. Measured on the laptop (same process, best of 3, quiet): warm
+    `load_kit` 72.9 -> 3.1 ms, `load_twin_kit` 43.4 -> 2.9 ms, `load_sim_kit`
+    57.5 -> 3.5 ms; YAML parses of the three big files over `load_sim_kit` x3 +
+    `load_twin_kit` + `load_application_model` x2 (14 parses on the first kit,
+    42 over the sequence at HEAD, 17 after): `ecu_application_model.yaml`
+    (201 kB) 6 -> 1, `engine_sim_contract.yaml` (81 kB) 3 -> 1, `rom_map.yaml`
+    (68 kB) 4 -> 1. A cold first load is unchanged (242 ms at HEAD, 245 ms on
+    the tree, both under load).
+    Tests: `test_every_kit_loader_in_a_request_shares_one_parse_of_each_file`
+    (spies `yaml_load._parse`, every file parsed once),
+    `test_every_hash_a_kit_carries_is_the_sha256_of_the_files_raw_bytes` and
+    `test_a_hash_covers_bytes_a_parse_would_throw_away` (CRLF and a trailing
+    comment: the hash follows the bytes), and
+    `test_a_run_does_not_change_the_models_every_caller_shares` (the cache
+    hands every caller one instance; and a mutation tripwire, a throwaway
+    pytest plugin that re-parses every cached model at process exit and
+    compares `model_dump`, over 770 tests in 27 files (the kit, paired, Monte
+    Carlo, design, cells, editor, levers, twin, brain, plant-validation and
+    ROM-map suites) found none of the ~100 cache entries (six workers)
+    different from a fresh parse). A guard,
+    `uncached-yaml-model-load-in-analysis`, lists the 14 remaining
+    `model_validate(load_yaml(...))` sites (in 13 files) under `src/analysis`
+    and may only shrink. **Not moved, and why:** `fuel_plant.load_b06`
+    validates only the `eligibility` block of `lambda_delivery.yaml` and
+    names `delay_not_declared` for a missing key, which a whole-file model cannot reproduce (0.9 ms); and
+    the sibling reads in `plant_files`, `refuse_spent_elsewhere` and
+    `plant_limitations` stay raw dict parses (0.1 ms for the three plant files).
+    Error type: a malformed or invalid file in these loaders is now
+    `YamlModelError` (a `ValueError`, names the file) where it was a pydantic
+    `ValidationError` or, for a YAML syntax error, a bare `yaml.YAMLError`;
+    `sim_kit_invalid` and `uncertainty_invalid` now carry the file path and
+    pydantic detail, and a YAML syntax error in either refuses by name.
 
 - [ ] **R25.5 Evidence minting rebuilds its envelope per tool.** There are
   eleven `Evidence(` constructions across `delivery_evidence`,
@@ -393,7 +456,7 @@ did not change.
     re-export `ignition_timing_*` from `sim_cells` until `rom_editor`,
     `tools/rom_sim` and the tests are repointed.
 
-- [ ] **R25.8 Three "operating point" types and re-declared vocabulary.**
+- [x] **R25.8 Three "operating point" types and re-declared vocabulary.**
   `sim_design.DesignPoint` (pydantic), `sim_montecarlo.DesignPoint` (a
   different frozen dataclass of the same name) and
   `paired_scenarios.OperatingPoint`, with adapters between them. The rail and
@@ -403,8 +466,35 @@ did not change.
   and a bare literal in two more; `"stoich_air_per_open_ms"` is a literal in
   two files and a constant in a third; `fuel_plant_eval.py` multiplies by a
   literal `16384` where `injector_pulse.PHI_Q14` exists.
-  - [ ] One declaration of the source literals; rename the Monte Carlo point
+  - [x] One declaration of the source literals; rename the Monte Carlo point
     `McPoint`; export `FILL_BYTE` and `LUMPED_SCALE` from one module.
+    *(2026-12-09.)* `paired_scenarios` declares `MapSource`, `RailSource`,
+    `BatterySource` and (new, a subset of `RailSource`) `GridRailSource`;
+    `sim_design.DesignPoint` and `GridEnvironment` take their field types from
+    them (four inline `Literal`s gone), and `sim_montecarlo` lost
+    `_RAIL_SOURCES` / `_BATTERY_SOURCES`: `_known_source` checks against
+    `typing.get_args` of the alias, so a `model_copy` that skips validation
+    still refuses by name (`rail_source_unknown`, `battery_source_unknown`,
+    the same messages). `sim_montecarlo.DesignPoint` is `McPoint` (no alias:
+    the shared name was the defect; `tests/sim_builders.py` repointed).
+    `FILL_BYTE: Final` is declared in `paired_steady` and imported by
+    `sim_design` and `sim_cells` (the `Coordinate` `Literal` keeps the text, a
+    type cannot name a constant, and a test pins that it agrees); the
+    `paired_scenarios._LOAD_BYTE` alias is gone. `LUMPED_SCALE` is declared in
+    `fuel_plant` (beside `PLANT_READS`, which and `predict` now use it) and
+    imported by `fuel_plant_eval` (4 literals) and `paired_scenarios` (3).
+    `fuel_plant_eval` multiplies by `injector_pulse.PHI_Q14`. Read as "each is
+    declared once": the two declarations are in different modules (the plant's
+    parameter id belongs to the plant, the fill byte to the steady comparison),
+    and `sim_montecarlo` is still the one module that exports both for
+    callers (identity test). Guards: `operating-point-type-copies`,
+    `point-source-literal-restated`, `fill-byte-literal` (one allowance: the
+    `Coordinate` type), `lumped-scale-literal`, `phi-q14-literal`. Tests:
+    `tests/test_paired_vocabulary.py` (9). Designs are hashed: the golden
+    script's grid-design sha256 and Monte Carlo adaptation are identical at
+    HEAD and on the tree, and `test_a_designs_hash_is_the_one_it_had_before_
+    the_types_moved` pins a hand-built grid design's sha256, computed at HEAD
+    by the old types (`49a8d7da...`).
   - Designs are hashed: field names and values stay.
 
 - [ ] **R25.9 Functions that are several steps in one.**
@@ -423,13 +513,45 @@ did not change.
     `target_phi_definition.py`. `target_phi_stream.py` already imports the
     private `_assess` and `_Series`; publish them.
 
-- [ ] **R25.10 "Nearest breakpoint, ties low" derived three times.**
+- [x] **R25.10 "Nearest breakpoint, ties low" derived three times.**
   `sim_cells.nearest_index(hit)` (integer rule), `rom_trace.nearest_cell_index`
   (float rule) and `rom_trace.nearest_index(axis, value)`: the same tie rule,
   and one name with two signatures.
-  - [ ] `AxisHit.nearest` and `nearest_breakpoint(breakpoints, value)` in
+  - [x] `AxisHit.nearest` and `nearest_breakpoint(breakpoints, value)` in
     `src/decode/ecm_lookup.py`, which already owns the axis search. The tie
     cases in `test_sim_cells` pin it.
+    *(2026-12-09.)* `AxisHit.nearest` (a property of the hit's `position`: a
+    tie goes low) and `nearest_breakpoint(breakpoints, value)` (the hit's
+    `nearest`; a value past an end is that end; `ValueError` for the empty axis
+    and the non-finite value `search_axis` refuses). `sim_cells.nearest_index`,
+    `rom_trace.nearest_cell_index` and `rom_trace.nearest_index` are deleted;
+    `sim_cells.nearest_breakpoint` is the same object as the kernel's (`is`
+    test, as are the `hasattr` checks that the three names are gone);
+    `rom_trace` gains `axis_hit(breakpoints, value, *, clamp)` (one clamp rule;
+    `axis_position` is built on it and `ecm_cell` takes hits). `test_sim_cells`'
+    tie cases (`test_a_cell_is_the_table_cell_the_lookup_weighs_most`) pass
+    unchanged against the kernel's function. **The tie rule is not the one the
+    item assumed.** The integer rule (`2 * numerator > span`) and the float rule
+    (`position - floor(position) <= 0.5`) agree on every whole count, but not on
+    decimal axes: a first version using the integer rule for both disagreed
+    with the float rule on 4,602 of 247,928 constructed decimal-midpoint
+    values (`24.445` between `9.41` and `39.48`, where the difference is
+    rounding noise), and the page's `nearestIndex(position)`
+    (`romTrace.ts`) is the float rule. `nearest` therefore reads the hit's
+    `position`, which keeps both old callers' outputs: that sweep, now 0
+    disagreements; `tests/test_ecm_lookup.py` holds both old functions verbatim
+    as oracles (six integer axes including a 16-bit word axis, every whole
+    count from -3 past the top; a float axis; decimal-midpoint noise cases) and
+    checks `ecm_cell` row and column are `nearest_breakpoint` of each axis.
+    `ecm_cell` costs 11.5 us both before and after. The one behaviour that
+    moved is unreachable: `sim_cells.nearest_breakpoint`'s refusal for an
+    empty axis or non-finite value was `SimulationRefusalError`
+    (`coordinate_invalid`), now the kernel's `ValueError`, and `_increasing`
+    already refuses an empty axis while the values are integers. Guard
+    `nearest-breakpoint-derived` (a `nearest_*` function, or a comparison of an
+    axis hit's `numerator` with its `span`, outside `ecm_lookup`; empty
+    allowlist). Tests: `tests/test_ecm_lookup.py` 26 passed (6 new functions),
+    `tests/test_rom_trace.py`, `tests/test_sim_cells.py` pass.
 
 - [ ] **R25.11 Small items.**
   - `fuel_plant.load_b06` imports `Eligibility` inside the function. A

@@ -21,6 +21,11 @@ breakpoint it is the top index, below the first it is index 0, both with no
 fraction (the clamp). Otherwise the fraction is
 ``((value - axis[i]) << 16) // (axis[i + 1] - axis[i])``, unsigned (``0x027448``).
 
+**Nearest breakpoint** (:attr:`AxisHit.nearest`, :func:`nearest_breakpoint`):
+the breakpoint carrying the larger interpolation weight, an exact half going
+to the lower one. It is read from the hit's own :attr:`AxisHit.position`, so
+no caller derives it again (R25.10).
+
 **Interpolation** (``0x026F10``): ``a + ((b - a) * frac >> 16)`` when
 ``b >= a``, else ``a - ((a - b) * frac >> 16)``: truncated toward ``a`` in
 both directions, never rounded.
@@ -95,6 +100,23 @@ class AxisHit:
             raise ValueError("a Q16 fraction needs integer breakpoints and coordinates")
         return (numerator << FRACTION_BITS) // span
 
+    @property
+    def nearest(self) -> int:
+        """The breakpoint carrying the larger interpolation weight; an exact
+        half goes to the lower one. A clamped hit is its end's index.
+
+        The one nearest-breakpoint rule (R25.10), read from :attr:`position`:
+        ``index + 1`` when the fraction past ``index`` exceeds a half. On an
+        integer axis that is ``2 * numerator > span`` exactly (the fraction
+        of two whole counts below ``0xFFFF`` is never within rounding of a
+        half unless it is one), so the cell the ECM weighs most and the cell
+        the ROM Editor draws are the same cell; a float axis decides a tie
+        the way the page's own ``nearestIndex(position)`` does.
+        """
+        position = self.position
+        lower = math.floor(position)
+        return lower if position - lower <= 0.5 else lower + 1
+
 
 def search_axis(breakpoints: Sequence[float], value: float) -> AxisHit | None:
     """The firmware's axis search (see the module docstring). ``None`` only
@@ -117,6 +139,21 @@ def search_axis(breakpoints: Sequence[float], value: float) -> AxisHit | None:
                 edge=None,
             )
     return AxisHit(index=0, numerator=0, span=1, edge="below")
+
+
+def nearest_breakpoint(breakpoints: Sequence[float], value: float) -> int:
+    """Index of the breakpoint nearest ``value``: :attr:`AxisHit.nearest` of
+    :func:`search_axis`, so a value past either end is that end and an exact
+    half goes to the lower breakpoint.
+
+    ``ValueError`` for the two inputs :func:`search_axis` refuses (an empty
+    axis, a non-finite value); a caller that must name its own refusal checks
+    them first.
+    """
+    hit = search_axis(breakpoints, value)
+    if hit is None:
+        raise ValueError(f"no breakpoint is nearest {value!r} on {list(breakpoints)}")
+    return hit.nearest
 
 
 def interpolate_q16(a: int, b: int, fraction: int) -> int:
@@ -283,5 +320,6 @@ __all__ = [
     "lookup_2d",
     "lookup_curve_q16",
     "lookup_shift12_q16",
+    "nearest_breakpoint",
     "search_axis",
 ]

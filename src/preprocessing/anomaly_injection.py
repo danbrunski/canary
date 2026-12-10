@@ -56,6 +56,7 @@ from src.decode.engineering import (
 )
 from src.operating import CLOSED_LOOP_FUEL_STATES, ENGINE_RUNNING_MIN_RPM
 from src.storage.broadcast_storage import is_broadcast_channel
+from src.timefmt import utc_timestamp
 from src.yaml_load import load_yaml
 
 AnomalyKind = Literal["spike", "drift", "dropout", "stuck", "scale", "intermittent"]
@@ -444,16 +445,8 @@ def _normalize_window(
     start: pd.Timestamp | str, end: pd.Timestamp | str
 ) -> tuple[pd.Timestamp, pd.Timestamp]:
     """Parse window bounds into UTC pd.Timestamps and validate ordering."""
-    s = pd.Timestamp(start)
-    e = pd.Timestamp(end)
-    if s.tzinfo is None:
-        s = s.tz_localize("UTC")
-    else:
-        s = s.tz_convert("UTC")
-    if e.tzinfo is None:
-        e = e.tz_localize("UTC")
-    else:
-        e = e.tz_convert("UTC")
+    s = utc_timestamp(start)
+    e = utc_timestamp(end)
     if e < s:
         raise ValueError(f"window end {e} precedes start {s}")
     return s, e
@@ -463,14 +456,14 @@ def _normalize_window(
 # A02.6 — realistic faults with severity sweeps
 # ---------------------------------------------------------------------------
 #
-# ``src.models.synthetic_fault_eval._inject_one``'s kinds (spike = 5 x max +
+# The retired ``synthetic_fault_eval._inject_one``'s kinds (spike = 5 x max +
 # 1,000, scale x 5, drift = 10 sigma + 100) are plumbing tests: a range check
 # catches every one of them by construction. The faults below are the ones a
 # range check cannot catch — small, physically consistent, and applied to
 # every channel that measures the same quantity — swept over severity so the
 # report reads as recall against severity rather than one rate. They lived in
-# ``synthetic_fault_eval`` until R09.2 moved them here, beneath both the
-# detector harness and ``src.plausibility.offline``.
+# ``synthetic_fault_eval`` (deleted, R27.10) until R09.2 moved them here,
+# beneath both the detector harness and ``src.plausibility.offline``.
 
 RealisticFaultKind = Literal["maf_gain", "lazy_o2", "thermostat", "bank_imbalance", "idle_air_leak"]
 

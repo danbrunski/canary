@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +50,7 @@ import pandas as pd
 from src.analysis.channels import read_channels
 from src.analysis.engine_dynamics import breathing_samples
 from src.analysis.fuel_plant import (
+    LUMPED_SCALE,
     MAP_ABOVE_AMBIENT,
     MAP_OUTSIDE_VE_FIT,
     REFUSING_MODELS,
@@ -68,6 +69,7 @@ from src.analysis.fuel_plant import (
     sensitivity_cases,
 )
 from src.analysis.injector_pulse import (
+    PHI_Q14,
     PULSE_COUNT_MS,
     PulseChainCalibration,
     dead_time_counts,
@@ -77,8 +79,15 @@ from src.analysis.injector_pulse import (
 )
 from src.preprocessing.drives import physical_drives
 from src.session import is_synthetic_session
-from src.signals.pairing import PairingPolicy, match_ordered, to_seconds
-from src.signals.time_lookup import nearest_sample_indices, values_or_nan
+from src.signals.series import (
+    Series,
+    held_value,
+    nearest_value,
+    pair_series,
+    series_of,
+    steady_over_window,
+    window_median,
+)
 
 #: Every state a pulse read can be in, first failing check wins.
 STATES: tuple[str, ...] = (
@@ -110,85 +119,6 @@ PLANT_SAMPLE_INPUTS: tuple[str, ...] = (
 CO_OBSERVED_INPUTS: tuple[str, ...] = ("rpm", "maf_gps", "lambda_obs")
 #: MAF bands for coverage, g/s.
 MAF_BANDS: tuple[float, ...] = (0.0, 5.0, 10.0, 20.0, 40.0, 80.0, math.inf)
-
-
-@dataclass(frozen=True)
-class _Series:
-    times: FloatArray
-    values: FloatArray
-
-    @property
-    def empty(self) -> bool:
-        return len(self.times) == 0
-
-
-def _series(long: pd.DataFrame, spec: str) -> _Series:
-    rows = long[long["spec"] == spec].sort_values("timestamp", kind="stable")
-    rows = rows[np.isfinite(rows["value"].to_numpy(dtype=float))]
-    return _Series(to_seconds(rows["timestamp"]), rows["value"].to_numpy(dtype=float))
-
-
-def _pair(anchor: FloatArray, series: _Series, tolerance_s: float) -> FloatArray:
-    """One-to-one, anchor-referenced pairing; unmatched anchors are NaN."""
-    out = np.full(len(anchor), np.nan)
-    if series.empty or not len(anchor):
-        return out
-    policy = PairingPolicy.within(f"{tolerance_s}s", reference="a")
-    matched = match_ordered(anchor, series.times, policy)
-    out[matched.index_a] = series.values[matched.index_b]
-    return out
-
-
-def _nearest_value(series: _Series, at: FloatArray, max_age_s: float) -> FloatArray:
-    """Nearest read within ``max_age_s`` (reuse allowed: slow environment only)."""
-    index = nearest_sample_indices(series.times, at, max_age_s=max_age_s)
-    return values_or_nan(series.values, index)
-
-
-def _bracketed(series: _Series, at: FloatArray, max_age_s: float) -> FloatArray:
-    """A piecewise-constant reference: the value when the reads either side agree.
-
-    The commanded-phi word is polled near 1 Hz; between two equal reads no more
-    than ``max_age_s`` away it held that value, while a nearest-read would
-    stamp a step on the wrong side.
-    """
-    out = np.full(len(at), np.nan)
-    if series.empty:
-        return out
-    t, v = series.times, series.values
-    i = np.searchsorted(t, at)
-    lo, hi = np.clip(i - 1, 0, len(t) - 1), np.clip(i, 0, len(t) - 1)
-    ok = (i > 0) & (i < len(t)) & (at - t[lo] <= max_age_s) & (t[hi] - at <= max_age_s)
-    ok &= v[lo] == v[hi]
-    out[ok] = v[lo[ok]]
-    return out
-
-
-def _window(
-    series: _Series, at: FloatArray, back_s: float, fwd_s: float
-) -> tuple[FloatArray, FloatArray, np.ndarray]:
-    """Min, max and count of reads in ``[at - back, at + fwd]``."""
-    lo = np.searchsorted(series.times, at - back_s, side="left")
-    hi = np.searchsorted(series.times, at + fwd_s, side="right")
-    mn = np.full(len(at), np.nan)
-    mx = np.full(len(at), np.nan)
-    for k, (a, b) in enumerate(zip(lo, hi, strict=True)):
-        if b > a:
-            mn[k] = series.values[a:b].min()
-            mx[k] = series.values[a:b].max()
-    return mn, mx, (hi - lo)
-
-
-def _window_median(series: _Series, at: FloatArray, half_s: float) -> FloatArray:
-    """Median of one channel's own reads around each anchor (an anti-alias
-    filter on a 100 Hz pressure trace, not a cross-signal aggregate)."""
-    lo = np.searchsorted(series.times, at - half_s, side="left")
-    hi = np.searchsorted(series.times, at + half_s, side="right")
-    out = np.full(len(at), np.nan)
-    for k, (a, b) in enumerate(zip(lo, hi, strict=True)):
-        if b > a:
-            out[k] = float(np.median(series.values[a:b]))
-    return out
 
 
 def _last_event_before(events: FloatArray, at: FloatArray) -> FloatArray:
@@ -244,42 +174,42 @@ def build_samples(
         name = session.name
     long = read_channels(session, _specs(profile), acquired_time=True)
     s, rule, chain = profile.specs, profile.steady, profile.pulse_chain
-    pulse = _series(long, s.pulse)
+    pulse = series_of(long, s.pulse)
     t = pulse.times
     frame = pd.DataFrame({"session": name, "t": t, "pulse_ms": pulse.values})
     if not len(t):
         return frame
     counts = np.rint(pulse.values / PULSE_COUNT_MS)
     rpm_s, maf_s, lam_s = (
-        _series(long, s.rpm),
-        _series(long, s.maf),
-        _series(long, s.lambda_observed),
+        series_of(long, s.rpm),
+        series_of(long, s.maf),
+        series_of(long, s.lambda_observed),
     )
-    frame["rpm"] = _pair(t, rpm_s, rule.pair_tolerance_s)
-    frame["maf_gps"] = _pair(t, maf_s, rule.pair_tolerance_s)
+    frame["rpm"] = pair_series(t, rpm_s, rule.pair_tolerance_s)
+    frame["maf_gps"] = pair_series(t, maf_s, rule.pair_tolerance_s)
     for col, d in (
         ("lambda_obs", delay.seconds),
         ("lambda_obs_lo", delay.bracket[0]),
         ("lambda_obs_hi", delay.bracket[1]),
     ):
-        frame[col] = _pair(t + d, lam_s, rule.pair_tolerance_s)
-    frame["baro_kpa"] = _nearest_value(_series(long, s.baro), t, rule.slow_max_age_s)
-    frame["iat_c"] = _nearest_value(_series(long, s.intake_temp), t, rule.slow_max_age_s)
-    frame["coolant_c"] = _nearest_value(_series(long, s.coolant), t, rule.slow_max_age_s)
-    frame["vb_v"] = _nearest_value(_series(long, s.battery_voltage), t, rule.battery_max_age_s)
-    rail = _series(long, s.rail_pressure)
-    frame["rail_kpa"] = _window_median(rail, t, rule.rail_window_s)
+        frame[col] = pair_series(t + d, lam_s, rule.pair_tolerance_s)
+    frame["baro_kpa"] = nearest_value(series_of(long, s.baro), t, rule.slow_max_age_s)
+    frame["iat_c"] = nearest_value(series_of(long, s.intake_temp), t, rule.slow_max_age_s)
+    frame["coolant_c"] = nearest_value(series_of(long, s.coolant), t, rule.slow_max_age_s)
+    frame["vb_v"] = nearest_value(series_of(long, s.battery_voltage), t, rule.battery_max_age_s)
+    rail = series_of(long, s.rail_pressure)
+    frame["rail_kpa"] = window_median(rail, t, rule.rail_window_s)
     # ECU-side reads, for the pulse-chain check only.
-    bfs = _series(long, s.bfs)
-    frame["bfs"] = _pair(t, bfs, rule.ecu_pair_tolerance_s)
-    frame["bfs_before"] = _nearest_value(
+    bfs = series_of(long, s.bfs)
+    frame["bfs"] = pair_series(t, bfs, rule.ecu_pair_tolerance_s)
+    frame["bfs_before"] = nearest_value(
         bfs, t - chain.check_bfs_lag_s, rule.ecu_pair_tolerance_s * 2
     )
-    frame["stft_pct"] = _nearest_value(_series(long, s.stft), t, rule.pair_tolerance_s * 2)
-    frame["ltft_pct"] = _nearest_value(_series(long, s.ltft), t, rule.slow_max_age_s)
-    phi = _bracketed(_series(long, s.reference_phi), t, rule.reference_phi_max_age_s)
+    frame["stft_pct"] = nearest_value(series_of(long, s.stft), t, rule.pair_tolerance_s * 2)
+    frame["ltft_pct"] = nearest_value(series_of(long, s.ltft), t, rule.slow_max_age_s)
+    phi = held_value(series_of(long, s.reference_phi), t, rule.reference_phi_max_age_s)
     frame["reference_phi"] = phi
-    cut_ref = _nearest_value(_series(long, s.fuel_cut_reference), t, rule.ecu_pair_tolerance_s * 3)
+    cut_ref = nearest_value(series_of(long, s.fuel_cut_reference), t, rule.ecu_pair_tolerance_s * 3)
 
     # The ECM's dead time: from PID 0x42 where logged, else from this
     # session's own fuel-cut pulse reads (in cut the word *is* Ts).
@@ -316,18 +246,32 @@ def build_samples(
         regime == "enrichment", delay.holdoff_enrichment_s, delay.holdoff_closed_loop_s
     )
 
-    rmin, rmax, rn = _window(rpm_s, t, rule.window_s, 0.0)
-    mmin, mmax, mn = _window(maf_s, t, rule.window_s, 0.0)
-    pmin, pmax, pn = _window(pulse, t, rule.window_s, 0.0)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        steady = (
-            ((rmax - rmin) / frame["rpm"].to_numpy() <= rule.rpm_span)
-            & ((mmax - mmin) / frame["maf_gps"].to_numpy() <= rule.maf_span)
-            & ((pmax - pmin) / pulse.values <= rule.pulse_span)
-            & (rn >= rule.min_rpm_reads)
-            & (mn >= rule.min_maf_reads)
-            & (pn >= rule.min_pulse_reads)
+    steady = (
+        steady_over_window(
+            rpm_s,
+            t,
+            window_s=rule.window_s,
+            centre=frame["rpm"].to_numpy(),
+            max_span=rule.rpm_span,
+            min_reads=rule.min_rpm_reads,
         )
+        & steady_over_window(
+            maf_s,
+            t,
+            window_s=rule.window_s,
+            centre=frame["maf_gps"].to_numpy(),
+            max_span=rule.maf_span,
+            min_reads=rule.min_maf_reads,
+        )
+        & steady_over_window(
+            pulse,
+            t,
+            window_s=rule.window_s,
+            centre=pulse.values,
+            max_span=rule.pulse_span,
+            min_reads=rule.min_pulse_reads,
+        )
+    )
     effective = pulse.values - frame["ecu_dead_time_ms"].to_numpy()
     needed = list(PLANT_SAMPLE_INPUTS)
     missing = ~np.all(np.isfinite(frame[needed].to_numpy(dtype=float)), axis=1)
@@ -479,17 +423,22 @@ def ve_samples(session: Path, profile: FuelPlantProfile) -> pd.DataFrame:
     t = out["t"].to_numpy(dtype=float)
     rpm = out["rpm"].to_numpy(dtype=float)
     ok = np.isfinite(rpm)
-    rmin, rmax, rn = _window(_Series(t[ok], rpm[ok]), t, rule.window_s, 0.0)
-    maf = _Series(t, out["maf_gps"].to_numpy(dtype=float))
-    mmin, mmax, mn = _window(maf, t, rule.window_s, 0.0)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        steady = (
-            ((rmax - rmin) / rpm <= rule.rpm_span)
-            & ((mmax - mmin) / maf.values <= rule.maf_span)
-            & (rn >= rule.min_rpm_reads)
-            & (mn >= rule.min_maf_reads)
-        )
-    out["steady"] = steady
+    maf = Series(t, out["maf_gps"].to_numpy(dtype=float))
+    out["steady"] = steady_over_window(
+        Series(t[ok], rpm[ok]),
+        t,
+        window_s=rule.window_s,
+        centre=rpm,
+        max_span=rule.rpm_span,
+        min_reads=rule.min_rpm_reads,
+    ) & steady_over_window(
+        maf,
+        t,
+        window_s=rule.window_s,
+        centre=maf.values,
+        max_span=rule.maf_span,
+        min_reads=rule.min_maf_reads,
+    )
     return out
 
 
@@ -642,13 +591,13 @@ def identify(
     value, lo, hi = bootstrap_median(
         groups, resamples=acc.bootstrap_resamples, level=acc.bootstrap_level, seed=acc.seed
     )
-    lumped = profile.registry.get("stoich_air_per_open_ms")
+    lumped = profile.registry.get(LUMPED_SCALE)
     per_session = {
         name: float(np.median(ratio[(eligible["session"] == name).to_numpy()]))
         for name in sorted(set(eligible["session"]))
     }
     return {
-        "parameter": "stoich_air_per_open_ms",
+        "parameter": LUMPED_SCALE,
         "value": value,
         "interval": (lo, hi),
         "n_samples": len(ratio),
@@ -799,8 +748,8 @@ def evaluate(
     null = _stats(100.0 * (1.0 / lam_obs - 1.0), regions, profile)
 
     # Parameter uncertainty: the lumped scale's interval moves lambda as 1/s.
-    s_val = baseline.values["stoich_air_per_open_ms"]
-    s_lo, s_hi = baseline.intervals["stoich_air_per_open_ms"]
+    s_val = baseline.values[LUMPED_SCALE]
+    s_lo, s_hi = baseline.intervals[LUMPED_SCALE]
     parameter_band = (100.0 * (s_val / s_hi - 1.0), 100.0 * (s_val / s_lo - 1.0))
 
     sensitivity: dict[str, float] = {}
@@ -1144,7 +1093,7 @@ def pulse_chain_ratios(
     vb = usable["vb_v"].to_numpy(dtype=float)
     pred = predict_pulse(
         bfs=usable["bfs"],
-        phi_q14=usable["reference_phi"].to_numpy(dtype=float) * 16384,
+        phi_q14=usable["reference_phi"].to_numpy(dtype=float) * PHI_Q14,
         stft_word=trim_word(usable["stft_pct"]),
         ltft_word=trim_word(np.nan_to_num(usable["ltft_pct"].to_numpy(dtype=float))),
         vb_counts=vb_counts_from_volts(np.nan_to_num(vb, nan=cal.dead_time_vref * 0.08)),

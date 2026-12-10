@@ -52,7 +52,6 @@ evaluate -- an unresolved active slot among them.
 
 from __future__ import annotations
 
-import hashlib
 import math
 import re
 from pathlib import Path
@@ -64,7 +63,7 @@ from src.analysis.ecu_application import ApplicationModel
 from src.artifact_hash import sha256_json
 from src.refusal import ReasonedRefusal
 from src.strict_model import StrictModel
-from src.yaml_load import load_yaml
+from src.yaml_load import load_yaml_model
 
 CONTRACT_FILE = "engine_sim_contract.yaml"
 
@@ -1175,9 +1174,12 @@ def _check_mode_kind(mode: Mode, by_id: dict[str, Quantity], computed: set[str])
 
 
 def load_contract(profile_dir: Path) -> tuple[SimContract, str]:
-    """The profile's contract and the sha256 of its file."""
-    text = (profile_dir / CONTRACT_FILE).read_bytes()
-    return SimContract.model_validate(load_yaml(text)), hashlib.sha256(text).hexdigest()
+    """The profile's contract and the sha256 of its file's bytes.
+
+    Cached by the file's identity (:func:`src.yaml_load.load_yaml_model`); the
+    instance is shared, so **do not mutate it**."""
+    loaded = load_yaml_model(profile_dir / CONTRACT_FILE, SimContract)
+    return loaded.model, loaded.sha256
 
 
 def check_against_application_model(contract: SimContract, model: ApplicationModel) -> list[str]:

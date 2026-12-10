@@ -9,7 +9,7 @@ turns the feedback JSONL into an auditable row filter for retrain jobs.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import UTC, timedelta
+from datetime import timedelta
 from typing import Any, Literal
 
 import pandas as pd
@@ -17,6 +17,7 @@ import pandas as pd
 from src.coerce import nonempty_str
 from src.columns import SESSION_COLUMN, TIMESTAMP_COLUMN
 from src.models.feedback import AnomalyFeedback
+from src.timefmt import utc_timestamp
 
 RetrainingFeedbackAction = Literal["clean_baseline", "exclude"]
 
@@ -217,11 +218,7 @@ def _coerce_utc(value: Any) -> pd.Timestamp:
     timestamp = pd.Timestamp(value)
     if pd.isna(timestamp):
         raise ValueError("missing feedback timestamp")
-    if timestamp.tzinfo is None:
-        timestamp = timestamp.tz_localize(UTC)
-    else:
-        timestamp = timestamp.tz_convert(UTC)
-    return timestamp
+    return utc_timestamp(timestamp)
 
 
 __all__ = [

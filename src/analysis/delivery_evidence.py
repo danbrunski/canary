@@ -87,6 +87,7 @@ from src.evidence.records import (
 )
 from src.paths import BINDINGS_YAML, DIDS_YAML
 from src.signals.pairing import to_seconds
+from src.signals.series import held_state, window_means
 from src.storage.session_files import session_files_fingerprint, session_footer_span
 from src.storage.sessions import session_started_at
 from src.timefmt import utc_datetime
@@ -491,23 +492,11 @@ def mint_delivery_error(
 # Fuel pressure
 
 
-def _window_means(
-    times: np.ndarray, values: np.ndarray, at: np.ndarray, half: float
-) -> tuple[np.ndarray, np.ndarray]:
-    """Mean of ``values`` within ``±half`` s of each ``at``, and the count."""
-    total = np.concatenate([[0.0], np.cumsum(values)])
-    lo = np.searchsorted(times, at - half, side="left")
-    hi = np.searchsorted(times, at + half, side="right")
-    count = hi - lo
-    mean = np.where(count > 0, (total[hi] - total[lo]) / np.maximum(count, 1), np.nan)
-    return mean, count
-
-
 def _non_overlapping(times: np.ndarray, half: float) -> np.ndarray:
     """Indices of ``times`` whose ``±half`` windows share no sample.
 
     Greedy in time order: a read is kept when it lies more than ``2 * half``
-    after the last one kept (:func:`_window_means` includes both window ends,
+    after the last one kept (:func:`~src.signals.series.window_means` includes both window ends,
     so windows exactly ``2 * half`` apart would share an edge sample).
     """
     order = np.argsort(times, kind="stable")
@@ -545,29 +534,6 @@ def _long(frame: pd.DataFrame, spec: str) -> tuple[np.ndarray, np.ndarray, pd.Se
     times = np.asarray(to_seconds(stamps), dtype=float)
     values = pd.to_numeric(rows["value"], errors="coerce").to_numpy(dtype=float)
     return times, values, stamps
-
-
-def _bracketed_state(
-    times: np.ndarray, state_t: np.ndarray, state_v: np.ndarray, within: float
-) -> np.ndarray:
-    """A polled state at each time, only where it is bracketed.
-
-    Fuel status is polled far slower than MAF. A time takes the status only
-    when the reads just before and just after it agree and both lie within
-    ``within`` seconds — a held state, never one carried across a transition
-    or a gap (NaN otherwise).
-    """
-    out = np.full(len(times), np.nan)
-    if not len(times) or not len(state_t):
-        return out
-    after = np.searchsorted(state_t, times, side="left")
-    before = np.searchsorted(state_t, times, side="right") - 1
-    ok = (before >= 0) & (after < len(state_t))
-    b, a = np.clip(before, 0, len(state_t) - 1), np.clip(after, 0, len(state_t) - 1)
-    ok &= (times - state_t[b] <= within) & (state_t[a] - times <= within)
-    ok &= state_v[b] == state_v[a]
-    out[ok] = state_v[b][ok]
-    return out
 
 
 DroopRegion = Literal["high_airflow", "enrichment"]
@@ -771,8 +737,8 @@ def mint_fuel_pressure_droop(
     p_t, p_v = p_t[finite], p_v[finite]
     maf_t, maf_v, maf_stamps = _long(frame, MAF_SPEC)
     fs_t, fs_v, _ = _long(frame, FUEL_STATUS_SPEC)
-    status = _bracketed_state(maf_t, fs_t, fs_v, float(policy["fuel_status_bracket_s"]))
-    mean, count = _window_means(p_t, p_v, maf_t, window)
+    status = held_state(maf_t, fs_t, fs_v, float(policy["fuel_status_bracket_s"]))
+    mean, count = window_means(p_t, p_v, maf_t, window)
     usable = (
         (count >= int(policy["min_samples_per_window"]))
         & np.isfinite(maf_v)
@@ -854,7 +820,7 @@ def mint_fuel_pressure_droop(
             return minter.unevaluable("refused", str(refusal), "refused")
         target_stamps = pd.to_datetime(eligible["timestamp"], utc=True)
         e_t = np.asarray(to_seconds(target_stamps), dtype=float)
-        e_mean, e_count = _window_means(p_t, p_v, e_t, window)
+        e_mean, e_count = window_means(p_t, p_v, e_t, window)
         keep = e_count >= int(policy["min_samples_per_window"])
         target_p = e_mean[keep]
         target_t = e_t[keep]

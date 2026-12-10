@@ -15,7 +15,7 @@ What it makes impossible rather than documented:
   ``parameter_unknown``. The lumped scale ``stoich_air_per_open_ms`` has no
   bracket: it is drawn inside the frozen baseline's bootstrap interval.
 * **The fill byte is an interval, drawn whole.** A design point carries the
-  reconstructed interval (:class:`DesignPoint`), each whole count equally
+  reconstructed interval (:class:`McPoint`), each whole count equally
   likely (``uniform_integer``); a point that states a byte is refused, so the
   interval cannot be collapsed to a midpoint on the way in.
 * **Sampling is reproducible and stated.** ``draws`` and ``seed`` are
@@ -49,22 +49,20 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from statistics import NormalDist
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 import numpy as np
 import pandas as pd
 from numpy.random import PCG64, Generator
 from numpy.typing import NDArray
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, model_validator
 
 from src.analysis.fuel_plant import (
     DELAY_PARAMETER,
+    LUMPED_SCALE,
     MANIFOLD_MODELS,
     REFUSING_MODELS,
     ResolvedParameters,
-    load_b06,
-    load_fuel_plant,
-    plant_files,
     plant_qualification,
     plant_reads,
 )
@@ -87,6 +85,7 @@ from src.analysis.paired_scenarios import (
     compare_scenario_roms,
     ecu_chain,
     fuel_side,
+    kit_for_plant,
     load_kit,
     output_reasons,
     pair_loop,
@@ -113,7 +112,7 @@ from src.analysis.twin_runner import (
 )
 from src.session import SYNTHETIC_SESSION_PREFIX
 from src.strict_model import StrictModel
-from src.yaml_load import load_yaml
+from src.yaml_load import YamlModelError, load_yaml_model
 
 #: Bump when what a result means changes. 2: per-output blanking under a
 #: scoped gate, and held working and design assumptions named (E08.10).
@@ -123,8 +122,6 @@ TOOL_VERSION = "3"
 UNCERTAINTY_FILE = "sim_uncertainty.yaml"
 #: The standing caveat: the plant's structural error is not a parameter.
 STRUCTURAL_ERROR_NOT_SAMPLED = "structural_error_not_sampled"
-#: The lumped identified scale: drawn inside the baseline's measured interval.
-LUMPED_SCALE = "stoich_air_per_open_ms"
 #: How many (point, fill byte) combinations each run re-checks against run_paired.
 SELF_CHECK_COMBOS = 8
 #: The mode a paired Monte Carlo runs (the only one run_paired computes).
@@ -208,9 +205,8 @@ class LoadedUncertainty:
 
 
 def load_uncertainty(path: Path) -> LoadedUncertainty:
-    text = path.read_bytes()
-    declaration = UncertaintyDeclaration.model_validate(load_yaml(text))
-    return LoadedUncertainty(declaration, hashlib.sha256(text).hexdigest(), str(path))
+    loaded = load_yaml_model(path, UncertaintyDeclaration)
+    return LoadedUncertainty(loaded.model, loaded.sha256, str(path))
 
 
 def bracketed_parameters(
@@ -300,7 +296,7 @@ def _sample(entry: ParameterUncertainty, rng: Generator, n: int) -> FloatArray:
 
 
 @dataclass(frozen=True)
-class DesignPoint:
+class McPoint:
     """One operating point of a frozen design, as the Monte Carlo takes it.
 
     ``point.conditioned`` is empty: the fill byte is the interval
@@ -321,7 +317,7 @@ class MonteCarloDesign:
     sha256: str
     #: The base image the design's drives were recorded on (or the grid's).
     base_image_sha256: str
-    points: tuple[DesignPoint, ...]
+    points: tuple[McPoint, ...]
     #: The plant version the design placed its points with (its MAF and MAP
     #: model); ``None`` for a hand-built design. A run on another is refused.
     plant_version: str | None = None
@@ -343,14 +339,16 @@ class MonteCarloDesign:
         for i, p in enumerate(design.points):
             op = design.operating_point(i, fill_byte=p.fill_byte_lo)
             points.append(
-                DesignPoint(
+                McPoint(
                     replace(
                         op,
                         conditioned={},
                         map_kpa_source=_map_source(i, p.map_kpa_source),
-                        rail_kpa_source=_known_source(i, "rail", p.rail_kpa_source, _RAIL_SOURCES),
+                        rail_kpa_source=_known_source(
+                            i, "rail", p.rail_kpa_source, get_args(RailSource)
+                        ),
                         battery_v_source=_known_source(
-                            i, "battery", p.battery_v_source, _BATTERY_SOURCES
+                            i, "battery", p.battery_v_source, get_args(BatterySource)
                         ),
                     ),
                     p.fill_byte_lo,
@@ -368,19 +366,6 @@ class MonteCarloDesign:
                 p.maf_source.startswith(f"{MAF_FROM_MANIFOLD_MODEL}:") for p in design.points
             ),
         )
-
-
-#: E08.2's rail and battery source labels, each meaning the same here.
-_RAIL_SOURCES: dict[str, RailSource] = {
-    "stated": "stated",
-    "measured": "measured",
-    "working_assumption": "working_assumption",
-}
-_BATTERY_SOURCES: dict[str, BatterySource] = {
-    "stated": "stated",
-    "measured": "measured",
-    "unmeasured": "unmeasured",
-}
 
 
 def _map_source(index: int, source: str) -> MapSource:
@@ -401,13 +386,16 @@ def _map_source(index: int, source: str) -> MapSource:
     )
 
 
-def _known_source(index: int, what: str, source: str, known: Mapping[str, Any]) -> Any:
+def _known_source[S: str](index: int, what: str, source: S, known: tuple[S, ...]) -> S:
+    """``source`` when the vocabulary (:func:`~typing.get_args` of the
+    ``RailSource`` / ``BatterySource`` literal, the one declaration of it)
+    names it: a point copied without validation cannot smuggle a new label in."""
     if source not in known:
         raise SimulationRefusalError(
             f"{what}_source_unknown",
             f"point {index}: {what} source {source!r} is not one of {sorted(known)}",
         )
-    return known[source]
+    return source
 
 
 def _check_design(design: MonteCarloDesign, base_image_sha256: str) -> None:
@@ -626,25 +614,6 @@ class MonteCarloResult:
 # -- running ------------------------------------------------------------------------------
 
 
-def kit_for_plant(kit: SimKit, profile_dir: Path, plant_version: str | None) -> SimKit:
-    """The kit with a named frozen plant version in place of the contract's
-    (``None``: the kit as :func:`~src.analysis.paired_scenarios.load_kit`
-    loaded it). The contract still decides which versions a scenario may run."""
-    if plant_version is None:
-        return kit
-    plant, _ = load_fuel_plant(profile_dir, plant_version)
-    if plant.baseline is None or not plant.baseline.frozen:
-        raise SimulationRefusalError(
-            "plant_not_frozen", f"{plant_version} has no frozen baseline parameter set"
-        )
-    return replace(
-        kit,
-        plant=plant,
-        delay=load_b06(profile_dir, plant.delay),
-        plant_file=f"{profile_dir.name}/{plant_files(profile_dir)[plant_version].name}",
-    )
-
-
 @dataclass(frozen=True)
 class LoadedSimKit:
     """The simulator's kit (E08.11): the contract's kit on the plant
@@ -675,7 +644,7 @@ def load_sim_kit(profile_dir: Path, plant_version: str | None = None) -> LoadedS
             f"{SIM_KIT_FILE} declares uncertainty for {sorted(declared.uncertainty)}, not "
             f"{version}",
         )
-    kit = kit_for_plant(load_kit(profile_dir), profile_dir, version)
+    kit = load_kit(profile_dir, plant_version=version)
     name = declared.uncertainty[version]
     try:
         uncertainty = load_uncertainty(Path(profile_dir) / name)
@@ -683,10 +652,8 @@ def load_sim_kit(profile_dir: Path, plant_version: str | None = None) -> LoadedS
         raise SimulationRefusalError(
             "uncertainty_missing", f"{Path(profile_dir).name} has no {name}"
         ) from exc
-    except ValidationError as exc:
-        raise SimulationRefusalError(
-            "uncertainty_invalid", f"{name}: {exc.error_count()} error(s)"
-        ) from exc
+    except YamlModelError as exc:
+        raise SimulationRefusalError("uncertainty_invalid", str(exc)) from exc
     check_uncertainty(uncertainty.declaration, kit)
     return LoadedSimKit(kit, uncertainty, loaded.sha256)
 
@@ -1267,7 +1234,7 @@ __all__ = [
     "TOOL_VERSION",
     "UNCERTAINTY_FILE",
     "DESIGN_ASSUMPTION_PREFIX",
-    "DesignPoint",
+    "McPoint",
     "Draws",
     "LoadedUncertainty",
     "MonteCarloDesign",

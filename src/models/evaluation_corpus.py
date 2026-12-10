@@ -34,7 +34,7 @@ from src.session import session_sort_key
 from src.storage.corpus_eligibility import default_profile_exclusion
 from src.storage.session_files import PARQUET_PATTERN
 from src.storage.sessions import session_started_at
-from src.timefmt import as_utc
+from src.timefmt import as_utc, utc_timestamp
 from src.vehicle.tune_revisions import TuneRevisionRegistry
 
 log = logging.getLogger(__name__)
@@ -79,9 +79,9 @@ def session_span(path: Path) -> SessionSpan | None:
         return None
     start = min(lows)
     end = max(highs)
-    start = start.tz_localize("UTC") if start.tzinfo is None else start.tz_convert("UTC")
-    end = end.tz_localize("UTC") if end.tzinfo is None else end.tz_convert("UTC")
-    return SessionSpan(path.name, start.to_pydatetime(), end.to_pydatetime(), path)
+    return SessionSpan(
+        path.name, utc_timestamp(start).to_pydatetime(), utc_timestamp(end).to_pydatetime(), path
+    )
 
 
 @dataclass(frozen=True)

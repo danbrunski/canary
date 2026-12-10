@@ -34,7 +34,7 @@ from src.analysis.engine_dynamics import (
     breathing_bound,
     breathing_samples,
     convergence_study,
-    load_kit,
+    load_manifold_kit,
     rollout_blockers,
     standings,
 )
@@ -72,7 +72,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     data = profile_data_or_exit(args, need_sessions=args.cmd == "breathing-bound")
-    contract, manifold, fuel = load_kit(data.directory)
+    contract, manifold, fuel = load_manifold_kit(data.directory)
     out: dict[str, Any]
     if args.cmd == "study":
         out = convergence_study(contract, manifold, fuel, method=args.method).to_dict()

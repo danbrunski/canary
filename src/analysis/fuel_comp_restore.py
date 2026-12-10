@@ -128,7 +128,13 @@ def _acquired(reads: pd.DataFrame) -> pd.Series:
 def _bracket(
     times: np.ndarray, t: float, max_gap_s: float
 ) -> tuple[int | None, int | None, str | None]:
-    """Indices of the rpm reads at or before and at or after ``t``."""
+    """Indices of the rpm reads at or before and at or after ``t``.
+
+    At-or-*after* on purpose (R24.7): a byte read stamped exactly on an rpm
+    read is bracketed by that read on both sides, and it is the one place the
+    pair is allowed to be a single read. :func:`~src.signals.time_lookup.
+    bracketing_sample_indices` always returns two distinct reads (the second
+    strictly after) and would drop that point, so this is not migrated."""
     before = int(np.searchsorted(times, t, side="right")) - 1
     after = int(np.searchsorted(times, t, side="left"))
     if before < 0 or t - times[before] > max_gap_s:

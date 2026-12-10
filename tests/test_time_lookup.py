@@ -274,7 +274,8 @@ def test_max_age_is_required_and_keyword_only() -> None:
 def test_domain_wrappers_keep_their_distinct_contracts_on_one_fixture() -> None:
     """The previous-only caller, the nearest caller and the bracket caller give
     different answers for the same reads; that disagreement is the point."""
-    from src.analysis import engine_dynamics, fuel_comp_samples, fuel_plant_eval, target_phi
+    from src.analysis import engine_dynamics, fuel_comp_samples, target_phi
+    from src.signals.series import Series, nearest_value
 
     times = np.array([10.0, 12.0])
     values = np.array([1.0, 2.0])
@@ -282,7 +283,7 @@ def test_domain_wrappers_keep_their_distinct_contracts_on_one_fixture() -> None:
     prev = fuel_comp_samples._value_at_or_before(fuel_comp_samples._Series(times, values), at, 5.0)
     after = fuel_comp_samples._value_after(fuel_comp_samples._Series(times, values), at, 5.0)
     near = engine_dynamics._nearest_value(times, values, at, 5.0)
-    near_eval = fuel_plant_eval._nearest_value(fuel_plant_eval._Series(times, values), at, 5.0)
+    near_eval = nearest_value(Series(times, values), at, 5.0)
     assert (prev[0], after[0], near[0], near_eval[0]) == (1.0, 2.0, 2.0, 2.0)
 
     series = target_phi._Series(times, values, ["acquired", "acquired"])

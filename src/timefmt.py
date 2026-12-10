@@ -24,6 +24,8 @@ could be forgotten:
   kept), for sites that only need a comparable aware value.
 * :func:`utc_datetime` -- the pandas flavor: any stamp-like value, floored to
   microseconds, returned as a ``datetime``.
+* :func:`utc_timestamp` -- the same coercion left as a ``pd.Timestamp``, with
+  its nanoseconds, for code that goes on to do pandas arithmetic.
 * :func:`format_epoch` -- epoch seconds to ISO text, with the suffix and
   precision of the stored artifact named by the caller.
 """
@@ -37,12 +39,7 @@ import pandas as pd
 
 def format_timestamp(value: datetime | pd.Timestamp) -> str:
     """ISO-8601 in UTC with a ``Z`` suffix (naive input assumed UTC)."""
-    timestamp = pd.Timestamp(value)
-    if timestamp.tzinfo is None:
-        timestamp = timestamp.tz_localize("UTC")
-    else:
-        timestamp = timestamp.tz_convert("UTC")
-    return timestamp.isoformat().replace("+00:00", "Z")
+    return utc_timestamp(value).isoformat().replace("+00:00", "Z")
 
 
 def parse_iso_utc(value: str) -> datetime:
@@ -74,6 +71,14 @@ def assume_utc(moment: datetime) -> datetime:
     return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
 
 
+def utc_timestamp(value: datetime | pd.Timestamp | str) -> pd.Timestamp:
+    """A UTC ``pd.Timestamp`` from a stamp-like value: naive is UTC, aware is
+    converted. Nanoseconds are kept (:func:`utc_datetime` floors them), and
+    ``NaT`` stays ``NaT``."""
+    stamp = pd.Timestamp(value)
+    return stamp.tz_localize(UTC) if stamp.tzinfo is None else stamp.tz_convert(UTC)
+
+
 def utc_datetime(value: datetime | pd.Timestamp | str) -> datetime:
     """A tz-aware UTC ``datetime`` from a stamp-like value (naive is UTC),
     floored to microseconds.
@@ -82,9 +87,7 @@ def utc_datetime(value: datetime | pd.Timestamp | str) -> datetime:
     warning about discarded nanoseconds on every session. Strings go through
     ``pd.Timestamp``, so they accept more forms than :func:`parse_iso_utc`.
     """
-    stamp = pd.Timestamp(value)
-    stamp = stamp.tz_localize(UTC) if stamp.tzinfo is None else stamp.tz_convert(UTC)
-    return stamp.floor("us").to_pydatetime()
+    return utc_timestamp(value).floor("us").to_pydatetime()
 
 
 def format_epoch(seconds: float, *, zulu: bool = False, nanoseconds: bool = False) -> str:

@@ -30,7 +30,6 @@ is counted as outside the axes and no cell is placed.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
@@ -42,11 +41,11 @@ from pydantic import BaseModel, Field, model_validator
 from src.analysis.channels import ChannelSpecError, as_of_refusal, read_channels
 from src.analysis.rom_map import EditorDisagreement
 from src.decode.dids import MEMORY_SOURCE, DidMap, load_did_map
-from src.decode.ecm_lookup import AxisEdge, search_axis
+from src.decode.ecm_lookup import AxisEdge, AxisHit, search_axis
 from src.decode.slices import linear_factors
 from src.signals.pairing import PairingPolicy, match_ordered, to_seconds
 from src.strict_model import StrictModel
-from src.yaml_load import load_yaml
+from src.yaml_load import load_yaml_model
 
 TableKind = Literal["fuel_targets", "fuel_compensation"]
 
@@ -180,8 +179,10 @@ class ViewerDefinition(StrictModel):
 
 
 def load_viewer_definition(profile_dir: Path) -> ViewerDefinition:
-    """The vehicle profile's ``rom_viewer.yaml``. Raises ``FileNotFoundError``."""
-    return ViewerDefinition.model_validate(load_yaml((profile_dir / "rom_viewer.yaml").read_text()))
+    """The vehicle profile's ``rom_viewer.yaml``. Raises ``FileNotFoundError``.
+    Cached by the file's identity (:func:`src.yaml_load.load_yaml_model`):
+    **do not mutate** the instance."""
+    return load_yaml_model(profile_dir / "rom_viewer.yaml", ViewerDefinition).model
 
 
 def request_channel(spec: str, dids_path: Path) -> str | None:
@@ -280,6 +281,22 @@ def mapping_refusal(trace: TableTrace | None) -> dict[str, Any] | None:
     return None
 
 
+def axis_hit(breakpoints: Sequence[float], value: float, *, clamp: bool) -> AxisHit | None:
+    """Where ``value`` lands on ``breakpoints``, or ``None``.
+
+    The search is the ECM's own (:func:`src.decode.ecm_lookup.search_axis`),
+    the one the target-phi twin interpolates with (E02.4): the ECM cell drawn
+    here and the cell the twin reads cannot disagree about a breakpoint. Past
+    an end the hit is that end's, naming the edge, when ``clamp`` (the lookup
+    reads the edge row or column); ``None`` otherwise, and for an empty axis
+    or a non-finite value.
+    """
+    hit = search_axis(breakpoints, value)
+    if hit is None or (hit.edge is not None and not clamp):
+        return None
+    return hit
+
+
 def axis_position(
     breakpoints: Sequence[float], value: float, *, clamp: bool
 ) -> tuple[float, AxisEdge | None] | None:
@@ -288,33 +305,11 @@ def axis_position(
     ``i + t`` means ``t`` of the way from breakpoint ``i`` to ``i + 1``: the
     weight a linear (per axis, so bilinear per table) lookup gives the upper
     breakpoint. A value equal to a breakpoint is exactly that index. Past an
-    end it is that end's index and names the edge when ``clamp`` (the lookup
-    reads the edge row or column), and ``None`` otherwise.
-
-    The search is the ECM's own (:func:`src.decode.ecm_lookup.search_axis`),
-    the one the target-phi twin interpolates with (E02.4): the ECM cell drawn
-    here and the cell the twin reads cannot disagree about a breakpoint.
+    end it is that end's index and names the edge when ``clamp``, and ``None``
+    otherwise (:func:`axis_hit`).
     """
-    hit = search_axis(breakpoints, value)
-    if hit is None:
-        return None
-    if hit.edge is not None and not clamp:
-        return None
-    return float(hit.position), hit.edge
-
-
-def nearest_cell_index(position: float) -> int:
-    """Nearest breakpoint to a fractional position. A tie goes low, as the
-    page's inferred lookup does."""
-    lower = math.floor(position)
-    return int(lower if position - lower <= 0.5 else lower + 1)
-
-
-def nearest_index(axis: list[float], value: float) -> int | None:
-    """Nearest breakpoint, or ``None`` outside the axis. Ties go low, as the
-    page's inferred lookup does."""
-    position = axis_position(axis, value, clamp=False)
-    return None if position is None else nearest_cell_index(position[0])
+    hit = axis_hit(breakpoints, value, clamp=clamp)
+    return None if hit is None else (float(hit.position), hit.edge)
 
 
 class EcmCell(NamedTuple):
@@ -346,17 +341,17 @@ def ecm_cell(axes: TraceAxes, x: float, y: float, *, clamp: bool) -> EcmCell | N
     """The nearest cell to trace coordinates ``(x, y)`` (each already in its
     axis's comparison units), or ``None`` when either is past an axis end and
     the table declares no clamp."""
-    x_at = axis_position(axes.x, x, clamp=clamp)
-    y_at = axis_position(axes.y, y, clamp=clamp)
-    if x_at is None or y_at is None:
+    x_hit = axis_hit(axes.x, x, clamp=clamp)
+    y_hit = axis_hit(axes.y, y, clamp=clamp)
+    if x_hit is None or y_hit is None:
         return None
     return EcmCell(
-        row=nearest_cell_index(y_at[0]),
-        column=nearest_cell_index(x_at[0]),
-        y_position=y_at[0],
-        x_position=x_at[0],
-        y_edge=y_at[1],
-        x_edge=x_at[1],
+        row=y_hit.nearest,
+        column=x_hit.nearest,
+        y_position=float(y_hit.position),
+        x_position=float(x_hit.position),
+        y_edge=y_hit.edge,
+        x_edge=x_hit.edge,
     )
 
 
@@ -629,13 +624,12 @@ __all__ = [
     "TraceAxes",
     "ViewerDefinition",
     "axis_coordinates",
+    "axis_hit",
     "axis_position",
     "cell_residency",
     "ecm_cell",
     "load_viewer_definition",
     "mapping_refusal",
-    "nearest_cell_index",
-    "nearest_index",
     "raw_counts",
     "request_channel",
     "stored_decode",

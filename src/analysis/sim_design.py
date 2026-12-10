@@ -104,7 +104,8 @@ from src.analysis.fuel_plant_eval import (
     plant_inputs,
 )
 from src.analysis.lambda_delivery import load_lambda_delivery
-from src.analysis.paired_scenarios import OperatingPoint
+from src.analysis.paired_scenarios import BatterySource, GridRailSource, OperatingPoint, RailSource
+from src.analysis.paired_steady import FILL_BYTE
 from src.analysis.rom_map import RomMap, load_rom_map
 from src.analysis.sim_kit import sim_plant_version
 from src.atomic_write import atomic_write_text
@@ -202,9 +203,9 @@ class DesignPoint(FrozenStrictModel):
     #: ``unmeasured``: none was, and ``battery_v`` is the design's stated
     #: ``battery_v_when_unmeasured`` (only the absolute pulse depends on it);
     #: ``stated``: a grid's.
-    battery_v_source: Literal["measured", "unmeasured", "stated"]
+    battery_v_source: BatterySource
     rail_kpa: float
-    rail_kpa_source: Literal["measured", "working_assumption", "stated"]
+    rail_kpa_source: RailSource
     map_kpa: float
     map_kpa_source: str = Field(min_length=1)
     #: A contract boundary only: nothing in the paired slice computes from it.
@@ -279,7 +280,7 @@ class GridEnvironment(FrozenStrictModel):
     coolant_c: float
     battery_v: float
     rail_kpa: float
-    rail_kpa_source: Literal["working_assumption", "stated"]
+    rail_kpa_source: GridRailSource
     throttle_pct: float
     pedal_flag: int
 
@@ -398,7 +399,7 @@ def _operating_point(point: DesignPoint, fill_byte: int, source: str) -> Operati
         map_kpa=point.map_kpa,
         throttle_pct=point.throttle_pct,
         pedal_flag=point.pedal_flag,
-        conditioned={"fuel_comp_load_byte": float(fill_byte)},
+        conditioned={FILL_BYTE: float(fill_byte)},
         source=source,
     )
 
@@ -657,7 +658,7 @@ def _throttle_reads(
 
 def _battery_v(
     measured: float, when_unmeasured: float | None, session: str, t: float
-) -> tuple[float, Literal["measured", "unmeasured"]]:
+) -> tuple[float, BatterySource]:
     """The one place a missing module voltage is decided (operator,
     2026-10-15): the point is placed at the design's stated
     ``battery_v_when_unmeasured``, labelled ``unmeasured`` (lambda, fuel and

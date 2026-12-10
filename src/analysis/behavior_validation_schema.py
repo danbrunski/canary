@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from src.analysis.splits import DEFAULT_JOIN_GAP_SECONDS
 from src.artifact_hash import sha256_file_or_none
 from src.behavior.behavior_models import ValidationCriteria, governing_profile_file
+from src.timefmt import assume_utc
 from src.yaml_load import load_yaml
 
 #: Bump when the evaluator's definitions change (denominators, metrics,
@@ -71,9 +72,7 @@ def mode_labels_predate_fix(classified_at: str) -> bool:
         stamp = datetime.fromisoformat(classified_at.replace("Z", "+00:00"))
     except ValueError:
         return True
-    if stamp.tzinfo is None:
-        stamp = stamp.replace(tzinfo=UTC)
-    return stamp < MODE_LABEL_FIX_AT
+    return assume_utc(stamp) < MODE_LABEL_FIX_AT
 
 
 # ---------------------------------------------------------------------------

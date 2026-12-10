@@ -28,6 +28,7 @@ from src.models.sequence_dataset import SequenceWindowDataset
 from src.models.sequence_device import dataloader_kwargs_for_device, torch_training_modules
 from src.models.sequence_scoring import family_index
 from src.timefmt import format_timestamp as _format_timestamp
+from src.timefmt import utc_timestamp
 
 #: Minimum validation-window count for a per-mode reconstruction-error band to
 #: be persisted. Below this the mode falls back to the global threshold at
@@ -646,10 +647,7 @@ def error_distribution(
 def coerce_timestamp(value: datetime | pd.Timestamp | str | None) -> pd.Timestamp:
     if value is None:
         return pd.Timestamp(datetime.now(tz=UTC))
-    timestamp = pd.Timestamp(value)
-    if timestamp.tzinfo is None:
-        return timestamp.tz_localize("UTC")
-    return timestamp.tz_convert("UTC")
+    return utc_timestamp(value)
 
 
 __all__ = [

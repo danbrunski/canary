@@ -42,7 +42,7 @@ from pydantic import Field, model_validator
 
 from src.refusal import ReasonedRefusal
 from src.strict_model import StrictModel
-from src.yaml_load import load_yaml
+from src.yaml_load import load_yaml_model
 
 MODEL_FILE = "ecu_application_model.yaml"
 
@@ -651,10 +651,15 @@ def _reachable(start: str, by_id: dict[str, Node]) -> set[str]:
 
 
 def load_application_model(profile_dir: Path) -> tuple[ApplicationModel, str]:
-    """The profile's application model and the sha256 of its file.
-    ``FileNotFoundError`` when the vehicle declares none."""
-    text = (profile_dir / MODEL_FILE).read_bytes()
-    return ApplicationModel.model_validate(load_yaml(text)), hashlib.sha256(text).hexdigest()
+    """The profile's application model and the sha256 of its file's bytes.
+    ``FileNotFoundError`` when the vehicle declares none.
+
+    Cached by the file's identity (:func:`src.yaml_load.load_yaml_model`): the
+    file costs ~30 ms to parse and six callers read it per request, so every
+    caller but the first shares one instance. **Do not mutate it**; take
+    ``model.model_copy(deep=True)`` first."""
+    loaded = load_yaml_model(profile_dir / MODEL_FILE, ApplicationModel)
+    return loaded.model, loaded.sha256
 
 
 # -- identity checks ----------------------------------------------------------------

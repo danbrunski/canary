@@ -14,15 +14,14 @@ one loader that turns it into a kit and that plant's uncertainty declaration.
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.analysis.sim_contract import SimulationRefusalError
-from src.yaml_load import load_yaml
+from src.yaml_load import YamlModelError, load_yaml_model
 
 SIM_KIT_FILE = "sim_kit.yaml"
 
@@ -64,20 +63,16 @@ def load_sim_kit_declaration(profile_dir: Path) -> LoadedSimKitDeclaration:
     a profile with no declaration has no simulator plant, and none is assumed."""
     path = Path(profile_dir) / SIM_KIT_FILE
     try:
-        text = path.read_bytes()
+        loaded = load_yaml_model(path, SimKitDeclaration)
     except FileNotFoundError as exc:
         raise SimulationRefusalError(
             "sim_kit_undeclared",
             f"{Path(profile_dir).name} has no {SIM_KIT_FILE}: the simulator's plant is declared, "
             "never defaulted to the contract's",
         ) from exc
-    try:
-        declaration = SimKitDeclaration.model_validate(load_yaml(text))
-    except ValidationError as exc:
-        raise SimulationRefusalError(
-            "sim_kit_invalid", f"{SIM_KIT_FILE}: {exc.error_count()} error(s): {exc}"
-        ) from exc
-    return LoadedSimKitDeclaration(declaration, hashlib.sha256(text).hexdigest(), path)
+    except YamlModelError as exc:
+        raise SimulationRefusalError("sim_kit_invalid", str(exc)) from exc
+    return LoadedSimKitDeclaration(loaded.model, loaded.sha256, path)
 
 
 def sim_plant_version(profile_dir: Path) -> str:

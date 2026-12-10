@@ -26,13 +26,13 @@ from src.analysis.delivery_evidence import (
     MANIFOLD_PRESSURE_SPECS,
     _median_se,
     _non_overlapping,
-    _window_means,
     mint_fuel_pressure_droop,
 )
 from src.analysis.fault_model import FAULT_MODEL_FILE, FaultModel, load_fault_model
 from src.analysis.tuning_context import TuningContext
 from src.config import CanaryConfig, ProfilesConfig
 from src.evidence import Evidence, MemoryLedger
+from src.signals.series import window_means
 from src.vehicle.profiles import profile_dir, resolve_profile_for_tooling, scope_config
 from src.vehicle.profiles.model import read_registry_file
 
@@ -174,7 +174,7 @@ def test_median_se_is_calibrated_on_overlapping_windows() -> None:
     medians, old, new = [], [], []
     for d in range(drives):
         at = np.sort(rng.uniform(0.5, span_s - 0.5, n_reads))
-        means, count = _window_means(pt, pressure[d], at, 0.25)
+        means, count = window_means(pt, pressure[d], at, 0.25)
         assert (count > 0).all()
         medians.append(float(np.median(means)))
         old.append(1.2533 * float(np.std(means, ddof=1)) / np.sqrt(len(means)))

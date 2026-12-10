@@ -31,7 +31,7 @@ from src.models.sequence_dataset import (
 from src.models.sequence_protocol import TrainedSequenceModel
 from src.models.sequence_scoring import SequenceScoringRule, score_exclusions
 from src.preprocessing.normalization import ZScoreScaler
-from src.timefmt import format_timestamp
+from src.timefmt import format_timestamp, utc_timestamp
 
 log = logging.getLogger(__name__)
 
@@ -1097,12 +1097,9 @@ def _coerce_timestamp(value: Any) -> pd.Timestamp | None:
     if value is None or value == "":
         return None
     try:
-        timestamp = pd.Timestamp(value)
+        return utc_timestamp(value)
     except (TypeError, ValueError):
         return None
-    if timestamp.tzinfo is None:
-        return timestamp.tz_localize("UTC")
-    return timestamp.tz_convert("UTC")
 
 
 def _is_nan(value: Any) -> bool:

@@ -33,6 +33,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Final
 
 from src.analysis.air_charge_twin import AirChargeCalibration, predict_steady_bfs
 from src.analysis.ecu_application import ApplicationModel
@@ -140,7 +141,7 @@ def steady_coverage(
 #: The contract quantity (and manifest node) every point of a steady comparison
 #: must state: BFS's Fuel Comp lookup reads this fill byte, and a point without
 #: it gives ``conditioning_missing:<quantity>``.
-FILL_BYTE = "fuel_comp_load_byte"
+FILL_BYTE: Final = "fuel_comp_load_byte"
 #: Roles in which a mode computes a quantity itself, so a scenario that states
 #: it is conditioning the run on a value the ROM could move.
 _CONDITIONABLE_ROLES = ("predicted_output", "inferred_state")

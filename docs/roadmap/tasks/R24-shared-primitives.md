@@ -179,7 +179,7 @@ a fixture per caller proves it.
   - Must not change: the bytes-keyed flash-history cache
     (`test_an_edited_flash_history_is_reread`).
 
-- [~] **R24.4 Timezone coercion and ISO formatting.**
+- [x] **R24.4 Timezone coercion and ISO formatting.**
   `tzinfo is None` appears on 53 lines in 37 files. `_aware` is defined 8
   times, `_utc` twice more, `_iso` 13 times, and the copies do not agree:
   some `replace(tzinfo=UTC)` (leave a non-UTC aware value alone), some
@@ -223,20 +223,43 @@ a fixture per caller proves it.
     `session_timeseries._iso`, `preprocessing/imu_session._iso`,
     `dashboard/readers._iso`, `evidence/cards._iso` (plain `.isoformat()`,
     no coercion, a naive stamp stays naive).
-  - [ ] The remaining ~35 `tzinfo is None` lines. Most are plain-`datetime`
-    copies of the `assume_utc`/`as_utc` pattern, not pandas:
-    `storage/sessions.py` (~114), `analysis/plant_validation.py` (~720, 895,
-    902, 933), `vehicle_state.py` (~429), `control/nonvolatile_write.py`
-    (~160), `analysis/artifact_lineage.py` (~1028, 1033),
-    `analysis/fuel_comp_restore.py` (~563), `analysis/digest.py` (~242),
-    `daemon/proposals_live.py` (~280), `analysis/behavior_validation_schema.py`
-    (~74), `scripts/tag.py` (~132, 195, 216), `tools/import_uprev_log.py`
-    (~180), `control/updater.py` (~118), `control/brain_reads.py` (~85). The
-    rest are pandas `tz_localize`/`tz_convert` on a Timestamp or index
-    (`session_files`, `evaluation_corpus` ~81-82, `anomaly_injection`,
-    `retraining_policy`). Each site needs its own check of which variant it
-    is (convert vs keep-aware) against the oracles in `tests/test_timefmt.py`.
-    This is desk work.
+  - [x] The remaining ~35 `tzinfo is None` lines. Done 2026-12-09. Counted
+    with `tzinfo is (not )?None` over `src/`, `scripts/` and `tools/` outside
+    `timefmt.py`: **27 lines in 23 files at HEAD, 15 in 13 now**. Each site
+    was read for which variant it is; the ones that coerce migrated, the ones
+    with a different contract stayed and are the guard's allowlist
+    (`inline-timezone-coercion` in `tests/test_source_rules.py`, every entry
+    with its reason, shrink-only).
+    New helper `timefmt.utc_timestamp(value)`: the pandas flavor that stays a
+    `pd.Timestamp` with its nanoseconds (naive is UTC, aware converted); six
+    files carried it, and `format_timestamp` and `utc_datetime` now call it.
+    Migrated (behaviour unchanged): `assume_utc` in `analysis/digest`,
+    `analysis/behavior_validation_schema`, `daemon/proposals_live`;
+    `utc_timestamp` in `models/sequence_calibration.coerce_timestamp`,
+    `models/inference._coerce_timestamp`, `models/retraining_policy._coerce_utc`,
+    `storage/session_files.footer_utc`, `models/evaluation_corpus` (two lines),
+    `preprocessing/anomaly_injection._normalize_window` (two),
+    `analysis/capture_coverage._epoch`.
+    Left, with why: `telemetry.py` (a layer-0 module; `timefmt` imports pandas,
+    and importing `telemetry` must not load it. Tried and reverted: it did),
+    `scripts/tag.py` x3 (a CLI that imports no pandas; same reason, measured:
+    `import scripts.tag` was pandas-free), `analysis/cold_start_inventory`
+    and `analysis/workbench` (a pandas stamp that keeps an aware non-UTC
+    offset, which neither `utc_datetime` nor `utc_timestamp` does; the
+    workbench text carries the offset), `analysis/dyno_inputs`,
+    `control/brain_reads`, `tools/import_uprev_log`, `tools/memory` (refuse a
+    naive value), `control/updater.parse_iso` (naive is `None`),
+    `evidence/records`, `evidence/ledger`, `models/change_detection`
+    (validators that refuse naive), `storage/telemetry_query._parse_bound`
+    (returns NAIVE UTC, the opposite contract).
+    Evidence: `tests/test_timefmt.py` 533 -> 564 cases: `utc_timestamp` against
+    the deleted copy on naive, aware non-UTC, aware UTC, ns-bearing and string
+    forms (value, `isoformat()` text, nanosecond, tzinfo), NaT, the
+    `format_timestamp` text unchanged on every non-string stamp, and
+    `assume_utc` after `fromisoformat` against the three inline copies on
+    `Z`, offset and naive text (value, text, epoch). The persisted forms are
+    `format_timestamp` (unchanged text, pinned) and `isoformat()` of the
+    coerced stamps, pinned by the same oracle; no writer's text changed.
   - [x] For each `_iso` that writes to a stored file, keep that file's
     current suffix behind an argument. Unifying `Z` and `+00:00` in stored
     artifacts is a separate, deliberate change, and probably not worth
@@ -413,7 +436,7 @@ a fixture per caller proves it.
   - **This one changes outputs** wherever a copy disagrees with the rule. Its
     own commit, with the cells that move listed in the message.
 
-- [ ] **R24.7 Time-lookup leftovers and per-sample series helpers.** R11
+- [x] **R24.7 Time-lookup leftovers and per-sample series helpers.** R11
   made `signals/time_lookup` the one previous / nearest / bracket lookup.
   Still outside it: `fuel_comp_inputs._bracket`; two `_value_at_or_before`;
   `BaroSamples.as_of`; `analog_pulsation._rpm_by_seq` (a `merge_asof`).
@@ -423,12 +446,68 @@ a fixture per caller proves it.
   `_window` against `delivery_evidence._bracketed_state` / `_window_means`,
   and `plant_validation.ecu_output_reads` repeats the first sixty lines of
   `fuel_plant_eval.build_samples`.
-  - [ ] Migrate the leftovers to `time_lookup` with the semantics each
-    already has.
-  - [ ] `signals/series.py` for the per-sample helpers (windowed mean,
+  - [x] Migrate the leftovers to `time_lookup` with the semantics each
+    already has. Done 2026-12-09. Both `_value_at_or_before` already wrapped
+    `previous_sample_indices` + `values_or_nan` (the item's list was stale
+    there); nothing to move. Migrated: `fuel_comp_inputs._bracket`
+    (`bracketing_sample_indices`, both sides required, with `MISSING`; and the
+    `known_answer` prior-purge `searchsorted` to `previous_sample_indices` with
+    an infinite age), `BaroSamples.as_of` (`previous_sample_indices`, infinite
+    age; the `isfinite(samples)` mask stays because time_lookup lets an
+    infinite instant reach the newest read under an infinite age and the old
+    code did not), `analog_pulsation._rpm_by_seq` (the `merge_asof` with a 1 s
+    tolerance becomes `previous_sample_indices` over `to_seconds`, the
+    constant is now `RPM_MAX_AGE_S`). Left, documented: `fuel_comp_restore.
+    _bracket` (at-or-after on purpose; the docstring says why).
+    Evidence: `tests/test_signals_series.py` holds each deleted copy verbatim
+    and compares on sorted stamps with duplicates, exact hits, anchors before
+    the first and after the last read, NaN and infinite anchors, and empty
+    channels: `test_known_answer_bracket_is_the_deleted_bracket`,
+    `test_prior_purge_index_is_the_deleted_searchsorted`,
+    `test_baro_as_of_is_the_deleted_copy` (unsorted baro, NaN stamp and value),
+    `test_rpm_by_seq_is_the_deleted_merge_asof` (a 1/4 s grid so a read exactly
+    1 s old, the tolerance edge, is exercised). Guard:
+    `hand-written-previous-read-lookup` in `tests/test_source_rules.py`
+    (`searchsorted(..., side="right") - 1` outside `signals/time_lookup` and
+    `signals/series`, a bin-edge first argument exempt): **20 hits at HEAD, 16
+    now**, each remaining one allowlisted with its reason (a grid hold, a
+    registry lookup, age arithmetic, or "not reviewed in R24.7").
+  - [x] `signals/series.py` for the per-sample helpers (windowed mean,
     bracketed state, steady-condition masks), used by `fuel_plant_eval`,
-    `delivery_evidence` and `plant_validation`. M01.14 changes
-    `_window_means`' consumer; do the move first.
+    `delivery_evidence` and `plant_validation`. Done 2026-12-09. `Series`,
+    `series_of`, `pair_series`, `nearest_value`, `held_value`, `held_state`,
+    `window_bounds`, `window_extremes`, `window_median`, `window_means` and
+    `steady_over_window` replace `fuel_plant_eval._Series/_series/_pair/
+    _nearest_value/_bracketed/_window/_window_median`,
+    `delivery_evidence._window_means/_bracketed_state` and the three inline
+    "rpm/maf/pulse span over the window" blocks (`build_samples`,
+    `ve_samples`, `ecu_output_reads`). `plant_validation` no longer imports
+    five private names from `fuel_plant_eval`.
+    **The two bracket functions are two on purpose.** `fuel_plant_eval.
+    _bracketed` and `delivery_evidence._bracketed_state` look like one
+    function and are not: an anchor exactly on a read is bracketed by the read
+    before it and itself in `_bracketed` (so a step landing on the anchor is
+    not "held", and an anchor on the first read has no bracket) and by itself
+    twice in `_bracketed_state`. Round-stamped tuning data puts anchors on
+    reads, so unifying them would change which samples are eligible in one of
+    the two analyses. They are `held_value` and `held_state`, the difference is
+    the module note, and `test_the_two_bracket_rules_differ_only_on_an_anchor_
+    that_is_a_read` pins it. Each is also compared with its deleted copy
+    (`test_held_value_is_the_deleted_bracketed`,
+    `test_held_state_is_the_deleted_bracketed_state`, five ages).
+    Evidence: `test_window_extremes_is_the_deleted_window`,
+    `test_window_median_and_means_are_the_deleted_copies`,
+    `test_steady_over_window_is_the_deleted_inline_block` (zero and NaN
+    centre, empty window). `test_time_lookup.py` and
+    `test_fuel_pressure_droop_evidence.py` import the new names.
+    Not done: the roughly ten-line pairing prologue that `ecu_output_reads`
+    repeats from `build_samples` (rpm / MAF pairing, baro / IAT / coolant
+    nearest, phi) is still written twice, now over shared helpers; the two
+    states differ in what they check and a shared prologue would take a
+    parameter per difference. `fuel_plant_eval._last_event_before` and
+    `fuel_comp_samples._seconds_since` are one function that differs on a NaN
+    instant; left, in the guard's allowlist. `engine_dynamics._nearest_value`
+    has a different signature (arrays, not a `Series`) and stayed.
 
 - [x] **R24.8 Source-scan guards for rules that are already decided.**
   `tests/test_yaml_load.py` refuses a direct `yaml.safe_load` anywhere; the

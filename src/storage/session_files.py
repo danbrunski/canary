@@ -15,6 +15,8 @@ from typing import Any
 
 import pandas as pd
 
+from src.timefmt import utc_timestamp
+
 PARQUET_PATTERN = "telemetry-*.parquet"
 
 
@@ -209,7 +211,7 @@ def footer_utc(value: Any) -> pd.Timestamp | None:
         return None
     if pd.isna(stamp):
         return None
-    return stamp.tz_localize("UTC") if stamp.tzinfo is None else stamp.tz_convert("UTC")
+    return utc_timestamp(stamp)
 
 
 def count_session_rows(session_dir: Path) -> int | None:

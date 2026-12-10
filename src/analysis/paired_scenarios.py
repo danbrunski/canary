@@ -61,14 +61,14 @@ import functools
 import math
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any, Literal, cast
 
 import numpy as np
 import pandas as pd
 
-from src.analysis.ecu_application import ApplicationModel, load_application_model
+from src.analysis.ecu_application import ApplicationModel
 from src.analysis.ecu_state_models import (
     CHARGE_INDEX_SHIFT,
     CHARGE_Q_DIVISOR,
@@ -93,11 +93,11 @@ from src.analysis.ecu_state_models import (
 )
 from src.analysis.fuel_plant import (
     DELAY_PARAMETER,
+    LUMPED_SCALE,
     MANIFOLD_READS,
     MAP_OUTSIDE_VE_FIT,
     PLANT_FILE,
     VE_PARAMETER,
-    B06Rules,
     FuelPlantProfile,
     FuelPlantRefusalError,
     PlantInputs,
@@ -106,6 +106,7 @@ from src.analysis.fuel_plant import (
     VeCurve,
     load_b06,
     load_fuel_plant,
+    plant_files,
     plant_qualification,
     plant_reads,
     resolve_parameters,
@@ -136,8 +137,7 @@ from src.analysis.paired_steady import (
 )
 from src.analysis.plant_validation import InterventionVerdict
 from src.analysis.rom_effects import EffectReport, _ancestors, compare_roms
-from src.analysis.rom_map import DTYPE_BYTES, RomMap, load_rom_map
-from src.analysis.rom_trace import ViewerDefinition, load_viewer_definition
+from src.analysis.rom_map import DTYPE_BYTES, RomMap
 from src.analysis.sim_contract import (
     EcuIdentity,
     PlantIdentity,
@@ -147,7 +147,6 @@ from src.analysis.sim_contract import (
     SuppliedValue,
     load_contract,
 )
-from src.analysis.target_phi import TwinDefinition, load_twin_definition
 from src.analysis.twin_runner import (
     SCALER_INVALID,
     SCALER_UNRESOLVED,
@@ -155,6 +154,7 @@ from src.analysis.twin_runner import (
     Stage,
     StatedPulse,
     StatedSample,
+    TwinKit,
     TwinRunnerRefusalError,
     plant_predict_inputs,
     plant_stage_inputs,
@@ -163,6 +163,7 @@ from src.analysis.twin_runner import (
     stated_ecu,
     stated_plant_samples,
     stated_pulse,
+    twin_kit_for_plant,
 )
 from src.artifact_hash import sha256_json
 from src.session import SYNTHETIC_SESSION_PREFIX
@@ -190,54 +191,76 @@ _TWIN_OUTPUT = TWIN_OUTPUT
 _BFS_OUTPUT = BFS_OUTPUT
 #: Application-model outputs this slice computes (the rest are traced only).
 _COMPUTED_TWIN_OUTPUTS: frozenset[str] = frozenset({_TWIN_OUTPUT, _BFS_OUTPUT})
-#: The stated fill byte BFS's Fuel Comp lookup reads.
-_LOAD_BYTE = FILL_BYTE
 
 
 @dataclass(frozen=True)
-class SimKit:
-    """Everything a paired run reads, loaded once."""
+class SimKit(TwinKit):
+    """Everything a paired run reads, loaded once: the twin runner's kit and
+    the simulator's contract (:func:`load_kit`)."""
 
     contract: SimContract
     contract_sha256: str
-    model: ApplicationModel
-    model_sha256: str
-    rom_map: RomMap
-    twin: TwinDefinition
-    #: sha256 of the twin definition: with it the kit is a
-    #: :class:`~src.analysis.twin_runner.RunnerKit`, the runner's ECU path.
-    twin_sha256: str
-    viewer: ViewerDefinition
-    plant: FuelPlantProfile
-    delay: B06Rules
     #: The plant declaration's file, ``<profile>/<file>``: where each working
     #: assumption a result names comes from (E08.10).
     plant_file: str = PLANT_FILE
 
 
-def load_kit(profile_dir: Path) -> SimKit:
+def _plant_declaration(
+    profile_dir: Path, plant_version: str | None
+) -> tuple[FuelPlantProfile, str]:
+    """A plant and its declaration's ``<profile>/<file>``, loaded once.
+
+    ``None`` is ``fuel_plant.yaml``, the version the contract runs. A named
+    version must be frozen (``plant_not_frozen``): the simulator runs only a
+    frozen baseline."""
+    if plant_version is None:
+        plant, _ = load_fuel_plant(profile_dir)
+        return plant, f"{profile_dir.name}/{PLANT_FILE}"
+    plant, _ = load_fuel_plant(profile_dir, plant_version)
+    if plant.baseline is None or not plant.baseline.frozen:
+        raise SimulationRefusalError(
+            "plant_not_frozen", f"{plant_version} has no frozen baseline parameter set"
+        )
+    return plant, f"{profile_dir.name}/{plant_files(profile_dir)[plant_version].name}"
+
+
+def load_kit(profile_dir: Path, *, plant_version: str | None = None) -> SimKit:
+    """The simulator's kit from one vehicle profile, each file read once.
+
+    ``plant_version=None`` is the plant the contract runs (``fuel_plant.yaml``);
+    a name is that frozen plant instead (``plant_not_frozen`` otherwise). The
+    contract still decides which versions a scenario may run, and
+    :func:`~src.analysis.sim_montecarlo.load_sim_kit` is the loader that picks
+    the simulator's own."""
     contract, contract_sha = load_contract(profile_dir)
-    model, model_sha = load_application_model(profile_dir)
-    twin, twin_sha = load_twin_definition(profile_dir)
-    plant, _ = load_fuel_plant(profile_dir)
+    plant, plant_file = _plant_declaration(profile_dir, plant_version)
+    twin_kit = twin_kit_for_plant(profile_dir, plant)
     return SimKit(
+        **{f.name: getattr(twin_kit, f.name) for f in fields(TwinKit)},
         contract=contract,
         contract_sha256=contract_sha,
-        model=model,
-        model_sha256=model_sha,
-        rom_map=load_rom_map(profile_dir),
-        twin=twin,
-        twin_sha256=twin_sha,
-        viewer=load_viewer_definition(profile_dir),
-        plant=plant,
-        delay=load_b06(profile_dir, plant.delay),
-        plant_file=f"{profile_dir.name}/{PLANT_FILE}",
+        plant_file=plant_file,
+    )
+
+
+def kit_for_plant(kit: SimKit, profile_dir: Path, plant_version: str | None) -> SimKit:
+    """The kit with a named frozen plant version in place of the one it holds
+    (``None``: the kit as it is). The contract still decides which versions a
+    scenario may run."""
+    if plant_version is None:
+        return kit
+    plant, plant_file = _plant_declaration(profile_dir, plant_version)
+    return replace(
+        kit, plant=plant, delay=load_b06(profile_dir, plant.delay), plant_file=plant_file
     )
 
 
 MapSource = Literal["stated", "measured", "plant_model"]
 RailSource = Literal["stated", "measured", "working_assumption"]
 BatterySource = Literal["stated", "measured", "unmeasured"]
+#: The rail sources a grid environment may state: a grid has no rail read (a
+#: subset of :data:`RailSource`; ``tests/test_paired_vocabulary.py`` pins it).
+GridRailSource = Literal["working_assumption", "stated"]
 #: The reason the absolute pulse carries at a point with no voltage read.
 BATTERY_UNMEASURED = "battery_voltage_unmeasured"
 #: The reason delivered lambda and fuel per event carry when a side's stated
@@ -440,7 +463,7 @@ def plant_parameters(
 
     A working assumption moves inside its bracket through
     :func:`~src.analysis.fuel_plant.resolve_parameters`, which refuses
-    anything else. The lumped identified scale (``stoich_air_per_open_ms``)
+    anything else. The lumped identified scale (:data:`~src.analysis.fuel_plant.LUMPED_SCALE`)
     has no bracket: it moves inside the frozen baseline's own bootstrap
     interval, the measured spread a Monte Carlo draws it from. A name the
     plant does not read is refused (``override_unknown``), as is a value
@@ -568,9 +591,9 @@ def ecu_chain(
     out: dict[str, Any] = {name: None for name in OUTPUTS}
     out["reasons"] = list(side.reasons)
     out["target_phi_word"] = None
-    load = point.conditioned.get(_LOAD_BYTE)
+    load = point.conditioned.get(FILL_BYTE)
     if load is None:
-        out["reasons"].append(f"conditioning_missing:{_LOAD_BYTE}")
+        out["reasons"].append(f"conditioning_missing:{FILL_BYTE}")
         return out
     ecu = stated_ecu(stages, kit, side.ecu, stated_sample(kit, point, load))
     if ecu.bfs is not None:
@@ -643,7 +666,7 @@ def _point_pulse(
         return None
     return stated_pulse(
         side.ecu,
-        [stated_sample(kit, point, point.conditioned[_LOAD_BYTE])],
+        [stated_sample(kit, point, point.conditioned[FILL_BYTE])],
         bfs=[ecu["base_fuel_schedule"]],
         phi_q14=[ecu["target_phi_word"]],
         stft_pct=stft_pct,
@@ -1417,8 +1440,8 @@ def run_paired(
     s_val = s_lo = s_hi = math.nan
     baseline = kit.plant.baseline
     if baseline is not None:
-        s_val = overrides.get("stoich_air_per_open_ms", baseline.values["stoich_air_per_open_ms"])
-        s_lo, s_hi = baseline.intervals["stoich_air_per_open_ms"]
+        s_val = overrides.get(LUMPED_SCALE, baseline.values[LUMPED_SCALE])
+        s_lo, s_hi = baseline.intervals[LUMPED_SCALE]
     cases = {
         name: case
         for name, case in sensitivity_cases(kit.plant, kit.delay).items()

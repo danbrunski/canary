@@ -55,7 +55,12 @@ from src.decode.fuel_comp_load import (
 )
 from src.paths import BINDINGS_YAML, DIDS_YAML
 from src.signals.pairing import to_seconds
-from src.signals.time_lookup import previous_sample_indices, values_or_nan
+from src.signals.time_lookup import (
+    MISSING,
+    bracketing_sample_indices,
+    previous_sample_indices,
+    values_or_nan,
+)
 from src.strict_model import StrictModel
 from src.yaml_load import load_yaml
 
@@ -834,17 +839,6 @@ def _sorted_series(frame: pd.DataFrame, spec: str) -> tuple[np.ndarray, np.ndarr
     return np.asarray(times, dtype=float), pd.to_numeric(rows["value"]).to_numpy(dtype=float)
 
 
-def _bracket(times: np.ndarray, t: float, max_gap: float) -> tuple[int, int] | None:
-    """The read at or before ``t`` and the one after it, each within ``max_gap``."""
-    before = int(np.searchsorted(times, t, side="right")) - 1
-    after = before + 1
-    if before < 0 or after >= len(times):
-        return None
-    if t - times[before] > max_gap or times[after] - t > max_gap:
-        return None
-    return before, after
-
-
 def known_answer(
     session: Path | pd.DataFrame,
     calibration: FuelCompCalibration,
@@ -920,11 +914,17 @@ def known_answer(
             )
         return counts
 
+    # Each byte read's throttle and rpm reads on both sides (the read at or
+    # before it and the first one after it), each within the declared gap.
+    throttle_edges = bracketing_sample_indices(tt, tb, max_age_s=rule.max_gap_s)
+    rpm_edges = bracketing_sample_indices(tr, tb, max_age_s=rule.max_gap_s)
+    prior_purge = previous_sample_indices(tp, tb, max_age_s=np.inf)
+
     rows: list[dict[str, Any]] = []
-    for t, logged in zip(tb, vb, strict=True):
-        throttle = _bracket(tt, t, rule.max_gap_s)
-        rpm = _bracket(tr, t, rule.max_gap_s)
-        if throttle is None or rpm is None or not logged > 0:
+    for k, (t, logged) in enumerate(zip(tb, vb, strict=True)):
+        throttle = tuple(int(edge[k]) for edge in throttle_edges)
+        rpm = tuple(int(edge[k]) for edge in rpm_edges)
+        if MISSING in (*throttle, *rpm) or not logged > 0:
             continue
         bytes_ = [pid_byte_from_percent(vt[i]) for i in throttle]
         rpms = [float(vr[i]) for i in rpm]
@@ -935,7 +935,7 @@ def known_answer(
         intervals = [counts_of(b) for b in bytes_]
         counts = Interval(min(i.lo for i in intervals), max(i.hi for i in intervals))
         words = sorted(word_of(r) for r in rpms)
-        prior = int(np.searchsorted(tp, t, side="right")) - 1
+        prior = int(prior_purge[k])
         if prior >= 0 and purge_spec is not None:
             command = purge_commands[prior]
             nominal_purge = purge_area(command, calibration, shift).mid

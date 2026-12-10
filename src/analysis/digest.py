@@ -82,8 +82,8 @@ from src.storage.session_products import (
 )
 from src.storage.sessions import session_started_at
 from src.storage.sidecar import read_json_object, write_json_sidecar
+from src.timefmt import assume_utc, parse_iso_utc
 from src.timefmt import format_timestamp as _format_timestamp
-from src.timefmt import parse_iso_utc
 from src.vehicle.vehicle_ledger import VehicleLedgerStore
 
 log = logging.getLogger(__name__)
@@ -239,8 +239,7 @@ def _new_ledger_events(
             recorded = datetime.fromisoformat(record.recorded_at)
         except ValueError:
             continue
-        if recorded.tzinfo is None:
-            recorded = recorded.replace(tzinfo=UTC)
+        recorded = assume_utc(recorded)
         if start <= recorded <= end:
             events.append(record.to_dict())
     return events

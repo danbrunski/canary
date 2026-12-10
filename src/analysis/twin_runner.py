@@ -81,7 +81,7 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -209,34 +209,19 @@ class TwinRunnerRefusalError(ReasonedRefusal, ValueError):
 # -- the kit and the resolved ECU ---------------------------------------------------------
 
 
-class RunnerKit(Protocol):
-    """What a run reads besides the session (a :class:`TwinKit`, or the
-    paired simulator's kit with the twin definition's hash added)."""
-
-    @property
-    def model(self) -> ApplicationModel: ...
-    @property
-    def model_sha256(self) -> str: ...
-    @property
-    def rom_map(self) -> RomMap: ...
-    @property
-    def twin(self) -> TwinDefinition: ...
-    @property
-    def twin_sha256(self) -> str: ...
-    @property
-    def viewer(self) -> ViewerDefinition: ...
-    @property
-    def plant(self) -> FuelPlantProfile: ...
-    @property
-    def delay(self) -> B06Rules: ...
-
-
 @dataclass(frozen=True)
 class TwinKit:
+    """What a run reads besides the session, loaded once.
+
+    The paired simulator's kit (:class:`~src.analysis.paired_scenarios.SimKit`)
+    extends it with the simulator's contract, so one function runs either."""
+
     model: ApplicationModel
     model_sha256: str
     rom_map: RomMap
     twin: TwinDefinition
+    #: sha256 of the twin definition's file bytes: the decoder version every
+    #: prediction carries.
     twin_sha256: str
     viewer: ViewerDefinition
     plant: FuelPlantProfile
@@ -253,16 +238,12 @@ def _require_plant_version(plant_version: str | None) -> str:
     return plant_version
 
 
-def load_twin_kit(profile_dir: Path, *, plant_version: str | None) -> TwinKit:
-    """The runner's kit from one vehicle profile, by the loaders every
-    evaluator uses. ``plant_version`` is required and has no default
-    (``plant_version_missing``): it picks the fuel plant among the profile's
-    ``fuel_plant*.yaml``, whose pulse chain and sample rules the pulse stage
-    reads and whose frozen baseline the plant stages run."""
-    version = _require_plant_version(plant_version)
+def twin_kit_for_plant(profile_dir: Path, plant: FuelPlantProfile) -> TwinKit:
+    """The kit around an already loaded ``plant``: the profile's application
+    model, twin definition, ROM map and viewer (each read through its own
+    cached loader) and the delay B06 states for that plant."""
     model, model_sha = load_application_model(profile_dir)
     twin, twin_sha = load_twin_definition(profile_dir)
-    plant, _ = load_fuel_plant(profile_dir, version)
     return TwinKit(
         model=model,
         model_sha256=model_sha,
@@ -273,6 +254,16 @@ def load_twin_kit(profile_dir: Path, *, plant_version: str | None) -> TwinKit:
         plant=plant,
         delay=load_b06(profile_dir, plant.delay),
     )
+
+
+def load_twin_kit(profile_dir: Path, *, plant_version: str | None) -> TwinKit:
+    """The runner's kit from one vehicle profile, by the loaders every
+    evaluator uses. ``plant_version`` is required and has no default
+    (``plant_version_missing``): it picks the fuel plant among the profile's
+    ``fuel_plant*.yaml``, whose pulse chain and sample rules the pulse stage
+    reads and whose frozen baseline the plant stages run."""
+    plant, _ = load_fuel_plant(profile_dir, _require_plant_version(plant_version))
+    return twin_kit_for_plant(profile_dir, plant)
 
 
 @dataclass(frozen=True)
@@ -295,7 +286,7 @@ class ResolvedEcu:
         return f"calibration_unresolved:{calibration}:{reason}"
 
 
-def resolve_ecu(kit: RunnerKit, rom: LoadedRom) -> ResolvedEcu:
+def resolve_ecu(kit: TwinKit, rom: LoadedRom) -> ResolvedEcu:
     """Each stage's calibration from one loaded image on its active slot, by
     the evaluators' own constructors. A constructor's refusal is kept by name
     and makes that stage's samples ``calibration_unresolved``; it never stops
@@ -307,7 +298,7 @@ def resolve_ecu(kit: RunnerKit, rom: LoadedRom) -> ResolvedEcu:
 CALIBRATIONS: tuple[str, ...] = ("target_table", "air_charge", "pulse_chain")
 
 
-def resolve_image(kit: RunnerKit, image: bytes, *, image_sha256: str, slot: int) -> ResolvedEcu:
+def resolve_image(kit: TwinKit, image: bytes, *, image_sha256: str, slot: int) -> ResolvedEcu:
     """:func:`resolve_ecu` on an image's bytes, its sha256 and its slot: the
     one ECU constructor of the replay run and the paired comparison
     (``paired_scenarios``, whose scenario names the image and slot itself).
@@ -690,7 +681,7 @@ def _scaler_refusal(table: ResolvedTable) -> str | None:
     return None
 
 
-def _run_x(session: Path | pd.DataFrame, kit: RunnerKit, ecu: ResolvedEcu) -> _StageResult:
+def _run_x(session: Path | pd.DataFrame, kit: TwinKit, ecu: ResolvedEcu) -> _StageResult:
     """Every X read, paired one-to-one with a BFS read by ``match_ordered``
     (the X relation's policy), predicted by ``x_from_bfs``; an unpaired read
     keeps its time and value and says why."""
@@ -825,7 +816,7 @@ def _phi_kind(state: str, reasons: list[str], *, identity_captured: bool) -> Emp
 
 def _run_phi(
     session: Path | pd.DataFrame,
-    kit: RunnerKit,
+    kit: TwinKit,
     ecu: ResolvedEcu,
     *,
     session_complete: bool,
@@ -995,7 +986,7 @@ class _PulseSamples:
     reads: dict[str, int]
 
 
-def _pulse_samples(session: Path | pd.DataFrame, kit: RunnerKit, name: str) -> _PulseSamples:
+def _pulse_samples(session: Path | pd.DataFrame, kit: TwinKit, name: str) -> _PulseSamples:
     plant = kit.plant
     columns = [_PULSE_INPUT_SPECS[c] for c in PULSE_CHAIN_INPUTS]
     columns += [_PLANT_INPUT_SPECS[c] for c in PLANT_SAMPLE_INPUTS]
@@ -1008,7 +999,7 @@ def _pulse_samples(session: Path | pd.DataFrame, kit: RunnerKit, name: str) -> _
     )
 
 
-def _run_pulse(samples: _PulseSamples, kit: RunnerKit, ecu: ResolvedEcu) -> _StageResult:
+def _run_pulse(samples: _PulseSamples, kit: TwinKit, ecu: ResolvedEcu) -> _StageResult:
     output = "injector_pulse_word"
     plant = kit.plant
     spec = plant.specs.pulse
@@ -1205,7 +1196,7 @@ def plant_state_kinds() -> dict[str, tuple[EmptyKind, ...]]:
     return kinds
 
 
-def _plant_provenance(kit: RunnerKit) -> dict[str, Any]:
+def _plant_provenance(kit: TwinKit) -> dict[str, Any]:
     plant = kit.plant
     baseline = plant.baseline
     return {
@@ -1220,7 +1211,7 @@ def _plant_provenance(kit: RunnerKit) -> dict[str, Any]:
     }
 
 
-def _run_plant(samples: _PulseSamples, kit: RunnerKit) -> dict[str, _StageResult]:
+def _run_plant(samples: _PulseSamples, kit: TwinKit) -> dict[str, _StageResult]:
     """Every plant output per pulse read: ``predict`` on the reads the plant
     calls ``eligible`` (after a refusing plant's MAP refusals), every other
     read under its plant state. ``native`` is the sample frame with those
@@ -1328,7 +1319,7 @@ def _run_plant(samples: _PulseSamples, kit: RunnerKit) -> dict[str, _StageResult
     return results
 
 
-def identify_plant(runs: list[TwinRun], kit: RunnerKit, *, sessions_root: Path) -> dict[str, Any]:
+def identify_plant(runs: list[TwinRun], kit: TwinKit, *, sessions_root: Path) -> dict[str, Any]:
     """``fuel_plant_eval.identify`` on the runs' own samples (:attr:`TwinRun.samples`),
     as ``tools.fuel_plant_check identify`` runs it on ``build_samples``: a
     plant that fits VE(rpm) fits it first (``identify_ve`` on ``ve_samples``,
@@ -1413,7 +1404,7 @@ _CALIBRATION_OF: dict[str, Callable[[ResolvedEcu], object]] = {
 
 
 def stated_ecu(
-    stages: tuple[Stage, ...], kit: RunnerKit, ecu: ResolvedEcu, sample: StatedSample
+    stages: tuple[Stage, ...], kit: TwinKit, ecu: ResolvedEcu, sample: StatedSample
 ) -> StatedEcu:
     """The ECU stages (:func:`stage_order`'s, the replay run's order) on one
     stated sample, by the kernels the model names: BFS by
@@ -1581,7 +1572,7 @@ class TwinRun:
         return rows[(rows["output"] == output) & (rows["state"] == "eligible")]
 
 
-def _provenance(kit: RunnerKit, ecu: ResolvedEcu, stages: tuple[Stage, ...]) -> dict[str, Any]:
+def _provenance(kit: TwinKit, ecu: ResolvedEcu, stages: tuple[Stage, ...]) -> dict[str, Any]:
     return {
         "runner_version": RUNNER_VERSION,
         "application_model_sha256": kit.model_sha256,
@@ -1610,7 +1601,7 @@ def _provenance(kit: RunnerKit, ecu: ResolvedEcu, stages: tuple[Stage, ...]) -> 
 
 def run_twin(
     session: Path | pd.DataFrame,
-    kit: RunnerKit,
+    kit: TwinKit,
     ecu: ResolvedEcu,
     *,
     plant_version: str | None,
@@ -1690,7 +1681,6 @@ __all__ = [
     "RUNNER_VERSION",
     "STAGES",
     "ResolvedEcu",
-    "RunnerKit",
     "Stage",
     "StatedEcu",
     "StatedPulse",
@@ -1702,6 +1692,7 @@ __all__ = [
     "PlantStage",
     "identify_plant",
     "load_twin_kit",
+    "twin_kit_for_plant",
     "node_order",
     "plant_predict",
     "plant_predict_inputs",

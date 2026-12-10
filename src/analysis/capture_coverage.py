@@ -55,6 +55,7 @@ from src.storage.capture_manifest import (
 )
 from src.storage.profile_expectations import ProfileExpectations
 from src.storage.session_files import PARQUET_PATTERN, count_session_rows
+from src.timefmt import utc_timestamp
 
 log = logging.getLogger(__name__)
 
@@ -84,10 +85,7 @@ def member_channels(profile: Mapping[str, Any]) -> dict[str, str]:
 
 
 def _epoch(value: Any) -> float:
-    stamp = pd.Timestamp(value)
-    if stamp.tzinfo is None:
-        stamp = stamp.tz_localize("UTC")
-    return float(stamp.timestamp())
+    return float(utc_timestamp(value).timestamp())
 
 
 def _acquisition_frame(frame: pd.DataFrame) -> pd.DataFrame:

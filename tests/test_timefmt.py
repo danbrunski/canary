@@ -12,11 +12,19 @@ from __future__ import annotations
 
 import random
 from datetime import UTC, datetime, timedelta, timezone
+from typing import Any, cast
 
 import pandas as pd
 import pytest
 
-from src.timefmt import as_utc, assume_utc, format_epoch, format_timestamp, utc_datetime
+from src.timefmt import (
+    as_utc,
+    assume_utc,
+    format_epoch,
+    format_timestamp,
+    utc_datetime,
+    utc_timestamp,
+)
 
 PLUS_ONE = timezone(timedelta(hours=1))
 MINUS_SEVEN = timezone(timedelta(hours=-7))
@@ -49,6 +57,27 @@ def _old_pandas(stamp: datetime | pd.Timestamp | str) -> datetime:
     value = pd.Timestamp(stamp)
     value = value.tz_localize(UTC) if value.tzinfo is None else value.tz_convert(UTC)
     return value.floor("us").to_pydatetime()
+
+
+def _old_timestamp(stamp: datetime | pd.Timestamp | str) -> pd.Timestamp:
+    """models.sequence_calibration.coerce_timestamp, inference._coerce_timestamp,
+    retraining_policy._coerce_utc, storage.session_files.footer_utc,
+    models.evaluation_corpus (start, end), preprocessing.anomaly_injection
+    ``_normalize_window`` (s, e)."""
+    timestamp = pd.Timestamp(stamp)
+    if timestamp.tzinfo is None:
+        return timestamp.tz_localize("UTC")
+    return timestamp.tz_convert("UTC")
+
+
+def _old_format_timestamp(stamp: datetime | pd.Timestamp) -> str:
+    """timefmt.format_timestamp before it called utc_timestamp."""
+    timestamp = pd.Timestamp(stamp)
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.tz_localize("UTC")
+    else:
+        timestamp = timestamp.tz_convert("UTC")
+    return timestamp.isoformat().replace("+00:00", "Z")
 
 
 def _old_pandas_ns(seconds: float) -> str:
@@ -120,6 +149,50 @@ def test_utc_datetime_is_the_pandas_copy(stamp: datetime | pd.Timestamp | str) -
     assert got.isoformat() == _old_pandas(stamp).isoformat()
     assert got.microsecond == _old_pandas(stamp).microsecond
     assert type(got) is datetime
+
+
+@pytest.mark.parametrize("stamp", STAMPS, ids=repr)
+def test_utc_timestamp_is_the_pandas_timestamp_copy(stamp: datetime | pd.Timestamp | str) -> None:
+    got = utc_timestamp(stamp)
+    old = _old_timestamp(stamp)
+    assert got == old
+    assert got.isoformat() == old.isoformat()
+    assert got.nanosecond == old.nanosecond
+    assert got.tzinfo == old.tzinfo
+    assert type(got) is pd.Timestamp
+
+
+def test_utc_timestamp_keeps_nanoseconds_and_nat() -> None:
+    assert utc_timestamp("2026-03-04T05:06:07.123456789").nanosecond == 789
+    assert utc_datetime("2026-03-04T05:06:07.123456789").microsecond == 123456
+    assert pd.isna(utc_timestamp(cast(Any, pd.NaT)))
+
+
+@pytest.mark.parametrize("stamp", [s for s in STAMPS if not isinstance(s, str)], ids=repr)
+def test_format_timestamp_text_is_unchanged(stamp: datetime | pd.Timestamp) -> None:
+    assert format_timestamp(stamp) == _old_format_timestamp(stamp)
+
+
+ISO_TEXTS = [
+    "2026-03-04T05:06:07",
+    "2026-03-04T05:06:07.123456",
+    "2026-03-04T05:06:07+01:00",
+    "2026-03-04T05:06:07-07:00",
+    "2026-03-04T05:06:07Z",
+    "2026-03-04T05:06:07.5+00:00",
+]
+
+
+@pytest.mark.parametrize("text", ISO_TEXTS)
+def test_assume_utc_after_fromisoformat_is_the_inline_copy(text: str) -> None:
+    """analysis.digest, behavior_validation_schema and daemon.proposals_live each
+    parsed ISO text and ``replace``d a naive result."""
+    parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    inline = parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
+    got = assume_utc(parsed)
+    assert got == inline
+    assert got.isoformat() == inline.isoformat()
+    assert got.timestamp() == inline.timestamp()
 
 
 # --- epoch text -----------------------------------------------------------

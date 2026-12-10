@@ -59,7 +59,6 @@ What the module refuses rather than documents:
 
 from __future__ import annotations
 
-import hashlib
 import importlib
 import math
 from collections.abc import Iterable, Mapping, Sequence
@@ -95,7 +94,7 @@ from src.signals.derived import DERIVED_CHANNEL_INPUTS, DERIVED_CHANNEL_OPTIONAL
 from src.signals.pairing import PairingPolicy, match_ordered, to_seconds
 from src.signals.time_lookup import nearest_sample_indices, values_or_nan
 from src.strict_model import StrictModel
-from src.yaml_load import load_yaml
+from src.yaml_load import load_yaml_model
 
 MANIFOLD_FILE = "manifold_plant.yaml"
 MANIFOLD_SUBSYSTEM = "manifold_breathing"
@@ -170,11 +169,8 @@ class ManifoldPlantProfile(StrictModel):
 
 
 def load_manifold_plant(profile_dir: Path) -> tuple[ManifoldPlantProfile, str]:
-    text = (profile_dir / MANIFOLD_FILE).read_bytes()
-    return (
-        ManifoldPlantProfile.model_validate(load_yaml(text)),
-        hashlib.sha256(text).hexdigest(),
-    )
+    loaded = load_yaml_model(profile_dir / MANIFOLD_FILE, ManifoldPlantProfile)
+    return loaded.model, loaded.sha256
 
 
 @dataclass(frozen=True)
@@ -1596,7 +1592,12 @@ def breathing_bound(
     }
 
 
-def load_kit(profile_dir: Path) -> tuple[SimContract, ManifoldPlantProfile, FuelPlantProfile]:
+def load_manifold_kit(
+    profile_dir: Path,
+) -> tuple[SimContract, ManifoldPlantProfile, FuelPlantProfile]:
+    """The contract, the manifold plant and the contract's fuel plant, for the
+    manifold checks (``tools/manifold_check``). Not the simulator's kit:
+    that is :func:`src.analysis.paired_scenarios.load_kit`."""
     contract, _ = load_contract(profile_dir)
     manifold, _ = load_manifold_plant(profile_dir)
     fuel, _ = load_fuel_plant(profile_dir)
@@ -1631,7 +1632,7 @@ __all__ = [
     "consistency",
     "contract_step_s",
     "numerics_refusal",
-    "load_kit",
+    "load_manifold_kit",
     "load_manifold_plant",
     "reference_lineage",
     "replay_manifold",

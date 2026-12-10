@@ -35,7 +35,7 @@ from pydantic import Field, model_validator
 
 from src.analysis.rom_targets import Checksums, Definition
 from src.strict_model import StrictModel
-from src.yaml_load import load_yaml
+from src.yaml_load import load_yaml_model
 
 #: File name of the map definition in a vehicle profile directory.
 ROM_MAP_FILE = "rom_map.yaml"
@@ -752,14 +752,15 @@ def load_rom_map(profile_dir: Path) -> RomMap:
     ``rom_targets.yaml`` when that file is beside it.
 
     Raises ``FileNotFoundError`` when the vehicle has no map definition and
-    ``ValueError`` (naming the problem) when it is invalid.
+    ``ValueError`` (naming the problem) when it is invalid. Cached by the
+    files' identity (:func:`src.yaml_load.load_yaml_model`), so the instance is
+    shared: **do not mutate it**; the cross-check against the targets runs on
+    every call.
     """
-    path = profile_dir / ROM_MAP_FILE
-    rom_map = RomMap.model_validate(load_yaml(path.read_text()))
+    rom_map = load_yaml_model(profile_dir / ROM_MAP_FILE, RomMap).model
     targets_path = profile_dir / "rom_targets.yaml"
     if targets_path.exists():
-        targets = Definition.model_validate(load_yaml(targets_path.read_text()))
-        check_against_targets(rom_map, targets)
+        check_against_targets(rom_map, load_yaml_model(targets_path, Definition).model)
     return rom_map
 
 

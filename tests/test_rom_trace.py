@@ -45,13 +45,12 @@ from src.analysis.rom_trace import (
     TableTrace,
     TraceAxes,
     axis_coordinates,
+    axis_hit,
     axis_position,
     cell_residency,
     ecm_cell,
     load_viewer_definition,
     mapping_refusal,
-    nearest_cell_index,
-    nearest_index,
     raw_counts,
     request_channel,
     stored_decode,
@@ -62,6 +61,7 @@ from src.collection import tuning_profile
 from src.config import CanaryConfig
 from src.control import child_pool, workbench_jobs
 from src.dashboard.routes import workbench as workbench_routes
+from src.decode.ecm_lookup import nearest_breakpoint
 from src.signals.afr import load_afr_calibration
 from src.signals.pairing import PairingPolicy, match_ordered, to_seconds
 from src.storage.capture_manifest import CAPTURE_MANIFEST_FILENAME
@@ -274,12 +274,19 @@ def test_request_channel_names_the_memory_window_that_carries_the_trace() -> Non
     assert request_channel("did:ECM_RPM", DIDS) is None
 
 
-def test_nearest_index_is_none_outside_the_axis() -> None:
-    assert nearest_index(X_AXIS, 9.9) == 0
-    assert nearest_index(X_AXIS, 10.0) == 0  # tie goes low, like the page
-    assert nearest_index(X_AXIS, 15.0) == 2
-    assert nearest_index(X_AXIS, 7.9) is None
-    assert nearest_index(X_AXIS, 16.1) is None
+def test_the_nearest_breakpoint_is_none_outside_an_axis_without_a_clamp() -> None:
+    def nearest(value: float) -> int | None:
+        hit = axis_hit(X_AXIS, value, clamp=False)
+        return None if hit is None else hit.nearest
+
+    assert nearest(9.9) == 0
+    assert nearest(10.0) == 0  # tie goes low, like the page
+    assert nearest(15.0) == 2
+    assert nearest(7.9) is None
+    assert nearest(16.1) is None
+    # With the clamp the same value is the end, and the hit names the edge.
+    past = axis_hit(X_AXIS, 16.1, clamp=True)
+    assert past is not None and (past.nearest, past.edge) == (2, "above")
 
 
 # --------------------------------------------------------------------------- known answers
@@ -327,7 +334,8 @@ def test_an_x_byte_between_breakpoints_interpolates_proportionally() -> None:
     assert cell.y_position == pytest.approx(0.5, abs=1e-12)
     # Nearest cell: 1.48 rounds to column 1; the exact rpm midpoint ties low.
     assert (cell.row, cell.column) == (0, 1)
-    assert nearest_cell_index(1.5) == 1 and nearest_cell_index(1.51) == 2
+    for position, nearest in ((1.5, 1), (1.51, 2)):
+        assert nearest_breakpoint(axes.x, 68 + (93 - 68) * (position - 1)) == nearest
 
 
 def test_an_x_byte_past_the_axis_reads_the_edge_column() -> None:
@@ -436,7 +444,10 @@ def test_real_drive_ecm_cell_lands_where_bfs_and_rpm_put_it() -> None:
         bfs_column = axis_position(axes.x_display, word[ix] * BFS_MS_PER_COUNT, clamp=True)
         rpm_row = axis_position(axes.y_display, rpm, clamp=True)
         assert ecm is not None and bfs_column is not None and rpm_row is not None
-        inferred = (nearest_cell_index(rpm_row[0]), nearest_cell_index(bfs_column[0]))
+        inferred = (
+            nearest_breakpoint(axes.y_display, rpm),
+            nearest_breakpoint(axes.x_display, word[ix] * BFS_MS_PER_COUNT),
+        )
         assert ecm.row == inferred[0]
         agree += (ecm.row, ecm.column) == inferred
         if bfs_column[1] is not None:

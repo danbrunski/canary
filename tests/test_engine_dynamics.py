@@ -34,7 +34,7 @@ from src.analysis.engine_dynamics import (
     hold_gap_on_grid,
     hold_on_grid,
     integrate,
-    load_kit,
+    load_manifold_kit,
     replay_manifold,
     require_claim,
     resolve_manifold,
@@ -64,7 +64,7 @@ HW = "na_stock_injectors_2026_10"
 
 @pytest.fixture(scope="module")
 def kit() -> Any:
-    return load_kit(PROFILE)
+    return load_manifold_kit(PROFILE)
 
 
 @pytest.fixture(scope="module")

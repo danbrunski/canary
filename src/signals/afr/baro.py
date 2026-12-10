@@ -9,6 +9,7 @@ import pandas as pd
 
 from src.columns import SESSION_COLUMN, arrived_column
 from src.signals.pairing import to_seconds
+from src.signals.time_lookup import MISSING, previous_sample_indices
 
 #: B06.7 — the voltage route's two barometric refusals, as row states and as
 #: the stable prefixes of their reasons. ``baro_missing``: no barometric read at
@@ -59,8 +60,10 @@ class BaroSamples:
             return cls.unobserved(len(samples))
         order = np.argsort(times, kind="stable")
         times, values = times[order], values[order]
-        index = np.searchsorted(times, samples, side="right") - 1
-        found = (index >= 0) & np.isfinite(samples)
+        # No age limit, and an instant that is not finite takes no read: an
+        # infinite instant would otherwise reach the newest read on an infinite age.
+        index = previous_sample_indices(times, samples, max_age_s=np.inf)
+        found = (index != MISSING) & np.isfinite(samples)
         kpa = np.full(len(samples), np.nan)
         age = np.full(len(samples), np.nan)
         kpa[found] = values[index[found]]

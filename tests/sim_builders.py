@@ -40,13 +40,11 @@ from src.analysis.sim_design import DesignPoint, SessionCheck, SimDesign, build_
 from src.analysis.sim_montecarlo import (
     UNCERTAINTY_FILE,
     LoadedUncertainty,
+    McPoint,
     MonteCarloDesign,
     MonteCarloResult,
     load_uncertainty,
     run_monte_carlo,
-)
-from src.analysis.sim_montecarlo import (
-    DesignPoint as MonteCarloDesignPoint,
 )
 from src.vehicle.tune_revisions import TuneRevision, TuneRevisionRegistry
 from src.yaml_load import load_yaml
@@ -79,9 +77,7 @@ def mc_design(image: bytes, *specs: tuple[OperatingPoint, int, int]) -> MonteCar
     return MonteCarloDesign(
         sha256=DESIGN_SHA,
         base_image_sha256=sha256_hex(image),
-        points=tuple(
-            MonteCarloDesignPoint(p, lo, hi, 1.0 + k) for k, (p, lo, hi) in enumerate(specs)
-        ),
+        points=tuple(McPoint(p, lo, hi, 1.0 + k) for k, (p, lo, hi) in enumerate(specs)),
     )
 
 
