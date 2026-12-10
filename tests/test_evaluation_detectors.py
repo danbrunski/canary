@@ -546,3 +546,63 @@ def test_batched_scoring_follows_the_artifacts_mask_rule_and_context_columns() -
     arrival_scores = scorer.score(frame).global_score
     freshness_scores = legacy.score(frame).global_score
     assert not np.allclose(np.nan_to_num(arrival_scores), np.nan_to_num(freshness_scores))
+
+
+# A02.9 — fusion graded on the sources the daemon fuses (moved from the retired
+# synthetic-fault harness, R27.10)
+
+
+def _scored_frame(n: int, *, if_fires: bool) -> pd.DataFrame:
+    from src.models.isolation_forest import (
+        CALIBRATED_THRESHOLD_COLUMN,
+        MISSING_FEATURES_COLUMN,
+        MODEL_MODE_COLUMN,
+        SCORE_COLUMN,
+    )
+
+    return pd.DataFrame(
+        {
+            TIMESTAMP_COLUMN: pd.date_range("2026-09-20T00:00:00Z", periods=n, freq="1s"),
+            MODEL_MODE_COLUMN: ["city"] * n,
+            CALIBRATED_THRESHOLD_COLUMN: [0.1] * n,
+            SCORE_COLUMN: [0.5 if if_fires else 0.0] * n,
+            MISSING_FEATURES_COLUMN: [False] * n,
+        }
+    )
+
+
+def test_fused_fires_only_when_both_sources_are_sustained_together() -> None:
+    """The daemon gates each source, then fuses; one voice never fuses (6.2)."""
+    from types import SimpleNamespace
+
+    from src.models.evaluation_detectors import fused_verdicts
+    from src.models.fusion import FusionScorer
+
+    config = example_config()
+    fusion = FusionScorer(config.models.fusion)
+    n = 6
+    firing_sequence = [
+        SimpleNamespace(global_score=2.0, global_threshold=1.0, is_anomaly=True) for _ in range(n)
+    ]
+    quiet_sequence = [
+        SimpleNamespace(global_score=0.1, global_threshold=1.0, is_anomaly=False) for _ in range(n)
+    ]
+
+    both = fused_verdicts(
+        _scored_frame(n, if_fires=True),
+        fusion=fusion,
+        scales={"city": 0.1},
+        config=config,
+        sequence_results=firing_sequence,  # type: ignore[arg-type]
+    )
+    required = config.alerts.min_consecutive_ticks
+    assert list(both) == [False] * (required - 1) + [True] * (n - required + 1)
+
+    if_only = fused_verdicts(
+        _scored_frame(n, if_fires=True),
+        fusion=fusion,
+        scales={"city": 0.1},
+        config=config,
+        sequence_results=quiet_sequence,  # type: ignore[arg-type]
+    )
+    assert not any(bool(v) for v in if_only)

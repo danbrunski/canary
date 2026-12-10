@@ -8,7 +8,7 @@ Runs the live evaluator (:mod:`src.plausibility`) over each session's
   acceptance is zero *confirmed* on held-out drives (drives the vehicle's
   ``plausibility.yaml`` numbers were not measured on);
 * **plumbing faults** — the 2026-09-20 benchmark's five kinds (spike, drift,
-  dropout, stuck, scale) at ``synthetic_fault_eval._inject_one``'s
+  dropout, stuck, scale) at the retired ``synthetic_fault_eval._inject_one``'s
   magnitudes, on the named channels, ``--n-injections`` each from one seeded
   generator per (drive, channel) in the benchmark's kind order;
 * **realistic faults** (``--realistic``) — A02.6's kinds swept over severity

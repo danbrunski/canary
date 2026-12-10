@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 import scripts.label_sessions as label_sessions_cli
+import src.control.classification as classification_lib
 from src.analysis.fingerprint import compute_fingerprint
 from src.analysis.reference_epoch import (  # noqa: E402
     ReferenceEpoch,
@@ -61,7 +62,7 @@ def test_fingerprint_computed_exactly_once_per_session(
         calls.append(session_dir.name)
         return real_compute(session_dir, config)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(label_sessions_cli, "compute_fingerprint", _spy)
+    monkeypatch.setattr(classification_lib, "compute_fingerprint", _spy)
     rc = label_sessions_cli.main(
         [
             "--sessions-root",

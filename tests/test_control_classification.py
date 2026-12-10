@@ -59,6 +59,32 @@ def test_classify_one_session_survives_broken_behavior_models_file(tmp_path: Pat
     assert (session / FINGERPRINT_FILENAME).exists()
 
 
+def test_classify_one_session_sessions_root_overrides_the_configured_storage(
+    tmp_path: Path,
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    session = write_session(elsewhere)
+    config = _config_with_storage(tmp_path / "configured")
+
+    with pytest.raises(FileNotFoundError):
+        classify_one_session(config, session.name)
+    payload = classify_one_session(config, session.name, sessions_root=elsewhere)
+
+    assert payload["session_id"] == session.name
+    assert (session / FINGERPRINT_FILENAME).exists()
+
+
+def test_classify_one_session_without_write_leaves_the_session_untouched(tmp_path: Path) -> None:
+    session = write_session(tmp_path)
+    before = sorted(p.name for p in session.iterdir())
+
+    payload = classify_one_session(_config_with_storage(tmp_path), session.name, write=False)
+
+    assert payload["session_id"] == session.name
+    assert sorted(p.name for p in session.iterdir()) == before
+
+
 # --------------------------------------------------------------------------- #
 # Task 4.6 — trend alerting rides the same post-classify pass
 # --------------------------------------------------------------------------- #

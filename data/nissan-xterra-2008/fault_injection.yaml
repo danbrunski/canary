@@ -1,5 +1,5 @@
 # Channels on this vehicle that carry the same quantity as each realistic
-# fault's J1979 core (src/models/synthetic_fault_eval.py,
+# fault's J1979 core (src/preprocessing/anomaly_injection.py,
 # DEFAULT_FAULT_CHANNEL_ROLES), so an injected fault moves every mirror of the
 # quantity together (A02.6). Loaded by scripts/evaluate_detectors.py.
 #

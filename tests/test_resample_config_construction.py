@@ -174,14 +174,6 @@ def test_live_source_stale_ceilings_match_the_recipe(tuned: CanaryConfig) -> Non
     assert source._slow_max_gap_seconds == pytest.approx(77.0)
 
 
-def test_synthetic_dropout_holds_for_the_recipe_ceiling(tuned: CanaryConfig) -> None:
-    from src.models.synthetic_fault_eval import _max_gap_seconds_for
-
-    recipe = resample_config_for(tuned)
-    assert _max_gap_seconds_for("obd:RPM", tuned) == pytest.approx(recipe.max_gap.total_seconds())
-    assert _max_gap_seconds_for("obd:COOLANT_TEMP", tuned) == pytest.approx(77.0)
-
-
 SESSION = "2026-01-01T000000"
 CHANNELS: ChannelTable = {
     "RPM": (lambda i: 900.0 + i, "rpm"),

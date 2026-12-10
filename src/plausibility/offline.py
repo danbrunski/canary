@@ -17,7 +17,7 @@ desk:
 * :func:`run_evaluator` — feeds samples in time order, with a freshness check
   on every whole second (the live tick).
 * :func:`inject_plumbing_fault` — the 2026-09-20 benchmark's five plumbing
-  faults at ``synthetic_fault_eval._inject_one``'s magnitudes (spike
+  faults at the magnitudes of the retired ``synthetic_fault_eval._inject_one`` (spike
   5 x max + 1,000; drift 10 sigma + 100; scale x 5; stuck at the pre-window
   value; dropout), applied to *arrived samples* rather than a resampled grid:
   a dropout removes samples instead of forward-filling them.
@@ -357,7 +357,7 @@ class Injection:
 
 
 def plumbing_window(span: tuple[float, float], rng: np.random.Generator) -> tuple[float, float]:
-    """``_inject_one``'s window rule over the session's 1 Hz span: a tenth of
+    """The retired ``_inject_one``'s window rule over the session's 1 Hz span: a tenth of
     the drive (at least 5 s), centred mid-drive ± an eighth, jittered."""
     first, last = span
     n = int(last - first) + 1

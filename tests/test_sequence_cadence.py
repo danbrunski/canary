@@ -789,30 +789,6 @@ def test_the_daemon_role_gate_is_built_with_the_configured_cadence(tmp_path: Pat
     )
 
 
-def test_the_synthetic_fault_harness_builds_its_engine_at_the_configured_cadence(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from src.models import synthetic_fault_eval as sfe
-
-    class _StopError(Exception):
-        pass
-
-    def _engine(_trained: Any, **kwargs: Any) -> Any:
-        raise _StopError(kwargs)
-
-    monkeypatch.setattr(sfe, "SequenceInferenceEngine", _engine)
-    with pytest.raises(_StopError) as stopped:
-        sfe.evaluate_detectors(
-            _budget_frame(5),
-            _cadence_config(3),
-            SimpleNamespace(score_scales={}),  # type: ignore[arg-type]
-            fault_channel="obd:RPM",
-            did_map=None,
-            trained_sequence=SimpleNamespace(),
-        )
-    assert stopped.value.args[0] == {"forward_every_n_ticks": 3}
-
-
 def test_a_cadence_refusal_reaches_status_health(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.daemon.health import HealthMonitor
 

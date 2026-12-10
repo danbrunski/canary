@@ -38,7 +38,14 @@ from src.columns import GAP_SUFFIX, MODE_COLUMN, SESSION_COLUMN, TIMESTAMP_COLUM
 from src.config import CanaryConfig
 from src.features.feature_selection import expand_suppress_channels
 from src.features.feature_spec import align_features_to_schema
-from src.models.fusion import FusionScorer
+from src.models.fusion import (
+    FusionScorer,
+    FusionSource,
+    PersistenceGate,
+    downgrade_unsustained,
+    isolation_forest_source,
+    lstm_source,
+)
 from src.models.inference import SequenceInferenceEngine, SequenceInferenceResult, served_windows
 from src.models.isolation_forest import (
     CALIBRATED_THRESHOLD_COLUMN,
@@ -46,6 +53,7 @@ from src.models.isolation_forest import (
     MODEL_MODE_COLUMN,
     SCORE_COLUMN,
     TrainedIsolationForest,
+    served_verdicts,
 )
 from src.models.sequence_calibration import SequenceThresholdCalibration
 from src.models.sequence_dataset import (
@@ -55,11 +63,6 @@ from src.models.sequence_dataset import (
 )
 from src.models.sequence_protocol import TrainedSequenceModel
 from src.models.sequence_scoring import SequenceScoringRule
-from src.models.synthetic_fault_eval import (
-    _fused_anomalous,
-    _if_anomalous,
-    fusion_withheld_reason,
-)
 from src.plausibility.evaluator import PlausibilityEvaluator
 from src.plausibility.limits import channel_group, resolve_limits_for_config
 from src.plausibility.offline import (
@@ -483,7 +486,7 @@ class DeployedStack:
             raise ValueError("no Isolation Forest artifact in this stack")
         aligned = align_features_to_schema(features, list(self.trained_if.feature_columns))
         scored = self.trained_if.score(aligned)
-        verdict = _if_anomalous(scored).to_numpy(dtype=object)
+        verdict = served_verdicts(scored).to_numpy(dtype=object)
         score = pd.to_numeric(scored[SCORE_COLUMN], errors="coerce").to_numpy(
             dtype=float, copy=True
         )
@@ -503,7 +506,7 @@ class DeployedStack:
 
     def fuse(self, forest: IsolationForestScores, sequence: SequenceScores) -> DetectorOutput:
         """The fused verdict from the two sources' outputs; reads no features."""
-        fused = _fused_anomalous(
+        fused = fused_verdicts(
             forest.fusion_frame,
             fusion=self.fusion,
             scales=dict(self.trained_if.score_scales) if self.trained_if else {},
@@ -513,7 +516,7 @@ class DeployedStack:
         return DetectorOutput(fused, np.full(len(fused), np.nan), pre_gated=True)
 
 
-#: The IF's scored columns the fusion reads (``_fused_anomalous``).
+#: The IF's scored columns the fusion reads (:func:`fused_verdicts`).
 FUSION_COLUMNS = (
     TIMESTAMP_COLUMN,
     MODEL_MODE_COLUMN,
@@ -521,6 +524,118 @@ FUSION_COLUMNS = (
     SCORE_COLUMN,
     MISSING_FEATURES_COLUMN,
 )
+
+
+#: Persistence-gate key the daemon uses for the sequence detector's fusion
+#: source (``daemon.inference``) — the harness gates the same key the same way.
+SEQUENCE_FUSION_KEY = "lstm_autoencoder"
+
+
+def persistence_gate_for(config: CanaryConfig) -> PersistenceGate:
+    """A fresh production M-of-N gate (``alerts.*``), one per scoring pass."""
+    return PersistenceGate(
+        config.alerts.min_consecutive_ticks,
+        window=config.alerts.persistence_window_ticks,
+        window_seconds=config.alerts.persistence_window_seconds,
+    )
+
+
+def fusion_withheld_reason(available_sources: Sequence[str], config: CanaryConfig) -> str | None:
+    """Why the fused detector cannot be graded on these sources, or ``None``.
+
+    A02.9: the 2026-09-20 benchmark reported fused recall 0 of 250. The fused
+    verdict needs ``models.fusion.min_agreement`` independent firing sources
+    (6.2); that run had the Isolation Forest alone (``canary.dev.example.yaml``
+    disables the sequence detector, and the harness never simulates the
+    behavior residuals), so fusion could not fire *by construction*. Reporting
+    that as recall 0.0 read as a detector that looked and missed. It is now
+    withheld and says why.
+    """
+    required = int(config.models.fusion.min_agreement)
+    if len(available_sources) >= required:
+        return None
+    return (
+        f"fusion requires {required} independent sources (models.fusion.min_agreement) "
+        f"and only {len(available_sources)} ran in this harness "
+        f"({', '.join(available_sources) or 'none'}); behavior residuals are not simulated"
+    )
+
+
+def fused_verdicts(
+    scored: pd.DataFrame,
+    *,
+    fusion: FusionScorer,
+    scales: dict[str, float],
+    config: CanaryConfig,
+    sequence_results: Sequence[SequenceInferenceResult | None] | None = None,
+) -> pd.Series:
+    """Boolean fused verdict per row, built the way the daemon builds it.
+
+    Each source passes its own persistence gate first and an unsustained one
+    is downgraded to non-firing (``downgrade_unsustained``) before
+    ``FusionScorer.fuse`` sees it, exactly as ``daemon.inference`` does; the
+    fused verdict itself is then *not* gated again (the daemon emits it
+    directly), so callers pass ``"fused"`` in ``pre_gated``.
+
+    ``sequence_results`` (aligned with ``scored``) adds the sequence detector
+    as the second source via ``lstm_source(global_score, global_threshold)``
+    — the daemon's fusion input, which is the global score only, never the
+    per-family path. Without it fusion has one source and can never reach
+    ``min_agreement`` (6.2); ``DeployedStack`` withholds the fused
+    verdict in that case instead of reporting a structural zero (A02.9).
+    """
+    out = np.full(len(scored), None, dtype=object)
+    stamps = pd.to_datetime(scored[TIMESTAMP_COLUMN], utc=True)
+    seconds = (stamps - pd.Timestamp(0, tz="UTC")).dt.total_seconds().to_numpy()
+    modes = scored[MODEL_MODE_COLUMN].to_numpy(dtype=object)
+    thresholds = pd.to_numeric(scored[CALIBRATED_THRESHOLD_COLUMN], errors="coerce").to_numpy(
+        dtype=float
+    )
+    score_values = pd.to_numeric(scored[SCORE_COLUMN], errors="coerce").to_numpy(dtype=float)
+    missing = (
+        scored[MISSING_FEATURES_COLUMN].fillna(False).astype(bool).to_numpy()
+        if MISSING_FEATURES_COLUMN in scored.columns
+        else np.zeros(len(scored), dtype=bool)
+    )
+    gate = persistence_gate_for(config)
+    for i in range(len(scored)):
+        now = float(seconds[i])
+        sources: list[FusionSource] = []
+        if_verdict: bool | None = None
+        mode = modes[i]
+        threshold = thresholds[i]
+        score = score_values[i]
+        if not (
+            bool(missing[i])
+            or mode is None
+            or pd.isna(mode)
+            or np.isnan(threshold)
+            or np.isnan(score)
+        ):
+            ifsrc = isolation_forest_source(
+                float(score),
+                float(threshold),
+                scale=scales.get(str(mode)),
+            )
+            if_verdict = ifsrc.fired
+            sources.append(
+                downgrade_unsustained(ifsrc, gate.observe("isolation_forest", ifsrc.fired, now=now))
+            )
+        else:
+            gate.observe("isolation_forest", None, now=now)
+        if sequence_results is not None:
+            result = sequence_results[i]
+            if result is None:
+                gate.observe(SEQUENCE_FUSION_KEY, None, now=now)
+            else:
+                seqsrc = lstm_source(result.global_score, result.global_threshold)
+                sustained = gate.observe(SEQUENCE_FUSION_KEY, result.is_anomaly, now=now)
+                sources.append(downgrade_unsustained(seqsrc, sustained))
+        if not sources or (if_verdict is None and sequence_results is None):
+            continue
+        mode_label = None if mode is None or pd.isna(mode) else str(mode)
+        out[i] = fusion.fuse(sources, timestamp="", operating_mode=mode_label).is_anomaly
+    return pd.Series(out, index=scored.index)
 
 
 @dataclass(frozen=True)
@@ -1094,9 +1209,13 @@ __all__ = [
     "ScoreModel",
     "SequenceScores",
     "ThresholdedScore",
+    "SEQUENCE_FUSION_KEY",
     "UntrainedAutoencoder",
     "detector_roles",
+    "fused_verdicts",
+    "fusion_withheld_reason",
     "load_curated_channels",
+    "persistence_gate_for",
     "raw_channels",
     "sequence_outputs",
     "sequence_parity",

@@ -6,10 +6,11 @@ import json
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 
-from src.columns import SESSION_COLUMN, TIMESTAMP_COLUMN
+from src.columns import MODE_COLUMN, SESSION_COLUMN, TIMESTAMP_COLUMN
 from src.config import CanaryConfig
 from src.config.models import LSTMAutoencoderConfig
 from src.models.lstm_training import (
@@ -455,3 +456,35 @@ def test_load_tolerates_pre_decay_target_checkpoints(tmp_path: Path) -> None:
     torch.save(payload, artifact)
     with pytest.raises(RuntimeError, match="state dict mismatch"):
         load_lstm_autoencoder_model(artifact)
+
+
+def test_lstm_training_completes_and_populates_per_mode_thresholds() -> None:
+    """7.5: training completes and a multi-mode dataset leaves per-mode
+    thresholds in the manifest (moved from the retired synthetic-fault
+    harness's test file, R27.10)."""
+    _torch()
+    rng = np.random.default_rng(1)
+    n = 60
+    frame = pd.DataFrame(
+        {
+            SESSION_COLUMN: ["m"] * (n * 2),
+            TIMESTAMP_COLUMN: pd.date_range("2026-05-12T00:00:00Z", periods=n * 2, freq="1s"),
+            "rpm": np.concatenate([rng.normal(700, 5, size=n), rng.normal(2000, 30, size=n)]),
+            "speed": np.concatenate([np.zeros(n), rng.normal(35, 2, size=n)]),
+            MODE_COLUMN: ["idle"] * n + ["city"] * n,
+        }
+    )
+    dataset = SequenceWindowDataset(frame, sequence_length=4, feature_columns=["rpm", "speed"])
+    trained = train_lstm_autoencoder(
+        dataset,
+        _config(max_epochs=2, random_state=5),
+        trained_at="2026-05-12T00:00:00Z",
+        model_version="ci-lstm",
+        allow_in_sample_calibration=True,
+    )
+    assert trained.manifest.thresholds is not None
+    per_mode = dict(trained.manifest.thresholds).get("per_mode_errors")
+    assert per_mode, "per-mode thresholds missing in multi-mode dataset"
+    for mode, dist in per_mode.items():
+        assert isinstance(mode, str)
+        assert np.isfinite(dist["threshold"])

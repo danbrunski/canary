@@ -81,7 +81,7 @@ not measured.
     tests/test_tcn_training.py tests/test_train_lstm.py tests/test_train_tcn.py`
     — 58 passed. The new tests carry no `ml_training` marker.
 
-- [ ] **R27.2 `scripts/label_sessions.py` re-implements the classification
+- [x] **R27.2 `scripts/label_sessions.py` re-implements the classification
   pass.** Its `main` runs classify → `write_classification` →
   `compute_fingerprint` / `write_fingerprint` → `evaluate_and_alert_trends` →
   `record_session_best_effort`, the same five steps as
@@ -90,9 +90,34 @@ not measured.
   calls it. The two have already drifted (`sessions_root=`, `--dry-run`). The
   library pass grew from two steps to four; the next step added there will be
   missing from the corpus backfill.
-  - [ ] Give the library pass a `sessions_root` override and a `write` flag
+  - [x] Give the library pass a `sessions_root` override and a `write` flag
     (or extract `post_session_pass`) and call it from the script, which keeps
     its arguments, the `is_stale` check, the tally and the exit code.
+    *Done 2026-12-09.* `control/classification.py` gains
+    `post_session_pass(config, session_dir, *, sessions_root, write, emitter,
+    catalog_db)` (classify, `write_classification`, fingerprint, trend
+    alerting, catalog) over a new `classify_session_dir(config, session_dir,
+    *, write)`; `classify_and_write`, `finish_classification` and
+    `classify_one_session` take `sessions_root` (and `write`) and share the
+    same two steps, so the daemon's child/parent split and the backfill run
+    one pass. `scripts/label_sessions.py` calls `post_session_pass`, keeping
+    its flags, `is_stale`/`--rebuild` check, tally, log lines and exit code.
+    Pinned before the change at HEAD by `tests/test_label_sessions_sidecars.py`
+    (two-session synthetic corpus, `--all --catalog-db`: every non-parquet
+    sidecar byte-compared to `tests/fixtures/label_sessions_sidecars.json`
+    with the two wall-clock stamps masked, catalog rows checked) and green
+    after; new `test_classify_one_session_sessions_root_overrides_...` and
+    `..._without_write_leaves_the_session_untouched`. `pytest -n 4
+    tests/test_label_sessions_script.py tests/test_label_sessions_sidecars.py
+    tests/test_control_classification.py tests/test_storage_catalog.py
+    tests/test_script_cli_snapshot.py tests/test_layering.py
+    tests/test_source_rules.py` - 196 passed (before the two new tests; 11
+    passed in `test_control_classification.py` after). One edit to an existing
+    test: `test_fingerprint_computed_exactly_once_per_session` now spies
+    `control.classification.compute_fingerprint` (the script no longer imports
+    it). Not a behaviour change except: a `write_classification` failure
+    (disk) is now logged as `classify failed` and counted in `error`, where it
+    used to abort the batch.
   - Pinned by `tests/test_control_classification.py`,
     `tests/test_storage_catalog.py`.
 
@@ -474,17 +499,61 @@ not measured.
     acceptance is a small-corpus retrain that stages the same artifacts and
     ledger row before and after.
 
-- [ ] **R27.10 `synthetic_fault_eval.evaluate_detectors` looks superseded
+- [x] **R27.10 `synthetic_fault_eval.evaluate_detectors` looks superseded
   (suspected, not confirmed).** Production imports three helpers from the
   module (`_fused_anomalous`, `_if_anomalous`, `fusion_withheld_reason`, two
   of them private). The 153-line `evaluate_detectors`, its helpers and an
   877-line test have no caller outside `tests/`; the report it produced is now
   written by the R15 pipeline.
-  - [ ] Confirm nothing live cites its report shape
+  - [x] Confirm nothing live cites its report shape
     (`docs/roadmap/tasks/P02-…` mentions the module; read that first).
-  - [ ] If dead: move the three helpers and `_persistence_gate` under public
+    *Confirmed dead, 2026-12-09.* `grep -rn synthetic_fault_eval` over `src
+    scripts tools tests docs data .claude`, the dashboard TS and
+    `docs/mcp-server.md`: the only code importer was
+    `models/evaluation_detectors.py` (the three helpers); the only callers of
+    `evaluate_detectors` were `tests/test_synthetic_fault_eval.py` and one
+    test in `test_sequence_cadence.py`. Nothing outside tests reads its
+    report keys (`per_fault`, `withheld`, its `nominal_fp` block): the
+    promotion gate reads `benchmark_gate.GateView`, built from the R15
+    protocol report (`recall`, `false_alarms`, `drives`), and
+    `scripts/retrain.py` runs `scripts/evaluate_detectors.py`, a different
+    function. P02 cites the module three times (`_max_gap_seconds_for`,
+    "nominal and injected frames, with the models loaded once", a test-file
+    list), all history of edits to it, none of its report. No `.claude/`
+    skill or command, MCP tool, or dashboard file names it. Remaining
+    mentions are historical (archived roadmaps, `docs/implementation-tasks.md`,
+    `data/analyses/2026-09-22-anomaly-detector-review.md`, which quotes
+    `_inject_one`'s magnitudes as a 2026-09 measurement).
+  - [x] If dead: move the three helpers and `_persistence_gate` under public
     names, delete the rest and its test, re-point
     `test_sequence_cadence.py`.
+    *Done 2026-12-09.* `models/evaluation_detectors.py`, their only consumer,
+    now owns `fused_verdicts` (was `_fused_anomalous`), `fusion_withheld_reason`,
+    `persistence_gate_for` (was `_persistence_gate`) and `SEQUENCE_FUSION_KEY`,
+    in `__all__`; `_if_anomalous` was a one-line wrapper over
+    `isolation_forest.served_verdicts`, so the call site uses that.
+    `src/models/synthetic_fault_eval.py` (631 lines) and
+    `tests/test_synthetic_fault_eval.py` (871) are deleted, with their eight
+    `tests/slow_tests.txt` entries and two tests that only pinned the dead
+    harness (`test_the_synthetic_fault_harness_builds_its_engine_at_the_
+    configured_cadence`, `test_synthetic_dropout_holds_for_the_recipe_ceiling`).
+    Tests of code that is live moved, not dropped: the fused-verdict test to
+    `test_evaluation_detectors.py`, the six realistic-fault / channel-role
+    tests to `test_anomaly_injection.py`, the LSTM per-mode-threshold test to
+    `test_lstm_training.py`. Lost with the harness: the intermittent
+    fire-gap-fire M-of-N comparison on `evaluate_detectors`; the gate itself
+    stays pinned by `test_fusion.py::test_persistence_gate_m_of_n_catches_
+    intermittent_fire_gap_fire`. No re-export shim: the helpers had only
+    private names and one importer, now re-pointed. Docstring/comment
+    mentions of `_inject_one` in `plausibility/offline.py`,
+    `scripts/evaluate_plausibility.py` and `data/.../fault_injection.yaml`
+    reworded. `pytest -n 4` over `test_evaluation_detectors.py
+    test_anomaly_injection.py test_sequence_cadence.py
+    test_resample_config_construction.py test_layering.py test_source_rules.py
+    test_script_cli_snapshot.py test_evaluate_detectors_script.py
+    test_evaluation_reexports.py` - 345 passed; `-m ml_training
+    test_lstm_training.py test_false_positive_benchmark.py test_budget_level.py`
+    - 43 passed.
 
 - [ ] **R27.11 Long gate chains; split when next touched.**
   `isolation_forest._plan_mode` (193 lines: feature and row selection, the

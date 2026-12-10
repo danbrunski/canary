@@ -52,16 +52,9 @@ except ImportError:  # loaded as `scripts.label_sessions` — repo root on path,
         scoped_config,
     )
 
-from src.analysis.fingerprint import compute_fingerprint, write_fingerprint
-from src.analysis.session_classifier import (
-    CLASSIFIER_VERSION,
-    classify_session,
-    is_stale,
-    write_classification,
-)
-from src.control.trends import evaluate_and_alert_trends
+from src.analysis.session_classifier import CLASSIFIER_VERSION, is_stale
+from src.control.classification import post_session_pass
 from src.log import configure_logging
-from src.storage.catalog import record_session_best_effort
 from src.storage.session_products import SessionClassification, read_classification
 
 log = logging.getLogger(__name__)
@@ -163,7 +156,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             summary["skipped"] += 1
             continue
         try:
-            classification = classify_session(session_dir, config)
+            classification = post_session_pass(
+                config,
+                session_dir,
+                sessions_root=sessions_root,
+                write=not args.dry_run,
+                catalog_db=args.catalog_db,
+            )
         except FileNotFoundError as exc:
             log.warning("skip %s: %s", session_dir.name, exc)
             summary["error"] += 1
@@ -172,21 +171,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             log.exception("classify failed for %s", session_dir.name)
             summary["error"] += 1
             continue
-        if not args.dry_run:
-            write_classification(session_dir, classification)
-            try:
-                fingerprint_stats = compute_fingerprint(session_dir, config)
-                write_fingerprint(session_dir, fingerprint_stats)
-            except Exception:  # noqa: BLE001 — a fingerprint failure shouldn't block classification
-                log.exception("fingerprint failed for %s", session_dir.name)
-            else:
-                # Trend evaluation + alerting (Task 4.4/4.6) rides the same
-                # post-session pass, right after the fingerprint that feeds it.
-                try:
-                    evaluate_and_alert_trends(config, session_dir.name, sessions_root=sessions_root)
-                except Exception:  # noqa: BLE001 — trend alerting shouldn't block the batch
-                    log.exception("trend evaluation failed for %s", session_dir.name)
-            record_session_best_effort(args.catalog_db, session_dir)
         summary[classification.disposition] += 1
         log.info(
             "%s: %s  duration=%ss  modes=%s  events=%s",
