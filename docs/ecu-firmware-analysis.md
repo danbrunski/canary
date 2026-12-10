@@ -576,8 +576,15 @@ Decompiler pass, 2026-10-04. The catalog side is D03.37 (landed 2026-10-05:
   - rpm below 1,200 (off below 1,000);
   - the target at the stop.
   Above a 38° target it runs open loop at full duty for about 1 s.
-- **Open:** the task rate (needed to state the I gain per second), the Vbatt
-  byte scale, and a scope check of the PWM period.
+- **Vbatt byte, verified (2026-12-10).** The controller's byte `0xFFFF1115`
+  is the per-cycle snapshot copy of `0xFFFF11A1` (`1098..` <- `1124..`, n =
+  0x8C, so `1115` <- `11A1`; `~/ecu-re/NOTES.md`, session 4). `0xFFFF11A1` is the
+  ECM supply-voltage byte that Mode 01 PID 0x42 sends x 80 mV (CAN DID
+  `0x1103`, `data/dids.yaml`, confidence high). So the byte is 0.08 V per
+  count, the ECM's own conversion, and the 125–200 enable window is
+  10.0–16.0 V.
+- **Open:** the task rate (needed to state the I gain per second) and a scope
+  check of the PWM period.
 
 ### Knock monitoring (observation only)
 

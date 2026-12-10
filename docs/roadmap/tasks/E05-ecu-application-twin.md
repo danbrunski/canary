@@ -506,12 +506,17 @@ ECU replica.
           `rev_limiter_cut`, `stationary_cut` and `limp_cut`.
 
         New `uncovered`: `closed_loop_enable`, `fuel_cut_paths` and
-        `cold_fuel_comp_table`. Six RAM words were added (STFT B1/B2, the
+        `cold_fuel_comp_table` (removed 2026-11-12 by F01.3, which found no
+        cold Fuel Comp table in this ROM). Six RAM words were added (STFT B1/B2, the
         measured A/F words, the feedback target and the wall-film term).
       - *How established.* Consolidated from the 2026-10-04/05 listing and
         decompiler passes recorded in the manifest's nodes and
         `docs/ecu-firmware-analysis.md`. The listing (`~/ecu-re`) and the
         private ROMs are not on this machine, so no instruction was re-read.
+        *(Stale since 2026-11; corrected 2026-12-10: `~/ecu-re/out/full.asm`
+        is on this laptop, 15.8 MB, written 2026-11-12 (F01.3's opcode scan cites the
+        listing). Whether the private ROMs are present was not
+        checked.)*
         Each entry names its pass, and the decompile-only and unlocated
         entries name what they lack. Two have no routine address at all
         (`stationary_cut`, `limp_cut`).

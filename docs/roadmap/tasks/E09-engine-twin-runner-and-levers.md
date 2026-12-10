@@ -1672,7 +1672,11 @@ Pi; E09.13 Light. Items marked **listing** need the firmware session
   force agree with logged PID 0x0E within a declared tolerance, and the switch
   names that condition and its confidence. The 2013 needs its own chain
   traced first: its program differs.
-  *14a done 2026-10-16 (simulator session); 14b open (W09 session).*
+  *(Corrected 2026-12-10: everything from here to the "Where Rust would pay"
+  heading is E09.14's own text, left below E09.15 when that item was inserted.
+  E09.14 is `[x]`: 14b is done, `0ed1ea1e` (W09.10), as its entry says.)*
+  *14a done 2026-10-16 (simulator session); 14b was open then (W09 session)
+  and landed the same day.*
   `src/analysis/rom_levers.py` holds `classify_edit(report, *, rom_map,
   model, contract, qualification, regime=None, cells=None) ->
   LeverClassification` (pydantic, `extra="forbid"`, stable `to_dict()`,
@@ -1722,8 +1726,11 @@ Pi; E09.13 Light. Items marked **listing** need the firmware session
   point conditioned on `target_phi_word` (the run refuses the Target AFR word,
   not BFS, as the caveat says) and an unconditioned point
   (`conditioning_missing`); `load_point_scaler_slot_copy`.
-  **Remaining (14b):** `rom_editor.preview_edits` and the page
-  call `classify_edit` and show `messages`; one test calls both front ends.
+  ~~**Remaining (14b):** `rom_editor.preview_edits` and the page
+  call `classify_edit` and show `messages`; one test calls both front ends.~~
+  Done: `rom_editor.preview_edits` returns `levers` from `classify_edit`, and
+  `tests/test_rom_levers_parity.py` calls the CLI and the preview for the same
+  edit (E09.14's entry above).
 
 ## Where Rust would pay, and where it would not
 

@@ -261,9 +261,16 @@ are not finished until their applicable Pi acceptance passes here.
     consistent with the workbench and digest, which defer only on an active
     capture profile.
   - *Remaining:* (1) Pi demonstration of a capture *profile* started mid-job
-    with `/status` storage drops unchanged (needs the truck connected); (2) candidate promotion has no
-    runner yet — E03 owns candidate learning; its held-out wait uses the same
-    `pending` state.
+    with `/status` storage drops unchanged (needs the truck connected); (2)
+    ~~candidate promotion has no runner yet~~ — **stale, corrected 2026-12-10:**
+    the job kinds `candidate_evaluation` and `candidate_promotion` exist
+    (`src/control/brain_jobs_store.py` kind tuples; runners
+    `_run_candidate_evaluation` / `_run_candidate_promotion` in
+    `src/control/brain_jobs_runners.py`, from `66f398fb`, E03.6). Missing
+    held-out drives return the same `pending` state (`result["pending"]`).
+    Tests: `tests/test_candidate_promotion.py` submits `candidate_evaluation`
+    through the scheduler. Not exercised on the Pi, and not preempted by a
+    capture profile on hardware, so (1) covers them too.
 
 - [~] **E04.5 — Serve the brain through the Pi's existing interfaces.**
   Add consistent HTTP/MCP access and dashboard views for current predictions,
@@ -292,9 +299,18 @@ are not finished until their applicable Pi acceptance passes here.
     requirement). `tests/test_brain_routes.py::test_http_and_mcp_return_the_same_computed_facts`
     asserts HTTP == shared function == MCP for all eight; `BrainPage.test.tsx`
     (5 pass).
-  - *Remaining:* (1) live current predictions/residuals/applicability need the
-    streaming evaluator (E04.1); slot identity is per stored evaluation only;
-    (2) phone demonstration on the Pi with internet off.
+  - *Remaining:* (1) ~~live current predictions/residuals/applicability need
+    the streaming evaluator (E04.1); slot identity is per stored evaluation
+    only~~ — **stale, corrected 2026-12-10:** the streaming evaluator exists
+    (`LiveTwin`, E04.1), `/control/brain/status` carries `live_twin`
+    (`brain_reads.py`, `routes/control/brain.py`; MCP `get_brain_status` passes
+    it through) and `BrainPage.tsx` renders it as `LiveTwinView` (latest
+    command, predicted/observed φ, qualified residual, per-state sample
+    counts; `BrainPage.test.tsx` has a `live_twin` case). Its identity
+    segments carry per-slot accounting. What is still owed is that
+    `twin_live.enabled` is off by default and not enabled on the Pi (E04.1,
+    E04.3); whether the page shows slot/applicability per live segment was
+    not checked; (2) phone demonstration on the Pi with internet off.
 
 - [~] **E04.6 — Persist and recover the standalone brain.**
   Exercise per-vehicle stores and candidate checkpoints across daemon/Pi
@@ -329,8 +345,15 @@ are not finished until their applicable Pi acceptance passes here.
     completed job, `/control/brain/status` showed identity `unchanged` and
     `transient: unknown`.
   - *Remaining:* (1) Pi: the same with a capture *profile* open (truck);
-    (2) candidate checkpoints (E03) and resuming streaming work (E04.1) do not
-    exist yet; (3) source outages are only the job's `pending`/`failed`
+    (2) ~~candidate checkpoints (E03) and resuming streaming work (E04.1) do
+    not exist yet~~ — **stale, corrected 2026-12-10:** both exist in code.
+    `src/models/candidate_store.py` persists frozen references, candidate
+    checkpoints and promotion decisions per residual under the brain
+    directory (atomic activation, self-hashed on read, nothing deleted), and
+    `LiveTwin` is the streaming work; a restart starts it empty and names what
+    it cannot know (`tests/test_twin_live.py::test_a_restart_starts_empty_and_names_what_it_cannot_know`).
+    Neither has been run across a restart on the Pi, so this is still owed
+    there; (3) source outages are only the job's `pending`/`failed`
     states, not exercised on hardware.
 
 - [ ] **E04.7 — Demonstrate the entire loop on the Pi and phone.**

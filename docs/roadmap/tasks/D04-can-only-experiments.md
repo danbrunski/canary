@@ -220,10 +220,15 @@ opportunistic on any sustained climb.
   direction** (78/49 pairs at best lag), so the PM "500 ms tip-in" doesn't
   replicate. This is blocked on splitting 0x44 and 0x24 into separate batches.
   **Waits on (2026-09-22):** a capture in which 0x44 and 0x24 carry
-  independent acquisition times. The profile schema has no per-batch grouping
+  independent acquisition times. ~~The profile schema has no per-batch grouping
   control (only `obd_batch_max_pids`), so that means either a profile variant
-  with `obd_batch_max_pids: 1` for the pull, or a batch-split feature first;
-  no local session can resolve it.
+  with `obd_batch_max_pids: 1` for the pull, or a batch-split feature first;~~
+  *(superseded, see the 2026-10-03 correction below: `mode01_batch_groups`
+  landed in `7ad695cb`, 2026-09-20, before this note was written; verified
+  2026-12-10 against `git show --stat 7ad695c` and the field's validator
+  `_mode01_batch_groups_are_a_disjoint_subset` in
+  `src/collection/capture_profile_model.py`)* no local session can resolve it;
+  the open part is a capture.
   **2026-09-25 (R05.16, desk): the RAM-target route, enrichment only.** The
   RAM final target `mem:ECM_TARGET_EQUIV_RATIO` is read by service 0x23 with
   its own acquisition time (~110 ms after the 0x24 read in the poll cycle,
@@ -257,7 +262,8 @@ opportunistic on any sustained climb.
     `scripts/lambda_delivery_evidence.py --fit-enrichment-delay`.
   **2026-10-03 correction to the 09-22 "waits on" note:** the schema already
   had per-batch grouping when that note was written. `mode01_batch_groups`
-  (`src/collection/capture_profiles.py`, validated as a disjoint subset)
+  (`src/collection/capture_profiles.py` then, `capture_profile_model.py` now;
+  validated as a disjoint subset)
   landed in `7ad695c` on 2026-09-20. The `afr-delay-research` profile uses
   it, putting 0x44 and 0x24 in different partitions with
   `max_tuple_skew_s: 0.05`. That profile was retired into

@@ -1086,6 +1086,11 @@ W09.6 is the orchestrator's own, on the ROM machine.
           per-host calibration absorbs a constant factor only after the first run). Not
           edited here: that is `romSimSize.ts` and E09.7's loop. A vectorised or per-point
           cached trim lookup would remove most of it.
+          **Done by W09.13 (`86decafa`): the timing block is memoized per design point and
+          `LAPTOP_TIMINGS` is re-measured (ten rows) with `COST_FIT` refit to 3.0 s + 2.0e-5 s
+          x points x draws, so the page's estimate is within 1.05x of the measured time on
+          the form grid and 16 x 16 (W09.13's Estimate bullet). The "predicts 6.4 s"
+          figures above are the pre-refit fit.**
         - **Cap extrapolation (not measured):** a linear fit of the form-grid rows gives
           ~0.4 ms per placed (point, draw) pair, so the cap (945 placed x 2,000 draws) would
           take ~12-13 min on the laptop, close to `DIGEST_TIMEOUT_SECONDS` = 900 s, and the

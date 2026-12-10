@@ -57,7 +57,7 @@ extra independent votes.
 
 ## Checklist
 
-- [~] **B08.1 — Audit observation and artifact lineage.**
+- [x] **B08.1 — Audit observation and artifact lineage.**
   Trace recipe inputs, derived dependencies, historical decoders and stored
   artifacts for the corrected CAN DIDs and shared-register aliases. Check
   payload/source identity, not just channel names; a current catalog cannot
@@ -68,8 +68,14 @@ extra independent votes.
   the road-speed negative control cannot qualify as trim. PID 0x44 and
   target RAM agreement is counted as decode verification, not independent
   algorithm validation. No blanket retrain or silent feature replacement.
-  *Audit done 2026-10-05 (revision 2, after verification); superseding the
-  local LSTM copies and the unverifiable manifests awaits the operator.*
+  *Audit done 2026-10-05 (revision 2, after verification). Closed 2026-12-10:
+  the operator's supersession of the local LSTM copies was carried out
+  2026-10-08 (verified present: `models/_superseded-2026-10-08/` with its
+  README, and `~/canary-data/models-0920a/nissan-xterra-2008/_superseded-lstm_autoencoder`),
+  and the unverifiable-manifest decision is the approved option (a) below.
+  What does not exist is a B03 manifest-level supersession mark: the
+  supersession is by directory move plus README, not a B03 record (last
+  bullet).*
   [Report](../../../data/analyses/2026-10-05-b08-1-artifact-lineage.md) and
   [JSON](../../../data/analyses/2026-10-05-b08-1-artifact-lineage.json) come from
   [`tools/audit_artifact_lineage.py`](../../../tools/audit_artifact_lineage.py)
@@ -154,9 +160,12 @@ extra independent votes.
     - `::test_agreement_kinds_and_trim_claims_are_validated`
     - `::test_every_trim_channel_in_the_catalogs_declares_its_claim`
     - `::test_committed_history_reproduces_the_october_correction`
-  - **Remaining (operator):**
-    - Decide how to supersede the two 2026-09-20 LSTM copies. They are
-      local model state, outside git.
+  - **Remaining (operator): none.**
+    - ~~Decide how to supersede the two 2026-09-20 LSTM copies.~~ **Done
+      2026-10-08:** moved to `models/_superseded-2026-10-08/lstm_autoencoder-2026-09-20`
+      (README records the operator decision) and renamed
+      `~/canary-data/models-0920a/nissan-xterra-2008/_superseded-lstm_autoencoder`.
+      They are local model state, outside git.
     - [x] ~~Decide whether the unverifiable deployed manifests need their derived
       definitions declared literally, so a future audit can trace them.~~
       **Option (a) approved by the operator 2026-10-08, implemented 2026-10-08.**
@@ -257,7 +266,9 @@ extra independent votes.
         `unaffected`. This shows the audit can trace a build made from this
         tree. It does not verify the deployed models, which were computed with
         their own build-time code.
-    - B03 has no manifest-level mark, and producibility cannot see a decode
+    - **B03 manifest-mark gap (open, not part of this item):** B03 has no
+      manifest-level mark, so the supersession above is a directory move and
+      README, not a recorded B03 state, and producibility cannot see a decode
       change on a column that is still producible.
 
 - [x] **B08.2 — Add firmware-derived operating context.**
@@ -1319,8 +1330,20 @@ extra independent votes.
        pre-flash tuning drives (above)*. An observed full-throttle byte read
        is still owed.
     3. **Truck:** physical outcomes on independent post-flash drives. E07.4's
-       case scores them (`split.post: []`, rules frozen `f522ff53…`). No
-       post-flash session is on this laptop.
+       case scores them (`split.post: []`, rules frozen `f522ff53…`; the case's
+       own `split.post` is still empty, and its comment "none exist yet" is
+       stale). Corrected 2026-12-10: post-flash sessions *are* on this laptop.
+       `plant_interventions.yaml` lists five on ZS44A-20261004 under
+       `ecu_outputs.post` (E09.12): `2026-10-08T172943`, `2026-10-08T182550`,
+       `_capture-fuel-pulsation-2026-10-08T210012`, `2026-10-10T153117`,
+       `2026-10-10T165941`, all present under
+       `~/canary-data/sessions/nissan-xterra-2008/`. They are live-profile
+       recordings that poll DID 0x1208 about once a minute and never poll the
+       φ word, so they give 0 matched pairs (E09.12: `insufficient_evidence`),
+       and they are not listed in the E07.4 case's `split.post`. The E07.4
+       verdict stays `pending: plant_not_qualified`. Still owed: a drive that
+       logs the fill byte beside rpm after the
+       flash.
 
 - [ ] **B08.7 — Publish qualified models and verify their Pi integration.**
   Reuse B03 compatibility/publication gates and E04's shared runtime. Record

@@ -1763,6 +1763,70 @@ that closed its task checklist.
   cold re-measure by S01.1's method. No document records that the root has
   moved. The numbers it is meant to cut: imports 28.6 s cold against 3.8 s
   warm, the IF artifact 34 s against 3.3 s.
+  **Root-move task list (written 2026-12-10; nothing below is done).**
+  Desk and Pi, in the driveway with the engine off and no capture active (a Pi
+  that fails to boot loses nothing there). The SD card is the rollback, so it
+  is only ever read from until the last step.
+  - [ ] **0. Baseline before touching anything.** Cold-start timeline by
+    `archive/S01-cold-start.md`'s method (`restart_canary.sh --check`, stop the
+    unit, `echo 3 > /proc/sys/vm/drop_caches`, start it, `py-spy dump` every
+    ~1.5 s until `/status` answers; a real reboot is the final check), plus
+    S01.1's `/status` startup block. Record imports (28.6 s cold / 3.8 s warm
+    today), the IF artifact (34 s / 3.3 s) and time to first record. Record
+    `/proc/cmdline`, `swapon --show`, `cat
+    /sys/fs/cgroup/system.slice/canary.service/memory.max`
+    (6442450944 on 2026-09-22) and `/status.health.system.memory_limits_enforced`
+    as the "before" for step 5.
+  - [ ] **1. Decide where `/data` lives afterwards.** Same drive as the root
+    (a second partition) or the separate `canary-data` drive that
+    `scripts/data_drive.sh` mounts by UUID with `RequiresMountsFor=/data`.
+    Either way the clone must not copy `/data` into the root partition (it is
+    a mount point of its own). Write the decision here; `docs/pi-setup.md`
+    "Data Drive (Optional)" needs a matching root-drive section whichever way
+    it goes (a fresh install needs no hand-made state, so say what an
+    installer-less Pi does).
+  - [ ] **2. Power check.** The extra draw of the drive that now serves root
+    against `usb_max_current_enable=1` (USB path; the X1202 feeds the Pi
+    through pogo pins, so the Pi assumes 3 A and caps USB at 600 mA until it
+    is set) or the PCIe path, re-checked against the UPS shutdown gate
+    (discharge-gated since `8987673`). Measure it; do not assume it.
+  - [ ] **3. Clone.** Partition the target (boot FAT + root ext4), copy root
+    and the boot firmware partition with the SD card mounted read-only
+    (`rsync -aHAX --numeric-ids` with `/data`, `/proc`, `/sys`, `/dev`, `/run`
+    and `/tmp` excluded, or a tool that does the same). Then on the
+    **target**: new `PARTUUID`s in `cmdline.txt` (`root=`) and in `/etc/fstab`
+    (the boot partition and root lines; the `/data` line is untouched). The
+    `cmdline.txt` stays ONE line (a stray newline makes the rest of it
+    invisible to the kernel; `install_pi.sh` refuses such an edit and
+    restores its backup).
+  - [ ] **4. EEPROM boot order.** `rpi-eeprom-update` current first, then
+    `BOOT_ORDER=0xf416` (read right to left: NVMe, SD, USB mass storage, then
+    restart; `CANary-PWR-Spec.md` §P9 already names it for the NVMe base) via
+    `rpi-eeprom-config --edit`, plus `PCIE_PROBE=1` / `dtparam=pciex1` if the
+    base has no HAT+ EEPROM. Keep the SD card in the slot: a drive that does
+    not boot falls back to it, and that is the rollback. Reboot and confirm
+    `findmnt /` and `findmnt /boot/firmware` name the new drive (not the SD
+    card by the fallback).
+  - [ ] **5. `memory.max` and the cmdline edit survive.** Read, never infer:
+    `/proc/cmdline` carries `cgroup_enable=memory` (it lives in the cloned
+    `cmdline.txt`, so a clone from before D03.21's edit loses it, and
+    `install_pi.sh` adds it again only on a re-run);
+    `cat /sys/fs/cgroup/system.slice/canary.service/memory.max` = 6442450944
+    and `memory.swap.max` = 0; `swapon --show` empty (a swap file on the old
+    root must not return); `/status.health.system.memory_limits_enforced` is
+    `true`; `canary-update` prints `memory ... enforced`
+    (`scripts/update_canary.sh` warns when `memory.max` is missing).
+  - [ ] **6. Services and `/data`.** `canary` and `canary-mcp` start with the
+    `RequiresMountsFor=/data` guard intact, the time source (chrony / PPS) and
+    the HAT services come up, `canary-update` runs clean, and a deliberate
+    boot with the data drive absent still refuses to start rather than write
+    to the root.
+  - [ ] **7. Cold re-measure by step 0's method**, same Pi, same load, and
+    record before/after here and in `archive/S01-cold-start.md`'s table. This
+    is the number the move is for; the move is judged by it (imports, the IF
+    load, time to first record).
+  - [ ] **8. Document it.** `docs/pi-setup.md` (root-drive procedure and the
+    rollback), and the result here. Only then does this item close.
 - [~] **D03.48 Sequence detector: the `engine_response` ablation.** *From
   `archive/A03-sequence-inputs-and-training.md` A03.2.* Design done 2026-09-23
   as a feature-spec option (`src/models/sequence_feature_set.py`,
@@ -3134,12 +3198,18 @@ that closed its task checklist.
     the dropped PIDs as features. After a pull without a retrain, those
     inputs go silent. Both detectors are evidence-only, so nothing alerts, but
     their evidence degrades until the retrain lands.
-  - [ ] **Truck.** On the first drive after deploy, confirm:
-    - the achieved rates;
-    - `MIL_STATUS` still arrives;
-    - the dropped PIDs are gone from the session.
-  - [~] **Core fast set achieves at least 1 Hz (operator, 2026-09-26): desk
-    done, truck confirmation owed.** The core set is RPM, SPEED, MAF,
+  - [x] **Truck** (confirmed 2026-12-10 on the default sessions listed under
+    "Core fast set" above, which are the post-deploy drives on disk). On the
+    first drive after deploy, confirm:
+    - the achieved rates (median interval: 1.50 Hz, 11 sessions);
+    - `MIL_STATUS` still arrives (present in each of the 11 sessions above);
+    - the dropped PIDs are gone from the session: none of the ten is in any of
+      the 40 default sessions from `2026-10-26` to `2026-11-12` checked, except
+      one `EVAP_VAPOR_PRESSURE` row in the 5-second `2026-11-08T191716`, at its
+      first instant, which ends 5 s before `_capture-ltft-gate-2026-11-08T191721`
+      starts (that capture's profile lists the PID; not examined further).
+  - [x] **Core fast set achieves at least 1 Hz (operator, 2026-09-26): desk
+    done; truck confirmed 2026-12-10 from default sessions on disk (below).** The core set is RPM, SPEED, MAF,
     ENGINE_LOAD, THROTTLE_POS, TIMING_ADVANCE, O2_WR_LAMBDA_S1, O2_B1S2,
     O2_B2S2 and CONTROL_MODULE_VOLTAGE, plus O2_WR_LAMBDA_S5 (next item).
     - **The measured problem was mostly the denominator.** The 2026-09-20
@@ -3255,9 +3325,40 @@ that closed its task checklist.
       runs the committed profile against its weight-1.0 baseline.
       `tests/test_xterra_default_poll_list.py` pins the 1.5 Hz plan and the
       unchanged cadence of everything else.
-    - **Truck (owed).** On the first drive after deploy, measure each core
-      channel's samples ÷ the OBD-active span (not the session span), and
-      the first TIMING_ADVANCE row after engine start.
+    - **Truck, confirmed 2026-12-10** from the Xterra `default` sessions in
+      `~/canary-data/sessions/nissan-xterra-2008` (not captures: no `_`
+      prefix). Rates are **1 / median per-sample interval** inside the
+      engine-running window (first to last RPM ≥ 400), never count ÷
+      wall-clock (the 2026-09-20 figures above are what that gets wrong: a
+      spot check of `2026-10-27T173734` reads 1.23 Hz as count ÷ session span
+      and 1.50 Hz by median Δt).
+      - **11 engine-running sessions with ≥ 100 RPM rows**
+        (`2026-10-26T003705`, `…T004831`, `…T010217`, `…T011432`;
+        `2026-10-27T153418`, `…T154033`, `…T161320`, `…T171152`, `…T171651`,
+        `…T173734`; `2026-11-11T180928`): every core channel (RPM, SPEED, MAF,
+        ENGINE_LOAD, THROTTLE_POS, TIMING_ADVANCE, O2_WR_LAMBDA_S1, O2_B1S2,
+        O2_B2S2, CONTROL_MODULE_VOLTAGE, O2_WR_LAMBDA_S5) has a median
+        interval of 0.667 s, i.e. **1.50 Hz** (plan 1.5; target ≥ 1).
+        `2026-10-27T173734` alone: 1,529 RPM rows, p95 interval 0.67-0.73 s;
+        the long maxima (39 s there, 122-358 s in two sessions) are
+        collection gaps, not a rate.
+      - **TIMING_ADVANCE after an engine start:** in `2026-10-27T171152` RPM
+        read 0 for 124.8 s (KOEO), TIMING_ADVANCE had 1 row in that span, and
+        its first row after the restart is at +0.0 s (before the fix: 634.6 s
+        on the fake clock, 9.9-10.9 min on the truck). The three
+        `2026-10-26` sessions (before the 10-27 ones) show the first
+        TIMING_ADVANCE row 27.9-30.5 s after the session's start; the cause
+        was not examined.
+      - **A default session with no TIMING_ADVANCE is a key-on-engine-off
+        one, not a defect.** `2026-11-11T173212` (the triage's query) has RPM
+        0.0 on all 357 reads and SPEED 0.0, coolant 18 °C, 4.3 minutes of OBD
+        before the K-line half began: the ECM leaves 0x0E out of an engine-off
+        answer (cause 1 above). So do `2026-10-27T175815`, `2026-11-11T010100`,
+        `…T013624`, `…T172610`, `…T183314` and `2026-11-12T040404`, all RPM 0
+        throughout. The core set there still reads 1.50 Hz minus
+        TIMING_ADVANCE. Sessions of under ~60 rows (a few seconds, e.g.
+        `2026-11-10T170033`, 13 RPM rows) measure 0.3-1.6 Hz and say nothing
+        about the rate.
   - [x] **Bank-2 wide-band A/F from PID 0x28 (operator, 2026-09-26): desk
     done, truck confirmation owed.**
     - `PID_DECODERS[0x28] = ("O2_WR_LAMBDA_S5", decode_wide_lambda)`. The
@@ -3735,7 +3836,7 @@ that closed its task checklist.
 
 - [~] **D03.37 Identify the intake cam (VTC) solenoid duties: DIDs 0x1138 and
   0x1139 — catalogued from the firmware trace 2026-10-05; the physical side of
-  bank 1, the Vbatt byte scale and the task rate remain.** *Found 2026-10-05
+  bank 1 and the task rate remain (the Vbatt byte scale is settled, 2026-12-10).** *Found 2026-10-05
   (operator question: "do we have a candidate for the VVT solenoid at all?").*
   The CAN DID pointer table (0x24988) maps four
   consecutive RAM bytes: 0x1138 → 0xFFFF278C, 0x1139 → 0xFFFF278D, and the
@@ -3784,11 +3885,21 @@ that closed its task checklist.
     - [ ] **Physical side of bank 1** (inferred: cylinders 1/3/5). Truck, key
       on engine off: unplug the 1/3/5-side solenoid; the circuit test should
       set P0075, not P0081.
-    - [ ] **The Vbatt byte scale** (0.08 V/count inferred, so the 125–200
-      enable window would be 10–16 V), **the task rate** (needed to state
-      the I gain per second) and **a scope check of the PWM period** (~303 Hz
-      rests on an inferred 20 MHz peripheral clock; the duty fraction does
-      not).
+    - [x] **The Vbatt byte scale: not inferred (corrected 2026-12-10).** The
+      controller divides by `0xFFFF1115`, which is not an independent byte: the
+      cycle snapshot copies `0xFFFF1124..` to `0xFFFF1098..` (n = 0x8C), so
+      `1115` <- `11A1` (`~/ecu-re/NOTES.md`, "intake VTC" session, "Where the
+      CAN DID bytes come from"; and its Ts line, "b1115 = snapshot of b11A1 =
+      Vb, 0.08 V/count (PID 0x42 = b11A1*80 mV, Mode01 handler)"). `0xFFFF11A1`
+      is the ECM supply-voltage byte that `data/dids.yaml` DID `0x1103`
+      (`ECM_BATTERY_VOLTAGE`, scale 0.08, `confidence: high`) records as the
+      ECM's own PID 0x42 conversion. So the 125–200 enable window is
+      10.0–16.0 V. NOTES.md's own "(10.0..16.0 V if 0.08 V/count -- scale
+      inferred)" is the older line; `docs/ecu-firmware-analysis.md` now says so
+      ("Vbatt byte, verified").
+    - [ ] **The task rate** (needed to state the I gain per second) and **a
+      scope check of the PWM period** (~303 Hz rests on an inferred 20 MHz
+      peripheral clock; the duty fraction does not).
   - [x] **The catalog change, done 2026-10-05 (names change once).**
     `data/dids.yaml`: 0x1135 `ECM_INTAKE_CAM_ANGLE_MEASURED` →
     `ECM_INTAKE_CAM_ANGLE_B1`, 0x1163 `ECM_INTAKE_CAM_ANGLE_MEASURED_B` →
@@ -3827,9 +3938,35 @@ that closed its task checklist.
     (capture_profile / capture_quality / digest JSON) plus the IF manifest and
     joblib in two model dirs, 24 names each; no Parquet (stored channels are
     `DID_<hex>`). The deployed-manifest test fixture would take 24.
-    **Owed (orchestrator):** `--apply` on the laptop and on the Pi
-    (`/data/canary`, before the daemon restarts on this catalog), and the
-    deployed-manifest fixture with it.
+    **Laptop `--apply`: nothing left to apply (checked 2026-12-10).** The
+    old names (`ECM_INTAKE_CAM_ANGLE_MEASURED`, `…_MEASURED_B`,
+    `ECM_UNIDENTIFIED_1139`, and the two pre-2026-10-04 evap names the map
+    carries) are gone from the laptop's stores:
+    - A text search for them over every `.json` / `.yaml` / `.yml` under
+      `~/canary-data` finds hits only in `backups/` (the 2026-07-26 flash
+      baseline `dids.json`, and the 2026-11-12 Pi backup's
+      `_archive/pre-read-memory-deploy-20260920T1610/capture_profiles.yaml`
+      and `control/calibration/…/dids.yaml`), which are records.
+    - The same map's dry run (`tools/migrate_channel_names.py --map
+      tools/channel_renames/2026-10-05-vtc.yaml --sessions-root
+      ~/canary-data/sessions --models-dir models --models-dir
+      ~/canary-data/models-0920a --models-dir ~/canary-data/models-0920b --file
+      data/capture_profiles.yaml`, read-only) reports **0 names in 0 of
+      92,385 files scanned, 0 failures**: the IF manifests and joblib files of
+      the two model dirs (24 names each) that the 2026-10-05 dry run found now
+      carry none, whether migrated or replaced since.
+    - `tests/fixtures/deployed_manifests` carries none of the old names.
+    - Not hits: `ECM_INTAKE_CAM_ANGLE_MEASURED_MIRROR` in
+      `_capture-tuning-did-2026-08-06T033700/capture_{profile,quality}.json`
+      is a different, whole-token name the map does not rename, and
+      `~/canary-data/control/nissan-xterra-2008/audit.jsonl` holds the old
+      names inside logged request text.
+
+    **Still owed (Pi only, not checkable offline):** `--apply` on the Pi
+    (`/data/canary`, before the daemon restarts on this catalog). The
+    2026-11-12 Pi backup's `calibration/nissan-xterra-2008/dids.yaml` still
+    carries the old names; whether that file is live state or an old copy was
+    not examined.
 
 - [~] **D03.38 RAM knock and lambda-chain channels: catalogued from code
   2026-10-05, live verification owed.** Knock control is active in this image,
@@ -4265,10 +4402,30 @@ that closed its task checklist.
     profile YAML, specs, JSON sidecars, catalog refusals, whole-token boundary),
     `test_memory_channels.py` (unknown name refused at plan, preview and save),
     `test_the_2842_byte_is_named_for_the_knock_gate_and_the_old_name_is_refused`.
-    **Owed:** `--apply --daemon-stopped` on `~/canary-data/sessions` and on the
-    Pi (`--config /etc/canary/canary.yaml`, which takes in the overrides file).
-    The Pi's `ram-study` override must be migrated **before** the Pi restarts on
-    this code, or the daemon refuses to start. Left as records:
+    **Laptop half: nothing left to apply (checked 2026-12-10).** The dry run
+    (`tools/migrate_channel_names.py --map
+    tools/channel_renames/2026-10-05-knock-trim-diff-flags.yaml --sessions-root
+    ~/canary-data/sessions --models-dir models --models-dir
+    ~/canary-data/models-0920a --models-dir ~/canary-data/models-0920b --file
+    data/capture_profiles.yaml`, read-only, 10.5 min) reports **0 names in 0 of
+    92,385 files scanned, 0 failures**. That scan reads the exact `channel`
+    values of every `telemetry-*.parquet` (the earlier weak check was a text
+    search, which cannot see inside a Parquet dictionary page), every sidecar
+    JSON, and the model manifests, joblib and `.pt` embedded manifests. The
+    ram-study `capture_profile.json` files
+    (`_capture-ram-study-2026-10-04T204557` and `…T204300`) each carry
+    `ECM_KNOCK_TRIM_DIFF_FLAGS` once, and a text search of every file under
+    `~/canary-data` outside Parquet finds `ECM_TIMING_TRIM_SELECT_FLAGS` only in
+    the 2026-11-12 Pi backup (`backups/pi-20261112/…/calibration/…/dids.yaml`
+    and `…/audit.jsonl`), which are records. That backup's
+    `capture_profile_overrides.yaml` lists `ECM_KNOCK_TRIM_DIFF_FLAGS` for the
+    Pi's `ram-study` override, so the Pi-side override had already been
+    migrated by 2026-11-12. **Still owed (Pi, not checkable offline):** the
+    same dry run on the Pi's live `/data/canary` (`--config
+    /etc/canary/canary.yaml`), and why the backup's Pi
+    `calibration/nissan-xterra-2008/dids.yaml` copy still names the old
+    channel. The Pi's `ram-study` override had to be migrated **before** the
+    Pi restarted on this code, or the daemon refuses to start. Left as records:
     `data/analyses/**` and the `tests/fixtures/fuel_comp/_capture-ram-study-…`
     session snapshot.
 

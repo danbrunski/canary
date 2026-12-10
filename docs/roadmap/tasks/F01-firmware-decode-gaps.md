@@ -143,6 +143,12 @@ Same conventions as the other task files: task-level truth is the checkboxes,
     table is ROM-dependent. The acceptance's first clause becomes "shown
     absent", and `uncovered: cold_fuel_comp_table` is removed (the evidence is
     on node `fuel_comp_lookup`).
+    *Checked 2026-12-10: the removal is in HEAD. No `cold_fuel_comp_table`
+    remains in `data/nissan-xterra-2008/ecu_application_model.yaml`
+    (`git log -S` puts the last change in `8067ba30`, F01.3's own commit; the
+    "no cold variant" evidence is the node note on `fuel_comp_lookup`), and
+    `tests/test_ecu_application_model.py` passes. The only other mention is
+    E05.3's historical note, now annotated.*
     - Warm-up enrichment `L175C` runs while F01.2's ready latch is clear and
       fades out (`w14DA` −49 per call) once the loop conditions hold.
     - `w27DC`'s input `0xFFFF2D10`/`2D14` is a per-bank estimator state from
