@@ -53,7 +53,7 @@ Design rules (``docs/sensor-committees.md``):
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -133,6 +133,17 @@ class SensorCommittee:
     members: tuple[str, ...]  # wide columns measuring the same quantity
     gates: tuple[MemberGate, ...] = ()  # ALL must hold for a row to score
     min_members: int = 2  # need at least this many present to cross-check
+    #: What a sustained departure means, carried into every flag. Two
+    #: committees can compare the same kind of quantity and mean opposite
+    #: things: independent instruments disagreeing is a *sensor* fault, one
+    #: sensor read along two paths disagreeing is a *plumbing* fault (a stuck,
+    #: scaled or dropped PID or binding), never a sensor fault (H04.6).
+    departure_means: str = ""
+    #: Whether ``max − min`` across the members is a quantity. False when the
+    #: members are in different units and only the profile relation converts
+    #: between them (percent against volts): the spread would subtract volts
+    #: from percent, so :func:`append_committee_residuals` emits none.
+    spread_residual: bool = True
 
     @property
     def output(self) -> str:
@@ -153,6 +164,43 @@ SPEED_COMMITTEE = SensorCommittee(
         MemberGate("gps:num_satellites", min_value=7),
         MemberGate("gps:hdop", max_value=2.0),
     ),
+    departure_means="a speed source faulting (VSS, ABS wheel speed or GNSS)",
+)
+
+#: Engine speed read two ways: the Mode 01 PID 0x0C against the ECM's own
+#: ~100 Hz broadcast of it (0x1F9 bytes 2-3, ``data/bindings.yaml``). One crank
+#: sensor, one ECM, two read paths — so a departure is a plumbing fault in one
+#: path, never a sensor fault. Operator decision 2026-10-13 (A05.8): this owns
+#: the in-envelope RPM faults at idle and stuck-at-cruise that single-channel
+#: plausibility cannot see (H04.6).
+RPM_PLUMBING_COMMITTEE = SensorCommittee(
+    name="RPM_PLUMBING_DIVERGENCE",
+    quantity="engine speed (rpm)",
+    members=("obd:RPM", "decoded:ECM_RPM"),
+    departure_means=(
+        "plumbing: one crank sensor read two ways (Mode 01 PID 0x0C, broadcast 0x1F9), "
+        "so a stuck, scaled or dropped PID or binding, not a sensor fault"
+    ),
+)
+
+#: Throttle opening, Mode 01 PID 0x11 against the 0x23D byte 2 broadcast
+#: (``ECM_THROTTLE_SENSOR_V``). Not one sensor read twice, despite the
+#: binding's name: PID 0x11 reads the plate sensor, and the broadcast byte is
+#: the ECM's driver-demand *target* opening, before idle air and purge
+#: (firmware, ``data/bindings.yaml`` notes, 2026-11-12). The plate follows the
+#: target through the servo, so a departure is a plumbing fault in either path
+#: or the plate not following its target. Members are percent and volts: the
+#: relation in the profile converts, and there is no spread residual.
+THROTTLE_PLUMBING_COMMITTEE = SensorCommittee(
+    name="THROTTLE_PLUMBING_DIVERGENCE",
+    quantity="throttle opening (%, PID 0x11 scale)",
+    members=("obd:THROTTLE_POS", "decoded:ECM_THROTTLE_SENSOR_V"),
+    departure_means=(
+        "plumbing, or the plate not following its target: PID 0x11 reads the plate "
+        "sensor and broadcast 0x23D byte 2 is the ECM's target opening, so a stuck, "
+        "scaled or dropped PID or binding, or a throttle servo fault"
+    ),
+    spread_residual=False,
 )
 
 #: Future committees (docs/sensor-committees.md §Roadmap) — declared now so
@@ -234,6 +282,8 @@ GRADE_COMMITTEE = SensorCommittee(
 #: each is one declaration (altitude, yaw-rate, longitudinal accel, ...).
 COMMITTEES: tuple[SensorCommittee, ...] = (
     SPEED_COMMITTEE,
+    RPM_PLUMBING_COMMITTEE,
+    THROTTLE_PLUMBING_COMMITTEE,
     LONGITUDINAL_ACCEL_COMMITTEE,
     HEADING_YAW_COMMITTEE,
     STATIONARY_CONFIRM_COMMITTEE,
@@ -277,10 +327,27 @@ ACCEL_SPAN_SECONDS = 2.0
 #: A difference across a hole longer than this is not a rate; NaN instead.
 ACCEL_MAX_SPAN_SECONDS = 5.0
 
+#: How fast the broadcast engine speed is changing, rpm/s, and the broadcast
+#: throttle target, V/s (H04.6). Not members: the plumbing committees'
+#: *condition* channels. Their two members are a Mode 01 PID and a broadcast
+#: byte, and the 1 Hz tick carries the last of each inside the second, up to
+#: ~1 s apart. Paired by acquisition instant the two agree to ~1 % (rpm) and
+#: ~2 % (throttle, p95); on the tick the same channels depart by 12 % (rpm
+#: p95) and 20 % (throttle p95), from revs and shifts: skew, not disagreement. A
+#: steady reference bounds that skew. They read the broadcast side only, so a
+#: fault in the PID cannot gate itself out of a verdict.
+ECM_RPM_RATE = f"{DERIVED_PREFIX}ECM_RPM_RATE"
+ECM_THROTTLE_TARGET_RATE = f"{DERIVED_PREFIX}ECM_THROTTLE_TARGET_RATE"
+#: One tick back on the 1 Hz grid; a longer hole is not a rate.
+RATE_SPAN_SECONDS = 1.0
+RATE_MAX_SPAN_SECONDS = 2.5
+
 #: Every member transform this module computes, with its inputs (best first).
 MEMBER_TRANSFORMS: dict[str, tuple[str, ...]] = {
     OBD_SPEED_ACCEL_G: OBD_ACCEL_SPEED_SOURCES,
     GPS_SPEED_ACCEL_G: (GPS_ACCEL_SPEED_SOURCE,),
+    ECM_RPM_RATE: ("decoded:ECM_RPM",),
+    ECM_THROTTLE_TARGET_RATE: ("decoded:ECM_THROTTLE_SENSOR_V",),
 }
 
 
@@ -297,22 +364,51 @@ def speed_accel_g(
     older, divided by the real elapsed time. NaN on the first rows, across a
     hole longer than ``max_span_seconds``, and wherever either speed is NaN.
     """
+    out = _trailing_rate(speed_kmh, timestamps, span_seconds, max_span_seconds, divisor=3.6)
+    return pd.Series(out / STANDARD_GRAVITY, index=speed_kmh.index, dtype=float)
+
+
+def trailing_rate(
+    values: pd.Series,
+    timestamps: pd.Series,
+    *,
+    span_seconds: float = RATE_SPAN_SECONDS,
+    max_span_seconds: float = RATE_MAX_SPAN_SECONDS,
+) -> pd.Series:
+    """Rate of change of ``values`` per second, row by row — the same
+    trailing difference over real elapsed time as :func:`speed_accel_g`
+    (NaN on the first rows, across a hole, and where either value is NaN)."""
+    out = _trailing_rate(values, timestamps, span_seconds, max_span_seconds, divisor=1.0)
+    return pd.Series(out, index=values.index, dtype=float)
+
+
+def _trailing_rate(
+    values: pd.Series,
+    timestamps: pd.Series,
+    span_seconds: float,
+    max_span_seconds: float,
+    *,
+    divisor: float,
+) -> np.ndarray:
+    """``(Δvalue / divisor) / elapsed`` per row (``divisor`` 3.6: km/h → m/s)."""
     times = pd.to_datetime(timestamps, utc=True)
     if not len(times):
-        return pd.Series(dtype=float, index=speed_kmh.index)
+        return np.full(len(values), math.nan)
     seconds = (times - times.iloc[0]).dt.total_seconds().to_numpy(dtype=float)
-    values = pd.to_numeric(speed_kmh, errors="coerce").to_numpy(dtype=float)
+    numbers = pd.to_numeric(values, errors="coerce").to_numpy(dtype=float)
     if span_seconds > 0 and np.isfinite(seconds).all() and (np.diff(seconds) >= 0).all():
-        out = _trailing_accel_sorted(seconds, values, span_seconds, max_span_seconds)
-    else:
-        # Unsorted or hole-ridden clocks (NaT, a step back) and a non-positive
-        # span keep the scalar rule they were written against.
-        out = _trailing_accel_scalar(seconds, values, span_seconds, max_span_seconds)
-    return pd.Series(out, index=speed_kmh.index, dtype=float)
+        return _trailing_rate_sorted(seconds, numbers, span_seconds, max_span_seconds, divisor)
+    # Unsorted or hole-ridden clocks (NaT, a step back) and a non-positive
+    # span keep the scalar rule they were written against.
+    return _trailing_rate_scalar(seconds, numbers, span_seconds, max_span_seconds, divisor)
 
 
-def _trailing_accel_scalar(
-    seconds: np.ndarray, values: np.ndarray, span_seconds: float, max_span_seconds: float
+def _trailing_rate_scalar(
+    seconds: np.ndarray,
+    values: np.ndarray,
+    span_seconds: float,
+    max_span_seconds: float,
+    divisor: float,
 ) -> np.ndarray:
     out = np.full(len(values), math.nan)
     start = 0
@@ -328,14 +424,18 @@ def _trailing_accel_scalar(
         delta = values[i] - values[start]
         if math.isnan(delta):
             continue
-        out[i] = (delta / 3.6) / elapsed / STANDARD_GRAVITY
+        out[i] = (delta / divisor) / elapsed
     return out
 
 
-def _trailing_accel_sorted(
-    seconds: np.ndarray, values: np.ndarray, span_seconds: float, max_span_seconds: float
+def _trailing_rate_sorted(
+    seconds: np.ndarray,
+    values: np.ndarray,
+    span_seconds: float,
+    max_span_seconds: float,
+    divisor: float,
 ) -> np.ndarray:
-    """:func:`_trailing_accel_scalar` for finite, non-decreasing ``seconds`` and
+    """:func:`_trailing_rate_scalar` for finite, non-decreasing ``seconds`` and
     ``span_seconds > 0``, without the per-row loop.
 
     Row ``i``'s reference is the newest row ``j < i`` with
@@ -368,11 +468,20 @@ def _trailing_accel_sorted(
     elapsed = seconds - seconds[ref]
     with np.errstate(invalid="ignore", divide="ignore"):
         delta = values - values[ref]
-        accel = (delta / 3.6) / elapsed / STANDARD_GRAVITY
+        accel = (delta / divisor) / elapsed
     valid = (rows > 0) & (elapsed >= span_seconds) & (elapsed <= max_span_seconds)
     valid &= ~np.isnan(delta)
     out[valid] = accel[valid]
     return out
+
+
+#: How each member transform is computed from its first present input.
+_TRANSFORM_FUNCTIONS: dict[str, Callable[[pd.Series, pd.Series], pd.Series]] = {
+    OBD_SPEED_ACCEL_G: speed_accel_g,
+    GPS_SPEED_ACCEL_G: speed_accel_g,
+    ECM_RPM_RATE: trailing_rate,
+    ECM_THROTTLE_TARGET_RATE: trailing_rate,
+}
 
 
 def append_committee_member_transforms(wide: pd.DataFrame, *, copy: bool = True) -> pd.DataFrame:
@@ -392,11 +501,11 @@ def append_committee_member_transforms(wide: pd.DataFrame, *, copy: bool = True)
         for source in sources:
             if source not in out.columns:
                 continue
-            speed = _physical(out[source], source)
-            if speed.notna().any():
+            series = _physical(out[source], source)
+            if series.notna().any():
                 if out is wide and copy:
                     out = wide.copy()
-                out[output] = speed_accel_g(speed, out["timestamp"])
+                out[output] = _TRANSFORM_FUNCTIONS[output](series, out["timestamp"])
                 break
     return out
 
@@ -453,6 +562,14 @@ _NO_MODE01 = "no Mode 01 response this window: not polled, passive, or ECM silen
 CHANNEL_PRODUCERS: dict[str, ChannelProducer] = {
     "obd:SPEED": ChannelProducer("obd_pid", "Mode 01 PID 0x0D", _NO_MODE01),
     "obd:BAROMETRIC_PRESSURE": ChannelProducer("obd_pid", "Mode 01 PID 0x33", _NO_MODE01),
+    "obd:RPM": ChannelProducer("obd_pid", "Mode 01 PID 0x0C", _NO_MODE01),
+    "obd:THROTTLE_POS": ChannelProducer("obd_pid", "Mode 01 PID 0x11", _NO_MODE01),
+    "decoded:ECM_RPM": ChannelProducer(
+        "can_binding", "0x1F9 ECM broadcast bytes 2-3 (data/bindings.yaml)", "no 0x1F9 frame"
+    ),
+    "decoded:ECM_THROTTLE_SENSOR_V": ChannelProducer(
+        "can_binding", "0x23D ECM broadcast byte 2 (data/bindings.yaml)", "no 0x23D frame"
+    ),
     "decoded:WHEEL_SPEED_6F7_A": ChannelProducer(
         "can_binding", "0x6F7 ABS broadcast (data/bindings.yaml)", "no 0x6F7 frame"
     ),
@@ -480,6 +597,16 @@ CHANNEL_PRODUCERS: dict[str, ChannelProducer] = {
         "member_transform",
         "append_committee_member_transforms",
         f"no {GPS_ACCEL_SPEED_SOURCE} over the last {ACCEL_SPAN_SECONDS:g} s",
+    ),
+    ECM_RPM_RATE: ChannelProducer(
+        "member_transform",
+        "append_committee_member_transforms",
+        f"no decoded:ECM_RPM over the last {RATE_SPAN_SECONDS:g} s",
+    ),
+    ECM_THROTTLE_TARGET_RATE: ChannelProducer(
+        "member_transform",
+        "append_committee_member_transforms",
+        f"no decoded:ECM_THROTTLE_SENSOR_V over the last {RATE_SPAN_SECONDS:g} s",
     ),
     "derived:GPS_COURSE_RATE": ChannelProducer(
         "pending", "nothing yet (docs/sensor-committees.md roadmap: yaw-rate committee)"
@@ -575,6 +702,8 @@ def append_committee_residuals(
         return wide.copy()
     out = append_committee_member_transforms(wide.copy(), copy=False)
     for committee in committees:
+        if not committee.spread_residual:
+            continue
         present = [m for m in committee.members if m in out.columns]
         if len(present) < committee.min_members:
             continue
@@ -819,6 +948,9 @@ class CommitteeFlag:
     peak_departure: float
     session: str | None = None
     operating_mode: str | None = None
+    #: The committee's :attr:`SensorCommittee.departure_means`: a sensor
+    #: fault, or a plumbing fault in one read path (H04.6).
+    departure_means: str = ""
 
     @property
     def detector(self) -> str:
@@ -836,12 +968,15 @@ class CommitteeFlag:
         relation = f"{self.relation.ratio:g} x {self.reference}"
         if self.relation.offset:
             relation += f" {self.relation.offset:+g}"
-        return (
+        text = (
             f"{self.committee}: {self.member} reads {self.member_value:.4g} where "
             f"{relation} expects {self.expected:.4g} "
             f"({self.reference} {self.reference_value:.4g}); "
             f"departure {departure} beyond {limit} for {self.detected_at - self.started_at:.0f} s"
         )
+        if self.departure_means:
+            text += f"; means {self.departure_means}"
+        return text
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -866,6 +1001,7 @@ class CommitteeFlag:
             "peak_departure": self.peak_departure,
             "session": self.session,
             "operating_mode": self.operating_mode,
+            "departure_means": self.departure_means,
         }
 
 
@@ -1109,6 +1245,7 @@ class CommitteeEvaluator:
             peak_departure=run.peak,
             session=self.session,
             operating_mode=self.mode,
+            departure_means=runtime.committee.departure_means,
         )
 
     def snapshot(self) -> dict[str, Any]:
@@ -1120,6 +1257,7 @@ class CommitteeEvaluator:
                 "reason": runtime.reason,
                 "detail": runtime.detail,
                 "quantity": runtime.committee.quantity,
+                "departure_means": runtime.committee.departure_means,
                 "configured": runtime.spec is not None,
                 "alerting": any(run.latched for run in runtime.runs.values()),
                 "events": runtime.events,
@@ -1329,7 +1467,11 @@ __all__ = [
     "MEMBER_TRANSFORMS",
     "NO_VERDICT_REASONS",
     "OBD_SPEED_ACCEL_G",
+    "ECM_RPM_RATE",
+    "ECM_THROTTLE_TARGET_RATE",
     "SPEED_COMMITTEE",
+    "RPM_PLUMBING_COMMITTEE",
+    "THROTTLE_PLUMBING_COMMITTEE",
     "CHANNEL_PRODUCERS",
     "IMU_ACCEL_LON_MEAN",
     "ChannelProducer",
@@ -1352,5 +1494,6 @@ __all__ = [
     "physical_committee_point",
     "resolve_committee_profile",
     "speed_accel_g",
+    "trailing_rate",
     "undelivered_reason",
 ]

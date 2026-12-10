@@ -329,7 +329,9 @@ code.
         at 7,500 rpm breaches the range and is plausibility's. Also
         `::test_ownership_follows_the_decision_and_names_what_neither_owns` and
         `::test_on_the_real_slice_no_committee_reads_rpm_and_speed_is_caught_in_part`
-        (pins the counts above).
+        (pins the counts above; renamed
+        `::test_on_the_real_slice_the_rpm_committee_grades_rpm_and_speed_is_caught_in_part`
+        by H04.6, which now grades RPM there).
       **Remaining:** (i) a committee that reads RPM and THROTTLE_POS, now
       [H04.6](../H04-committees.md) (opened by operator decision 2026-10-13). None
       exists yet, so the faults the decision gives the committees are caught by
@@ -346,6 +348,17 @@ code.
       non-priority PIDs, coolant stuck and in-envelope drift on unnamed channels
       are accepted, unowned gaps; revisit when a committee or a priority-PID
       change covers them. Not a remainder of this item.
+      **2026-12-10 (H04.6, D03.54, D03.55):** (i) built:
+      `RPM_PLUMBING_DIVERGENCE` and `THROTTLE_PLUMBING_DIVERGENCE`. (ii) run on
+      the 38 drives
+      (`data/analyses/2026-12-10-h04-6-committee-coverage-38-drives.json`):
+      0 committee flags clean; committee-owned caught spike 5/19, scale 90/140,
+      drift 40/83, stuck 73/249 (RPM spike 5/19, scale 31/42, drift 37/75,
+      stuck 46/151; THROTTLE_POS scale 59/98, drift 3/8; SPEED stuck 27/98);
+      plausibility-owned confirmed spike 790/791, scale 552/581, drift
+      590/707. The A05.2 misses on 2026-08-07T164617 and 2026-09-18T173749
+      (5 spike, 20 scale) are all committee-owned and all caught. Detail in
+      H04.6 and D03.54/D03.55.
     (2) ~~A02's harness itself was not used~~ — **closed in `b037a51`**: A02
     added a `RawStreamDetector` protocol and `PlausibilityDetector`
     (`src/models/evaluation_detectors.py`), and `plausibility` is a default

@@ -97,6 +97,37 @@ ground-truth drive 2026-08-03T163440 and four tuning captures) give zero. A
 25 % VSS drop fires 10-13 s after onset at cruise. Numbers and sessions are in the YAML's
 `evidence` fields.
 
+### The plumbing committees (H04.6)
+
+Two committees compare a Mode 01 PID with the ECM's own broadcast of the same
+quantity, so a departure is a **plumbing** fault (a stuck, scaled or dropped
+PID or binding), not a sensor fault; every flag says so
+(`SensorCommittee.departure_means`). They own the RPM/THROTTLE_POS faults at
+idle and stuck-at-cruise that single-channel plausibility cannot see (operator
+decision 2026-10-13, A05.8).
+
+- `RPM_PLUMBING_DIVERGENCE`: `obd:RPM` against `decoded:ECM_RPM` (0x1F9, the
+  same firmware word), ratio 1.0, relative tolerance 10 %.
+- `THROTTLE_PLUMBING_DIVERGENCE`: `obd:THROTTLE_POS` (the plate sensor) against
+  `decoded:ECM_THROTTLE_SENSOR_V`, which is the ECM's *target* opening despite
+  its name. The plate follows the target through the servo, so this one also
+  flags a plate not following its target. The relation is a measured line
+  (24.62 %/V − 13.47 %), absolute tolerance 10 percentage points. Percent minus
+  volts is not a quantity, so this committee has no spread residual
+  (`spread_residual=False`).
+
+**Pairing skew.** The 1 Hz tick carries the last PID answer and the last
+broadcast frame in each second, up to ~1 s apart. Paired by acquisition instant
+(`compare_channels`) the channels agree to ~1 % (rpm) and ~2 % (throttle); on
+the tick, revs and shifts make them depart by 12 % and 20 % (p95). Each
+committee therefore gives a verdict only while its *broadcast* reference is
+steady over the last tick (`derived:ECM_RPM_RATE` ≤ 50 rpm/s,
+`derived:ECM_THROTTLE_TARGET_RATE` ≤ 0.05 V/s, member transforms). The gate
+reads only the broadcast side, so a fault in the PID cannot gate itself out.
+The debounce gap is sized from each PID's measured cadence on the tick (RPM
+p99 7 s; THROTTLE_POS, a lower-priority PID, every ~3 s, p99 10 s). Numbers,
+fit drives and held-out drives are in the YAML `evidence` fields.
+
 ### Longitudinal acceleration members (H04.4)
 
 `derived:OBD_SPEED_ACCEL_G` (from the 100 Hz `0x2D1` speed when present, else

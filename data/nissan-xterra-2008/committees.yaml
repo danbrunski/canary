@@ -79,3 +79,131 @@ committees:
         0.085/0.176, 09-22T170459 0.066/0.171, 09-22T235224 0.105/0.220
         (318 agree; one false event before the OBD-acceleration condition),
         09-23T022831 / 09-23T142926 / 09-23T164007 (no verdicts).
+
+  # H04.6, 2026-12-10. One quantity read along two paths: a departure is a
+  # plumbing fault (a stuck, scaled or dropped PID or binding), and for the
+  # throttle also the plate not following its target. Operator decision
+  # 2026-10-13 (A05.8): these own the RPM/THROTTLE_POS faults at idle and
+  # stuck-at-cruise that single-channel plausibility cannot see.
+  #
+  # Pairing skew. The 1 Hz tick carries the last Mode 01 answer and the last
+  # broadcast frame inside each second, up to ~1 s apart. Same pairs on the
+  # tick, no conditions (fit drives below): |departure| p95 12 % / p99 37 %
+  # (rpm), 20 % / 44 % absolute (throttle) — skew during revs and shifts,
+  # since acquisition-paired the same channels agree to ~1 % / ~2 %. So each
+  # committee is judged only while its broadcast reference is steady over the
+  # last tick (derived:ECM_RPM_RATE, derived:ECM_THROTTLE_TARGET_RATE, the
+  # broadcast side only, so a PID fault cannot gate itself out).
+  RPM_PLUMBING_DIVERGENCE:
+    reference: decoded:ECM_RPM
+    relations:
+      - member: obd:RPM
+        ratio: 1.0
+        evidence: >-
+          Same word in firmware: 0x1F9 bytes 2-3 are 0xFFFF120A x 25 (F01.14,
+          data/bindings.yaml ECM_RPM), the word PID 0x0C reports. Measured by
+          compare_channels (acquisition-paired within 30 ms, separation p95
+          5 ms) on the six default-profile fit drives 2026-07-28T164657,
+          07-30T210101, 07-31T145209, 08-03T163440, 08-04T162651,
+          08-06T162657: per-drive slope 0.9989-1.0004, scale_verdict stable on
+          5, unresolved on 08-04 (idle only, drift 5.4 %). Per-sample
+          obd/broadcast over 6,704 running pairs: median 0.9975, p5-p95
+          0.9877-1.0026, p1-p99 0.983-1.017; at idle (< 900 rpm, 1,548 pairs)
+          median 0.9958 (about one 3.125 rpm broadcast step under).
+    tolerance:
+      kind: relative
+      max_departure: 0.10
+      sustain_seconds: 10
+      min_verdicts: 5
+      # Mode 01 RPM arrives on the tick every 1 s (median), 2 s (p95), 6-7 s
+      # (p99) on the fit drives: a 3 s gap restarted real runs.
+      max_verdict_gap_seconds: 7
+      conditions:
+        - channel: decoded:ECM_RPM
+          min: 400
+          reason: >-
+            engine running; below it the relation reads 0 against 0 and a
+            relative departure is undefined
+        - channel: derived:ECM_RPM_RATE
+          max_abs: 50
+          reason: >-
+            the tick pairs the last PID answer with the last broadcast frame,
+            up to ~1 s apart, so a changing engine speed reads as departure.
+            On the fit drives' tick pairs |departure| p95 / p99 is 11.7 % /
+            36.8 % with no condition, 2.1 % / 4.5 % with |rate| <= 50 rpm/s
+            (4,898 of 6,620 pairs kept): idle and steady cruise, the cases
+            the 2026-10-13 decision gave this committee
+      evidence: >-
+        H04.6, 2026-12-10, measured with the committee evaluator on the 1 Hz
+        resample_and_segment frame (the replay path). Fit drives (above):
+        0 events at 0.10, and already 0 at 0.05 (13 disagree verdicts of
+        4,898 at 0.10, 36 at 0.05); isolated tails to 23 % remain at a rev
+        between ticks, and the 10 s / 5 verdict / 7 s debounce absorbs them.
+        Held out, 0 events: 2026-10-04T194342, 10-08T172943, 10-10T153117,
+        10-27T173734 (3,233 agree, 5 disagree; relation re-checked there
+        acquisition-paired: per-drive median ratio 0.9974-0.9979);
+        11-11T173212 and 11-11T183314 no verdicts (key on, engine off: 5 and
+        3 running ticks). A05.8's 38 evaluation drives: see
+        data/analyses/2026-12-10-h04-6-committee-coverage-38-drives.json.
+  THROTTLE_PLUMBING_DIVERGENCE:
+    reference: decoded:ECM_THROTTLE_SENSOR_V
+    relations:
+      - member: obd:THROTTLE_POS
+        ratio: 24.62
+        offset: -13.47
+        evidence: >-
+          Percent (PID 0x11, the plate sensor) against the 0x23D byte 2
+          broadcast, which is the ECM's driver-demand target opening in the
+          binding's volts (data/bindings.yaml notes), not a sensor. Least
+          squares on acquisition-paired samples (compare_channels pairing,
+          within 30 ms, separation p95 5 ms) with the target above idle
+          (byte > 0, 1,415 pairs) on the fit drives: 24.62 %/V, -13.47 %.
+          Per drive 24.17-24.74 %/V (07-28T164657, 07-30T210101,
+          08-03T163440, 08-06T162657; 07-31 and 08-04 barely leave idle).
+          Residual p5-p95 -1.8..+2.1 %, p1-p99 -4.2..+3.9 %; per-sample
+          measured/predicted median 0.996, per drive 0.981-1.001. At idle
+          the target byte is 0 and the plate is open for idle air: the
+          relation predicts 3.37 % where the PID reads 2.7-8.6 % (p1-p99,
+          median 4.3 %). Whole-session scale_verdict drifting/unresolved
+          (slope 21.8-24.0 %/V, offset -10.2..-12.3), because the idle
+          cluster sits off the line (08-04 refused: target constant); the
+          relation is the off-idle fit.
+    tolerance:
+      kind: absolute
+      max_departure: 10
+      sustain_seconds: 10
+      # Mode 01 THROTTLE_POS arrives every 3 s (median), 7 s (p95), 10 s
+      # (p99) on the fit drives (a lower-priority PID), so 10 s holds ~3
+      # verdicts and a gap shorter than 11 s would restart every run.
+      min_verdicts: 3
+      max_verdict_gap_seconds: 11
+      conditions:
+        - channel: decoded:ECM_RPM
+          min: 400
+          reason: >-
+            engine running; key-on engine-off the target and the plate are
+            not under the idle-air control the relation was measured with
+        - channel: derived:ECM_THROTTLE_TARGET_RATE
+          max_abs: 0.05
+          reason: >-
+            the tick pairs the last PID answer with the last broadcast frame,
+            up to ~1 s apart, and the plate lags the target through the
+            servo, so a moving target reads as departure. On the fit drives'
+            tick pairs |departure| p95 / p99 is 20.3 % / 44.2 % with no
+            condition, 4.9 % / 11.2 % with |rate| <= 0.05 V/s (1,496 of
+            2,726 kept, idle included)
+      evidence: >-
+        H04.6, 2026-12-10, committee evaluator on the 1 Hz frame (the replay
+        path). Fit drives: 0 events at 10 % (21 disagree verdicts of 1,496);
+        at 5 % one event, 2026-08-03T163440 23:30:25-37Z, a coast in gear
+        at 3,600-4,000 rpm with the target at 0 and the plate held at
+        8.6-9.8 % (departure +5.3..+6.4 %): overrun opens the plate beyond
+        the idle relation, the largest sustained departure found, so 10 %
+        keeps ~1.5x over it. Single ticks to 85 % remain where the pedal
+        moved inside one second, absorbed by the 10 s / 3 verdict / 11 s
+        debounce. Held out, 0 events: 2026-10-04T194342,
+        10-08T172943, 10-10T153117, 10-27T173734 (2,188 agree, 10 disagree;
+        acquisition-paired off-idle residual there median -0.29..+0.04 %,
+        p5-p95 within -1.7..+2.6 %); 11-11T173212 and 11-11T183314 no
+        verdicts (key on, engine off). A05.8's 38 evaluation drives: see
+        data/analyses/2026-12-10-h04-6-committee-coverage-38-drives.json.

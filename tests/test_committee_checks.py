@@ -116,9 +116,13 @@ def _speed_state(evaluator: CommitteeEvaluator) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def test_the_xterra_profile_loads_and_configures_only_the_speed_committee() -> None:
+def test_the_xterra_profile_loads_and_configures_speed_and_the_plumbing_committees() -> None:
     profile = load_committee_profile(XTERRA_COMMITTEES)
-    assert set(profile.committees) == {SPEED_COMMITTEE.name}
+    assert set(profile.committees) == {
+        SPEED_COMMITTEE.name,
+        "RPM_PLUMBING_DIVERGENCE",
+        "THROTTLE_PLUMBING_DIVERGENCE",
+    }
     spec = profile.committees[SPEED_COMMITTEE.name]
     assert spec.reference == "gps:speed"
     assert [r.ratio for r in spec.relations] == [RATIO, RATIO]

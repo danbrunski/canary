@@ -1911,7 +1911,7 @@ that closed its task checklist.
   missed ticks on the truck at n = 1 against n = 2 or 3 on the same drive
   conditions; the operator's choice of n; any artifact later carrying an A02.3
   level must have it chosen at that n. P02's int8/ONNX option is still open.
-- [~] **D03.54 Plausibility range check: the benchmark drives through the
+- [x] **D03.54 Plausibility range check: the benchmark drives through the
   committee-coverage classifier.** *From `archive/A05-plausibility-checks.md`
   A05.2.* Done: the range check runs on every arrived sample before the quality
   gate and reproduces one known answer (pre-`d947afe` PID 0x0E 0xFF stored as
@@ -1925,6 +1925,26 @@ that closed its task checklist.
   drives (`~/canary-data`) to confirm each of the 5 spike and 20 scale misses
   is owner `committee` and plausibility-owned ones confirm at 100 %; by-hand
   analysis only so far. Can share the run with D03.55 (ii).
+  - [x] 2026-12-10, with the [H04.6](H04-committees.md) plumbing committees
+    configured: `scripts/evaluate_committee_coverage.py --config
+    canary.example.yaml --profile nissan-xterra-2008 --sessions
+    <2026-08-07T164617> <2026-09-18T173749>` (seed 42, 5 injections per
+    channel and kind; `data/analyses/2026-12-10-d03-54-committee-coverage.json`).
+    The 5 spike misses (RPM 5,187.5 at idle on 08-07T164617) and the 20 scale
+    misses (RPM 10, THROTTLE_POS 10, x5 at idle) are all owner `committee`,
+    and the committees catch 5/5 and 20/20. Plausibility-owned range/slew
+    faults confirm at 100 %: spike 45/45, scale 20/20, drift 39/39. Clean
+    drives: 0 committee flags (RPM 749 and 298 agree verdicts, throttle 797
+    and 290, 0 disagree). Committee-owned drift 5/6: the miss is RPM on
+    08-07T164617, where the PID was absent 61 s of the 132 s window and the
+    two departed runs lasted 7 s and 8 s, under the 10 s sustain.
+    Committee-owned stuck 0/10: every one holds RPM at 738-788 rpm inside an
+    idle window, within 2 % of the true idle (0-2 disagree verdicts), so the
+    fault changes nothing to catch. `fault_owner` hands every RPM stuck fault
+    to the committees as "stuck-at-cruise"; held at idle it is unobservable
+    by any detector. Out of this item's range-check scope and in the same
+    file: plausibility-owned dropout 2/20 and stuck 0/16 (D03.55's freshness
+    and stuck numbers).
 - [~] **D03.55 Plausibility on A02's harness: what the 2026-10-13 decision left
   open.** *From `archive/A05-plausibility-checks.md` A05.8.* Measured (evidence
   `data/analyses/2026-09-23-a05-plausibility-evaluation.json`): clean 0 confirmed
@@ -1943,6 +1963,30 @@ that closed its task checklist.
   capture). Thin margin: a pending range read at engine stop on
   `2026-09-23T164007` (`obd:mem:ECM_ENGINE_PERIOD`) stayed unconfirmed only by
   the 1.0 s `confirm.range.min_separation_seconds`.
+  - [x] 2026-12-10, (i): the committee is [H04.6](H04-committees.md)'s
+    `RPM_PLUMBING_DIVERGENCE` and `THROTTLE_PLUMBING_DIVERGENCE` (configured
+    in `data/nissan-xterra-2008/committees.yaml`).
+  - [x] 2026-12-10, (ii): `scripts/evaluate_committee_coverage.py` on the 38
+    evaluation drives (the A05.8 held-out split; seed 42, 5 injections per
+    channel and kind;
+    `data/analyses/2026-12-10-h04-6-committee-coverage-38-drives.json`, four
+    invocations with identical options merged with the script's
+    `summarize()`, one of them D03.54's). All 38 graded; 0 committee flags on
+    the clean drives. Per owner, caught by the owner: **committee** spike
+    5/19, scale 90/140, drift 40/83, stuck 73/249 (RPM spike 5/19, scale
+    31/42, drift 37/75, stuck 46/151; THROTTLE_POS scale 59/98, drift 3/8;
+    SPEED stuck 27/98); **plausibility** spike 790/791, scale 552/581, drift
+    590/707, stuck 75/286, dropout 74/328 (A05.8's own figures reproduced);
+    unassigned drift 25, scale 13, stuck 106, dropout 487 graded, as decided.
+    Idle against cruise: the script records no operating mode per fault, so
+    the split is by window length instead (a tenth of the drive, at least
+    5 s). Committee-owned windows under 20 s (drives under ~200 s) rarely
+    outlast the committees' 10 s sustain (RPM 12/111, throttle 14/46); on
+    20 s or more, RPM scale 23/23, drift 34/45, stuck 45/98, spike 5/10 (the
+    misses are one key-on, engine-off session), throttle scale 45/57, drift
+    3/3. Most stuck misses produced no departed verdict at all: the held
+    value matched the truth (stuck at idle while idling). (iii) stays owed
+    (Pi: default drives recorded with the 10 s back-off).
 - [~] **D03.56 Plausibility live: the Pi cost against the missed-tick budget.**
   *From `archive/A05-plausibility-checks.md` A05.9.* Built and off by default:
   `plausibility.enabled` wires the evaluator into the live tick

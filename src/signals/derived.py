@@ -1389,6 +1389,8 @@ DERIVED_CHANNEL_INPUTS: dict[str, tuple[tuple[str, ...], ...]] = {
         ("gps:num_satellites",),
         ("gps:hdop",),
     ),
+    "derived:RPM_PLUMBING_DIVERGENCE": (("obd:RPM", "decoded:ECM_RPM"),),
+    # THROTTLE_PLUMBING_DIVERGENCE has no spread (percent against volts).
     "derived:LON_ACCEL_SOURCE_DIVERGENCE": (
         ("imu:ACCEL_LON_MEAN", "derived:OBD_SPEED_ACCEL_G", "derived:GPS_SPEED_ACCEL_G"),
     ),
@@ -1413,6 +1415,9 @@ DERIVED_CHANNEL_INPUTS: dict[str, tuple[tuple[str, ...], ...]] = {
         ("decoded:VEHICLE_SPEED_2D1", "decoded:WHEEL_SPEED_6F7_A", "obd:SPEED"),
     ),
     "derived:GPS_SPEED_ACCEL_G": (("gps:speed",),),
+    # The plumbing committees' steadiness conditions (H04.6).
+    "derived:ECM_RPM_RATE": (("decoded:ECM_RPM",),),
+    "derived:ECM_THROTTLE_TARGET_RATE": (("decoded:ECM_THROTTLE_SENSOR_V",),),
 }
 _require_literal(
     "the sensor committees' members and gates",
@@ -1423,6 +1428,7 @@ _require_literal(
                 *((gate.channel,) for gate in committee.gates),
             )
             for committee in COMMITTEES
+            if committee.spread_residual
         },
         **{output: (sources,) for output, sources in MEMBER_TRANSFORMS.items()},
     },

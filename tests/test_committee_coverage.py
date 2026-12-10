@@ -82,17 +82,19 @@ def test_ownership_follows_the_decision_and_names_what_neither_owns(context) -> 
     assert fault_owner("drift", get("obd:SPEED"), [])[0] == "unassigned"
 
 
-def test_on_the_real_slice_no_committee_reads_rpm_and_speed_is_caught_in_part(
+def test_on_the_real_slice_the_rpm_committee_grades_rpm_and_speed_is_caught_in_part(
     tmp_path: Path,
 ) -> None:
     """Measured, not assumed. On the committed 08-03 slice (420 s, fix-health
-    asserted as in ``test_committee_checks``): no committee declares
-    ``obd:RPM``, so every RPM fault is ``uncovered``; the speed committee
-    raises nothing on the clean slice and, on A05.8's own windows (all five
-    kinds in benchmark order, seed 42), catches SPEED spike 1/5, drift 2/5,
-    scale 3/5, stuck 1/5 and dropout 0/5 (Mode 01 SPEED arrives every ~2 s, so its
-    departed verdicts often sit more than the 3 s ``max_verdict_gap_seconds``
-    apart and the run restarts)."""
+    asserted as in ``test_committee_checks``): no committee raises anything
+    on the clean slice. Since H04.6 the RPM plumbing committee grades every
+    ``obd:RPM`` fault (before it, every one was ``uncovered``) and, on A05.8's
+    own windows (all five kinds in benchmark order, seed 42), catches spike
+    4/5, scale 4/5, drift 2/5, stuck 2/5 and dropout 0/5 (a dropout is no
+    value, so no verdict). The speed committee catches SPEED spike 1/5,
+    drift 2/5, scale 3/5, stuck 1/5 and dropout 0/5 (Mode 01 SPEED arrives
+    every ~2 s, so its departed verdicts often sit more than the 3 s
+    ``max_verdict_gap_seconds`` apart and the run restarts)."""
     from scripts.evaluate_committee_coverage import main
 
     out = tmp_path / "coverage.json"
@@ -115,8 +117,8 @@ def test_on_the_real_slice_no_committee_reads_rpm_and_speed_is_caught_in_part(
     (session,) = report["sessions"]
     assert session["committee_clean_flags"] == []
     rpm = [f for f in session["faults"] if f["channel"] == "obd:RPM"]
-    assert rpm and all(f["committee"]["result"] == "uncovered" for f in rpm)
-    assert all("no committee declares obd:RPM" in f["committee"]["reason"] for f in rpm)
+    assert rpm and all(f["committee"]["result"] == "graded" for f in rpm)
+    assert all("RPM_PLUMBING_DIVERGENCE" in f["committee"]["counts"] for f in rpm)
 
     cells = report["summary"]["by_channel_kind"]
     caught = {kind: cells[f"obd:SPEED {kind}"]["committee_caught"] for kind in KINDS}
@@ -125,4 +127,5 @@ def test_on_the_real_slice_no_committee_reads_rpm_and_speed_is_caught_in_part(
     assert cells["obd:SPEED stuck"]["owner_committee"] == 5
     assert cells["obd:SPEED stuck"]["committee_caught"] == 1
     assert cells["obd:RPM stuck"]["owner_committee"] == 5
-    assert cells["obd:RPM stuck"]["committee_caught"] == 0
+    rpm_caught = {kind: cells[f"obd:RPM {kind}"]["committee_caught"] for kind in KINDS}
+    assert rpm_caught == {"spike": 4, "drift": 2, "dropout": 0, "stuck": 2, "scale": 4}

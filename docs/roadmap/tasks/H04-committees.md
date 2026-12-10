@@ -302,7 +302,7 @@ members on rows where the gates hold, designed as an IF/LSTM feature
       `test_preprocessing_{loader,live,segmenter}`, `test_autotag*`,
       `test_inference_scheduling` with `-m ""`: 376 passed.
 
-- [ ] **H04.6 RPM and throttle plumbing committees: Mode 01 ↔ broadcast.**
+- [x] **H04.6 RPM and throttle plumbing committees: Mode 01 ↔ broadcast.**
   *Opened 2026-10-13 by operator decision (A05.8):* the committee owns
   RPM/THROTTLE_POS faults at idle and stuck-at-cruise, which single-channel
   plausibility cannot see. No committee reads either today, so those faults
@@ -320,7 +320,100 @@ members on rows where the gates hold, designed as an IF/LSTM feature
   a known-good replay stays silent; `evaluate_committee_coverage.py` on the
   A05.8 split shows the committee owner catching RPM/THROTTLE spike, scale,
   drift and stuck faults, with the counts recorded here and in A05.8.
-  Needs: those drives (`~/canary-data`), which are not on the laptop.
+  Needs: those drives (`~/canary-data`). ~~which are not on the laptop~~ They
+  are (triage 2026-12-10): default drives under
+  `~/canary-data/sessions/nissan-xterra-2008`, 2026-09-18 in `sessions-0918/`.
+  - [x] 2026-12-10: **declared** as `RPM_PLUMBING_COMMITTEE` and
+    `THROTTLE_PLUMBING_COMMITTEE` (`src/signals/committees.py`), relations
+    and tolerances in `data/nissan-xterra-2008/committees.yaml` with their
+    evidence. Every flag carries `departure_means` (new `SensorCommittee`
+    field, in the flag text, `to_dict` and `/status`): RPM "plumbing: one
+    crank sensor read two ways … not a sensor fault". **Throttle is not one
+    sensor read twice:** `ECM_THROTTLE_SENSOR_V` (0x23D byte 2) is the ECM's
+    driver-demand *target* (firmware 2026-11-12, bindings notes), PID 0x11 the
+    plate, so that flag reads "plumbing, or the plate not following its
+    target". Percent against volts has no spread residual
+    (`spread_residual=False`).
+    **Relations (acquisition-paired, `compare_channels` pairing within 30 ms,
+    separation p95 5 ms; fit drives 2026-07-28T164657, 07-30T210101,
+    07-31T145209, 08-03T163440, 08-04T162651, 08-06T162657, default profile,
+    six against the speed committee's five):**
+    RPM n_pairs 380-2,591 per drive (6,720 pooled), slope 0.9989-1.0004,
+    `scale_verdict` stable on 5, unresolved on 08-04 (idle only); per-sample
+    obd/broadcast median 0.9975, p5-p95 0.9877-1.0026, p1-p99 0.983-1.017
+    (idle median 0.9958). Ratio 1.0: the firmware builds 0x1F9 from the word
+    PID 0x0C reads. Throttle n_pairs 106-875 per drive (2,734 pooled; 08-04
+    refused, target constant); whole-session verdicts drifting/unresolved
+    because the idle cluster (target byte 0, plate open for idle air) is off
+    the line; off-idle least squares over 1,415 pairs: 24.62 %/V − 13.47 %,
+    per drive 24.17-24.74 %/V, residual p5-p95 −1.8..+2.1 %, per-sample
+    measured/predicted median 0.996 (per drive 0.981-1.001); idle PID
+    2.7-8.6 % (p1-p99) against 3.37 % predicted. Re-checked held out on
+    10-04T194342, 10-08T172943, 10-10T153117, 10-27T173734: RPM median ratio
+    0.9974-0.9979, throttle residual median −0.29..+0.04 %.
+    **Pairing skew.** The committee reads the 1 Hz tick, which carries the
+    last PID answer and the last broadcast frame of each second. Same
+    channels on the tick, fit drives, no conditions: |departure| p95 / p99
+    11.7 % / 36.8 % (rpm), 20.3 / 44.2 points (throttle). A verdict is
+    therefore given only while the *broadcast* reference is steady over the
+    last tick: new member transforms `derived:ECM_RPM_RATE` (rpm/s) and
+    `derived:ECM_THROTTLE_TARGET_RATE` (V/s), 1 s trailing difference over
+    real elapsed time (`trailing_rate`, sharing `speed_accel_g`'s code), and
+    conditions |rate| ≤ 50 rpm/s and ≤ 0.05 V/s; with them p95 / p99 is
+    2.1 % / 4.5 % (4,898 of 6,620 tick pairs) and 4.9 / 11.2 points (1,496
+    of 2,726, idle included). The gates read the broadcast only, so a PID
+    fault cannot gate itself out
+    (`test_committee_plumbing.py::test_a_pid_spike_cannot_gate_itself_out`).
+    **Tolerances:** RPM relative 0.10, 10 s / 5 verdicts / gap 7 s; throttle
+    absolute 10 points, 10 s / 3 verdicts / gap 11 s; both need
+    `decoded:ECM_RPM` ≥ 400. Gaps from the PIDs' measured cadence on the tick
+    (RPM median 1 s, p99 6-7 s; THROTTLE_POS median 3 s, p95 7 s, p99 10 s:
+    at the speed committee's 3 s no throttle run could complete, and the
+    committed slice caught 0/20 throttle faults). Fit drives: 0 events at
+    these tolerances and at half of them for RPM (0.05); throttle at 5 points
+    fires once, a coast in gear on 08-03T163440 at 3,600-4,000 rpm with the
+    target 0 and the plate held at 8.6-9.8 % (+5.3..+6.4): overrun opens the
+    plate beyond the idle relation, so 10 points keeps ~1.5x over the largest
+    sustained departure seen.
+    **Replay silence, held out (`evaluate_committee_frame`, the replay
+    path):** 0 events on 10-04T194342, 10-08T172943, 10-10T153117,
+    10-27T173734 (RPM 3,233 agree / 5 disagree, throttle 2,188 / 10);
+    11-11T173212 and 11-11T183314 no verdicts (key on, engine off).
+    **A05.8 split, 38 held-out evaluation drives**
+    (`scripts/evaluate_committee_coverage.py`, seed 42, 5 injections per
+    channel and kind; `data/analyses/2026-12-10-h04-6-committee-coverage-38-drives.json`,
+    merged from four invocations with identical options, one of them D03.54's):
+    clean, **0 committee flags on all 38** (RPM 26,213 agree / 11 disagree
+    verdicts, throttle 22,152 / 16); 5 give no plumbing verdict by
+    construction (08-08T214218 key on engine off, 09-18T134052 no CAN,
+    09-18T200809 and 203541 under 3 s, 09-20T211925 no Mode 01 RPM).
+    Committee-owned faults caught: RPM spike 5/19, scale 31/42, drift 37/75,
+    stuck 46/151; THROTTLE_POS scale 59/98, drift 3/8 (SPEED stuck, the speed
+    committee's, 27/98). Windows under 20 s (a tenth of a drive under ~200 s)
+    rarely outlast the 10 s sustain: RPM spike 0/9, drift 3/30, scale 8/19,
+    stuck 1/53, throttle scale 14/41, drift 0/5. On windows of 20 s or more:
+    RPM scale 23/23, drift 34/45, stuck 45/98, spike 5/10 (the five misses
+    are the key-on engine-off session: below 400 rpm the relative relation is
+    undefined and the committee withholds), throttle scale 45/57, drift 3/3.
+    Of the 105 missed RPM stuck faults, 68 never produced a departed verdict:
+    whenever a verdict was given the held value sat within 10 % of the
+    broadcast (stuck at idle while idling, as all 10 of D03.54's are), which
+    no detector can see. The committees also catch faults owned by
+    plausibility (either detector over plausibility alone: scale 559 vs 552,
+    drift 614 vs 590, stuck 79 vs 75).
+    Tests: `tests/test_committee_plumbing.py` (11: profile relations and
+    conditions, flag wording, committed slice silent with real verdicts,
+    scaled RPM at idle fires at 10-12 s and says plumbing, stuck RPM at cruise
+    fires once, a rev's skew is `no_verdict:condition`, a PID spike cannot
+    gate itself out, throttle idle agrees and a stuck plate reading fires,
+    off-idle follows the line, no throttle spread, `trailing_rate` honours
+    elapsed time and holes);
+    `test_committee_checks.py::test_the_xterra_profile_loads_and_configures_speed_and_the_plumbing_committees`;
+    `test_committee_coverage.py::test_on_the_real_slice_the_rpm_committee_grades_rpm_and_speed_is_caught_in_part`
+    (slice: RPM spike 4/5, scale 4/5, drift 2/5, stuck 2/5, dropout 0/5; was
+    all `uncovered`). `tests/fixtures/feature_pipeline_golden.json` re-pinned:
+    only the three new operating-frame columns and their dependency entries
+    are added; feature columns, spec and trainable list unchanged.
 
 ## Hardware
 
