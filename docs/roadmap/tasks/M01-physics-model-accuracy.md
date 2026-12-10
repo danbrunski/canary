@@ -1562,11 +1562,13 @@ them; absolute and "corrected" figures do not.
       and the laptop `behavior_models.yaml` has a `ve_vs_rpm_load` surface
       fitted on the 4.0 L numbers, so its deviation now carries a +1.16 %
       VE offset: refit/retrain owed for exactness, not urgent.
-  - [~] Refit `ve_vs_rpm_load` (data/nissan-xterra-2008/behavior_models.yaml)
-    and retrain the IF/LSTM that consume VE on 3.954 L. 0 verdict flips
-    measured, so do it at the next scheduled retrain, together with M01.6's.
-    *Refit done 2026-12-10; the IF/LSTM retrain is still owed (next scheduled
-    retrain, with M01.6's).*
+  - [x] Refit `ve_vs_rpm_load` (data/nissan-xterra-2008/behavior_models.yaml)
+    on 3.954 L. *Done 2026-12-10 (`f86f8aa0`); evidence below. Reaches the Pi
+    by model upload, not by pull.*
+  - [ ] Retrain the IF/LSTM that consume VE on 3.954 L. 0 verdict flips
+    measured, so do it at the next scheduled retrain, together with M01.6's
+    (M01.6's snap-to-zero question is open with the operator; one retrain
+    covers both).
     - **How.** `scripts/refit_behavior_models.py --recipe ve_vs_rpm_load
       --config canary.pi.example.yaml` (the config the v3 fit used), `--all`,
       over the training-eligible sessions of the same calibration,

@@ -372,7 +372,12 @@ engines in general, and the CANary mapping file.
     the Pi while it collects), and a tuning capture runs for the whole drive.
   - [ ] (waiting on M01) The analysis table has no row for the driving dyno (`src/analysis/dyno_*`)
     or for fuel-pressure evidence (`delivery_evidence`); add them once M01 has
-    settled which of their outputs are trustworthy.
+    settled which of their outputs are trustworthy. *Checked 2026-12-10: the
+    dyno waits on M01.9 (J1349 applied at 63-82 kPa, operator decision),
+    M01.11 (driven-wheel slip makes power and the two-gear inertia fit read
+    high) and M01.13 (gravity low-pass); droop and delivery evidence wait on
+    M01.15 (the AEM gauge's +1.8 psi analog offset, operator question).
+    M01.14 (droop across the injector) is done.*
   - [x] The analysis table points at `afr_error_surface` (`src/signals/afr.py`).
     Nothing in `src/`, `scripts/` or `tools/` calls it; the surface the
     dashboard draws is `workbench.trim_surface`. Point the row there, and drop
