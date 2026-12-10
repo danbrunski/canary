@@ -52,6 +52,7 @@ import src.analysis.channels_align as channels_align_module
 import src.analysis.channels_plan as channels_plan_module
 import src.analysis.fault_model as fault_model_module
 import src.analysis.fuel_pressure_droop as fuel_pressure_droop_module
+import src.analysis.fuel_system as fuel_system_module
 import src.analysis.lambda_delivery as lambda_delivery_module
 import src.analysis.tuning as tuning_module
 import src.evidence.envelope as envelope_module
@@ -61,14 +62,17 @@ from src.analysis.compare_evidence import comparison_identity
 from src.analysis.fault_model import FaultModel, observed_sign
 from src.analysis.fuel_pressure_droop import (
     CLOSED_LOOP_STATUS,
+    InjectorPressure,
     PressureComparison,
     closed_loop_reads,
     compare_pressure,
     droop_sign,
     flow_loss_sign,
+    injector_pressure,
     median_se,
     non_overlapping,
 )
+from src.analysis.fuel_system import FuelSystemDeclaration
 from src.analysis.lambda_delivery import LambdaDeliveryDeclaration, regime_noise_floor
 from src.analysis.tuning import (
     EQUIV_RATIO_SPEC,
@@ -95,7 +99,7 @@ from src.evidence.records import (
 )
 from src.paths import BINDINGS_YAML, DIDS_YAML
 from src.signals.pairing import to_seconds
-from src.signals.series import window_means
+from src.signals.series import Series, nearest_value, series_of, window_means
 from src.storage.session_files import session_files_fingerprint
 from src.timefmt import utc_datetime
 
@@ -114,6 +118,7 @@ __all__ = [
     "ENGINE_RESPONSE",
     "FLOW_LOSS_QUANTITY",
     "INFORMED_REFUSAL",
+    "BARO_SPEC",
     "MANIFOLD_PRESSURE_SPECS",
     "drive_informed_constants",
     "mint_delivery_error",
@@ -134,7 +139,10 @@ DELIVERY_REGION = "enrichment"
 DROOP_TOOL = "fuel_pressure_droop"
 #: 3: ``labels["limitations"]``, the induction refusals, and standard errors
 #: from non-overlapping pressure windows (M01.14).
-DROOP_TOOL_VERSION = "3"
+#: 4: the flow loss from the pressure across the injector, under the vehicle's
+#: fuel-system declaration (``fuel_system.yaml``, required); forced induction
+#: evaluated with a recorded manifold pressure (M01.14).
+DROOP_TOOL_VERSION = "4"
 DROOP_INCIDENT = "fuel_pressure:droop_with_airflow"
 #: Closed-loop high-airflow droop (``fuel_pressure_droop@high_airflow``).
 DROOP_QUANTITY = "fuel_pressure_droop_pct"
@@ -144,15 +152,32 @@ FLOW_LOSS_QUANTITY = "fuel_pressure_flow_loss_pct"
 FLOW_LOSS_RESIDUAL = "pressure_flow_loss"
 
 #: ``labels["limitations"]`` on every fuel-pressure record, whatever its result:
-#: what the number does not contain (M01.14).
-DROOP_LIMITATIONS = (
-    "manifold pressure is not in it: the value is a ratio of rail gauge pressures, "
-    "while injector flow follows the pressure across the injector (rail gauge + baro - "
-    "manifold). It equals that ratio only where manifold pressure equals baro in both "
-    "groups; on a naturally aspirated engine it answers whether the pump sagged, to "
-    "within a fraction of a point. Under boost a gauge-referenced rail loses flow it "
-    "does not show (38 kPa of boost on a flat 350 kPa rail: flow -5.6 %, this 0 %)"
-)
+#: what the number does not contain (M01.14), by the declaration's manifold
+#: source (``undeclared``: the vehicle has no ``fuel_system.yaml``).
+DROOP_LIMITATIONS: dict[str, str] = {
+    "ambient_upper_bound": (
+        "manifold pressure is taken as ambient at every read: no manifold-pressure channel, "
+        "on an engine declared naturally aspirated. The droop is the rail's own fall. The "
+        "flow loss is from the pressure across the injector (rail gauge + baro - manifold) "
+        "at ambient manifold, which under an injector model that compensates vacuum is an "
+        "upper bound: where a target read ran below ambient by v the loss is "
+        "1 - sqrt((P + v) / (P_ref + v)), about 0.13 points smaller at a 2 % droop and "
+        "50 kPa of vacuum. It is no bound under boost, where this source is refused"
+    ),
+    "recorded": (
+        "manifold pressure is the recorded channel, paired per read (window mean), with "
+        "baro the nearest read within the declared age. What the injector model "
+        "compensates is the fuel-system declaration's, from the firmware, not measured. "
+        "The droop is the regulated pressure's own fall; the flow loss counts manifold "
+        "pressure the model does not compensate (boost, under a vacuum-only model) as "
+        "flow lost"
+    ),
+    "undeclared": (
+        "no fuel-system declaration (fuel_system.yaml): which pressure the regulator holds "
+        "and what the injector model compensates are unknown, so the pressure across the "
+        "injector cannot be formed"
+    ),
+}
 
 #: ``labels["evidence_class"]``: what a residual is a disagreement *of*.
 ENGINE_RESPONSE = "engine_response"
@@ -162,6 +187,9 @@ PRESSURE_SPEC = "sensor:FUEL_PRESSURE"
 #: by (``src.signals.derived``): the Mode 01 PID 0x0B or a decoded broadcast.
 MANIFOLD_PRESSURE_SPECS: tuple[str, ...] = ("obd:INTAKE_PRESSURE", "decoded:MAP")
 MAF_SPEC = "obd:MAF"
+#: Baro (PID 0x33), which makes a recorded manifold absolute pressure a
+#: manifold-over-ambient term against a gauge rail.
+BARO_SPEC = "obd:BAROMETRIC_PRESSURE"
 FUEL_STATUS_SPEC = "obd:FUEL_STATUS"
 
 #: Why an in-sample drive's residual carries no sign.
@@ -459,42 +487,95 @@ def _droop_regime(policy: dict[str, Any], region: DroopRegion) -> str:
     )
 
 
-def _induction_refusal(
-    context: TuningContext, session: Path
+def _manifold_spec(fuel_system: FuelSystemDeclaration | None, session: Path) -> str | None:
+    """The recorded manifold-pressure channel the declaration's source reads, when
+    the session has one (``None`` otherwise, and for ``ambient_upper_bound``)."""
+    if fuel_system is None or fuel_system.manifold_pressure.source != "recorded":
+        return None
+    recorded = session_specs(session)
+    return next((spec for spec in MANIFOLD_PRESSURE_SPECS if spec in recorded), None)
+
+
+def _context_refusal(
+    context: TuningContext, session: Path, manifold_spec: str | None
 ) -> tuple[UnevaluableReason, str, str] | None:
-    """``(reason, detail, empty_kind)`` when the engine's induction means the gauge
-    ratio cannot be the injector's, before anything is read (M01.14)."""
+    """``(reason, detail, empty_kind)`` when the engine's induction or fuel system
+    leaves the pressure across the injector undefined, before anything is read
+    (M01.14)."""
     if context.induction == "undeclared":
         return (
             "unknown_context",
             "the vehicle profile declares no induction (vehicle parameter induction: "
-            "naturally_aspirated or forced). A rail gauge pressure is the pressure across "
-            "the injector only without boost, so this evidence cannot be computed for an "
-            "engine that may have it",
+            "naturally_aspirated or forced). Whether manifold pressure can rise above "
+            "ambient decides what a rail gauge pressure says about the pressure across the "
+            "injector, so this evidence cannot be computed for an engine that may boost",
             "not_declared",
         )
-    if context.induction != "forced":
-        return None
-    recorded = session_specs(session)
-    if not any(spec in recorded for spec in MANIFOLD_PRESSURE_SPECS):
+    fuel_system = context.fuel_system
+    if fuel_system is None:
+        return (
+            "unknown_context",
+            "this vehicle declares no fuel system (its profile's fuel_system.yaml: the "
+            "regulator, what the rail sensor reads against, what the injector model "
+            "compensates and where manifold pressure comes from). Injector flow follows the "
+            "pressure across the injector, which those decide",
+            "not_declared",
+        )
+    if context.induction == "forced" and manifold_spec is None:
+        source = fuel_system.manifold_pressure.source
+        why = (
+            "its fuel system takes manifold pressure as ambient (ambient_upper_bound), "
+            "which is no bound under boost"
+            if source == "ambient_upper_bound"
+            else "this session recorded no manifold pressure ("
+            + " or ".join(MANIFOLD_PRESSURE_SPECS)
+            + ")"
+        )
         return (
             "refused",
             "forced_induction_without_manifold_pressure: the vehicle profile declares "
-            "induction forced and this session recorded no manifold pressure ("
-            + " or ".join(MANIFOLD_PRESSURE_SPECS)
-            + "). Under boost the manifold pushes back on a gauge-referenced rail, so "
-            "injector flow falls with no change on the gauge; the gauge ratio alone "
-            "would read that loss as zero",
+            f"induction forced and {why}. Under boost the manifold pushes back on a "
+            "gauge-referenced rail, so injector flow falls with no change on the gauge; "
+            "without manifold pressure that loss would read as zero",
             "refused",
         )
-    return (
-        "refused",
-        "forced_induction_delta_p_not_implemented: the vehicle profile declares "
-        "induction forced. This evidence is a ratio of rail gauge pressures; under "
-        "boost the flow loss needs the pressure across the injector (rail gauge + baro "
-        "- manifold, fuel_plant.injector_delta_p_kpa), which it does not compute yet. "
-        "The session has manifold pressure, so the input exists",
-        "refused",
+    return None
+
+
+def _group_pressure(
+    rail: np.ndarray,
+    times: np.ndarray,
+    fuel_system: FuelSystemDeclaration,
+    manifold: tuple[Series, Series] | None,
+    window: float,
+) -> tuple[np.ndarray, InjectorPressure]:
+    """``(kept, pressure)``: the group's reads with a manifold term, as
+    :class:`~src.analysis.fuel_pressure_droop.InjectorPressure`.
+
+    ``manifold`` is ``(manifold absolute, baro)`` for a ``recorded`` source:
+    the manifold is the mean within the rail's own window, baro the nearest read
+    within the declared age; a read with either missing is dropped. ``None``
+    (``ambient_upper_bound``) is manifold at ambient on every read."""
+    if manifold is None:
+        kept = np.ones(len(rail), dtype=bool)
+        over = np.zeros(len(rail))
+        gauge = rail
+    else:
+        map_series, baro_series = manifold
+        map_kpa, _count = window_means(map_series.times, map_series.values, times, window)
+        max_age = fuel_system.manifold_pressure.baro_max_age_s
+        assert max_age is not None  # the schema requires it for a recorded source
+        baro = nearest_value(baro_series, times, max_age)
+        kept = np.isfinite(map_kpa) & np.isfinite(baro)
+        over = (map_kpa - baro)[kept]
+        gauge = rail[kept]
+        if fuel_system.rail_sensor_reference == "absolute":
+            gauge = gauge - baro[kept]
+    return kept, injector_pressure(
+        gauge,
+        over,
+        regulator=fuel_system.regulator,
+        compensates=fuel_system.injector_model_compensates,
     )
 
 
@@ -578,7 +659,7 @@ def _droop_verdict(
             value=pressure.droop_pct, unit="percent", uncertainty=100.0 * pressure.se_ratio
         ),
         "low_airflow_drift": Quantity(value=100.0 * pressure.drift, unit="percent"),
-        # Injector flow scales with the square root of pressure across it.
+        # Injector flow scales with the square root of the pressure across it.
         "implied_fuel_flow_change": Quantity(value=-pressure.loss_pct, unit="percent"),
     }
     labels: dict[str, str] = {}
@@ -588,10 +669,10 @@ def _droop_verdict(
         residual, uncertainty = pressure.droop_pct, 100.0 * pressure.se_ratio
         sign, refused = droop_sign(pressure.droop_pct, margin)
     else:
-        # d(loss)/d(ratio) = -50 / sqrt(ratio): carry the ratio's error and drift.
-        slope = 50.0 / float(np.sqrt(pressure.ratio))
-        uncertainty = slope * pressure.se_ratio
-        margin = sigma * uncertainty + slope * pressure.drift
+        # d(loss)/d(flow ratio) = -50 / sqrt(flow ratio): carry its error and drift.
+        slope = 50.0 / float(np.sqrt(pressure.flow_ratio))
+        uncertainty = slope * pressure.se_flow_ratio
+        margin = sigma * uncertainty + slope * pressure.flow_drift
         values["margin"] = Quantity(value=margin, unit="percent")
         residual = pressure.loss_pct
         declaration = context.lambda_delivery
@@ -646,8 +727,10 @@ def mint_fuel_pressure_droop(
       healthy-droop floor exists, so "steady" is never claimed.
     * ``enrichment`` (``pressure_flow_loss``): the rows B06's enrichment
       eligibility admits (:func:`~src.analysis.tuning.gate_delivery_samples`,
-      the delivery-error gates). Value: injector flow lost to droop,
-      ``100 * (1 - sqrt(median_enrichment / median_low))``. Its sign is
+      the delivery-error gates). Value: injector flow lost,
+      ``100 * (1 - sqrt(flow_ratio))``, the pressure across the injector over
+      the pressure the injector model assumes
+      (:func:`~src.analysis.fuel_pressure_droop.compare_pressure`). Its sign is
       qualified against the delivery error's condition-matched detectable
       change, with the same margin: ``+`` when the loss alone could produce a
       lean the delivery residual detects, ``0`` when it could not. A drive that
@@ -656,15 +739,18 @@ def mint_fuel_pressure_droop(
     Policy comes from the fault model's residual, so the artifact and the
     evidence cannot disagree.
 
-    Every record carries ``labels["limitations"]`` (:data:`DROOP_LIMITATIONS`):
-    both values are ratios of rail *gauge* pressure, with no manifold pressure
-    in them (M01.14). Hence two refusals before anything is read: a profile
-    that declares no ``induction`` is ``unknown_context``, and one that
-    declares ``forced`` is always refused: ``forced_induction_without_manifold_
-    pressure`` when the session recorded no manifold-pressure channel
-    (:data:`MANIFOLD_PRESSURE_SPECS`), ``forced_induction_delta_p_not_
-    implemented`` when it did (the pressure across the injector is not
-    computed yet). Standard errors count only
+    Injector flow follows the pressure *across* the injector (M01.14), which
+    the vehicle's fuel-system declaration (``context.fuel_system``,
+    :mod:`src.analysis.fuel_system`) turns a rail pressure into: which
+    pressure the regulator holds, what the rail sensor reads against, what the
+    injector model compensates, and where manifold pressure comes from. Every
+    record carries ``labels["fuel_system"]`` and ``labels["limitations"]``
+    (:data:`DROOP_LIMITATIONS`, by manifold source). Refused before anything
+    is read: a profile that declares no ``induction`` or no fuel system is
+    ``unknown_context``; ``forced`` induction without a manifold pressure
+    (an ``ambient_upper_bound`` source, or a ``recorded`` one the session has
+    no :data:`MANIFOLD_PRESSURE_SPECS` channel for) is
+    ``forced_induction_without_manifold_pressure``. Standard errors count only
     non-overlapping pressure windows
     (:func:`~src.analysis.fuel_pressure_droop.median_se`).
     """
@@ -675,9 +761,13 @@ def mint_fuel_pressure_droop(
     vehicle, calibration_conflict = comparison_identity(
         ledger.vehicle, session, vin=vin, program_id=program_id, tune_registry=context.registry
     )
-    specs: tuple[str, ...] = (PRESSURE_SPEC, MAF_SPEC, FUEL_STATUS_SPEC)
+    fuel_system = context.fuel_system
+    manifold_spec = _manifold_spec(fuel_system, session)
+    manifold_specs = () if manifold_spec is None else (manifold_spec, BARO_SPEC)
+    specs: tuple[str, ...] = (PRESSURE_SPEC, MAF_SPEC, FUEL_STATUS_SPEC, *manifold_specs)
     if region == "enrichment" and declaration is not None:
         specs += (EQUIV_RATIO_SPEC,)
+    source = "undeclared" if fuel_system is None else fuel_system.manifold_pressure.source
     envelope = EvidenceEnvelope(
         ledger=ledger,
         session=session.name,
@@ -691,6 +781,7 @@ def mint_fuel_pressure_droop(
                 sys.modules[__name__],
                 envelope_module,
                 fuel_pressure_droop_module,
+                fuel_system_module,
                 channels_module,
                 channels_plan_module,
                 channels_align_module,
@@ -712,6 +803,7 @@ def mint_fuel_pressure_droop(
             "fault_model": model_sha256,
             "lambda_delivery": _hash_model(declaration),
             "noise_floor": _hash_model(context.noise_floor),
+            "fuel_system": _hash_model(fuel_system),
             "bindings": sha256_file(bindings_path),
             "dids": sha256_file(dids_path),
         },
@@ -724,8 +816,10 @@ def mint_fuel_pressure_droop(
             "session_informed_constants": str(informed).lower(),
             "fault_model_version": str(model.version),
             "fault_model_channels": _model_channels(model, session),
-            "limitations": DROOP_LIMITATIONS,
+            "limitations": DROOP_LIMITATIONS[source],
             "induction": context.induction,
+            "fuel_system": "undeclared" if fuel_system is None else fuel_system.describe(),
+            **({} if manifold_spec is None else {"manifold_pressure_spec": manifold_spec}),
         },
         flags=(
             *(("calibration_conflict",) if calibration_conflict else ()),
@@ -736,18 +830,22 @@ def mint_fuel_pressure_droop(
         now=now,
     )
 
-    induction_refusal = _induction_refusal(context, session)
-    if induction_refusal is not None:
-        return envelope.unevaluable(*induction_refusal)
+    context_refusal = _context_refusal(context, session, manifold_spec)
+    if context_refusal is not None:
+        return envelope.unevaluable(*context_refusal)
+    assert fuel_system is not None  # _context_refusal refused without one
+    needed = [PRESSURE_SPEC, MAF_SPEC, FUEL_STATUS_SPEC, *manifold_specs]
+    if fuel_system.manifold_pressure.source == "recorded" and manifold_spec is None:
+        needed.append(" or ".join(MANIFOLD_PRESSURE_SPECS))
     frame = read_channels(
         session,
-        [PRESSURE_SPEC, MAF_SPEC, FUEL_STATUS_SPEC],
+        [PRESSURE_SPEC, MAF_SPEC, FUEL_STATUS_SPEC, *manifold_specs],
         acquired_time=True,
         bindings_path=bindings_path,
         dids_path=dids_path,
     )
     present = set(frame["spec"].unique()) if not frame.empty else set()
-    missing = [s for s in (PRESSURE_SPEC, MAF_SPEC, FUEL_STATUS_SPEC) if s not in present]
+    missing = [s for s in needed if s not in present]
     if missing:
         return envelope.unevaluable(
             "missing_input",
@@ -757,13 +855,22 @@ def mint_fuel_pressure_droop(
             "(fuel pressure comes from the analog gauge input).",
             "not_captured",
         )
+    manifold = (
+        None
+        if manifold_spec is None
+        else (series_of(frame, manifold_spec), series_of(frame, BARO_SPEC))
+    )
     window = float(policy["window_s"])
     reads = closed_loop_reads(
         frame, policy, pressure=PRESSURE_SPEC, maf=MAF_SPEC, fuel_status=FUEL_STATUS_SPEC
     )
     low = reads.low(policy)
-    low_p, low_t = reads.mean[low], reads.maf_t[low]
-    n_low = int(low.sum())
+    low_kept, low_p = _group_pressure(
+        reads.mean[low], reads.maf_t[low], fuel_system, manifold, window
+    )
+    low_t = reads.maf_t[low][low_kept]
+    low_stamps = reads.maf_stamps[low][low_kept]
+    n_low = len(low_t)
     values: dict[str, Quantity] = {
         "low_airflow_pairs": Quantity(value=float(n_low), unit="1"),
         "max_maf": Quantity(
@@ -777,7 +884,7 @@ def mint_fuel_pressure_droop(
 
     if region == "high_airflow":
         target = reads.high(policy)
-        target_p, target_t = reads.mean[target], reads.maf_t[target]
+        target_rail, target_t = reads.mean[target], reads.maf_t[target]
         target_stamps = reads.maf_stamps[target]
         need = int(policy["min_pairs_high_airflow"])
         what = "closed-loop high airflow"
@@ -803,11 +910,14 @@ def mint_fuel_pressure_droop(
         e_t = np.asarray(to_seconds(target_stamps), dtype=float)
         e_mean, e_count = window_means(reads.pressure_t, reads.pressure_v, e_t, window)
         keep = e_count >= int(policy["min_samples_per_window"])
-        target_p, target_t = e_mean[keep], e_t[keep]
+        target_rail, target_t = e_mean[keep], e_t[keep]
         target_stamps = target_stamps[keep]
         need = int(policy["min_pairs_enrichment"])
         what = "B06-eligible enrichment"
-    n_target = len(target_p)
+    target_kept, target_p = _group_pressure(target_rail, target_t, fuel_system, manifold, window)
+    target_t = target_t[target_kept]
+    target_stamps = target_stamps[target_kept]
+    n_target = len(target_t)
     values["target_pairs"] = Quantity(value=float(n_target), unit="1")
     if n_target < need:
         return _uncovered(envelope, values, what, n_target, need, n_low + n_target)
@@ -820,7 +930,16 @@ def mint_fuel_pressure_droop(
         informed=informed,
     )
     values.update(verdict.values)
-    stamps = pd.concat([reads.maf_stamps[low], pd.Series(target_stamps)])
+    if manifold is not None:
+        # Medians over the target reads: boost the injector model does not
+        # compensate (positive is lost flow), and vacuum it does.
+        values["manifold_uncompensated"] = Quantity(
+            value=float(np.median(target_p.uncompensated)), unit="kPa"
+        )
+        values["manifold_compensated"] = Quantity(
+            value=float(np.median(target_p.compensated)), unit="kPa"
+        )
+    stamps = pd.concat([low_stamps, pd.Series(target_stamps)])
     window_span = (utc_datetime(stamps.min()), utc_datetime(stamps.max()))
     return envelope.record(
         Result(

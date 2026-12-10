@@ -1,7 +1,7 @@
 [
  {
   "schema": "canary-memory/1",
-  "id": "ev-451b6df5c2611e2d8490152c",
+  "id": "ev-80b8abc562482cf3b71a9789",
   "recorded_at": "2030-01-01T01:00:00Z",
   "vehicle": {
    "profile": "nissan-xterra-2008",
@@ -12,7 +12,7 @@
   "provenance": {
    "producer": "fuel_pressure_droop",
    "producer_kind": "tool",
-   "version": "3",
+   "version": "4",
    "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
    "derived_from": []
   },
@@ -48,6 +48,7 @@
    "fault_model": "f3b385e6f18a0ed56a21196559e7d90fd4a208406e667e735be8ff28c7fe51a9",
    "lambda_delivery": "b010b8be4729161d46f04feb1c711c399412711ea92c15a549f1c6f55901f576",
    "noise_floor": "e8a90dc3ae244e7dcd4584ec699c0a434cfa240361e60edd118fb4decca6ba01",
+   "fuel_system": "a3c9b03f650fbea8f606976683c5c101f0ef84a382a0d21c69975c59566a3e6c",
    "bindings": "ad9ab0e26b7beb6c58b9708df4654e40cf7679c74eca2310a245d9932798ab5d",
    "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f"
   },
@@ -121,8 +122,9 @@
    "session_informed_constants": "false",
    "fault_model_version": "2",
    "fault_model_channels": "obd:COMMANDED_EQUIV_RATIO,obd:ENGINE_LOAD,obd:FUEL_STATUS,obd:MAF,obd:O2_WR_LAMBDA_S1,obd:RPM,sensor:FUEL_PRESSURE",
-   "limitations": "manifold pressure is not in it: the value is a ratio of rail gauge pressures, while injector flow follows the pressure across the injector (rail gauge + baro - manifold). It equals that ratio only where manifold pressure equals baro in both groups; on a naturally aspirated engine it answers whether the pump sagged, to within a fraction of a point. Under boost a gauge-referenced rail loses flow it does not show (38 kPa of boost on a flat 350 kPa rail: flow -5.6 %, this 0 %)",
+   "limitations": "manifold pressure is taken as ambient at every read: no manifold-pressure channel, on an engine declared naturally aspirated. The droop is the rail's own fall. The flow loss is from the pressure across the injector (rail gauge + baro - manifold) at ambient manifold, which under an injector model that compensates vacuum is an upper bound: where a target read ran below ambient by v the loss is 1 - sqrt((P + v) / (P_ref + v)), about 0.13 points smaller at a 2 % droop and 50 kPa of vacuum. It is no bound under boost, where this source is refused",
    "induction": "naturally_aspirated",
+   "fuel_system": "regulator returnless; rail sensor reads against ambient; injector model compensates vacuum; manifold pressure ambient_upper_bound",
    "sign": "+"
   },
   "quality": {
@@ -145,7 +147,7 @@
  },
  {
   "schema": "canary-memory/1",
-  "id": "ev-753cd6626ee23a48cc691372",
+  "id": "ev-9225a483f1240fbfe0b3ba1c",
   "recorded_at": "2030-01-01T02:00:00Z",
   "vehicle": {
    "profile": "nissan-xterra-2008",
@@ -156,7 +158,7 @@
   "provenance": {
    "producer": "fuel_pressure_droop",
    "producer_kind": "tool",
-   "version": "3",
+   "version": "4",
    "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
    "derived_from": []
   },
@@ -193,6 +195,7 @@
    "fault_model": "f3b385e6f18a0ed56a21196559e7d90fd4a208406e667e735be8ff28c7fe51a9",
    "lambda_delivery": "b010b8be4729161d46f04feb1c711c399412711ea92c15a549f1c6f55901f576",
    "noise_floor": "e8a90dc3ae244e7dcd4584ec699c0a434cfa240361e60edd118fb4decca6ba01",
+   "fuel_system": "a3c9b03f650fbea8f606976683c5c101f0ef84a382a0d21c69975c59566a3e6c",
    "bindings": "ad9ab0e26b7beb6c58b9708df4654e40cf7679c74eca2310a245d9932798ab5d",
    "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f"
   },
@@ -236,8 +239,9 @@
    "session_informed_constants": "false",
    "fault_model_version": "2",
    "fault_model_channels": "obd:COMMANDED_EQUIV_RATIO,obd:ENGINE_LOAD,obd:FUEL_STATUS,obd:MAF,obd:O2_WR_LAMBDA_S1,obd:RPM,sensor:FUEL_PRESSURE",
-   "limitations": "manifold pressure is not in it: the value is a ratio of rail gauge pressures, while injector flow follows the pressure across the injector (rail gauge + baro - manifold). It equals that ratio only where manifold pressure equals baro in both groups; on a naturally aspirated engine it answers whether the pump sagged, to within a fraction of a point. Under boost a gauge-referenced rail loses flow it does not show (38 kPa of boost on a flat 350 kPa rail: flow -5.6 %, this 0 %)",
+   "limitations": "manifold pressure is taken as ambient at every read: no manifold-pressure channel, on an engine declared naturally aspirated. The droop is the rail's own fall. The flow loss is from the pressure across the injector (rail gauge + baro - manifold) at ambient manifold, which under an injector model that compensates vacuum is an upper bound: where a target read ran below ambient by v the loss is 1 - sqrt((P + v) / (P_ref + v)), about 0.13 points smaller at a 2 % droop and 50 kPa of vacuum. It is no bound under boost, where this source is refused",
    "induction": "naturally_aspirated",
+   "fuel_system": "regulator returnless; rail sensor reads against ambient; injector model compensates vacuum; manifold pressure ambient_upper_bound",
    "empty_kind": "no_eligible_rows"
   },
   "quality": {
@@ -256,7 +260,7 @@
  },
  {
   "schema": "canary-memory/1",
-  "id": "ev-a36bf9334536be88bdb875d9",
+  "id": "ev-0207977152fab11b73b11937",
   "recorded_at": "2030-01-01T03:00:00Z",
   "vehicle": {
    "profile": "nissan-xterra-2008",
@@ -267,7 +271,7 @@
   "provenance": {
    "producer": "fuel_pressure_droop",
    "producer_kind": "tool",
-   "version": "3",
+   "version": "4",
    "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
    "derived_from": []
   },
@@ -303,6 +307,7 @@
    "fault_model": "f3b385e6f18a0ed56a21196559e7d90fd4a208406e667e735be8ff28c7fe51a9",
    "lambda_delivery": "b010b8be4729161d46f04feb1c711c399412711ea92c15a549f1c6f55901f576",
    "noise_floor": "e8a90dc3ae244e7dcd4584ec699c0a434cfa240361e60edd118fb4decca6ba01",
+   "fuel_system": "a3c9b03f650fbea8f606976683c5c101f0ef84a382a0d21c69975c59566a3e6c",
    "bindings": "ad9ab0e26b7beb6c58b9708df4654e40cf7679c74eca2310a245d9932798ab5d",
    "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f"
   },
@@ -330,8 +335,9 @@
    "session_informed_constants": "false",
    "fault_model_version": "2",
    "fault_model_channels": "",
-   "limitations": "manifold pressure is not in it: the value is a ratio of rail gauge pressures, while injector flow follows the pressure across the injector (rail gauge + baro - manifold). It equals that ratio only where manifold pressure equals baro in both groups; on a naturally aspirated engine it answers whether the pump sagged, to within a fraction of a point. Under boost a gauge-referenced rail loses flow it does not show (38 kPa of boost on a flat 350 kPa rail: flow -5.6 %, this 0 %)",
+   "limitations": "manifold pressure is taken as ambient at every read: no manifold-pressure channel, on an engine declared naturally aspirated. The droop is the rail's own fall. The flow loss is from the pressure across the injector (rail gauge + baro - manifold) at ambient manifold, which under an injector model that compensates vacuum is an upper bound: where a target read ran below ambient by v the loss is 1 - sqrt((P + v) / (P_ref + v)), about 0.13 points smaller at a 2 % droop and 50 kPa of vacuum. It is no bound under boost, where this source is refused",
    "induction": "naturally_aspirated",
+   "fuel_system": "regulator returnless; rail sensor reads against ambient; injector model compensates vacuum; manifold pressure ambient_upper_bound",
    "empty_kind": "not_captured"
   },
   "quality": {
@@ -350,7 +356,7 @@
  },
  {
   "schema": "canary-memory/1",
-  "id": "ev-96a3cebef8b8052832600398",
+  "id": "ev-76ffb6d5470dab9632de5193",
   "recorded_at": "2030-01-01T04:00:00Z",
   "vehicle": {
    "profile": "nissan-xterra-2008",
@@ -361,14 +367,14 @@
   "provenance": {
    "producer": "fuel_pressure_droop",
    "producer_kind": "tool",
-   "version": "3",
+   "version": "4",
    "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
    "derived_from": []
   },
   "valid_from": "2026-10-04T19:58:00.000496Z",
   "valid_to": "2026-10-04T20:15:59.948382Z",
   "supersedes": [
-   "ev-451b6df5c2611e2d8490152c"
+   "ev-80b8abc562482cf3b71a9789"
   ],
   "supersession_reason": "recomputed fuel_pressure_droop:2026-10-04T194342:high_airflow:449945ad53f4be0b with different inputs, code or values",
   "conditions": {
@@ -399,6 +405,7 @@
    "fault_model": "f3b385e6f18a0ed56a21196559e7d90fd4a208406e667e735be8ff28c7fe51a9",
    "lambda_delivery": "b010b8be4729161d46f04feb1c711c399412711ea92c15a549f1c6f55901f576",
    "noise_floor": "e8a90dc3ae244e7dcd4584ec699c0a434cfa240361e60edd118fb4decca6ba01",
+   "fuel_system": "a3c9b03f650fbea8f606976683c5c101f0ef84a382a0d21c69975c59566a3e6c",
    "bindings": "ad9ab0e26b7beb6c58b9708df4654e40cf7679c74eca2310a245d9932798ab5d",
    "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f"
   },
@@ -426,8 +433,9 @@
    "session_informed_constants": "false",
    "fault_model_version": "2",
    "fault_model_channels": "obd:COMMANDED_EQUIV_RATIO,obd:ENGINE_LOAD,obd:FUEL_STATUS,obd:MAF,obd:O2_WR_LAMBDA_S1,obd:RPM,sensor:FUEL_PRESSURE",
-   "limitations": "manifold pressure is not in it: the value is a ratio of rail gauge pressures, while injector flow follows the pressure across the injector (rail gauge + baro - manifold). It equals that ratio only where manifold pressure equals baro in both groups; on a naturally aspirated engine it answers whether the pump sagged, to within a fraction of a point. Under boost a gauge-referenced rail loses flow it does not show (38 kPa of boost on a flat 350 kPa rail: flow -5.6 %, this 0 %)",
+   "limitations": "manifold pressure is taken as ambient at every read: no manifold-pressure channel, on an engine declared naturally aspirated. The droop is the rail's own fall. The flow loss is from the pressure across the injector (rail gauge + baro - manifold) at ambient manifold, which under an injector model that compensates vacuum is an upper bound: where a target read ran below ambient by v the loss is 1 - sqrt((P + v) / (P_ref + v)), about 0.13 points smaller at a 2 % droop and 50 kPa of vacuum. It is no bound under boost, where this source is refused",
    "induction": "undeclared",
+   "fuel_system": "regulator returnless; rail sensor reads against ambient; injector model compensates vacuum; manifold pressure ambient_upper_bound",
    "empty_kind": "not_declared"
   },
   "quality": {
@@ -440,13 +448,13 @@
   "result": {
    "status": "unevaluable",
    "reason": "unknown_context",
-   "detail": "the vehicle profile declares no induction (vehicle parameter induction: naturally_aspirated or forced). A rail gauge pressure is the pressure across the injector only without boost, so this evidence cannot be computed for an engine that may have it",
+   "detail": "the vehicle profile declares no induction (vehicle parameter induction: naturally_aspirated or forced). Whether manifold pressure can rise above ambient decides what a rail gauge pressure says about the pressure across the injector, so this evidence cannot be computed for an engine that may boost",
    "residual": null
   }
  },
  {
   "schema": "canary-memory/1",
-  "id": "ev-df348efdc4da3be26c520b83",
+  "id": "ev-8add3d1a1e05585840b81392",
   "recorded_at": "2030-01-01T05:00:00Z",
   "vehicle": {
    "profile": "nissan-xterra-2008",
@@ -457,14 +465,14 @@
   "provenance": {
    "producer": "fuel_pressure_droop",
    "producer_kind": "tool",
-   "version": "3",
+   "version": "4",
    "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
    "derived_from": []
   },
   "valid_from": "2026-10-04T19:58:00.000496Z",
   "valid_to": "2026-10-04T20:15:59.948382Z",
   "supersedes": [
-   "ev-753cd6626ee23a48cc691372"
+   "ev-9225a483f1240fbfe0b3ba1c"
   ],
   "supersession_reason": "recomputed fuel_pressure_droop:2026-10-04T194342:enrichment:9bdf8f7dc95552c4 with different inputs, code or values",
   "conditions": {
@@ -496,6 +504,7 @@
    "fault_model": "f3b385e6f18a0ed56a21196559e7d90fd4a208406e667e735be8ff28c7fe51a9",
    "lambda_delivery": "b010b8be4729161d46f04feb1c711c399412711ea92c15a549f1c6f55901f576",
    "noise_floor": "e8a90dc3ae244e7dcd4584ec699c0a434cfa240361e60edd118fb4decca6ba01",
+   "fuel_system": "a3c9b03f650fbea8f606976683c5c101f0ef84a382a0d21c69975c59566a3e6c",
    "bindings": "ad9ab0e26b7beb6c58b9708df4654e40cf7679c74eca2310a245d9932798ab5d",
    "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f"
   },
@@ -523,8 +532,9 @@
    "session_informed_constants": "false",
    "fault_model_version": "2",
    "fault_model_channels": "obd:COMMANDED_EQUIV_RATIO,obd:ENGINE_LOAD,obd:FUEL_STATUS,obd:MAF,obd:O2_WR_LAMBDA_S1,obd:RPM,sensor:FUEL_PRESSURE",
-   "limitations": "manifold pressure is not in it: the value is a ratio of rail gauge pressures, while injector flow follows the pressure across the injector (rail gauge + baro - manifold). It equals that ratio only where manifold pressure equals baro in both groups; on a naturally aspirated engine it answers whether the pump sagged, to within a fraction of a point. Under boost a gauge-referenced rail loses flow it does not show (38 kPa of boost on a flat 350 kPa rail: flow -5.6 %, this 0 %)",
+   "limitations": "manifold pressure is taken as ambient at every read: no manifold-pressure channel, on an engine declared naturally aspirated. The droop is the rail's own fall. The flow loss is from the pressure across the injector (rail gauge + baro - manifold) at ambient manifold, which under an injector model that compensates vacuum is an upper bound: where a target read ran below ambient by v the loss is 1 - sqrt((P + v) / (P_ref + v)), about 0.13 points smaller at a 2 % droop and 50 kPa of vacuum. It is no bound under boost, where this source is refused",
    "induction": "forced",
+   "fuel_system": "regulator returnless; rail sensor reads against ambient; injector model compensates vacuum; manifold pressure ambient_upper_bound",
    "empty_kind": "refused"
   },
   "quality": {
@@ -537,13 +547,13 @@
   "result": {
    "status": "unevaluable",
    "reason": "refused",
-   "detail": "forced_induction_without_manifold_pressure: the vehicle profile declares induction forced and this session recorded no manifold pressure (obd:INTAKE_PRESSURE or decoded:MAP). Under boost the manifold pushes back on a gauge-referenced rail, so injector flow falls with no change on the gauge; the gauge ratio alone would read that loss as zero",
+   "detail": "forced_induction_without_manifold_pressure: the vehicle profile declares induction forced and its fuel system takes manifold pressure as ambient (ambient_upper_bound), which is no bound under boost. Under boost the manifold pushes back on a gauge-referenced rail, so injector flow falls with no change on the gauge; without manifold pressure that loss would read as zero",
    "residual": null
   }
  },
  {
   "schema": "canary-memory/1",
-  "id": "ev-759c8146da69b8f998d40733",
+  "id": "ev-2e6ace1165e7574538cc7023",
   "recorded_at": "2030-01-01T06:00:00Z",
   "vehicle": {
    "profile": "nissan-xterra-2008",
@@ -554,7 +564,7 @@
   "provenance": {
    "producer": "fuel_pressure_droop",
    "producer_kind": "tool",
-   "version": "3",
+   "version": "4",
    "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
    "derived_from": []
   },
@@ -590,6 +600,7 @@
    "fault_model": "f3b385e6f18a0ed56a21196559e7d90fd4a208406e667e735be8ff28c7fe51a9",
    "lambda_delivery": "b010b8be4729161d46f04feb1c711c399412711ea92c15a549f1c6f55901f576",
    "noise_floor": "e8a90dc3ae244e7dcd4584ec699c0a434cfa240361e60edd118fb4decca6ba01",
+   "fuel_system": "a3c9b03f650fbea8f606976683c5c101f0ef84a382a0d21c69975c59566a3e6c",
    "bindings": "ad9ab0e26b7beb6c58b9708df4654e40cf7679c74eca2310a245d9932798ab5d",
    "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f"
   },
@@ -633,8 +644,9 @@
    "session_informed_constants": "false",
    "fault_model_version": "2",
    "fault_model_channels": "obd:COMMANDED_EQUIV_RATIO,obd:ENGINE_LOAD,obd:FUEL_STATUS,obd:MAF,obd:O2_WR_LAMBDA_S1,obd:RPM,sensor:FUEL_PRESSURE",
-   "limitations": "manifold pressure is not in it: the value is a ratio of rail gauge pressures, while injector flow follows the pressure across the injector (rail gauge + baro - manifold). It equals that ratio only where manifold pressure equals baro in both groups; on a naturally aspirated engine it answers whether the pump sagged, to within a fraction of a point. Under boost a gauge-referenced rail loses flow it does not show (38 kPa of boost on a flat 350 kPa rail: flow -5.6 %, this 0 %)",
+   "limitations": "manifold pressure is taken as ambient at every read: no manifold-pressure channel, on an engine declared naturally aspirated. The droop is the rail's own fall. The flow loss is from the pressure across the injector (rail gauge + baro - manifold) at ambient manifold, which under an injector model that compensates vacuum is an upper bound: where a target read ran below ambient by v the loss is 1 - sqrt((P + v) / (P_ref + v)), about 0.13 points smaller at a 2 % droop and 50 kPa of vacuum. It is no bound under boost, where this source is refused",
    "induction": "naturally_aspirated",
+   "fuel_system": "regulator returnless; rail sensor reads against ambient; injector model compensates vacuum; manifold pressure ambient_upper_bound",
    "empty_kind": "no_eligible_rows"
   },
   "quality": {
@@ -653,7 +665,7 @@
  },
  {
   "schema": "canary-memory/1",
-  "id": "ev-e698b60b114a438bd5afc199",
+  "id": "ev-99a23434494b488a951312ab",
   "recorded_at": "2030-01-01T07:00:00Z",
   "vehicle": {
    "profile": "nissan-xterra-2008",
@@ -664,7 +676,7 @@
   "provenance": {
    "producer": "fuel_pressure_droop",
    "producer_kind": "tool",
-   "version": "3",
+   "version": "4",
    "code_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
    "derived_from": []
   },
@@ -701,6 +713,7 @@
    "fault_model": "f3b385e6f18a0ed56a21196559e7d90fd4a208406e667e735be8ff28c7fe51a9",
    "lambda_delivery": "b010b8be4729161d46f04feb1c711c399412711ea92c15a549f1c6f55901f576",
    "noise_floor": "e8a90dc3ae244e7dcd4584ec699c0a434cfa240361e60edd118fb4decca6ba01",
+   "fuel_system": "a3c9b03f650fbea8f606976683c5c101f0ef84a382a0d21c69975c59566a3e6c",
    "bindings": "ad9ab0e26b7beb6c58b9708df4654e40cf7679c74eca2310a245d9932798ab5d",
    "dids": "1d7b058073b8de38c7d6b65ef75cf3d50da8ef5cb7c78405a7bc651729b4bc4f"
   },
@@ -779,8 +792,9 @@
    "session_informed_constants": "false",
    "fault_model_version": "2",
    "fault_model_channels": "obd:COMMANDED_EQUIV_RATIO,obd:ENGINE_LOAD,obd:FUEL_STATUS,obd:MAF,obd:O2_WR_LAMBDA_S1,obd:RPM,sensor:FUEL_PRESSURE",
-   "limitations": "manifold pressure is not in it: the value is a ratio of rail gauge pressures, while injector flow follows the pressure across the injector (rail gauge + baro - manifold). It equals that ratio only where manifold pressure equals baro in both groups; on a naturally aspirated engine it answers whether the pump sagged, to within a fraction of a point. Under boost a gauge-referenced rail loses flow it does not show (38 kPa of boost on a flat 350 kPa rail: flow -5.6 %, this 0 %)",
+   "limitations": "manifold pressure is taken as ambient at every read: no manifold-pressure channel, on an engine declared naturally aspirated. The droop is the rail's own fall. The flow loss is from the pressure across the injector (rail gauge + baro - manifold) at ambient manifold, which under an injector model that compensates vacuum is an upper bound: where a target read ran below ambient by v the loss is 1 - sqrt((P + v) / (P_ref + v)), about 0.13 points smaller at a 2 % droop and 50 kPa of vacuum. It is no bound under boost, where this source is refused",
    "induction": "naturally_aspirated",
+   "fuel_system": "regulator returnless; rail sensor reads against ambient; injector model compensates vacuum; manifold pressure ambient_upper_bound",
    "floor_conditions": "WOT: throttle>=85, 3000-5000 rpm, matched on rpm x MAF voltage, 50 ms grid",
    "sign": "+"
   },

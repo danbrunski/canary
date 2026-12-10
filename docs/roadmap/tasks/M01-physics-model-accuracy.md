@@ -1079,7 +1079,7 @@ them; absolute and "corrected" figures do not.
 
 ## Part D — Fuel plant, pressure and λ
 
-- [~] **M01.14 (Approximation now; an error under boost) Fuel-pressure droop
+- [x] **M01.14 (Approximation now; an error under boost) Fuel-pressure droop
   uses the gauge-pressure ratio, not the pressure across the injector.**
   `delivery_evidence.mint_fuel_pressure_droop` computes
   `loss = 1 − √(med_target / med_low)` from rail gauge pressure. Injector
@@ -1142,9 +1142,69 @@ them; absolute and "corrected" figures do not.
     ~0.67 s apart, little overlap) the high-airflow droop moves only in its
     error: 1.988 % ± 0.078 → ± 0.084 (195 of 215 low and 64 of 71 high reads
     independent), margin 0.482 → 0.493, sign `+` unchanged.
-  - [ ] Compute the flow loss from ΔP across the injector
+  - [x] Compute the flow loss from ΔP across the injector
     (`fuel_plant.injector_delta_p_kpa`) for forced induction; lift the
     `forced_induction_delta_p_not_implemented` refusal.
+    *Done 2026-12-10:* a required per-vehicle fuel-system declaration,
+    `data/nissan-xterra-2008/fuel_system.yaml` (schema
+    `src/analysis/fuel_system.FuelSystemDeclaration`, no defaults, loaded into
+    `TuningContext.fuel_system`): `regulator: returnless` (FSM EC-494/499),
+    `rail_sensor_reference: ambient` (AEM psig transfer; sealed vs vented stays
+    M01.15's), `injector_model_compensates: vacuum` (firmware 0x53B8C:
+    √(350/(350+vac)) with an unsigned vacuum estimate, so boost is never
+    compensated), `manifold_pressure.source: ambient_upper_bound` (no MAP
+    sensor; the speed-density manifold rests on VE 0.7, bracket 0.4–1.0, so it
+    is not used). The schema refuses what cannot be computed: a
+    manifold-referenced regulator with a compensating model, `nothing` or an
+    absolute rail sensor without a recorded manifold. The flow ratio
+    (`fuel_pressure_droop.compare_pressure`, now taking a required
+    `InjectorPressure` per group: regulated, uncompensated and compensated
+    manifold terms per read) is ΔP over the ΔP the injector model assumes:
+    `(P + b − m)/(P_ref + b − m̂)`, `m̂` = manifold clipped at ambient under
+    `vacuum`; the reference rail is the drive's low-airflow median as before.
+    The droop stays the regulated pressure's own fall (rail gauge for
+    returnless, rail − manifold for manifold-referenced). Refusals:
+    `forced_induction_delta_p_not_implemented` is gone; forced induction is
+    `forced_induction_without_manifold_pressure` when the source is
+    `ambient_upper_bound` or a `recorded` source finds no
+    `obd:INTAKE_PRESSURE`/`decoded:MAP`, and is evaluated otherwise (MAP as the
+    window mean beside each rail read, baro `obd:BAROMETRIC_PRESSURE` nearest
+    within the declared `baro_max_age_s`). No fuel-system declaration is
+    `unknown_context`. Records carry `labels["fuel_system"]`,
+    `labels["limitations"]` by source, `manifold_pressure_spec` and median
+    `manifold_uncompensated`/`manifold_compensated` values when recorded;
+    `input_hashes.fuel_system`; `DROOP_TOOL_VERSION` 3 → 4.
+    **Before/after (NA, ambient bound):** identical by construction (at
+    ambient both manifold terms are 0 and the flow ratio is the gauge ratio bit
+    for bit, `test_at_ambient_manifold_the_flow_ratio_is_the_gauge_ratio_bit_for_bit`).
+    Minted at HEAD and with the change over all 63 stored sessions since
+    2026-10-04 that logged `sensor:FUEL_PRESSURE` (126 records, 15 evaluated):
+    every status, reason, droop, flow change, residual, uncertainty, margin
+    and sign identical. E.g. 2026-10-04T194342 high airflow droop 1.966 %,
+    flow −0.988 %; _capture-tuning-2026-11-10T235310 enrichment loss 4.110 %
+    `+`. The `droop` golden moves only in version, labels, the masked
+    `fuel_system` input hash, two refusal texts and the ids; no value moves.
+    **The bound's slack** (scratch run, the speed-density manifold at the
+    target reads, vacuum compensated): at VE 0.4 and 0.7 the modelled manifold
+    caps at baro on nearly every high-airflow read (loss moves ≤ 0.02 points);
+    at VE 1.0 the median modelled vacuum is 16–23 kPa at high airflow and
+    11–14 at enrichment, and the loss falls by 0.03–0.17 points (0.988 →
+    0.938, 3.244 → 3.079, 4.110 → 3.954). At VE 1.0 two enrichment signs
+    (2026-11-10T235310, 2026-11-12T034249) go from `+` to none: those `+`s rest
+    on the bound. **Under boost:** the loss now counts manifold pressure above
+    ambient the vacuum-only model does not compensate. 38 kPa on a flat 350
+    rail: loss 5.58 % (was 0.00), droop 0; rail at 330: 8.66 % (was 2.90)
+    (`test_boost_on_a_flat_returnless_rail_is_flow_lost_that_the_gauge_does_not_show`;
+    through the minter on a synthetic boosted drive with MAP and baro,
+    `test_forced_induction_with_a_recorded_manifold_counts_the_boost_as_lost_flow`,
+    and with an absolute rail sensor). Tests: `tests/test_fuel_system.py`,
+    `tests/test_fuel_pressure_droop_math.py`,
+    `tests/test_fuel_pressure_droop_evidence.py`.
+    **Owed at the supercharger build, enforced by refusal:** fit a MAP sensor
+    and record it, then re-declare `induction: forced` and
+    `manifold_pressure.source: recorded`; until both, every droop record on the
+    boosted truck refuses. Whether the reflashed ECM still compensates vacuum
+    only is the build tune's firmware fact to re-check before re-declaring.
 
 - [ ] **M01.15 (Question) The AEM gauge's analog zero is unresolved and
   applied as 0.** `data/usb_adc_sensors.yaml` (and `hat_adc_rev2_1.yaml`)

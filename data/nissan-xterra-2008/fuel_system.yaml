@@ -1,0 +1,53 @@
+# The fuel system, as the pressure across the injectors needs it (M01.14).
+#
+# Schema: src/analysis/fuel_system.py (FuelSystemDeclaration). Read by the
+# fuel-pressure droop evidence (src/analysis/delivery_evidence.py,
+# mint_fuel_pressure_droop): injector flow follows the square root of
+# rail absolute - manifold, and these facts decide how a logged rail pressure
+# becomes that. Every field is required; there are no defaults.
+#
+# Re-declare this file when the supercharger goes on (docs/roadmap/
+# supercharger-build.md): the induction becomes forced, and
+# manifold_pressure ambient_upper_bound is then refused by the droop evidence
+# until a manifold-pressure channel is recorded and the source is `recorded`.
+schema_version: 1
+
+regulator: returnless
+regulator_evidence: >-
+  Returnless rail at about 350 kPa gauge, regulator in the tank module
+  (FSM EC-494/EC-499; fuel_plant.yaml reference_delta_p). The Aeromotive 340
+  pump assembly fitted 2026-10-10..26 keeps the returnless layout; warm-idle
+  rail read 50.79 -> 53.78 psi on the same gauge across it.
+
+rail_sensor_reference: ambient
+rail_sensor_evidence: >-
+  AEM X-Series 30-0301, analog output 25.00 x V - 12.50 in psig (AEM install
+  manual 10-0301; data/usb_adc_sensors.yaml), logged as sensor:FUEL_PRESSURE
+  in kPa gauge, as fuel_plant.yaml's dP = rail_gauge + baro - MAP already
+  reads it. Whether the sender is vented or sealed is still open (M01.15): a
+  sealed sender would read about 21 kPa low at 80 kPa ambient, a constant
+  that moves a within-drive ratio of 340-350 kPa reads by under 0.1 %.
+
+injector_model_compensates: vacuum
+injector_model_evidence: >-
+  Firmware, fuel-pressure correction at 0x53B8C (docs/ecu-firmware-analysis.md,
+  verified structure; src/analysis/injector_pulse.pressure_correction_word):
+  the pulse is scaled by a linearised 256 x sqrt(350 / (350 + vacuum)) with
+  the rail reference 0x8A89 = 175 (350 kPa). The vacuum is the ECM's own
+  estimate from baro and the load and rpm curves D627/D637
+  (vacuum_estimate_512): baro x (256 - s) / 256 with s at most 255, an
+  unsigned word, so it is never below zero and cannot represent boost.
+  Manifold pressure above ambient is not compensated.
+
+manifold_pressure:
+  source: ambient_upper_bound
+  evidence: >-
+    The VQ40DE has no MAP sensor (PID 0x0B unsupported; the manifold-pressure
+    binding retracted from bindings.yaml 2026-08-08), and the profile declares
+    induction naturally_aspirated, so manifold pressure is at or below ambient
+    at every read. With a vacuum-compensating injector model the flow loss is
+    then largest when the target reads are at ambient, which full throttle
+    approaches. A modelled vacuum (fuel_plant's speed-density manifold) rests
+    on a working VE of 0.7, bracket 0.4-1.0 (manifold_pressure_unmeasured), so
+    it is not used: it would only move the loss toward zero, by an amount the
+    model cannot vouch for.

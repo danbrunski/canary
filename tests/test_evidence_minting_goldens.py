@@ -143,6 +143,7 @@ DATA_HASHES = (
     "afr_calibration",
     "noise_floor",
     "fault_model",
+    "fuel_system",
     "twin_definition",
     "application_model",
     "table",

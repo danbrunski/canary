@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from src.analysis.fuel_system import FUEL_SYSTEM_FILE, FuelSystemDeclaration, load_fuel_system
 from src.analysis.lambda_delivery import (
     LambdaDeliveryDeclaration,
     RegimeFloor,
@@ -76,6 +77,11 @@ class TuningContext:
     #: reads a rail gauge pressure as the injector's pressure, which holds
     #: only without boost (M01.14), so it refuses ``undeclared``.
     induction: Literal["undeclared", "naturally_aspirated", "forced"] = "undeclared"
+    #: The profile's ``fuel_system.yaml``: regulator, rail sensor reference,
+    #: injector-model compensation and manifold-pressure source. Fuel-pressure
+    #: evidence forms the pressure across the injector from it (M01.14) and
+    #: refuses without one.
+    fuel_system: FuelSystemDeclaration | None = None
 
     @property
     def mode01_wot(self) -> LoadWotCriterion | None:
@@ -124,6 +130,7 @@ def context_fields(config: CanaryConfig) -> dict[str, Any]:
     lambda_path = data / "lambda_delivery.yaml"
     idle = config.preprocessing.operating_modes.get("idle")
     declaration = load_lambda_delivery(lambda_path) if lambda_path.exists() else None
+    fuel_system_path = data / FUEL_SYSTEM_FILE
     return {
         "calibration": (
             load_afr_calibration(calibration_path) if calibration_path.exists() else None
@@ -142,6 +149,7 @@ def context_fields(config: CanaryConfig) -> dict[str, Any]:
         "regime_floors": {} if declaration is None else dict(declaration.noise_floors),
         "profile_data": data,
         "induction": config.vehicle.parameters.induction,
+        "fuel_system": (load_fuel_system(fuel_system_path) if fuel_system_path.exists() else None),
     }
 
 
