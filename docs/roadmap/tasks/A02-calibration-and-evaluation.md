@@ -585,6 +585,33 @@ This checklist builds the yardstick.
     81-day LTFT label would otherwise hide whole drives.
   - Test: `test_only_fault_labels_take_episodes_out_of_the_false_alarms`.
 
+  *Update 2026-12-10 (flash resets and altitude re-measured from the sessions
+  on disk, ordered by `session_started_at`):*
+  - **`ltft-cleared-flash-2026-09-20` closed, `measured`.** After the flash
+    0 of 64,092 LTFT rows (both banks) are nonzero until
+    `_capture-ltft-gate-2026-11-08T180840`, whose first nonzero row is
+    2026-11-08T18:14:54.027Z (bank 1 -7.03..+3.13 %, bank 2 -5.47..+3.13 %
+    in that session). That is the interval's end. The 2026-10-04 flash falls
+    inside it and is not a separate reset: LTFT was already 0.0 in every
+    session before it (last: 2026-10-04T215234) and after it.
+  - **`ltft-cleared-flash-2026-11-10` added, `last_observation`.** Active
+    before the flash (`_capture-tuning-2026-11-10T170119`, last nonzero row
+    17:24:16Z, medians -1.6 %), 0.0 from the first row after it
+    (`_capture-tuning-2026-11-10T235310`, 23:53:54Z) through the last LTFT row
+    on disk, 2026-11-12T04:09:24Z (0 of 9,569 / 9,564 rows nonzero). The
+    2026-11-11 and 2026-11-12 flashes fall inside it with LTFT already 0.0
+    before each, so they are not separate intervals. Relearn has not been seen.
+  - **Altitude after 2026-09-22: none.** 29,035 baro rows over 7,523 files in
+    sessions starting after the previous label ended: range 77-83 kPa, median
+    81, none below 76; lowest session median 79. Nothing meets the file's rule
+    (session median at or below 75 kPa against ~80), so no interval was added.
+    The rule and the negative result are in the file's header.
+  - No `corpus_boundary` was added; the L01.7 fuel-pump boundary stays an open
+    operator question.
+  - Test: `tests/test_labelled_events_file.py` (every flash since 2026-09-20
+    sits in a cleared-LTFT interval, the open one says `last_observation`, the
+    hand-written labels set no `corpus_boundary`).
+
   *Remaining:*
   - The supercharger install, once it happens (`intervention`,
     `corpus_boundary: true`).

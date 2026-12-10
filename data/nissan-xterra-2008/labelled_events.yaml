@@ -10,6 +10,18 @@ schema_version: 1
 # revision in tune_revisions.yaml, which stays the single source for flash
 # times.
 #
+# Altitude: a trip is a session whose obd:BAROMETRIC_PRESSURE median is at or
+# below 75 kPa against the ~80 kPa home baseline (the 2026-08-06, 2026-09-18
+# and 2026-09-20 entries). A02.7 re-measured every local session starting after
+# 2026-09-22T17:18:39Z (2026-12-10): 29,035 baro rows over 7,523 parquet files,
+# range 77-83 kPa, median 81, none below 76. The lowest samples are 77 kPa
+# (_capture-fuel-pulsation-2026-10-08T210012, one row per file) and 78 kPa
+# (10-10 and 10-27 sessions); no session median is under 79. So there is no
+# altitude trip after 2026-09-22 on this disk, and none is labelled.
+#
+# No `corpus_boundary` is set here. Whether the L01.7 fuel-pump change is
+# one is an open operator question (A02.7); flashes carry their own boundary.
+#
 # Not yet labelled: the supercharger install (Z1 Level 2, planned within weeks
 # of 2026-09-21, docs/roadmap/supercharger-build.md). Add it as an
 # `intervention` with `corpus_boundary: true` once it happens.
@@ -32,16 +44,52 @@ events:
 
   - id: ltft-cleared-flash-2026-09-20
     kind: novelty
-    title: Learned LTFT cleared by the 2026-09-20 flash, still relearning
+    title: Learned LTFT cleared by the 2026-09-20 flash; relearn first visible 2026-11-08
     start: 2026-09-21T03:08:45.954035Z
-    end: 2026-09-22T17:18:39Z
+    end: 2026-11-08T18:14:54.027056Z
+    end_basis: measured
+    provenance: >-
+      Flash time from tune_revisions.yaml (ZS44A-20260920). Re-measured
+      2026-12-10 (A02.7) from obd:LONG_FUEL_TRIM_1/2 over every local session,
+      ordered by parsed start time. Before the flash the table was active
+      (2026-09-21T010459 bank 1 median -1.6 %, 2026-09-21T013444 -1.6 % / -2.3 %
+      for banks 1 / 2). After it, 0 of 64,092 LTFT rows (both banks, 8,244
+      parquet files, first row 2026-09-21T14:21:38Z in session 2026-09-21T142126,
+      last row 2026-11-08T18:14:53Z) are nonzero. Relearn is first visible in
+      _capture-ltft-gate-2026-11-08T180840: the first nonzero row, both banks,
+      is 2026-11-08T18:14:54.027Z, and that session spans bank 1 -7.03 .. +3.13 %,
+      bank 2 -5.47 .. +3.13 %. The end is that first row. The 2026-10-04 flash
+      (ZS44A-20261004, 23:02:33Z) falls inside this window and is not a
+      separate reset: LTFT was already 0.0 in every session before it (last
+      before the flash: 2026-10-04T215234, 110 and 112 rows) and stayed 0.0 after it,
+      so there was nothing for it to clear. Analysis of the relearn itself:
+      data/analyses/2026-11-08-ltft-learning.md.
+    affected_channels: [obd:LONG_FUEL_TRIM_1, obd:LONG_FUEL_TRIM_2]
+
+  - id: ltft-cleared-flash-2026-11-10
+    kind: novelty
+    title: Learned LTFT cleared by the 2026-11-10 flash; relearn not seen by the last session on disk
+    start: 2026-11-10T23:40:00Z
+    end: 2026-11-12T04:09:24.179826Z
     end_basis: last_observation
     provenance: >-
-      Flash time from tune_revisions.yaml (ZS44A-20260920). Measured
-      2026-09-22 from obd:LONG_FUEL_TRIM_1/2 per local session: active before
-      the flash (2026-09-21T010459 bank 1 median -1.6 %), exactly 0.0 in every
-      later local session through 2026-09-22T171544. The table had not
-      relearned by the last local session, so the true end is later.
+      Flash time from tune_revisions.yaml (ZS44A-20261110; the time is
+      approximate there). Measured 2026-12-10 (A02.7) from
+      obd:LONG_FUEL_TRIM_1/2 per local session. The table was active before
+      the flash: _capture-tuning-2026-11-10T170119 (17:01-17:29Z) reads bank 1
+      -7.03 .. +3.13 %, bank 2 -6.25 .. +2.34 % (median -1.6 % both), the last
+      nonzero row on disk is 2026-11-10T17:24:16.67Z. The first row after the
+      flash, _capture-tuning-2026-11-10T235310 at 2026-11-10T23:53:54.73Z, is
+      0.0, and 0 of 9,569 bank 1 / 9,564 bank 2 rows from the flash through
+      2026-11-12T04:09:24.18Z (session 2026-11-12T040404, the last session with
+      OBD rows) are nonzero. No session was recorded between 17:24Z and 23:53Z
+      with LTFT rows, so the reset is placed by the flash time, not seen. The
+      2026-11-11 flash (ZS44A-20261111, 17:44:34Z) and the 2026-11-12 flash
+      (ZS44A-20261111-2, 01:02:20Z) fall inside this window; LTFT was already
+      0.0 before each (sessions 2026-11-11T173212 and 2026-11-11T183314, which
+      ends 01:01:13Z on 11-12), so they reset nothing and are not separate
+      intervals. The relearn has not been seen: the true end is later than the
+      last session on disk (session 2026-11-12T064649 holds no telemetry).
     affected_channels: [obd:LONG_FUEL_TRIM_1, obd:LONG_FUEL_TRIM_2]
 
   - id: altitude-2026-08-06
