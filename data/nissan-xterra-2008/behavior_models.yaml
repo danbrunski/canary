@@ -3916,13 +3916,14 @@ models:
       min_running_rpm: 400.0
     required_context: []
     excluded_operating_modes: []
+    local_ranges: []
     training_selection:
       require_session_events: []
       require_contiguous_runtime: false
       min_sessions: 3
-  version: 3
+  version: 4
   fit:
-    sample_count: 4842
+    sample_count: 5921
     sessions:
     - 2026-09-21T142126
     - 2026-09-21T142900
@@ -3935,50 +3936,32 @@ models:
     - 2026-09-21T223515
     - 2026-09-21T225511#segment-001
     - 2026-09-21T231724
-    - _capture-tuning-2026-09-21T223734
-    - _capture-tuning-2026-09-21T232153
-    fitted_at: '2026-09-24T01:55:57.140820+00:00'
-    training_data_hash: sha256:b770341e5ca0f7f6
-    tune_revision: ZS44A-20260920
-    calibration_sessions:
-    - 2026-09-22T154716
-    - 2026-09-22T155624
-    - 2026-09-22T160006
-    - 2026-09-22T160234
-    - 2026-09-22T162008
-    - 2026-09-22T162232
-    - 2026-09-22T162659
-    - 2026-09-22T163209
     - 2026-09-22T163415
     - 2026-09-22T170423
     - 2026-09-22T170433
-    - 2026-09-22T170453
     - 2026-09-22T171544
     - 2026-09-22T233855
     - 2026-09-22T234813
     - 2026-09-23T001344
     - 2026-09-23T002340
-    - 2026-09-23T003917
-    - 2026-09-23T022631
-    - 2026-09-23T022847
-    - 2026-09-23T032755
-    - 2026-09-23T145645
     - 2026-09-23T150658#segment-001
-    - 2026-09-23T150658#segment-002
     - 2026-09-23T162918
-    - 2026-09-23T165316
-    - _capture-tuning-2026-09-22T170459
-    - _capture-tuning-2026-09-22T235224
-    - _capture-tuning-2026-09-23T022831
-    - _capture-tuning-2026-09-23T142926
-    - _capture-tuning-2026-09-23T164007
-    validation_sample_count: 7142
-    validation_coverage: 0.9016538315869208
-    validation_warning_rate: 0.00574068888266592
-    validation_critical_rate: 0.0005600672080649678
-    validation_residual_median: 0.008911876121019624
-    validation_residual_mad: 1.6971708878162728
-    validation_r_squared: 0.9035221531779161
+    fitted_at: '2026-12-10T18:17:41.630575+00:00'
+    training_data_hash: sha256:1251453ac058ffb9
+    tune_revision: ZS44A-20260920
+    calibration_sessions:
+    - 2026-10-04T190056
+    - 2026-10-04T194342
+    - 2026-10-04T202737
+    - 2026-10-04T204120
+    - 2026-10-04T204542
+    validation_sample_count: 1686
+    validation_coverage: 0.9289256198347108
+    validation_warning_rate: 0.009489916963226572
+    validation_critical_rate: 0.004151838671411625
+    validation_residual_median: 0.7678640322427928
+    validation_residual_mad: 1.0253504748002857
+    validation_r_squared: 0.8850391320660327
     kind: grid_binned_mean
     cells:
     - mean: 0.0
@@ -3986,241 +3969,241 @@ models:
       count: 0
       session_count: 1
       dwell_seconds: 0.0
-    - mean: 14.03385299860045
-      std: 0.7356825535359429
-      count: 43
-      session_count: 6
-      dwell_seconds: 85.0
-    - mean: 15.085208875943074
-      std: 0.5072760850491548
-      count: 113
-      session_count: 6
-      dwell_seconds: 231.0
-    - mean: 15.792985164642333
-      std: 1.720289250789108
-      count: 250
-      session_count: 10
-      dwell_seconds: 466.0
-    - mean: 17.274765995744698
-      std: 1.1107647295747505
-      count: 313
-      session_count: 8
-      dwell_seconds: 616.0
-    - mean: 19.4429919928199
-      std: 1.5086779010918545
-      count: 263
-      session_count: 8
-      dwell_seconds: 553.0
-    - mean: 22.785604312502105
-      std: 14.266210833286433
-      count: 58
+    - mean: 14.503009849124485
+      std: 0.4468310369559026
+      count: 36
+      session_count: 5
+      dwell_seconds: 80.0
+    - mean: 15.290302441037934
+      std: 0.5238579359910772
+      count: 116
       session_count: 7
-      dwell_seconds: 217.0
-    - mean: 48.952436447143555
-      std: 0.08114051818847656
-      count: 2
-      session_count: 1
+      dwell_seconds: 250.0
+    - mean: 15.992223779177337
+      std: 0.6230363806587161
+      count: 434
+      session_count: 14
+      dwell_seconds: 777.0
+    - mean: 17.349025839728277
+      std: 1.1531889566920235
+      count: 370
+      session_count: 12
+      dwell_seconds: 712.0
+    - mean: 19.59295692949584
+      std: 1.2026393461603335
+      count: 264
+      session_count: 12
+      dwell_seconds: 569.0
+    - mean: 21.530809288439542
+      std: 8.1635748906863
+      count: 184
+      session_count: 10
+      dwell_seconds: 511.0
+    - mean: 65.83380889892578
+      std: 23.068565955322335
+      count: 3
+      session_count: 2
       dwell_seconds: 1.0
     - mean: 0.0
       std: 0.0
       count: 0
       session_count: 1
       dwell_seconds: 0.0
-    - mean: 13.880502707382728
-      std: 0.6782460120092226
-      count: 145
-      session_count: 7
-      dwell_seconds: 285.0
-    - mean: 14.801595413078696
-      std: 0.5348024410214598
-      count: 59
-      session_count: 8
-      dwell_seconds: 141.0
-    - mean: 15.480967691209582
-      std: 0.8024449917461228
-      count: 90
+    - mean: 14.231768492994638
+      std: 0.9169828093435162
+      count: 174
       session_count: 9
-      dwell_seconds: 260.0
-    - mean: 17.610498553280227
-      std: 0.9919523165517334
-      count: 229
+      dwell_seconds: 347.0
+    - mean: 15.388717451680868
+      std: 0.3050449051570983
+      count: 277
+      session_count: 11
+      dwell_seconds: 467.0
+    - mean: 16.008011211902637
+      std: 0.6165097974009526
+      count: 406
+      session_count: 14
+      dwell_seconds: 758.0
+    - mean: 17.87032466733516
+      std: 1.0965782945342006
+      count: 197
+      session_count: 12
+      dwell_seconds: 429.0
+    - mean: 19.948974351441734
+      std: 0.5908005511895261
+      count: 281
+      session_count: 11
+      dwell_seconds: 560.0
+    - mean: 20.811666866898033
+      std: 1.0386810578582857
+      count: 237
       session_count: 8
-      dwell_seconds: 481.0
-    - mean: 19.72126105680304
-      std: 0.5525924969063848
-      count: 236
+      dwell_seconds: 487.0
+    - mean: 141.55676977975028
+      std: 98.98516569220972
+      count: 7
+      session_count: 5
+      dwell_seconds: 10.0
+    - mean: 10.186251592636108
+      std: 1.089872913977026
+      count: 40
       session_count: 8
-      dwell_seconds: 452.0
-    - mean: 21.6074237389998
-      std: 9.665117928448899
-      count: 88
+      dwell_seconds: 148.0
+    - mean: 14.065705690628443
+      std: 1.3284996431788925
+      count: 117
+      session_count: 10
+      dwell_seconds: 293.0
+    - mean: 16.107479299817765
+      std: 0.7004307558605986
+      count: 14
       session_count: 6
-      dwell_seconds: 207.0
-    - mean: 108.30581474304199
-      std: 51.05255317687988
-      count: 2
-      session_count: 2
-      dwell_seconds: 0.0
-    - mean: 10.365828961133957
-      std: 1.092457045986791
-      count: 32
-      session_count: 5
-      dwell_seconds: 123.0
-    - mean: 14.279170259352654
-      std: 2.9035468635900736
-      count: 124
-      session_count: 6
-      dwell_seconds: 287.0
-    - mean: 16.186255264282227
-      std: 1.1229075472819765
-      count: 10
-      session_count: 5
-      dwell_seconds: 21.0
-    - mean: 17.354276520865305
-      std: 1.3924528840014558
-      count: 35
-      session_count: 6
-      dwell_seconds: 84.0
-    - mean: 18.263371263751548
-      std: 1.74356324724194
-      count: 131
+      dwell_seconds: 34.0
+    - mean: 15.949324564500289
+      std: 2.1432287427692134
+      count: 22
+      session_count: 8
+      dwell_seconds: 54.0
+    - mean: 18.911033738519727
+      std: 1.692968218147455
+      count: 97
+      session_count: 9
+      dwell_seconds: 179.0
+    - mean: 22.451950010706167
+      std: 6.453531865155265
+      count: 61
+      session_count: 7
+      dwell_seconds: 106.0
+    - mean: 25.176195338489563
+      std: 7.6195215377148395
+      count: 123
+      session_count: 7
+      dwell_seconds: 270.0
+    - mean: 55.36576793504798
+      std: 26.234856639524644
+      count: 46
+      session_count: 8
+      dwell_seconds: 139.0
+    - mean: 9.757458073752266
+      std: 0.6737655045034147
+      count: 266
+      session_count: 8
+      dwell_seconds: 536.0
+    - mean: 14.952990343696193
+      std: 2.7504210467883023
+      count: 76
       session_count: 6
       dwell_seconds: 237.0
-    - mean: 23.89710131558505
-      std: 8.0051864437074
-      count: 11
-      session_count: 5
-      dwell_seconds: 26.0
-    - mean: 24.378306668380212
-      std: 8.17521611382267
-      count: 58
-      session_count: 5
-      dwell_seconds: 141.0
-    - mean: 62.219473722504404
-      std: 26.11591419018981
-      count: 41
-      session_count: 5
-      dwell_seconds: 151.0
-    - mean: 9.767919094909525
-      std: 0.738567397707223
-      count: 213
-      session_count: 5
-      dwell_seconds: 466.0
-    - mean: 14.457586691929745
-      std: 3.4635994787166173
-      count: 52
-      session_count: 4
-      dwell_seconds: 165.0
-    - mean: 17.09155337015788
-      std: 0.9105529147768995
-      count: 3
-      session_count: 2
-      dwell_seconds: 1.0
-    - mean: 22.463310848582875
-      std: 7.4999298654493645
-      count: 11
-      session_count: 4
-      dwell_seconds: 35.0
-    - mean: 21.219018055842472
-      std: 1.9998646369113673
-      count: 13
-      session_count: 4
-      dwell_seconds: 21.0
-    - mean: 22.637298657343937
-      std: 3.8320408612198
-      count: 13
-      session_count: 4
-      dwell_seconds: 41.0
-    - mean: 32.17783044278622
-      std: 7.9927913598067
-      count: 64
-      session_count: 4
-      dwell_seconds: 216.0
-    - mean: 58.526658739362446
-      std: 11.469732075228961
-      count: 91
-      session_count: 5
-      dwell_seconds: 253.0
-    - mean: 9.622238326072694
-      std: 1.3348275605952973
-      count: 200
-      session_count: 5
-      dwell_seconds: 448.0
-    - mean: 15.20074166749653
-      std: 2.846877295119769
-      count: 57
-      session_count: 4
-      dwell_seconds: 184.0
-    - mean: 18.065584818522137
-      std: 1.140778505728154
+    - mean: 18.053439299265545
+      std: 1.2915599680372916
       count: 6
-      session_count: 4
-      dwell_seconds: 10.0
-    - mean: 19.601857845599834
-      std: 2.2255877799423973
-      count: 13
       session_count: 3
-      dwell_seconds: 47.0
-    - mean: 23.878738164901733
-      std: 5.66275157031446
-      count: 24
-      session_count: 4
-      dwell_seconds: 81.0
-    - mean: 24.06646556854248
-      std: 1.5828101243818007
-      count: 10
-      session_count: 4
-      dwell_seconds: 26.0
-    - mean: 34.319941446452795
-      std: 6.650439710457245
-      count: 167
-      session_count: 4
-      dwell_seconds: 407.0
-    - mean: 60.41276557415848
-      std: 11.62790143139975
-      count: 241
-      session_count: 5
-      dwell_seconds: 499.0
-    - mean: 9.240107589975342
-      std: 1.1396102057360404
-      count: 391
-      session_count: 5
-      dwell_seconds: 815.0
-    - mean: 15.555321749934444
-      std: 3.250149986616366
-      count: 135
-      session_count: 4
-      dwell_seconds: 450.0
-    - mean: 18.99810367822647
-      std: 1.797954015100998
-      count: 16
-      session_count: 3
-      dwell_seconds: 58.0
-    - mean: 20.736461601257325
-      std: 2.8297858037011947
-      count: 25
-      session_count: 4
-      dwell_seconds: 101.0
-    - mean: 23.127843810290827
-      std: 3.880171466717903
-      count: 41
-      session_count: 4
-      dwell_seconds: 155.0
-    - mean: 23.276380388360273
-      std: 6.093791590663875
+      dwell_seconds: 11.0
+    - mean: 19.593700062144887
+      std: 3.092621827347979
+      count: 22
+      session_count: 7
+      dwell_seconds: 61.0
+    - mean: 20.7694753408432
+      std: 3.4403243845689757
+      count: 40
+      session_count: 7
+      dwell_seconds: 121.0
+    - mean: 22.442762927005166
+      std: 6.095022659853892
       count: 19
-      session_count: 4
-      dwell_seconds: 59.0
-    - mean: 35.89963281722296
-      std: 7.516512303829545
-      count: 273
-      session_count: 5
-      dwell_seconds: 719.0
-    - mean: 60.279393932935534
-      std: 11.787130282643064
-      count: 431
       session_count: 6
-      dwell_seconds: 915.0
+      dwell_seconds: 61.0
+    - mean: 32.156006813049316
+      std: 8.182804559060008
+      count: 105
+      session_count: 7
+      dwell_seconds: 314.0
+    - mean: 59.433675844241414
+      std: 11.96021359915269
+      count: 195
+      session_count: 8
+      dwell_seconds: 445.0
+    - mean: 9.555511682075366
+      std: 0.9915249485700662
+      count: 285
+      session_count: 7
+      dwell_seconds: 542.0
+    - mean: 15.43497481065638
+      std: 3.0968397092576554
+      count: 68
+      session_count: 7
+      dwell_seconds: 198.0
+    - mean: 18.591076169695175
+      std: 1.2218107985208615
+      count: 7
+      session_count: 4
+      dwell_seconds: 15.0
+    - mean: 19.470575741359166
+      std: 1.8434075033501214
+      count: 14
+      session_count: 5
+      dwell_seconds: 37.0
+    - mean: 21.770291675220836
+      std: 4.020362806227513
+      count: 22
+      session_count: 6
+      dwell_seconds: 66.0
+    - mean: 23.199229685465493
+      std: 4.069428749461577
+      count: 15
+      session_count: 5
+      dwell_seconds: 41.0
+    - mean: 34.59826609184002
+      std: 7.771255440761411
+      count: 116
+      session_count: 5
+      dwell_seconds: 305.0
+    - mean: 60.79107050870726
+      std: 11.485296989183306
+      count: 191
+      session_count: 7
+      dwell_seconds: 389.0
+    - mean: 9.152970471224942
+      std: 1.0918020248011193
+      count: 273
+      session_count: 8
+      dwell_seconds: 620.0
+    - mean: 15.00011162618989
+      std: 3.401043771710294
+      count: 103
+      session_count: 8
+      dwell_seconds: 334.0
+    - mean: 18.69227053902366
+      std: 1.726758454096956
+      count: 11
+      session_count: 6
+      dwell_seconds: 18.0
+    - mean: 19.95097404718399
+      std: 2.621364562646322
+      count: 16
+      session_count: 5
+      dwell_seconds: 55.0
+    - mean: 23.79833929355328
+      std: 5.308641649102339
+      count: 26
+      session_count: 6
+      dwell_seconds: 83.0
+    - mean: 25.056657117955826
+      std: 3.9881437085339013
+      count: 17
+      session_count: 5
+      dwell_seconds: 49.0
+    - mean: 35.75037864797255
+      std: 8.595652507681791
+      count: 170
+      session_count: 9
+      dwell_seconds: 466.0
+    - mean: 61.77428192442114
+      std: 12.029109805055173
+      count: 352
+      session_count: 9
+      dwell_seconds: 710.0
   deviation:
     kind: sigma
     warning_band: 3.0
@@ -4239,13 +4222,13 @@ models:
   - shares the MAF/RPM measurement with air_mass_per_cycle_vs_rpm_load; the two are
     not independent confirmation
   evidence:
-    evaluator_version: 3
-    evaluated_at: '2026-09-24T01:56:01.254033+00:00'
+    evaluator_version: 5
+    evaluated_at: '2026-12-10T18:17:42.949829+00:00'
     verdict: failed
     failures:
-    - mae=3.168>meaningful_deviation=3.0
-    - warning_half_width_median=7.912>meaningful_deviation=3.0
-    - synthetic_negative_3_60s_detection=0.38<0.8
+    - mae=3.479>meaningful_deviation=3.0
+    - warning_half_width_median=7.023>meaningful_deviation=3.0
+    - synthetic_negative_3_60s_detection=0.35<0.8
     criteria:
       kind: predictive_surface
       unit: '%'
@@ -4269,11 +4252,11 @@ models:
         direction: negative
         duration_seconds: 60.0
       min_synthetic_detection: 0.8
-    criteria_source: data/nissan-xterra-2008/behavior_validation.yaml@sha256:757eea61e8b2ee6dc5d0447e3bcdfb5b547e1e3913871eeed913fbec2648bdcd
+    criteria_source: data/nissan-xterra-2008/behavior_validation.yaml@sha256:b7320a03a418a678ddd02c47ac3f667c28bb168045356393eca9f1d43be88655
     contract_fingerprint: sha256:d087cae35b35ec6dd90e2412449f61d72dd32e556c25dfc54af7e511e2831de7
     decoder_identity:
-      bindings: sha256:22ee5ba9dc0141c74223555feac7b456bc35fba19f2a002439f6c67f75476e9a
-      dids: sha256:d4318d35094a73f2d08a749b756f7bfc7c8992eb78b706ebe33ab7023406439a
+      bindings: sha256:218b079aa1af166054f5eea26a063dfa6f7f63b4ecd31ac4d291d2b93596392d
+      dids: sha256:79684aa511ce3e58af9ea8e686252bc667b4457a1cb791be844e9d90f14d3315
       dbc: sha256:e7e3b00dd426e5f4357d14d668671b03b944fc2db8a4717a3ec619cad98797b4
     mode_taxonomy:
     - koeo
@@ -4293,417 +4276,395 @@ models:
         pieces:
         - 2026-09-21T142126
         - 2026-09-21T142900
-        - _capture-rom-trace-2026-09-21T142926
         - 2026-09-21T143331#segment-001
-        - 2026-09-21T143331#segment-002
-        started_at: '2026-09-21T14:21:26+00:00'
-        ended_at: '2026-09-21T16:28:52+00:00'
+        started_at: '2026-09-21T14:21:38+00:00'
+        ended_at: '2026-09-21T14:52:39+00:00'
       - drive_id: 2026-09-21T194247
         pieces:
         - 2026-09-21T194247
         - 2026-09-21T195228
         - 2026-09-21T195641
-        - _capture-rom-trace-2026-09-21T195647
         - 2026-09-21T195819
-        - _capture-fuel-target-research-2026-09-21T195844
         - 2026-09-21T201836#segment-001
-        - 2026-09-21T201836#segment-002
-        started_at: '2026-09-21T19:42:47+00:00'
-        ended_at: '2026-09-21T22:22:06+00:00'
+        started_at: '2026-09-21T19:42:59+00:00'
+        ended_at: '2026-09-21T20:26:24+00:00'
       - drive_id: 2026-09-21T223515
         pieces:
         - 2026-09-21T223515
-        - _capture-tuning-2026-09-21T223734
         - 2026-09-21T225511#segment-001
+        started_at: '2026-09-21T22:35:18+00:00'
+        ended_at: '2026-09-21T23:02:43+00:00'
+      - drive_id: 2026-09-21T225511
+        pieces:
         - 2026-09-21T225511#segment-002
         - 2026-09-21T231724
-        - _capture-tuning-2026-09-21T232153
-        - 2026-09-21T234903
-        - 2026-09-21T235645
-        started_at: '2026-09-21T22:35:15+00:00'
-        ended_at: '2026-09-22T00:02:51+00:00'
-      calibration: []
-      test:
-      - drive_id: 2026-09-22T154716
+        started_at: '2026-09-21T23:17:16+00:00'
+        ended_at: '2026-09-21T23:21:53+00:00'
+      - drive_id: 2026-09-22T163415
         pieces:
-        - 2026-09-22T154716
-        - 2026-09-22T155624
-        - 2026-09-22T160006
-        - 2026-09-22T160234
-        - 2026-09-22T162008
-        - 2026-09-22T162232
-        - 2026-09-22T162659
-        - 2026-09-22T163209
         - 2026-09-22T163415
         - 2026-09-22T170423
         - 2026-09-22T170433
         - 2026-09-22T170453
-        - _capture-tuning-2026-09-22T170459
         - 2026-09-22T171544
-        started_at: '2026-09-22T15:47:16+00:00'
+        started_at: '2026-09-22T16:34:53+00:00'
         ended_at: '2026-09-22T17:27:23+00:00'
       - drive_id: 2026-09-22T233855
         pieces:
         - 2026-09-22T233855
         - 2026-09-22T234813
-        - _capture-tuning-2026-09-22T235224
         - 2026-09-23T001344
         - 2026-09-23T002340
         - 2026-09-23T003917
         - 2026-09-23T022631
-        - _capture-tuning-2026-09-23T022831
         - 2026-09-23T022847
-        - 2026-09-23T032755
-        - _capture-tuning-2026-09-23T142926
+        started_at: '2026-09-22T23:39:00+00:00'
+        ended_at: '2026-09-23T03:27:33+00:00'
+      - drive_id: 2026-09-23T145645
+        pieces:
         - 2026-09-23T145645
         - 2026-09-23T150658#segment-001
+        started_at: '2026-09-23T14:56:45+00:00'
+        ended_at: '2026-09-23T15:25:59+00:00'
+      - drive_id: 2026-09-23T150658
+        pieces:
         - 2026-09-23T150658#segment-002
         - 2026-09-23T162918
-        - _capture-tuning-2026-09-23T164007
-        - 2026-09-23T165316
-        started_at: '2026-09-22T23:38:55+00:00'
-        ended_at: '2026-09-23T17:00:06+00:00'
-      excluded:
-      - drive_id: 2026-09-23T174610
+        started_at: '2026-09-23T16:24:46+00:00'
+        ended_at: '2026-09-23T16:40:07+00:00'
+      calibration: []
+      test:
+      - drive_id: 2026-10-04T190056
         pieces:
-        - 2026-09-23T174610
-        started_at: '2026-09-23T17:46:10+00:00'
-        ended_at: '2026-09-23T18:59:23+00:00'
+        - 2026-10-04T190056
+        - 2026-10-04T194342
+        started_at: '2026-10-04T19:40:26+00:00'
+        ended_at: '2026-10-04T20:16:14+00:00'
+      - drive_id: 2026-10-04T202737
+        pieces:
+        - 2026-10-04T202737
+        - 2026-10-04T204120
+        - 2026-10-04T204542
+        started_at: '2026-10-04T20:27:50+00:00'
+        ended_at: '2026-10-04T20:45:57+00:00'
+      excluded:
+      - drive_id: 2026-09-21T143331
+        pieces:
+        - 2026-09-21T143331#segment-002
+        started_at: '2026-09-21T15:50:30+00:00'
+        ended_at: '2026-09-21T16:28:52+00:00'
+      - drive_id: 2026-09-21T201836
+        pieces:
+        - 2026-09-21T201836#segment-002
+        started_at: '2026-09-21T21:25:44+00:00'
+        ended_at: '2026-09-21T22:22:06+00:00'
+      - drive_id: 2026-10-04T215234
+        pieces:
+        - 2026-10-04T215234
+        started_at: '2026-10-04T21:52:35+00:00'
+        ended_at: '2026-10-04T22:00:42+00:00'
     baseline:
-      __all__: 18.35485076904297
-      warmup: 17.944704055786133
-      city: 16.61856460571289
-      idle_transient: 15.167448997497559
-      highway: 44.063682556152344
-      idle: 18.62463092803955
-      koeo: 19.792583465576172
-      unknown: 20.396997451782227
-      idle_high: 16.06232500076294
+      __all__: 17.407206535339355
+      warmup: 19.08873176574707
+      city: 15.793132781982422
+      idle_transient: 15.000246047973633
+      highway: 45.01772689819336
+      idle: 16.456192016601562
+      koeo: 20.022846221923828
+      unknown: 17.34075355529785
+      idle_high: 15.81198787689209
     test:
       drives: 2
-      rows: 63641
-      input_present: 7937
-      fresh: 7937
-      eligible: 7921
-      evaluated: 7142
-      coverage: 0.9016538315869208
+      rows: 2982
+      input_present: 1817
+      fresh: 1817
+      eligible: 1815
+      evaluated: 1686
+      coverage: 0.9289256198347108
       refusals:
-        engine_state_stale:obd:RPM: 53451
-        engine_not_running: 2176
-        off_map: 779
-        actual_stale:derived:VE_AMBIENT_PERCENT: 66
-        input_stale:obd:ENGINE_LOAD: 27
-      mae: 3.1678778922285176
-      bias: 0.423816134577906
-      abs_error_p50: 1.6984801052385716
-      abs_error_p90: 8.41614975864392
-      abs_error_p95: 13.232215578839755
-      r_squared: 0.9035221531779161
-      warning_half_width_median: 7.911734716799261
-      critical_half_width_median: 15.823469433598522
-      warning_row_rate: 0.00574068888266592
-      critical_row_rate: 0.0005600672080649678
-      baseline_mae: 11.829998231541706
-      skill_vs_baseline: 0.7322165371265932
-      evaluated_hours: 2.4730555555555553
+        engine_state_stale:obd:RPM: 1106
+        off_map: 129
+        actual_stale:derived:VE_AMBIENT_PERCENT: 32
+        input_stale:obd:ENGINE_LOAD: 20
+        engine_not_running: 9
+      mae: 3.4786213838967135
+      bias: 1.5552848249351199
+      abs_error_p50: 1.106054830580721
+      abs_error_p90: 10.539970573525665
+      abs_error_p95: 16.35388366503593
+      r_squared: 0.8850391320660327
+      warning_half_width_median: 7.022529090216253
+      critical_half_width_median: 14.045058180432505
+      warning_row_rate: 0.009489916963226572
+      critical_row_rate: 0.004151838671411625
+      baseline_mae: 9.33149294609984
+      skill_vs_baseline: 0.6272170590504891
+      evaluated_hours: 0.5991666666666666
       events: 0
       events_per_hour: 0.0
-      envelope_coverage: 1.0
-      drive_mae_min: 3.0354543934888216
-      drive_mae_max: 3.782507022239933
+      envelope_coverage: 0.8387096774193549
+      drive_mae_min: 0.9856021796924171
+      drive_mae_max: 4.411217809919347
     per_drive:
-      2026-09-22T154716:
+      2026-10-04T190056:
         drives: 1
-        rows: 5343
-        input_present: 1470
-        fresh: 1470
-        eligible: 1468
-        evaluated: 1266
-        coverage: 0.8623978201634878
+        rows: 2079
+        input_present: 1358
+        fresh: 1358
+        eligible: 1356
+        evaluated: 1227
+        coverage: 0.9048672566371682
         refusals:
-          engine_state_stale:obd:RPM: 3844
-          off_map: 202
-          actual_stale:derived:VE_AMBIENT_PERCENT: 23
-          engine_not_running: 8
-        mae: 3.782507022239933
-        bias: 0.6108476093943136
-        abs_error_p50: 2.1863533486658486
-        abs_error_p90: 9.44449245197103
-        abs_error_p95: 14.191993381368105
-        r_squared: 0.9164468650480493
-        warning_half_width_median: 19.951319131371733
-        critical_half_width_median: 39.902638262743466
-        warning_row_rate: 0.00631911532385466
-        critical_row_rate: 0.0
-        baseline_mae: 11.80855995407225
-        skill_vs_baseline: 0.6796809232496199
-        evaluated_hours: 0.4136111111111111
-        events: 0
-        events_per_hour: 0.0
-        envelope_coverage: 0.8387096774193549
-        drive_mae_min: 3.782507022239933
-        drive_mae_max: 3.782507022239933
-      2026-09-22T233855:
-        drives: 1
-        rows: 58298
-        input_present: 6467
-        fresh: 6467
-        eligible: 6453
-        evaluated: 5876
-        coverage: 0.9105842243917558
-        refusals:
-          engine_state_stale:obd:RPM: 49607
-          engine_not_running: 2168
-          off_map: 577
-          actual_stale:derived:VE_AMBIENT_PERCENT: 43
-          input_stale:obd:ENGINE_LOAD: 27
-        mae: 3.0354543934888216
-        bias: 0.38351970041902717
-        abs_error_p50: 1.4692369344159903
-        abs_error_p90: 8.15304887971229
-        abs_error_p95: 12.993648801531108
-        r_squared: 0.8990060369606726
-        warning_half_width_median: 7.265463059658787
-        critical_half_width_median: 14.530926119317574
-        warning_row_rate: 0.005616065350578625
-        critical_row_rate: 0.0006807351940095302
-        baseline_mae: 11.834617166067972
-        skill_vs_baseline: 0.7435105545963896
-        evaluated_hours: 2.0594444444444444
-        events: 0
-        events_per_hour: 0.0
-        envelope_coverage: 1.0
-        drive_mae_min: 3.0354543934888216
-        drive_mae_max: 3.0354543934888216
-    per_regime:
-      unknown:
-        drives: 1
-        rows: 53373
-        input_present: 47
-        fresh: 47
-        eligible: 45
-        evaluated: 32
-        coverage: 0.7111111111111111
-        refusals:
-          engine_state_stale:obd:RPM: 53309
-          off_map: 13
-          engine_not_running: 12
-          input_stale:obd:ENGINE_LOAD: 4
-          actual_stale:derived:VE_AMBIENT_PERCENT: 3
-        mae: 3.7249574285263103
-        bias: 0.10911762491686067
-        abs_error_p50: 1.8201440180544095
-        abs_error_p90: 10.838083490832114
-        abs_error_p95: 14.948957325958826
-        r_squared: 0.8326056391664534
-        warning_half_width_median: 8.710640590770222
-        critical_half_width_median: 17.421281181540444
-        warning_row_rate: 0.03125
-        critical_row_rate: 0.0
-        baseline_mae: 11.545811593532562
-        skill_vs_baseline: 0.6773758693054664
-        evaluated_hours: 0.05472222222222222
-        events: 0
-        events_per_hour: 0.0
-        envelope_coverage: 0.03225806451612903
-        drive_mae_min: 3.7249574285263103
-        drive_mae_max: 3.7249574285263103
-      warmup:
-        drives: 2
-        rows: 539
-        input_present: 511
-        fresh: 511
-        eligible: 511
-        evaluated: 432
-        coverage: 0.8454011741682974
-        refusals:
-          off_map: 79
+          engine_state_stale:obd:RPM: 687
+          off_map: 129
+          input_stale:obd:ENGINE_LOAD: 14
           actual_stale:derived:VE_AMBIENT_PERCENT: 13
-          engine_state_stale:obd:RPM: 13
-          input_stale:obd:ENGINE_LOAD: 2
-        mae: 1.562429027419124
-        bias: 0.6569286449431677
-        abs_error_p50: 1.238174179456319
-        abs_error_p90: 2.23666727225948
-        abs_error_p95: 3.013358621538337
-        r_squared: 0.6381289770765242
-        warning_half_width_median: 5.23068974172582
-        critical_half_width_median: 10.46137948345164
+          engine_not_running: 9
+        mae: 4.411217809919347
+        bias: 1.7685139346894025
+        abs_error_p50: 1.7790410737368028
+        abs_error_p90: 13.319429907159392
+        abs_error_p95: 17.21238586230156
+        r_squared: 0.8643311389114021
+        warning_half_width_median: 20.654433038131813
+        critical_half_width_median: 41.30886607626363
+        warning_row_rate: 0.013039934800325998
+        critical_row_rate: 0.0057049714751426246
+        baseline_mae: 12.286756234919043
+        skill_vs_baseline: 0.6409778361694328
+        evaluated_hours: 0.4127777777777778
+        events: 0
+        events_per_hour: 0.0
+        envelope_coverage: 0.7741935483870968
+        drive_mae_min: 4.411217809919347
+        drive_mae_max: 4.411217809919347
+      2026-10-04T202737:
+        drives: 1
+        rows: 903
+        input_present: 459
+        fresh: 459
+        eligible: 459
+        evaluated: 459
+        coverage: 1.0
+        refusals:
+          engine_state_stale:obd:RPM: 419
+          actual_stale:derived:VE_AMBIENT_PERCENT: 19
+          input_stale:obd:ENGINE_LOAD: 6
+        mae: 0.9856021796924171
+        bias: 0.9852802112782466
+        abs_error_p50: 0.9437831727361718
+        abs_error_p90: 1.3706541230189195
+        abs_error_p95: 1.6209794437150784
+        r_squared: 0.11851455075485406
+        warning_half_width_median: 2.462746684392371
+        critical_half_width_median: 4.925493368784742
         warning_row_rate: 0.0
         critical_row_rate: 0.0
-        baseline_mae: 2.936177447990135
-        skill_vs_baseline: 0.467869685979424
-        evaluated_hours: 0.17055555555555554
+        baseline_mae: 1.4314753962498086
+        skill_vs_baseline: 0.31147808598421867
+        evaluated_hours: 0.18638888888888888
         events: 0
         events_per_hour: 0.0
-        envelope_coverage: 0.25806451612903225
-        drive_mae_min: 1.5614787213612031
-        drive_mae_max: 1.5683209249782306
-      city:
-        drives: 2
-        rows: 3546
-        input_present: 3520
-        fresh: 3520
-        eligible: 3518
-        evaluated: 3116
-        coverage: 0.885730528709494
+        envelope_coverage: 0.22580645161290322
+        drive_mae_min: 0.9856021796924171
+        drive_mae_max: 0.9856021796924171
+    per_regime:
+      warmup:
+        drives: 1
+        rows: 372
+        input_present: 319
+        fresh: 319
+        eligible: 319
+        evaluated: 318
+        coverage: 0.9968652037617555
         refusals:
-          off_map: 402
-          actual_stale:derived:VE_AMBIENT_PERCENT: 20
-          engine_not_running: 4
-          engine_state_stale:obd:RPM: 3
-          input_stale:obd:ENGINE_LOAD: 1
-        mae: 3.7712744314899895
-        bias: 0.059648683483143936
-        abs_error_p50: 2.1242341457090896
-        abs_error_p90: 9.674099213167416
-        abs_error_p95: 15.429428598725822
-        r_squared: 0.895198987949557
-        warning_half_width_median: 8.650584013732828
-        critical_half_width_median: 17.301168027465657
-        warning_row_rate: 0.00834403080872914
-        critical_row_rate: 0.0006418485237483953
-        baseline_mae: 15.09503756392752
-        skill_vs_baseline: 0.7501646209544937
-        evaluated_hours: 1.7452777777777777
+          engine_state_stale:obd:RPM: 32
+          input_stale:obd:ENGINE_LOAD: 13
+          actual_stale:derived:VE_AMBIENT_PERCENT: 8
+          off_map: 1
+        mae: 1.0095487218127295
+        bias: 0.22326131945982516
+        abs_error_p50: 0.4948430689808312
+        abs_error_p90: 1.805920140186604
+        abs_error_p95: 2.917236988185178
+        r_squared: -0.21297517603777205
+        warning_half_width_median: 7.799032225692808
+        critical_half_width_median: 15.598064451385616
+        warning_row_rate: 0.012578616352201259
+        critical_row_rate: 0.0031446540880503146
+        baseline_mae: 2.7915931077873184
+        skill_vs_baseline: 0.6383610781254145
+        evaluated_hours: 0.12111111111111111
         events: 0
         events_per_hour: 0.0
-        envelope_coverage: 0.9354838709677419
-        drive_mae_min: 3.072864122414286
-        drive_mae_max: 3.9196526527955675
-      idle_transient:
-        drives: 2
-        rows: 793
-        input_present: 785
-        fresh: 785
-        eligible: 775
-        evaluated: 754
-        coverage: 0.9729032258064516
-        refusals:
-          off_map: 21
-          engine_not_running: 18
-        mae: 1.6019760051526868
-        bias: -0.5491813762974984
-        abs_error_p50: 0.4881915215466517
-        abs_error_p90: 1.699655564636861
-        abs_error_p95: 5.4308114182394
-        r_squared: 0.6125782736679247
-        warning_half_width_median: 2.8741465323744393
-        critical_half_width_median: 5.748293064748879
-        warning_row_rate: 0.002652519893899204
-        critical_row_rate: 0.002652519893899204
-        baseline_mae: 3.6236994437260717
-        skill_vs_baseline: 0.5579169768270147
-        evaluated_hours: 1.1347222222222222
-        events: 0
-        events_per_hour: 0.0
-        envelope_coverage: 0.5161290322580645
-        drive_mae_min: 1.1816362095315518
-        drive_mae_max: 1.6539703464888333
-      highway:
-        drives: 2
-        rows: 1893
-        input_present: 1887
-        fresh: 1887
-        eligible: 1887
-        evaluated: 1631
-        coverage: 0.8643349231584526
-        refusals:
-          off_map: 256
-          actual_stale:derived:VE_AMBIENT_PERCENT: 6
-        mae: 4.987028677693803
-        bias: 1.5131193198125954
-        abs_error_p50: 3.1254493883042613
-        abs_error_p90: 11.704405103410991
-        abs_error_p95: 15.235361316087904
-        r_squared: 0.8962802806939073
-        warning_half_width_median: 25.136627315233973
-        critical_half_width_median: 50.273254630467946
-        warning_row_rate: 0.003678724708767627
-        critical_row_rate: 0.0
-        baseline_mae: 18.263071064858405
-        skill_vs_baseline: 0.7269337309161663
-        evaluated_hours: 0.6558333333333334
-        events: 0
-        events_per_hour: 0.0
-        envelope_coverage: 0.41935483870967744
-        drive_mae_min: 4.943558483271074
-        drive_mae_max: 5.067944250119265
+        envelope_coverage: 0.12903225806451613
+        drive_mae_min: 1.0095487218127295
+        drive_mae_max: 1.0095487218127295
       idle:
         drives: 2
-        rows: 1319
-        input_present: 1178
-        fresh: 1178
-        eligible: 1176
-        evaluated: 1169
-        coverage: 0.9940476190476191
+        rows: 763
+        input_present: 487
+        fresh: 487
+        eligible: 487
+        evaluated: 487
+        coverage: 1.0
         refusals:
-          engine_state_stale:obd:RPM: 101
-          actual_stale:derived:VE_AMBIENT_PERCENT: 20
-          input_stale:obd:ENGINE_LOAD: 20
-          off_map: 7
-          engine_not_running: 2
-        mae: 0.6231400206938257
-        bias: 0.4196657905068883
-        abs_error_p50: 0.3834059594764412
-        abs_error_p90: 1.0156095319770169
-        abs_error_p95: 1.5730087914034065
-        r_squared: 0.8503089758784519
-        warning_half_width_median: 3.1712889054784443
-        critical_half_width_median: 6.342577810956889
-        warning_row_rate: 0.0051325919589392645
-        critical_row_rate: 0.0
-        baseline_mae: 2.806495515580255
-        skill_vs_baseline: 0.777965075221227
-        evaluated_hours: 0.5605555555555556
-        events: 0
-        events_per_hour: 0.0
-        envelope_coverage: 0.3870967741935484
-        drive_mae_min: 0.6011048952937359
-        drive_mae_max: 4.280970837108736
-      idle_high:
-        drives: 1
-        rows: 15
-        input_present: 9
-        fresh: 9
-        eligible: 9
-        evaluated: 8
-        coverage: 0.8888888888888888
-        refusals:
-          actual_stale:derived:VE_AMBIENT_PERCENT: 4
-          engine_state_stale:obd:RPM: 2
-          off_map: 1
-        mae: 1.1675543525698306
-        bias: 1.1675543525698306
-        abs_error_p50: 1.1029812565943935
-        abs_error_p90: 1.8854119872430708
-        abs_error_p95: 1.9064984196070895
-        r_squared: 0.6314317540030002
-        warning_half_width_median: 6.970665166248021
-        critical_half_width_median: 13.941330332496042
+          engine_state_stale:obd:RPM: 259
+          actual_stale:derived:VE_AMBIENT_PERCENT: 13
+          input_stale:obd:ENGINE_LOAD: 4
+        mae: 0.9237458814040693
+        bias: 0.8944766467855063
+        abs_error_p50: 0.9043783267186214
+        abs_error_p90: 1.3246011902796617
+        abs_error_p95: 1.5615313548695935
+        r_squared: 0.23651584092100464
+        warning_half_width_median: 2.4617296111830864
+        critical_half_width_median: 4.923459222366173
         warning_row_rate: 0.0
         critical_row_rate: 0.0
-        baseline_mae: 1.9605183601379395
-        skill_vs_baseline: 0.4044665042118335
-        evaluated_hours: 0.0025
+        baseline_mae: 1.5384653588829589
+        skill_vs_baseline: 0.3995666681277906
+        evaluated_hours: 0.1461111111111111
+        events: 0
+        events_per_hour: 0.0
+        envelope_coverage: 0.22580645161290322
+        drive_mae_min: 0.2160885605142784
+        drive_mae_max: 0.9751835280766753
+      highway:
+        drives: 1
+        rows: 631
+        input_present: 623
+        fresh: 623
+        eligible: 623
+        evaluated: 562
+        coverage: 0.9020866773675762
+        refusals:
+          off_map: 61
+          engine_state_stale:obd:RPM: 5
+          actual_stale:derived:VE_AMBIENT_PERCENT: 3
+        mae: 6.54916202997617
+        bias: 3.265885578995151
+        abs_error_p50: 3.8145437418982517
+        abs_error_p90: 16.363612083684707
+        abs_error_p95: 19.13125624138295
+        r_squared: 0.7737462860904403
+        warning_half_width_median: 31.362797661052
+        critical_half_width_median: 62.725595322104
+        warning_row_rate: 0.010676156583629894
+        critical_row_rate: 0.0071174377224199285
+        baseline_mae: 17.311248631664018
+        skill_vs_baseline: 0.621681707118625
+        evaluated_hours: 0.21222222222222223
+        events: 0
+        events_per_hour: 0.0
+        envelope_coverage: 0.3548387096774194
+        drive_mae_min: 6.54916202997617
+        drive_mae_max: 6.54916202997617
+      city:
+        drives: 1
+        rows: 641
+        input_present: 314
+        fresh: 314
+        eligible: 314
+        evaluated: 253
+        coverage: 0.8057324840764332
+        refusals:
+          engine_state_stale:obd:RPM: 321
+          off_map: 61
+          actual_stale:derived:VE_AMBIENT_PERCENT: 4
+          input_stale:obd:ENGINE_LOAD: 2
+        mae: 5.434254092082793
+        bias: 1.0604725954371388
+        abs_error_p50: 2.4510992385528905
+        abs_error_p90: 15.27277272447408
+        abs_error_p95: 21.575766691294575
+        r_squared: 0.8265156851678522
+        warning_half_width_median: 8.251263140364907
+        critical_half_width_median: 16.502526280729814
+        warning_row_rate: 0.023715415019762844
+        critical_row_rate: 0.007905138339920948
+        baseline_mae: 16.396380733595535
+        skill_vs_baseline: 0.6685699008593877
+        evaluated_hours: 0.2594444444444444
+        events: 0
+        events_per_hour: 0.0
+        envelope_coverage: 0.5483870967741935
+        drive_mae_min: 5.434254092082793
+        drive_mae_max: 5.434254092082793
+      idle_transient:
+        drives: 2
+        rows: 89
+        input_present: 70
+        fresh: 70
+        eligible: 68
+        evaluated: 62
+        coverage: 0.9117647058823529
+        refusals:
+          engine_state_stale:obd:RPM: 14
+          off_map: 6
+          engine_not_running: 4
+          actual_stale:derived:VE_AMBIENT_PERCENT: 3
+        mae: 0.46886754729970004
+        bias: 0.038482981185182834
+        abs_error_p50: 0.22959094846309114
+        abs_error_p90: 0.44546075905972804
+        abs_error_p95: 0.4992355406176195
+        r_squared: 0.9287884870483875
+        warning_half_width_median: 3.2290354427958756
+        critical_half_width_median: 6.458070885591751
+        warning_row_rate: 0.0
+        critical_row_rate: 0.0
+        baseline_mae: 3.266941455102736
+        skill_vs_baseline: 0.8564811908192106
+        evaluated_hours: 0.06444444444444444
+        events: 0
+        events_per_hour: 0.0
+        envelope_coverage: 0.06451612903225806
+        drive_mae_min: 0.16829733851529127
+        drive_mae_max: 0.4737949277715756
+      unknown:
+        drives: 1
+        rows: 444
+        input_present: 4
+        fresh: 4
+        eligible: 4
+        evaluated: 4
+        coverage: 1.0
+        refusals:
+          engine_state_stale:obd:RPM: 438
+          actual_stale:derived:VE_AMBIENT_PERCENT: 1
+          input_stale:obd:ENGINE_LOAD: 1
+        mae: 2.3724453483734065
+        bias: 2.3724453483734065
+        abs_error_p50: 2.3006953111628903
+        abs_error_p90: 2.747783723468652
+        abs_error_p95: 2.8174701047450403
+        r_squared: -131.72780402824128
+        warning_half_width_median: 4.894758837121328
+        critical_half_width_median: 9.789517674242656
+        warning_row_rate: 0.0
+        critical_row_rate: 0.0
+        baseline_mae: 4.045360565185547
+        skill_vs_baseline: 0.4135392111173678
+        evaluated_hours: 0.0011111111111111111
         events: 0
         events_per_hour: 0.0
         envelope_coverage: 0.0
-        drive_mae_min: 1.1675543525698306
-        drive_mae_max: 1.1675543525698306
+        drive_mae_min: 2.3724453483734065
+        drive_mae_max: 2.3724453483734065
     sensitivity:
     - synthetic: true
       magnitude: 3.0
       direction: negative
       duration_seconds: 60.0
-      windows: 145
+      windows: 37
       control_detected: 0
-      clean_windows: 145
-      detected: 55
-      detection_fraction: 0.3793103448275862
-      detection_delay_seconds_median: 15.0
-      detection_delay_seconds_max: 54.0
-      covered_envelope: 1.0
+      clean_windows: 37
+      detected: 13
+      detection_fraction: 0.35135135135135137
+      detection_delay_seconds_median: 13.0
+      detection_delay_seconds_max: 48.0
+      covered_envelope: 0.8387096774193549
     transient_controls: []
     provenance:
       sessions:
@@ -4715,20 +4676,9 @@ models:
       - 2026-09-21T195641
       - 2026-09-21T195819
       - 2026-09-21T201836
-      - 2026-09-21T223439
       - 2026-09-21T223515
       - 2026-09-21T225511
       - 2026-09-21T231724
-      - 2026-09-21T234903
-      - 2026-09-21T235645
-      - 2026-09-22T154716
-      - 2026-09-22T155624
-      - 2026-09-22T160006
-      - 2026-09-22T160234
-      - 2026-09-22T162008
-      - 2026-09-22T162232
-      - 2026-09-22T162659
-      - 2026-09-22T163209
       - 2026-09-22T163415
       - 2026-09-22T170423
       - 2026-09-22T170433
@@ -4741,153 +4691,38 @@ models:
       - 2026-09-23T003917
       - 2026-09-23T022631
       - 2026-09-23T022847
-      - 2026-09-23T032755
       - 2026-09-23T145645
       - 2026-09-23T150658
       - 2026-09-23T162918
-      - 2026-09-23T165316
-      - 2026-09-23T174610
-      - _capture-fuel-target-research-2026-09-21T195844
-      - _capture-rom-trace-2026-09-21T142926
-      - _capture-rom-trace-2026-09-21T195647
-      - _capture-tuning-2026-09-21T223734
-      - _capture-tuning-2026-09-21T232153
-      - _capture-tuning-2026-09-22T170423
-      - _capture-tuning-2026-09-22T170433
-      - _capture-tuning-2026-09-22T170453
-      - _capture-tuning-2026-09-22T170459
-      - _capture-tuning-2026-09-22T235224
-      - _capture-tuning-2026-09-23T022831
-      - _capture-tuning-2026-09-23T142926
-      - _capture-tuning-2026-09-23T164007
+      - 2026-10-04T190056
+      - 2026-10-04T194342
+      - 2026-10-04T202737
+      - 2026-10-04T204120
+      - 2026-10-04T204542
+      - 2026-10-04T215234
       independent_drives:
-      - '2026-09-21T142126: 2026-09-21T142126, 2026-09-21T142900, _capture-rom-trace-2026-09-21T142926,
-        2026-09-21T143331#segment-001, 2026-09-21T143331#segment-002'
+      - '2026-09-21T142126: 2026-09-21T142126, 2026-09-21T142900, 2026-09-21T143331#segment-001'
+      - '2026-09-21T143331: 2026-09-21T143331#segment-002'
       - '2026-09-21T194247: 2026-09-21T194247, 2026-09-21T195228, 2026-09-21T195641,
-        _capture-rom-trace-2026-09-21T195647, 2026-09-21T195819, _capture-fuel-target-research-2026-09-21T195844,
-        2026-09-21T201836#segment-001, 2026-09-21T201836#segment-002'
-      - '2026-09-21T223515: 2026-09-21T223515, _capture-tuning-2026-09-21T223734,
-        2026-09-21T225511#segment-001, 2026-09-21T225511#segment-002, 2026-09-21T231724,
-        _capture-tuning-2026-09-21T232153, 2026-09-21T234903, 2026-09-21T235645'
-      - '2026-09-22T154716: 2026-09-22T154716, 2026-09-22T155624, 2026-09-22T160006,
-        2026-09-22T160234, 2026-09-22T162008, 2026-09-22T162232, 2026-09-22T162659,
-        2026-09-22T163209, 2026-09-22T163415, 2026-09-22T170423, 2026-09-22T170433,
-        2026-09-22T170453, _capture-tuning-2026-09-22T170459, 2026-09-22T171544'
-      - '2026-09-22T233855: 2026-09-22T233855, 2026-09-22T234813, _capture-tuning-2026-09-22T235224,
-        2026-09-23T001344, 2026-09-23T002340, 2026-09-23T003917, 2026-09-23T022631,
-        _capture-tuning-2026-09-23T022831, 2026-09-23T022847, 2026-09-23T032755, _capture-tuning-2026-09-23T142926,
-        2026-09-23T145645, 2026-09-23T150658#segment-001, 2026-09-23T150658#segment-002,
-        2026-09-23T162918, _capture-tuning-2026-09-23T164007, 2026-09-23T165316'
-      - '2026-09-23T174610: 2026-09-23T174610'
-      capture_grants:
-      - '_capture-fuel-target-research-2026-09-21T195844: afr_bank_balance_robust,
-        afr_voltage_vs_rpm_throttle_did, air_charge_vs_rpm_throttle_did, air_mass_per_cycle_vs_rpm_load,
-        cam_primary_vs_command_rpm_did, cam_secondary_vs_command_rpm_did, cat_warmup,
-        cold_start_idle_rpm_vs_coolant, coolant_warmup, fuel_trim_vs_rpm_load, ltft_bank_balance_city,
-        ltft_bank_balance_highway, ltft_bank_balance_idle, stft_bank_balance_city,
-        stft_bank_balance_highway, stft_bank_balance_idle, timing_advance_vs_rpm_iat,
-        timing_advance_vs_rpm_load, total_trim_vs_rpm_load_b1, total_trim_vs_rpm_load_b2,
-        tps_sensor_1_vs_sensor_2_did, ve_manifold_vs_rpm_load, ve_vs_rpm_load, warm_idle_rpm_baseline'
-      - '_capture-rom-trace-2026-09-21T142926: afr_bank_balance_robust, afr_voltage_vs_rpm_throttle_did,
-        air_charge_vs_rpm_throttle_did, air_mass_per_cycle_vs_rpm_load, cam_primary_vs_command_rpm_did,
-        cam_secondary_vs_command_rpm_did, cat_warmup, cold_start_idle_rpm_vs_coolant,
-        coolant_warmup, fuel_trim_vs_rpm_load, ltft_bank_balance_city, ltft_bank_balance_highway,
-        ltft_bank_balance_idle, stft_bank_balance_city, stft_bank_balance_highway,
-        stft_bank_balance_idle, timing_advance_vs_rpm_iat, timing_advance_vs_rpm_load,
-        total_trim_vs_rpm_load_b1, total_trim_vs_rpm_load_b2, tps_sensor_1_vs_sensor_2_did,
-        ve_manifold_vs_rpm_load, ve_vs_rpm_load, warm_idle_rpm_baseline'
-      - '_capture-rom-trace-2026-09-21T195647: afr_bank_balance_robust, afr_voltage_vs_rpm_throttle_did,
-        air_charge_vs_rpm_throttle_did, air_mass_per_cycle_vs_rpm_load, cam_primary_vs_command_rpm_did,
-        cam_secondary_vs_command_rpm_did, cat_warmup, cold_start_idle_rpm_vs_coolant,
-        coolant_warmup, fuel_trim_vs_rpm_load, ltft_bank_balance_city, ltft_bank_balance_highway,
-        ltft_bank_balance_idle, stft_bank_balance_city, stft_bank_balance_highway,
-        stft_bank_balance_idle, timing_advance_vs_rpm_iat, timing_advance_vs_rpm_load,
-        total_trim_vs_rpm_load_b1, total_trim_vs_rpm_load_b2, tps_sensor_1_vs_sensor_2_did,
-        ve_manifold_vs_rpm_load, ve_vs_rpm_load, warm_idle_rpm_baseline'
-      - '_capture-tuning-2026-09-21T223734: afr_bank_balance_robust, afr_voltage_vs_rpm_throttle_did,
-        air_charge_vs_rpm_throttle_did, air_mass_per_cycle_vs_rpm_load, cam_primary_vs_command_rpm_did,
-        cam_secondary_vs_command_rpm_did, cat_warmup, cold_start_idle_rpm_vs_coolant,
-        coolant_warmup, fuel_trim_vs_rpm_load, ltft_bank_balance_city, ltft_bank_balance_highway,
-        ltft_bank_balance_idle, stft_bank_balance_city, stft_bank_balance_highway,
-        stft_bank_balance_idle, timing_advance_vs_rpm_iat, timing_advance_vs_rpm_load,
-        total_trim_vs_rpm_load_b1, total_trim_vs_rpm_load_b2, tps_sensor_1_vs_sensor_2_did,
-        ve_manifold_vs_rpm_load, ve_vs_rpm_load, warm_idle_rpm_baseline'
-      - '_capture-tuning-2026-09-21T232153: afr_bank_balance_robust, afr_voltage_vs_rpm_throttle_did,
-        air_charge_vs_rpm_throttle_did, air_mass_per_cycle_vs_rpm_load, cam_primary_vs_command_rpm_did,
-        cam_secondary_vs_command_rpm_did, cat_warmup, cold_start_idle_rpm_vs_coolant,
-        coolant_warmup, fuel_trim_vs_rpm_load, ltft_bank_balance_city, ltft_bank_balance_highway,
-        ltft_bank_balance_idle, stft_bank_balance_city, stft_bank_balance_highway,
-        stft_bank_balance_idle, timing_advance_vs_rpm_iat, timing_advance_vs_rpm_load,
-        total_trim_vs_rpm_load_b1, total_trim_vs_rpm_load_b2, tps_sensor_1_vs_sensor_2_did,
-        ve_manifold_vs_rpm_load, ve_vs_rpm_load, warm_idle_rpm_baseline'
-      - '_capture-tuning-2026-09-22T170423: afr_bank_balance_robust, afr_voltage_vs_rpm_throttle_did,
-        air_charge_vs_rpm_throttle_did, air_mass_per_cycle_vs_rpm_load, cam_primary_vs_command_rpm_did,
-        cam_secondary_vs_command_rpm_did, cat_warmup, cold_start_idle_rpm_vs_coolant,
-        coolant_warmup, fuel_trim_vs_rpm_load, ltft_bank_balance_city, ltft_bank_balance_highway,
-        ltft_bank_balance_idle, stft_bank_balance_city, stft_bank_balance_highway,
-        stft_bank_balance_idle, timing_advance_vs_rpm_iat, timing_advance_vs_rpm_load,
-        total_trim_vs_rpm_load_b1, total_trim_vs_rpm_load_b2, tps_sensor_1_vs_sensor_2_did,
-        ve_manifold_vs_rpm_load, ve_vs_rpm_load, warm_idle_rpm_baseline'
-      - '_capture-tuning-2026-09-22T170433: afr_bank_balance_robust, afr_voltage_vs_rpm_throttle_did,
-        air_charge_vs_rpm_throttle_did, air_mass_per_cycle_vs_rpm_load, cam_primary_vs_command_rpm_did,
-        cam_secondary_vs_command_rpm_did, cat_warmup, cold_start_idle_rpm_vs_coolant,
-        coolant_warmup, fuel_trim_vs_rpm_load, ltft_bank_balance_city, ltft_bank_balance_highway,
-        ltft_bank_balance_idle, stft_bank_balance_city, stft_bank_balance_highway,
-        stft_bank_balance_idle, timing_advance_vs_rpm_iat, timing_advance_vs_rpm_load,
-        total_trim_vs_rpm_load_b1, total_trim_vs_rpm_load_b2, tps_sensor_1_vs_sensor_2_did,
-        ve_manifold_vs_rpm_load, ve_vs_rpm_load, warm_idle_rpm_baseline'
-      - '_capture-tuning-2026-09-22T170453: afr_bank_balance_robust, afr_voltage_vs_rpm_throttle_did,
-        air_charge_vs_rpm_throttle_did, air_mass_per_cycle_vs_rpm_load, cam_primary_vs_command_rpm_did,
-        cam_secondary_vs_command_rpm_did, cat_warmup, cold_start_idle_rpm_vs_coolant,
-        coolant_warmup, fuel_trim_vs_rpm_load, ltft_bank_balance_city, ltft_bank_balance_highway,
-        ltft_bank_balance_idle, stft_bank_balance_city, stft_bank_balance_highway,
-        stft_bank_balance_idle, timing_advance_vs_rpm_iat, timing_advance_vs_rpm_load,
-        total_trim_vs_rpm_load_b1, total_trim_vs_rpm_load_b2, tps_sensor_1_vs_sensor_2_did,
-        ve_manifold_vs_rpm_load, ve_vs_rpm_load, warm_idle_rpm_baseline'
-      - '_capture-tuning-2026-09-22T170459: afr_bank_balance_robust, afr_voltage_vs_rpm_throttle_did,
-        air_charge_vs_rpm_throttle_did, air_mass_per_cycle_vs_rpm_load, cam_primary_vs_command_rpm_did,
-        cam_secondary_vs_command_rpm_did, cat_warmup, cold_start_idle_rpm_vs_coolant,
-        coolant_warmup, fuel_trim_vs_rpm_load, ltft_bank_balance_city, ltft_bank_balance_highway,
-        ltft_bank_balance_idle, stft_bank_balance_city, stft_bank_balance_highway,
-        stft_bank_balance_idle, timing_advance_vs_rpm_iat, timing_advance_vs_rpm_load,
-        total_trim_vs_rpm_load_b1, total_trim_vs_rpm_load_b2, tps_sensor_1_vs_sensor_2_did,
-        ve_manifold_vs_rpm_load, ve_vs_rpm_load, warm_idle_rpm_baseline'
-      - '_capture-tuning-2026-09-22T235224: afr_bank_balance_robust, afr_voltage_vs_rpm_throttle_did,
-        air_charge_vs_rpm_throttle_did, air_mass_per_cycle_vs_rpm_load, cam_primary_vs_command_rpm_did,
-        cam_secondary_vs_command_rpm_did, cat_warmup, cold_start_idle_rpm_vs_coolant,
-        coolant_warmup, fuel_trim_vs_rpm_load, ltft_bank_balance_city, ltft_bank_balance_highway,
-        ltft_bank_balance_idle, stft_bank_balance_city, stft_bank_balance_highway,
-        stft_bank_balance_idle, timing_advance_vs_rpm_iat, timing_advance_vs_rpm_load,
-        total_trim_vs_rpm_load_b1, total_trim_vs_rpm_load_b2, tps_sensor_1_vs_sensor_2_did,
-        ve_manifold_vs_rpm_load, ve_vs_rpm_load, warm_idle_rpm_baseline'
-      - '_capture-tuning-2026-09-23T022831: afr_bank_balance_robust, afr_voltage_vs_rpm_throttle_did,
-        air_charge_vs_rpm_throttle_did, air_mass_per_cycle_vs_rpm_load, cam_primary_vs_command_rpm_did,
-        cam_secondary_vs_command_rpm_did, cat_warmup, cold_start_idle_rpm_vs_coolant,
-        coolant_warmup, fuel_trim_vs_rpm_load, ltft_bank_balance_city, ltft_bank_balance_highway,
-        ltft_bank_balance_idle, stft_bank_balance_city, stft_bank_balance_highway,
-        stft_bank_balance_idle, timing_advance_vs_rpm_iat, timing_advance_vs_rpm_load,
-        total_trim_vs_rpm_load_b1, total_trim_vs_rpm_load_b2, tps_sensor_1_vs_sensor_2_did,
-        ve_manifold_vs_rpm_load, ve_vs_rpm_load, warm_idle_rpm_baseline'
-      - '_capture-tuning-2026-09-23T142926: afr_bank_balance_robust, afr_voltage_vs_rpm_throttle_did,
-        air_charge_vs_rpm_throttle_did, air_mass_per_cycle_vs_rpm_load, cam_primary_vs_command_rpm_did,
-        cam_secondary_vs_command_rpm_did, cat_warmup, cold_start_idle_rpm_vs_coolant,
-        coolant_warmup, fuel_trim_vs_rpm_load, ltft_bank_balance_city, ltft_bank_balance_highway,
-        ltft_bank_balance_idle, stft_bank_balance_city, stft_bank_balance_highway,
-        stft_bank_balance_idle, timing_advance_vs_rpm_iat, timing_advance_vs_rpm_load,
-        total_trim_vs_rpm_load_b1, total_trim_vs_rpm_load_b2, tps_sensor_1_vs_sensor_2_did,
-        ve_manifold_vs_rpm_load, ve_vs_rpm_load, warm_idle_rpm_baseline'
-      - '_capture-tuning-2026-09-23T164007: afr_bank_balance_robust, afr_voltage_vs_rpm_throttle_did,
-        air_charge_vs_rpm_throttle_did, air_mass_per_cycle_vs_rpm_load, cam_primary_vs_command_rpm_did,
-        cam_secondary_vs_command_rpm_did, cat_warmup, cold_start_idle_rpm_vs_coolant,
-        coolant_warmup, fuel_trim_vs_rpm_load, ltft_bank_balance_city, ltft_bank_balance_highway,
-        ltft_bank_balance_idle, stft_bank_balance_city, stft_bank_balance_highway,
-        stft_bank_balance_idle, timing_advance_vs_rpm_iat, timing_advance_vs_rpm_load,
-        total_trim_vs_rpm_load_b1, total_trim_vs_rpm_load_b2, tps_sensor_1_vs_sensor_2_did,
-        ve_manifold_vs_rpm_load, ve_vs_rpm_load, warm_idle_rpm_baseline'
+        2026-09-21T195819, 2026-09-21T201836#segment-001'
+      - '2026-09-21T201836: 2026-09-21T201836#segment-002'
+      - '2026-09-21T223515: 2026-09-21T223515, 2026-09-21T225511#segment-001'
+      - '2026-09-21T225511: 2026-09-21T225511#segment-002, 2026-09-21T231724'
+      - '2026-09-22T163415: 2026-09-22T163415, 2026-09-22T170423, 2026-09-22T170433,
+        2026-09-22T170453, 2026-09-22T171544'
+      - '2026-09-22T233855: 2026-09-22T233855, 2026-09-22T234813, 2026-09-23T001344,
+        2026-09-23T002340, 2026-09-23T003917, 2026-09-23T022631, 2026-09-23T022847'
+      - '2026-09-23T145645: 2026-09-23T145645, 2026-09-23T150658#segment-001'
+      - '2026-09-23T150658: 2026-09-23T150658#segment-002, 2026-09-23T162918'
+      - '2026-10-04T190056: 2026-10-04T190056, 2026-10-04T194342'
+      - '2026-10-04T202737: 2026-10-04T202737, 2026-10-04T204120, 2026-10-04T204542'
+      - '2026-10-04T215234: 2026-10-04T215234'
+      capture_grants: []
       provenance_resolutions: []
+      profile_exclusions: []
       mode_labels_stale: []
       config:
-      - canary.pi.example.yaml@sha256:450abf0eaa7d754795f60b62ce69202f63a93b31c55cf3c4406f00cc0a3252ef
+      - canary.pi.example.yaml@sha256:cf169fd08a6fc3f518e12dc9375c5ed3d13815217665fc0f21a51bc45db1ef42
   publication_flags: []
   min_cell_count: 30
   min_cell_sessions: 2

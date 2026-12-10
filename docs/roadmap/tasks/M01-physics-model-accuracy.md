@@ -1273,16 +1273,90 @@ them; absolute and "corrected" figures do not.
     refit after a drive with ≥ 20 high-rpm WOT reads (recommended) / (b) refit
     now / (c) a looser q.
 
-- [ ] **M01.17 (Question) The voltage route's stoichiometric knot is 14.774,
+- [x] **M01.17 (Question) The voltage route's stoichiometric knot is 14.774,
   not 14.700.** `afr_calibration.yaml`: the table value at 880 counts
   (2.200 V) is 7387, ÷ 500 = 14.774, which is λ 1.0050 when divided by 14.7.
   The same file records the voltage route reading +0.52 % against PID 0x24
   near stoich, attributed to unmodeled learned offsets. 14.774 / 14.7 − 1 is
   +0.50 %: it reproduces that bias to 0.02 points. Inside the noise floor,
   but systematic and sitting where closed-loop cells are judged.
-  - [ ] One check: does the ECM form PID 0x24 from this table with a
+  - [x] One check: does the ECM form PID 0x24 from this table with a
     different constant, or does its setpoint sit at a neighboring knot?
     Related to M01.3(a): the divisor belongs to the ECM.
+    *Answered 2026-12-10: 14.7, and the knot is λ 1.0050 in the ECM's own
+    units. The +0.52 % was the learned rear-O2 offset; the match with the
+    knot is a coincidence. No code or data change follows.*
+    - **Inputs exist.** 21 captures (tuning, ltft-gate, one fuel-pw-research) in
+      `~/canary-data/sessions/nissan-xterra-2008` carry PID 0x24, DID 0x1225
+      and PID 0x33 on one clock (2026-09-18..11-12). Pairs come from
+      `src.analysis.compare.align_pairs` on `acquired_at`, within the
+      declaration's 0.25 s (per-session median 0.08–0.22 s), and are steady as in
+      `tests/test_af_baro_gain.py`: 12,324 steady pairs. The route is
+      `voltage_to_afr` with the baro gain. The rpm × BFS offset `b` comes from
+      table 0xACF4 on `decoded:ECM_RPM` (Mode 01 RPM where that is missing)
+      and DID 0x1208 raw counts (axes from `~/ecu-re/out/lambda_tables.yaml`).
+      The analysis scripts were scratch and are not kept in the repo.
+    - **The divisor: PID 0x24 is the word over 7350, and that test needs no
+      offset.** All 5,197 distinct raw PID 0x24 values in the corpus
+      (A,B below the 65535 saturation) lie on the firmware's lattice
+      `floor(word × 16384 / 3675)`. The lattice for dividing by the knot,
+      `floor(word × 32768 / 7387)`, holds 22.65 % of them, which is its
+      chance share; a divisor of 7360 holds 22.69 %. The learned offsets are
+      whole words, so they cannot move a value off the lattice.
+    - **The table input: per-sample ratio on the k-free knot band, with the
+      learned offset at zero.** The learned rear-O2 offset `c` (0xFFFF4CA4)
+      is never captured, and it moves PID minus route by 0 to +0.17 AFR from
+      one drive to the next. It goes back to zero at a flash. The three
+      captures that start 1.5, 4.8 and 13.9 min after a flash (11-12T010305,
+      11-11T174602, 11-10T235310) read PID − route − b medians of
+      −0.001..+0.001 AFR in each third of the session. Over PID λ
+      0.985–1.015 the gain is the identity to under 0.003 AFR, so `k` drops
+      out. On those 1,419 pairs, route / (PID − b) has median **1.00007**
+      (IQR 0.99757–1.00237, p5–p95 0.98482–1.01543). 43.9 % of pairs sit
+      within 0.002 of 1 and 12.1 % within 0.002 of 1.00503, the value a
+      14.774 divisor predicts. On the 43 pairs exactly on the knot (route AFR
+      14.774), PID λ has median 1.00555 (IQR 1.00366–1.00726); H0 predicts
+      1.0050 + b/14.7 and 14.774 predicts 1.0000. Before those flashes the
+      same quantity read +0.059..+0.062 AFR (11-10T170119), +0.13..+0.17
+      (11-08 ltft-gate) and +0.15..+0.16 (09-18T200606). It climbs again
+      after a flash (09-21T223734 +0.000 → 09-23T164007 +0.044). That is
+      where the +0.52 % (08-07) and PID/DID 1.0041 (10-04) came from.
+      Explaining the three post-flash zeros with a 14.774 divisor would need
+      the offset to reset to exactly +37 words, three times.
+    - **Setpoint:** the firmware's default feedback target is 7350 (PID λ
+      1.000), and closed-loop steady pairs give a pooled PID λ median of
+      0.99768. At c = 0 that puts the route at AFR 14.7 (x2 ≈ 864, 2.16 V),
+      between the knots at 844 (14.608) and 880 (14.774), so the setpoint is
+      not on a knot.
+    - **The relation can fail.** Shifting the route by +3 or +10 DID reads
+      within each session raises the within-session residual SD from
+      0.125 AFR to 0.546 and 0.612 AFR. Pairing PID 0x24 with bank 2's DID
+      0x1226 gives within-r² 0.767 and SD 0.291 AFR (bank 1: 0.958, 0.125),
+      and the post-flash IQR doubles (0.99661–1.00635). Its median near stoich
+      still reads 1.0006: closed loop holds both banks there, so a median at
+      stoich alone cannot validate a pairing. The lattice test is the one that
+      fails cleanly.
+    - **Unresolvable, and why:** a slope fit of PID − b on route AFR
+      (session fixed effects, AFR 11–16, 11,937 pairs, 20 sessions) gives
+      0.955, 99 % session bootstrap 0.931–0.973. That excludes 1.000 and
+      0.995 alike, which is the errors-in-variables attenuation of the
+      0.08–0.22 s pairing skew. One count of `k` (byte resolution, PID 0x33
+      floored to 1 kPa) moves λ 0.85 by ~0.012 AFR, the same size as the
+      0.5 % scale. A slope therefore cannot carry this question on this
+      corpus; the k-free knot band can. `compare_channels` on PID 0x24 vs
+      DID 0x1225 over the three post-flash captures: n_pairs 712 / 1,625 /
+      3,159, verdicts unresolved / drifting / stable. That is a linear fit to
+      a 16-knot table, so expect it to look poor; it is not the measure used
+      here.
+    - **Pinned** in `tests/test_af_baro_gain.py`:
+      `test_pid_0x24_is_the_afr_word_over_7350_not_over_the_knot` (the
+      fixture's 1,247 distinct raw values all on the 3675 lattice; 7387 and
+      7360 below 30 %) and `test_the_knot_reads_lambda_1_005_on_pid_0x24`
+      (`afr_scale` = 14.7; 17 knot pairs, PID λ median within 0.001 of
+      7387/7350 and more than 0.003 from 1.0). **Not read directly:** the
+      offset word right after a flash. Reading `mem:ECM_AF_LEARNED_OFFSET_B1`
+      or DID 0x1249 in a post-flash capture would confirm the zero; it is
+      already on the D03 key-on read.
 
 - [x] **M01.18 (Question) Does the Fuel Comp fit keep purge-active samples?**
   `fuel_comp_samples` reconstructs the purge term for the load byte
@@ -1488,9 +1562,60 @@ them; absolute and "corrected" figures do not.
       and the laptop `behavior_models.yaml` has a `ve_vs_rpm_load` surface
       fitted on the 4.0 L numbers, so its deviation now carries a +1.16 %
       VE offset: refit/retrain owed for exactness, not urgent.
-  - [ ] Refit `ve_vs_rpm_load` (data/nissan-xterra-2008/behavior_models.yaml)
+  - [~] Refit `ve_vs_rpm_load` (data/nissan-xterra-2008/behavior_models.yaml)
     and retrain the IF/LSTM that consume VE on 3.954 L. 0 verdict flips
     measured, so do it at the next scheduled retrain, together with M01.6's.
+    *Refit done 2026-12-10; the IF/LSTM retrain is still owed (next scheduled
+    retrain, with M01.6's).*
+    - **How.** `scripts/refit_behavior_models.py --recipe ve_vs_rpm_load
+      --config canary.pi.example.yaml` (the config the v3 fit used), `--all`,
+      over the training-eligible sessions of the same calibration,
+      ZS44A-20260920. That is `preprocessing.loader.discover_sessions` on
+      `~/canary-data/sessions/nissan-xterra-2008` filtered by
+      `resolve_session_revision`: 32 sessions, 2026-09-21T142126 to
+      2026-10-04T215234, 21 of which yielded fitted rows. No captures were
+      passed in. The v3 fit had seven `_capture-*` pieces, and 13 of its
+      sessions have since been moved to `_archive/`: 09-21T234903 and
+      T235645, 09-22T154716–T163209 (8), 09-23T032755, T165316 and
+      T174610.
+    - **Displacement isolated.** The same command was run twice, once with a
+      scratch `profiles.yaml` at `displacement_l: 4.0` and once with the
+      tracked 3.954. Samples are identical (n = 5,921 in each cell, same
+      counts per cell, same bin edges), and every one of the 46 populated cell
+      means moves by exactly ×1.011634 = 4.0/3.954 (min = median = max).
+    - **Held-out**, the newest two drives (2026-10-04T190056 +194342 and
+      T202737 +204120 +204542; 1,686 evaluated rows, coverage 92.9 %), 4.0 →
+      3.954 L:
+      - MAE 3.4386 → 3.4786 VE points (×1.01163, the scale itself);
+      - bias +1.537 → +1.555;
+      - p50 1.093 → 1.106 and p90 10.42 → 10.54;
+      - r² 0.8850 → 0.8850 and skill vs baseline 0.6272 → 0.6272;
+      - per-drive MAE 4.361 / 0.974 → 4.411 / 0.986.
+
+      So the refit fixes the units and leaves the fit's quality unchanged.
+      The verdict stays `failed` (diagnostic-only), as v3 was: MAE 3.48 and
+      warning half-width 7.02 against a meaningful deviation of 3.0, and
+      synthetic detection 0.35 against a required 0.8.
+    - **Against the tracked v3** (4.0 L, fitted 2026-09-24, n = 4,842,
+      captures included): the cell means move by a median of ×1.0053 (range
+      0.872–1.345), mostly the corpus change rather than the displacement.
+      v3's held-out drives were 09-22T154716 and 09-22T233855 (MAE 3.168), so
+      the two MAE figures do not compare. `version` goes 3 → 4. Only the
+      `ve_vs_rpm_load` block of the tracked file was replaced; the refit
+      run's other carried-over entries, which it re-stamped "loses trust"
+      for stale decoder identities, were not taken.
+    - **Downstream.** `tests/fixtures/feature_pipeline_golden.json` was
+      regenerated. Only `deviation:ve_vs_rpm_load` and its `__mean`, `__std`
+      and `__roc` columns moved (`__roc` coverage 0.0310 → 0.0286), plus the
+      `behavior_models` sha256 and the `fallback_decisions` sums and masks
+      that include them. The laptop's deployed IF and LSTM manifests
+      (`models/nissan-xterra-2008`) consume no `deviation:` feature, so
+      nothing they score moves.
+    - **Shipping.** The tracked file ships with the commit, but the Pi's
+      daemon reads `/data/canary/models/nissan-xterra-2008/behavior_models.yaml`
+      (S03 `state_dir`; `src/config/daemon.py`), not `data/`. The refit
+      reaches the Pi only by `canaryctl models upload` or `scp`, and hot-reloads
+      there once it lands.
 
 ## What is not modeled
 

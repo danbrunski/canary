@@ -374,3 +374,62 @@ def test_the_gain_holds_on_other_sessions(name: str, calibration: AfrCalibration
         result = band_result(pairs, calibration, band)
         assert result.low <= result.delta_route <= result.high, (band, result)
         assert result.delta_gain1 > result.high, (band, result)
+
+
+# M01.17 -- the voltage route's stoichiometric knot. Table 0xE644 holds 7387 at
+# x2 = 880 (2.200 V): AFR 14.774, lambda 1.0050 at the ECM's 14.7. The question
+# was whether the ECM forms PID 0x24 from this table with another constant
+# (14.774, so the knot reads lambda 1) or with 14.7 (afr_scale). Answered on the
+# corpus 2026-12-10 (docs/roadmap/tasks/M01-physics-model-accuracy.md, M01.17):
+# 14.7. These pin it on the fixture, so a calibration "fixing" afr_scale to the
+# knot fails here, by name.
+
+#: PID A,B per AFR x 500 word, from the firmware: (word << 14) / 3675.
+PID_PER_WORD = (16384, 3675)
+#: What the PID would be if the ECM divided by the knot's AFR x 500 instead.
+KNOT_PER_WORD = (32768, 7387)
+
+
+def _lattice_share(ab: np.ndarray, numerator: int, denominator: int) -> float:
+    """Share of raw PID values that ``floor(word * numerator / denominator)`` can produce."""
+    words = np.arange(0, 2 * 7350 + 1, dtype=np.int64)
+    reachable = np.unique((words * numerator) // denominator)
+    return float(np.isin(ab, reachable).mean())
+
+
+def _pid_0x24_raw(session: pd.DataFrame) -> np.ndarray:
+    values = session.loc[session["channel"] == "O2_WR_LAMBDA_S1", "value_number"].dropna()
+    raw = np.round(values.to_numpy(dtype=float) * 32768.0).astype(np.int64)
+    # 65535 is the field's saturation (fuel cut), produced by min(), not the lattice.
+    return np.unique(raw[raw < 65535])
+
+
+def test_pid_0x24_is_the_afr_word_over_7350_not_over_the_knot() -> None:
+    """Every raw PID 0x24 value lies on the 16384/3675 lattice (lambda = word /
+    7350), and the knot's 32768/7387 lattice or a divisor ten words away holds
+    only its chance share (~22 %), so the check can fail. (A divisor one word
+    away barely separates over one drive's range: 7351 holds 65 % here, 34 % on
+    the corpus.) Learned offsets are whole words and cannot move a value off the
+    lattice. Corpus: 5,197 distinct values over 2026-07..11 all on it; 7387
+    22.65 %, 7360 22.69 %."""
+    raw = _pid_0x24_raw(_session(SLICE, BARO_SLICE))
+    assert len(raw) == 1247
+    assert _lattice_share(raw, *PID_PER_WORD) == 1.0
+    assert _lattice_share(raw, *KNOT_PER_WORD) < 0.30
+    assert _lattice_share(raw, 32768, 7360) < 0.30
+
+
+def test_the_knot_reads_lambda_1_005_on_pid_0x24(
+    fixture_pairs: Pairs, calibration: AfrCalibration
+) -> None:
+    """Steady pairs whose gain-applied route sits on the 2.200 V knot (AFR
+    14.774): PID 0x24 reads the table's own 1.0050 there, not 1.0000, so the
+    route's ``afr_scale`` 14.7 is the ECM's divisor. On this drive the learned
+    rear-O2 offset is ~0 (-0.002 AFR, the docstring above); the lattice test is
+    the offset-free half of the answer."""
+    assert calibration.afr_scale == STOICH
+    knot = np.isclose(fixture_pairs.route_afr, 14.774, atol=0.004)
+    assert int(knot.sum()) == 17
+    median = float(np.median(fixture_pairs.pid_lambda[knot]))
+    assert median == pytest.approx(7387 / 7350, abs=0.001)
+    assert abs(median - 1.0) > 0.003
