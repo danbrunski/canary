@@ -522,7 +522,7 @@ def test_the_fuel_plants_own_map_is_a_declared_exception(kit: Any) -> None:
     entries = {
         tuple(im.plant_versions): im for im in contract.subsystem("fuel_delivery").internal_models
     }
-    assert set(entries) == {("fuel-mv-1",), ("fuel-mv-2",), ("fuel-mv-3",)}
+    assert set(entries) == {("fuel-mv-1",), ("fuel-mv-2",), ("fuel-mv-3",), ("fuel-mv-4",)}
     # fuel-mv-3 (load-dependent VE) is reconciled too; its fit is the frozen
     # baseline's (check_internal_models above compares the bounds).
     mv3 = entries[("fuel-mv-3",)]

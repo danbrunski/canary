@@ -1,0 +1,483 @@
+# E09.11 / E07.3 remaining 1 -- fuel-mv-4: the plant's structure, not its VE
+# (declared 2026-12-10). Declared beside fuel-mv-1..3, which are frozen and
+# untouched.
+#
+# Why: fuel-mv-1..3 differ only in how MAP is guessed, and all three fail their
+# own bounds in-sample. Their per-read error tracks the ECM's short-term trim
+# one for one (err = -0.92 x STFT - 0.15, corr -0.69; E07.3 "The STFT
+# residual", 2026-10-15). Purge vapour and a MAF transfer error were the named
+# candidates; the post-pump captures showed the ECM cuts the pulse 5-10 %
+# while purging (E07.3, 2026-10-27), and the firmware term is the purge factor
+# alpha (0xFFFF4698, docs/ecu-firmware-analysis.md "EVAP purge factor").
+#
+# What changed from fuel-mv-3, and nothing else:
+#   * Purge is an input (purge:). DID 0x1110 is the valve command (0 = off).
+#     The vapour fuel is kappa x the ECM's own estimate (1 - alpha) x BFS x
+#     phi / 8, i.e. total fuel = injected x (1 + kappa (1 - alpha) / alpha)
+#     (fuel_plant.purge_vapour_factor). alpha (mem:ECM_PURGE_FUEL_FACTOR_B1)
+#     was NEVER CAPTURED on any drive: no capture profile has read the
+#     purge_fuel_factor window yet. So kappa cannot be identified, and a
+#     purging read is never scored (state `purging`); a read with purge off
+#     through the holdoff has alpha = 1 by the firmware's reset, where the
+#     factor is exactly 1 whatever kappa is.
+#   * The MAF transfer error is a named, bracketed parameter
+#     (maf_transfer: bracketed). A constant MAF gain is absorbed by the lumped
+#     scale and by every fitted VE band; it survives only where the manifold
+#     runs the declared VE floor (idle), through MAP and injector dP. A *fast*
+#     (dynamic) MAF transfer error is outside a steady mean-value plant: the
+#     STFT-correlation bound below is what tests for it.
+#   * Ts from PID 0x42 only (dead_time_from: voltage): never from fuel-cut
+#     pulse words. Every pulse read on these captures has PID 0x42 within ~1 s.
+#   * The steady window runs through the paired partners' own times
+#     (steady.window_spans_partners), so a MAF read taken ~0.1 s after the
+#     pulse, from a launch, is judged inside the span (E07.3's pairing leak,
+#     09-23T142926 DID round 3047).
+#   * The short-pulse term (F01.4, cal 0x9120-0x9126) is declared, and a pulse
+#     word it would lengthen is `short_pulse`: the plant meters the DID word, so
+#     it never scores a read where the ECM commanded a longer one. On ZS44A that
+#     is DID <= 1.47 ms; no eligible read on the four split captures is there
+#     (minimum eligible DID 1.49 ms identification, 2.09 ms held out).
+#   * VE(rpm) is re-fitted on the identification drives with the unbiased
+#     rpm_quantile rule (M01.16); the full-breathing / residual-gas form is
+#     fuel-mv-3's.
+#   * The rail working assumption is the post-pump one (new pump fitted
+#     between 2026-10-10 and 2026-10-26; every split drive is after it).
+#
+# Schema: src/analysis/fuel_plant.py (FuelPlantProfile); evaluation:
+# src/analysis/fuel_plant_eval.py; CLI: tools/fuel_plant_check.py.
+schema_version: 1
+plant_version: fuel-mv-4
+hardware_configuration: na_stock_injectors_2026_10
+manifold_model: speed_density_load_dependent
+dead_time_from: voltage
+maf_transfer: bracketed
+
+volumetric_efficiency:
+  form: rpm_quantile
+  rpm_edges: [500.0, 1000.0, 2000.0, 3000.0, 4000.0, 5000.0, 6500.0]
+  quantile: 0.9
+  min_reads: 10
+  evidence: >-
+    Declared 2026-12-10 before the fit. Bands are fuel-mv-2/3's
+    (engine_dynamics.RPM_BANDS). M01.16: the band maximum is biased by the read
+    count, so a new fit takes the q0.9 (Hyndman-Fan type 9) of the steady warm
+    charge fractions above the 0.7 working VE, with at least 1 / (1 - q) = 10
+    of them; a band with fewer runs at the working VE. Steady is this file's
+    rule on MAF reads (rpm and MAF spans over the preceding 2 s).
+
+purge:
+  command_spec: 'did:ECM_EVAP_PURGE_CMD'
+  fuel_factor_spec: 'mem:ECM_PURGE_FUEL_FACTOR_B1'
+  command_max_age_s: 1.5
+  off_holdoff_s: 2.0
+  evidence: >-
+    DID 0x1110 is the purge byte 0xFFFF272E, written as purge_raw + 1 or 0 while
+    purge is off (data/dids.yaml); the tuning profile polls it on the pulse
+    DID's cycle (~2 Hz) since 2026-10-15, so 1.5 s allows two missed polls. The
+    firmware resets alpha to 1 the instant purge stops (E09.11, the ratio's
+    instant recovery), so a read with purge 0 for the whole 2 s steady window
+    and through its lambda partner has no vapour term. alpha is mem:
+    ECM_PURGE_FUEL_FACTOR_B1 (raw / 25600, 1.0 = off; hypothesized, window
+    purge_fuel_factor), read on no drive so far.
+
+geometry:
+  cylinders: 6
+  displacement_l: 3.954      # VQ40DE, EM-134
+  strokes: 4
+  banks: 2
+
+specs:
+  pulse: 'did:ECM_INJECTOR_PULSE_1'          # injector index 0 = bank 1, Ts included
+  rpm: 'obd:RPM'
+  maf: 'obd:MAF'
+  lambda_observed: 'obd:O2_WR_LAMBDA_S1'     # bank 1 A/F sensor, ECM's altitude-corrected lambda
+  baro: 'obd:BAROMETRIC_PRESSURE'
+  intake_temp: 'obd:INTAKE_TEMP'
+  coolant: 'obd:COOLANT_TEMP'
+  battery_voltage: 'obd:CONTROL_MODULE_VOLTAGE'   # PID 0x42: the only Ts source here
+  rail_pressure: 'sensor:FUEL_PRESSURE'      # AEM gauge, kPa gauge
+  bfs: 'did:ECM_AIR_CHARGE'
+  stft: 'obd:SHORT_FUEL_TRIM_1'
+  ltft: 'obd:LONG_FUEL_TRIM_1'
+  reference_phi: 'mem:ECM_TARGET_EQUIV_RATIO'
+  fuel_cut_reference: 'obd:COMMANDED_EQUIV_RATIO'
+
+command_specs:
+  - 'mem:ECM_TARGET_EQUIV_RATIO'
+  - 'obd:COMMANDED_EQUIV_RATIO'
+  - 'obd:COMMANDED_AFR'
+
+delay:
+  file: lambda_delivery.yaml
+  regime: enrichment
+  source: ram_final_target
+
+pulse_chain:
+  dead_time_base: {address: 0x8C41, width: 1, value: 47}
+  dead_time_slope: {address: 0x84F2, width: 1, value: 92}
+  rail_reference: {address: 0x8A89, width: 1, value: 175}
+  flow_scaler: {address: 0x9254, width: 2, value: 10601}
+  vacuum_load_curve: 0xD627
+  vacuum_rpm_curve: 0xD637
+  dead_time_vref: 175
+  minimum_g: 246
+  check_bfs_lag_s: 0.5
+  check_bfs_span: 0.03
+  # gain_a, gain_b, offset_a, offset_b (rom_map short_pulse_*; F01.4).
+  short_pulse:
+    - {address: 0x9120, width: 2, value: 16358}
+    - {address: 0x9122, width: 2, value: 15846}
+    - {address: 0x9124, width: 2, value: 74}
+    - {address: 0x9126, width: 2, value: 959}
+  evidence: >-
+    docs/ecu-firmware-analysis.md "Injector pulse chain, dead time and the BFS
+    ceiling" (decompiler, 2026-10-05) and INJ_short_pulse_linearize (0x05B8B0,
+    F01.4); the same in the UpRev base and every tune on the laptop. Checked
+    against an image by calibration_from_image.
+
+registry:
+  parameters:
+    # ---- the contract's six (same ids, same status)
+    - id: displacement
+      units: L
+      status: known
+      source: profile_fact
+      value: 3.954
+      evidence: 'VQ40DE 3,954 cc (EM-134).'
+    - id: injector_static_flow
+      units: g_per_s
+      status: requires_measurement
+      evidence: >-
+        Bosch EV14 0280158007, ~296 cc/min at 3 bar (vendor data) is a datasheet
+        prior for a new injector, not this truck's. Only its product with the
+        MAF gain, fuel stoichiometry and lambda gain is identifiable from logs
+        (stoich_air_per_open_ms).
+    - id: injector_dead_time
+      units: ms
+      status: requires_measurement
+      working_assumption:
+        value: 0.0
+        bracket: [-0.1, 0.1]
+        effect: injector_latency_unmeasured
+        basis: >-
+          Run as the ECM's own compensation Ts = max(0, 47 + ((175 - Vb) x 92)
+          >> 7) x 10 us from PID 0x42 (never from fuel-cut pulse words), plus
+          this offset (0 = the injector opens as the ECM believes). The bracket
+          is a declared +-0.1 ms, not a measurement.
+      evidence: >-
+        The ECM's Ts is its compensation, not the injector's measured latency.
+        The Ts formula matched the fuel-cut pulse words within 2 counts on all
+        four post-pump captures (13.0-14.0 V; E07.3, 2026-10-27).
+    - id: rail_pressure_behaviour
+      units: kPa
+      status: identifiable
+      source: measurement
+      evidence: 'sensor:FUEL_PRESSURE at 100 Hz where logged (the plant reads it per sample).'
+    - id: maf_transfer_bias
+      units: percent
+      status: requires_measurement
+      working_assumption:
+        value: 0.0
+        bracket: [0.0, 9.6]
+        effect: maf_transfer_error_unmeasured
+        basis: >-
+          MAF reads (1 + b/100) x the true air. 0: the MAF is true. 9.6: the
+          whole unassigned gap between fuel-mv-1..3's fitted scale and the
+          datasheet/E10 prior (fit / prior = 0.912, so a MAF reading 1/0.912 - 1
+          = 9.6 % high) is the MAF's. One-sided: the gap is one-signed. The
+          plant applies it where the lumped scale and the fitted VE cannot
+          absorb it -- the declared VE floor (fuel_plant.predict) -- so it
+          moves idle MAP and injector dP only.
+      evidence: >-
+        No independent airflow reference. A constant MAF error and an
+        injector-flow error are the same number to lambda; it stays a component
+        of stoich_air_per_open_ms and is never assigned to the injector. A fast
+        (dynamic) MAF transfer error cannot be carried by a steady plant: the
+        acceptance's STFT-correlation bound tests for what is left.
+    - id: lambda_observation_delay
+      units: s
+      status: requires_measurement
+      working_assumption:
+        value: 0.1
+        bracket: [0.0, 0.5]
+        effect: lambda_delay_weakly_supported
+        basis: >-
+          B06's frozen enrichment delay (lambda_delivery.yaml, RAM-target route),
+          restated and checked equal at load; reported as a sensitivity.
+      evidence: 'B06.3/R05.16: weakly supported; never fitted on a test pull.'
+
+    # ---- what the plant also reads
+    - id: stoich_air_per_open_ms
+      units: g_per_ms
+      status: identifiable
+      source: log_fit
+      components: [injector_static_flow, fuel_stoich_afr, maf_transfer_bias, lambda_sensor_gain]
+      # 296 cc/min at 300 kPa -> 319.7 at 350 kPa (orifice law) x 0.745 g/cc
+      # / 60000 ms/min x 14.1 (E10) = 0.0560 g air per ms.
+      prior: 0.0560
+      evidence: >-
+        Grams of stoichiometric air per ms of effective open time at the
+        reference differential pressure, as MAF, the pulse and PID 0x24 see it.
+        Fitted on identification drives only, purge-off reads only (median of
+        steady-region medians of lambda_pred(s=1)/lambda_obs). A product: none
+        of its components is identified by it.
+    - id: fuel_stoich_afr
+      units: ratio
+      status: requires_measurement
+      working_assumption:
+        value: 14.1
+        bracket: [14.0, 14.7]
+        effect: fuel_blend_unmeasured
+        basis: 'Pump gasoline, usually E10 (operator, 2026-11-12). Moves fuel grams only, never lambda.'
+      evidence: 'Ethanol content of the tank is not measured.'
+    - id: lambda_sensor_gain
+      units: ratio
+      status: requires_measurement
+      evidence: >-
+        PID 0x24 is the ECM's own lambda from the one bank-1 A/F sensor (with its
+        altitude gain); no external wideband has been logged.
+    - id: reference_delta_p
+      units: kPa
+      status: known
+      source: datasheet
+      value: 350.0
+      evidence: 'Returnless rail ~350 kPa (EC-494/EC-499); the lumped scale is defined at this dP.'
+    - id: injector_flow_exponent
+      units: ratio
+      status: known
+      source: physics
+      value: 0.5
+      evidence: 'Incompressible orifice: flow ~ sqrt(dP), the law the ECM corrects by.'
+    - id: rail_pressure
+      units: kPa
+      status: identifiable
+      source: measurement
+      working_assumption:
+        value: 366.0
+        bracket: [334.0, 391.0]
+        effect: rail_pressure_unmeasured
+        basis: >-
+          Post-pump (new pump fitted 2026-10-10..26), for samples with no
+          sensor:FUEL_PRESSURE: both identification drives and
+          10-27T154559. From warm (coolant >= 70 C), running (rpm > 400) rail
+          reads on the post-pump drives outside this split
+          (drive-2026-10-27T171153/173731 and drive-2026-11-08T180553, 1.52 M
+          reads; the held-out drive is excluded): value = the mean of the two
+          drives' medians (~381 and ~351 kPa), bracket = pooled p1-p99
+          (334-391 kPa). Rail drifts within a drive (session medians 342-385).
+      evidence: 'sensor:FUEL_PRESSURE, window median over +-0.5 s, where logged.'
+    - id: manifold_pressure
+      units: volumetric_efficiency
+      status: requires_measurement
+      working_assumption:
+        value: 0.7
+        bracket: [0.4, 1.0]
+        effect: manifold_pressure_unmeasured
+        basis: >-
+          The floor of the full-breathing VE(rpm): a band with fewer than 10
+          steady identification reads above 0.7 runs at 0.7; one with enough
+          runs at its fitted q0.9 (baseline.ve_curve). Part load is that value
+          times the residual-gas factor; MAP is solved per sample and refused
+          above baro, never capped.
+      evidence: >-
+        No MAP sensor on this engine (PID 0x0B unsupported), and none will be
+        fitted to the NA intake (operator, 2026-10-08). VE(rpm) inherits MAF's
+        transfer error; only VE x MAP/baro is identified.
+    # ---- the load-dependent VE's residual-gas factor (fuel-mv-3's)
+    - id: compression_ratio
+      units: ratio
+      status: known
+      source: profile_fact
+      value: 9.7
+      evidence: 'VQ40DE geometric compression ratio 9.7:1 (Nissan specification).'
+    - id: residual_expansion_exponent
+      units: ratio
+      status: known
+      source: physics
+      value: 1.3
+      evidence: 'Isentropic exponent of burned gas near exhaust temperature (~1.25-1.35; Heywood).'
+    - id: exhaust_pressure_ratio
+      units: ratio
+      status: requires_measurement
+      working_assumption:
+        value: 1.0
+        bracket: [1.0, 1.1]
+        effect: exhaust_back_pressure_unmeasured
+        basis: 'Exhaust pressure during overlap as a ratio of baro, declared, not measured.'
+      evidence: 'No exhaust back-pressure has been logged on this truck.'
+    - id: bank_air_split
+      units: ratio
+      status: requires_measurement
+      working_assumption:
+        value: 0.5
+        bracket: [0.48, 0.52]
+        effect: bank_air_split_unmeasured
+        basis: 'Equal air per bank assumed; one MAF for both banks.'
+      evidence: 'Bank imbalance would show as a constant per-bank lambda offset.'
+    # ---- purge (E09.11)
+    - id: purge_delivered_fraction
+      units: ratio
+      status: requires_measurement
+      working_assumption:
+        value: 0.55
+        bracket: [0.3, 0.8]
+        effect: purge_fuel_factor_never_captured
+        basis: >-
+          kappa: the fraction of the ECM's own vapour estimate (1 - alpha) x BFS
+          x phi / 8 that is actually delivered. NEVER CAPTURED: alpha was logged
+          on no drive, so kappa is neither identified nor scored, and every
+          purging read is refused (`purging`). On every scored read purge is
+          off and alpha = 1, where the vapour factor is exactly 1 at any kappa:
+          this value moves no number. The bracket is E09.11's trim evidence
+          (canary-dc matched pairs, D03, 2026-10-27: pulse cut to 0.898 at idle
+          and 0.950 off idle while STFT went 2.7 / 3.5 % richer, so roughly
+          0.3-0.8 of the estimate arrives), a bracket, not a fit.
+      evidence: >-
+        Identifiable only from purging reads with alpha logged (the
+        purge_fuel_factor window, owed on the tuning and twin profiles). The
+        STFT shift may bracket it; it is never a plant input.
+
+steady:
+  window_s: 2.0
+  rpm_span: 0.08
+  maf_span: 0.15
+  pulse_span: 0.15
+  min_rpm_reads: 3
+  min_maf_reads: 3
+  min_pulse_reads: 2
+  min_coolant_c: 70.0
+  min_effective_pulse_ms: 1.0
+  lambda_rail: 1.9
+  fuel_cut_margin_counts: 2
+  region_gap_s: 2.5
+  pair_tolerance_s: 0.3
+  ecu_pair_tolerance_s: 0.1
+  reference_phi_max_age_s: 1.2
+  slow_max_age_s: 120.0
+  # PID 0x42 is the only Ts source: about one read a second on the tuning
+  # profile (p90 1.2-1.5 s between reads on the split captures).
+  battery_max_age_s: 2.0
+  rail_window_s: 0.5
+  window_spans_partners: true
+  evidence: >-
+    fuel-mv-3's spans and tolerances, unchanged, with two changes: the window
+    runs through the partner reads' own times (the pairing leak), and PID 0x42
+    must be within 2 s because it is the only dead-time source. The post-fuel-
+    cut holdoffs and the closed-loop phi band are B06's (load_b06).
+
+# Declared 2026-10-27 in E09.11 before any plant lambda was scored on these
+# drives (operator-approved recommendation). All four are post-pump, on
+# ZS44A-20261004, on the tuning profile (pulse, MAF, lambda, STFT, DID 0x1110
+# and PID 0x42 together). The pulse-chain ratio was looked at on all four
+# (E07.3, 2026-10-27); plant lambda on none. fuel-mv-1..3 never scored them.
+split:
+  declared_on: 2026-10-27
+  identification:
+    - _capture-tuning-2026-10-26T010515
+    - _capture-tuning-2026-10-26T140411
+  held_out:
+    - _capture-tuning-2026-10-27T154559
+    - _capture-tuning-2026-10-27T160919
+  evidence: >-
+    Three physical drives: 2026-10-26T010215 and 2026-10-26T140256
+    (identification) and 2026-10-27T153418 (held out; the only one with the AEM
+    rail beside the pulse DID). The twin-profile drive (E09.1) adds to held-out
+    when it exists.
+
+# Declared 2026-12-10, before any fit or score of fuel-mv-4: E07.3's bounds
+# unchanged, plus E09.11's STFT-correlation bound.
+acceptance:
+  declared_on: 2026-12-10
+  pooled_median_abs_pct: 2.0
+  sample_abs_p90_pct: 8.0
+  region_abs_pct: 4.0
+  region_pass_fraction: 0.85
+  enrichment_median_abs_pct: 3.0
+  min_regions: 20
+  min_enrichment_regions: 3
+  bootstrap_resamples: 2000
+  bootstrap_level: 0.9
+  seed: 20261005
+  stft_residual_abs_corr_max: 0.3
+  evidence: >-
+    E07.3's bounds (fuel-mv-1..3), so the structural change is judged on the
+    same test. The STFT bound: fuel-mv-1..3's residual tracked the trim at corr
+    -0.69 over steady reads (-0.53 within ~1 s regions); a plant carrying the
+    missing input leaves only pairing jitter between the trim's limit cycle and
+    the lambda read, so |corr| <= 0.3 (a weak association) is required, and a
+    bound that cannot be evaluated (no paired STFT) is not met.
+
+# fuel-mv-4's baseline hardware parameter set, frozen 2026-12-10 -- sha256
+# (computed by BaselineParameterSet.sha256, never supplied):
+#   a77e46eba1783df166d0add3b49222069941ed565e1f40e43caeaab36bf0b0be (pinned in
+#   tests/test_fuel_plant_mv4.py)
+# from `tools.fuel_plant_check identify --plant-version fuel-mv-4` on
+# split.identification. The values are identify's output, unedited. Nothing was
+# scored on the held-out drives before (or after) this freeze.
+baseline:
+  id: na-stock-2026-12-10.mv4
+  frozen: true
+  frozen_on: 2026-12-10
+  plant_version: fuel-mv-4
+  hardware_configuration: na_stock_injectors_2026_10
+  fitted_on:
+    - _capture-tuning-2026-10-26T010515
+    - _capture-tuning-2026-10-26T140411
+  revisions: [ZS44A-20261004]
+  values:
+    stoich_air_per_open_ms: 0.052311
+  intervals:
+    stoich_air_per_open_ms: [0.050759, 0.053309]
+  method: >-
+    VE(rpm) first, by the declared rpm_quantile rule (q0.9 of the steady warm
+    charge fractions above 0.7, at least 10 a band): 2,092 of 6,041 MAF reads
+    steady, warm and in range; only 2000-3000 rpm had enough (92 above 0.7),
+    every other band runs at the 0.7 floor. Then the scale: median over 22
+    steady regions of the region median of lambda_pred(s = 1) / lambda_obs
+    (654 purge-off pulse reads; 2 more refused as manifold_above_ambient),
+    with Ts from PID 0x42 on every read, MAP solved at VE(rpm) x the
+    residual-gas factor; 90 % interval from 2000 bootstrap resamples of
+    regions (seed 20261005). Working assumptions at their central values
+    (dead-time offset 0, rail 366 kPa -- no rail logged on either drive --,
+    equal banks, delay 0.10 s, exhaust 1.0 x baro, MAF bias 0, kappa inert:
+    purge off on every scored read). 3,679 purging reads were refused, none
+    with alpha logged: kappa was never captured, not fitted.
+  fit_summary:
+    n_samples: 654
+    n_regions: 22
+    sample_p10: 0.048672
+    sample_p90: 0.055341
+    session_median_min: 0.052679
+    session_median_max: 0.052973
+    fit_over_datasheet_prior: 0.934
+    ve_reads_used: 2092
+    ve_bands_fitted: 1
+    purging_reads_refused: 3679
+    purging_reads_with_alpha: 0
+    in_sample_abs_p90_pct: 7.742719
+    in_sample_region_pass_fraction: 0.545455
+    in_sample_stft_corr: -0.907055
+    note: >-
+      In-sample on the 654 purge-off reads it meets the sample |err| p90 bound
+      (7.74 % against 8 %) and the pooled median (+0.84 %), and fails the
+      region pass fraction (0.545 against 0.85). The residual still tracks STFT
+      (corr -0.91, n 654) with purge off and alpha = 1 on every read, so purge
+      vapour is not what the trim corrects on these reads. The null model
+      lambda = 1 has |err| p90 2.08 %.
+  ve_curve:
+    rpm_edges: [500.0, 1000.0, 2000.0, 3000.0, 4000.0, 5000.0, 6500.0]
+    # Runs at 0.7, 0.7, 0.806614, 0.7, 0.7, 0.7 (fitted at 2000-3000 only).
+    envelope: [null, null, 0.806614, null, null, null]
+    n_reads: [0, 0, 92, 3, 0, 0]
+    # The baro and IAT ranges of the 2,092 reads the fit used.
+    baro_kpa: [79.0, 82.0]
+    iat_c: [9.0, 60.0]
+
+# Held-out recordings scored against this plant's baseline: none. With purging
+# reads refused, the two held-out captures leave 3 eligible steady regions (59
+# reads, all on 10-27T154559; 10-27T160919 has none) against min_regions 20,
+# so `evaluate` refuses (held_out_too_thin) before computing any lambda error
+# and nothing is spent (`tools.fuel_plant_check coverage`, 2026-12-10). The
+# drives stay never-scored. A recording spent by any version in this profile is
+# refused as held-out evidence here too.
+spent_held_out: []

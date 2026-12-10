@@ -64,7 +64,6 @@ from src.analysis.fuel_plant import (
     REFUSING_MODELS,
     ResolvedParameters,
     plant_qualification,
-    plant_reads,
 )
 from src.analysis.paired_run import check_run_inputs, learned_state, plant_unresolved
 from src.analysis.paired_scenarios import (
@@ -220,7 +219,7 @@ def bracketed_parameters(
         str, tuple[Literal["working_assumption", "baseline_interval"], tuple[float, float]]
     ] = {}
     baseline = kit.plant.baseline
-    for pid in plant_reads(kit.plant.manifold_model):
+    for pid in kit.plant.reads():
         p = kit.plant.registry.get(pid)
         if pid == DELAY_PARAMETER:
             lo, hi = kit.delay.bracket

@@ -972,11 +972,15 @@ subsystems:
     # E07.3 remaining 1 / E07.5, 2026-10-08) and fuel-mv-3 (fuel_plant_mv3.yaml,
     # the load-dependent VE, 2026-10-13, not yet identified) are declared beside
     # it; their standing is derived on request (engine_dynamics.standings(versions=...)).
+    # fuel-mv-4 (fuel_plant_mv4.yaml, E09.11, 2026-12-10): purge as an input
+    # (purging reads refused while alpha is never captured), a bracketed MAF
+    # transfer error, Ts from PID 0x42 only, the pairing-leak fix and the
+    # short-pulse region refused; fuel-mv-3's manifold form.
     implementation:
       module: src.analysis.fuel_plant
       profile_file: fuel_plant.yaml
       plant_version: fuel-mv-1
-      other_plant_versions: [fuel-mv-2, fuel-mv-3]
+      other_plant_versions: [fuel-mv-2, fuel-mv-3, fuel-mv-4]
     # fuel-mv-1 is E07.3's frozen baseline: its numerics are not changed to
     # read the manifold stage, so in plant replay it keeps its own MAP.
     internal_models:
@@ -1120,6 +1124,54 @@ subsystems:
               same drives. Frozen in fuel_plant_mv3.yaml baseline
               na-stock-2026-10-15.mv3 (s = 0.050994 g/ms); in-sample |err| p90
               11.69 %, no better than fuel-mv-2.
+      # fuel-mv-4 (fuel_plant_mv4.yaml, E09.11, 2026-12-10): fuel-mv-3's manifold
+      # form on a VE(rpm) re-fitted by the unbiased q0.9 rule (M01.16) on the
+      # post-pump identification drives.
+      - quantity: manifold_pressure
+        owner: manifold_breathing
+        plant_versions: [fuel-mv-4]
+        modes: [plant_replay]
+        model: >-
+          fuel_plant.manifold_pressure_load_dependent, as fuel-mv-3: VE(rpm, MAP)
+          = VE(rpm) x the ideal-cycle residual-gas factor, solved for MAP; a read
+          above baro is manifold_above_ambient, outside the VE fit
+          outside_ve_fit. Never capped. The declared VE floor is scaled by the
+          bracketed MAF transfer error (maf_transfer_bias), the one place a
+          constant MAF gain is not absorbed by a fit.
+        differs: >-
+          Steady only (no filling lag), as fuel-mv-3. The stage (manifold-mv-1)
+          runs the fuel plant's constant working VE, so at part load the two give
+          different MAP at the same airflow.
+        reconciled_by: >-
+          fuel-mv-4 (2026-12-10): MAP above ambient is refused per sample as
+          manifold_breathing refuses it (the invariant below, checked against
+          the plant's code), with fuel-mv-3's part-load form.
+        invariants: [manifold_at_or_below_ambient]
+        parameter_fits:
+          - parameter: volumetric_efficiency
+            kind: log_fit
+            form: >-
+              Full-breathing VE(rpm): per band of 500/1000/2000/3000/4000/5000/6500
+              rpm, the q0.9 (Hyndman-Fan type 9) of the steady warm charge
+              fractions above 0.7 on the identification drives, at least 10 a
+              band, else the 0.7 floor. Part load is the residual-gas factor.
+            identified_from: [mass_air_flow, engine_speed, barometric_pressure, intake_air_temperature]
+            inherits: [maf_transfer_bias]
+            hardware_configurations: [na_stock_injectors_2026_10]
+            bounds:
+              - {quantity: engine_speed, minimum: 500.0, maximum: 6500.0,
+                 evidence: 'The declared bands. Only 2000-3000 rpm had 10 steady reads above 0.7 (92; fitted 0.8066); every other band runs at the floor. Outside: outside_ve_fit.'}
+              - {quantity: barometric_pressure, minimum: 79.0, maximum: 82.0,
+                 evidence: 'The baro range of the 2,092 reads the fit used (home altitude). Outside: outside_ve_fit.'}
+              - {quantity: intake_air_temperature, minimum: 9.0, maximum: 60.0,
+                 evidence: 'The IAT range of the 2,092 reads the fit used (INTAKE_TEMP tracks airflow on this truck). Outside: outside_ve_fit.'}
+            fitted_on:
+              - _capture-tuning-2026-10-26T010515
+              - _capture-tuning-2026-10-26T140411
+            evidence: >-
+              Not an independent VE measurement (no MAP sensor; inherits
+              maf_transfer_bias). Frozen in fuel_plant_mv4.yaml baseline
+              na-stock-2026-12-10.mv4 (s = 0.052311 g/ms, 90 % 0.050759-0.053309).
     applicability:
       hardware_configurations: [na_stock_injectors_2026_10]
       bounds:

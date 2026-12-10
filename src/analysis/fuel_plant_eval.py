@@ -53,6 +53,7 @@ from src.analysis.fuel_plant import (
     LUMPED_SCALE,
     MAP_ABOVE_AMBIENT,
     MAP_OUTSIDE_VE_FIT,
+    PURGE_FRACTION_PARAMETER,
     REFUSING_MODELS,
     B06Rules,
     FloatArray,
@@ -72,14 +73,17 @@ from src.analysis.injector_pulse import (
     PHI_Q14,
     PULSE_COUNT_MS,
     PulseChainCalibration,
+    ShortPulseCalibration,
     dead_time_counts,
     predict_pulse,
+    short_pulse_linearize,
     trim_word,
     vb_counts_from_volts,
 )
 from src.preprocessing.drives import physical_drives
 from src.session import is_synthetic_session
 from src.signals.bins import cell_codes, cell_names
+from src.signals.pairing import PairingPolicy, match_ordered
 from src.signals.series import (
     Series,
     held_value,
@@ -99,6 +103,9 @@ STATES: tuple[str, ...] = (
     "lambda_rail",
     "post_fuel_cut",
     "transient",
+    # A plant with a purge input (fuel-mv-4): purge commanded on within the
+    # holdoff, where the vapour fuel is not known (kappa unidentified).
+    "purging",
     "short_pulse",
     # Set after the prediction, on otherwise eligible reads, by a plant whose
     # MAP refuses (apply_manifold_refusals); a capping plant never sets them.
@@ -150,6 +157,11 @@ def _last_event_before(events: FloatArray, at: FloatArray) -> FloatArray:
 
 def _specs(profile: FuelPlantProfile) -> list[str]:
     s = profile.specs
+    purge = (
+        [profile.purge.command_spec, profile.purge.fuel_factor_spec]
+        if profile.purge is not None
+        else []
+    )
     return list(
         dict.fromkeys(
             [
@@ -167,9 +179,48 @@ def _specs(profile: FuelPlantProfile) -> list[str]:
                 s.ltft,
                 s.reference_phi,
                 s.fuel_cut_reference,
+                *purge,
             ]
         )
     )
+
+
+def _paired_times(anchor: FloatArray, series: Series, tolerance_s: float) -> FloatArray:
+    """The acquisition time of the read :func:`~src.signals.series.pair_series`
+    pairs with each anchor (the same one-to-one match); NaN where unmatched."""
+    out = np.full(len(anchor), np.nan)
+    if series.empty or not len(anchor):
+        return out
+    matched = match_ordered(
+        anchor, series.times, PairingPolicy.within(f"{tolerance_s}s", reference="a")
+    )
+    out[matched.index_a] = series.times[matched.index_b]
+    return out
+
+
+def _steady_between(
+    series: Series,
+    start: FloatArray,
+    end: FloatArray,
+    *,
+    centre: FloatArray,
+    max_span: float,
+    min_reads: int,
+) -> np.ndarray:
+    """:func:`~src.signals.series.steady_over_window` over ``[start, end]`` per
+    anchor (both ends included): the range relative to ``centre`` within
+    ``max_span``, and at least ``min_reads`` reads."""
+    lo = np.searchsorted(series.times, start, side="left")
+    hi = np.searchsorted(series.times, end, side="right")
+    mn = np.full(len(start), np.nan)
+    mx = np.full(len(start), np.nan)
+    for k, (a, b) in enumerate(zip(lo, hi, strict=True)):
+        if b > a:
+            mn[k] = series.values[a:b].min()
+            mx[k] = series.values[a:b].max()
+    with np.errstate(divide="ignore", invalid="ignore"):
+        steady = (mx - mn) / centre <= max_span
+    return np.asarray(steady & (hi - lo >= min_reads), dtype=bool)
 
 
 def build_samples(
@@ -238,10 +289,19 @@ def build_samples(
     cut_reads = counts[cut_ref == 0]
     ts_cut = float(np.median(cut_reads)) if len(cut_reads) else math.nan
     has_vb = np.isfinite(frame["vb_v"].to_numpy())
-    frame["ecu_dead_time_counts"] = np.where(has_vb, ts_vb, ts_cut)
-    frame["dead_time_source"] = np.where(
-        has_vb, "battery_voltage", "fuel_cut_reads" if len(cut_reads) else "none"
-    )
+    # Fuel-cut *events* (the holdoff below) may use the cut-read fallback in
+    # every version; only the plant's own Ts follows ``dead_time_from``.
+    ts_events = np.where(has_vb, ts_vb, ts_cut)
+    if profile.dead_time_from == "voltage":
+        # PID 0x42 only (fuel-mv-4): no Ts from fuel-cut reads; a read without
+        # a battery voltage has no dead time and is missing_input.
+        frame["ecu_dead_time_counts"] = np.where(has_vb, ts_vb, np.nan)
+        frame["dead_time_source"] = np.where(has_vb, "battery_voltage", "none")
+    else:
+        frame["ecu_dead_time_counts"] = ts_events
+        frame["dead_time_source"] = np.where(
+            has_vb, "battery_voltage", "fuel_cut_reads" if len(cut_reads) else "none"
+        )
     frame["ecu_dead_time_ms"] = frame["ecu_dead_time_counts"] * PULSE_COUNT_MS
     frame["fuel_cut_reads"] = len(cut_reads)
 
@@ -254,47 +314,113 @@ def build_samples(
 
     # Fuel-cut events: a pulse word at the dead time, or lambda on its rail.
     lam_all = lam_s.values
-    cut_pulse = counts - frame["ecu_dead_time_counts"].to_numpy() <= rule.fuel_cut_margin_counts
+    cut_pulse = counts - ts_events <= rule.fuel_cut_margin_counts
     events = np.concatenate([t[cut_pulse], lam_s.times[lam_all >= rule.lambda_rail]])
     since_cut = _last_event_before(events, t + delay.bracket[1])
     holdoff = np.where(
         regime == "enrichment", delay.holdoff_enrichment_s, delay.holdoff_closed_loop_s
     )
 
-    steady = (
-        steady_over_window(
-            rpm_s,
-            t,
-            window_s=rule.window_s,
-            centre=frame["rpm"].to_numpy(),
-            max_span=rule.rpm_span,
-            min_reads=rule.min_rpm_reads,
+    if rule.window_spans_partners:
+        # The window runs through the partners' own times (E07.3's pairing
+        # leak): a MAF read taken after the pulse, from a launch, is then
+        # inside the span it is judged by. Lambda counts at the fuel instant
+        # it reports (its read time less the delay).
+        partners = np.column_stack(
+            [
+                t,
+                _paired_times(t, rpm_s, rule.pair_tolerance_s),
+                _paired_times(t, maf_s, rule.pair_tolerance_s),
+                _paired_times(t + delay.seconds, lam_s, rule.pair_tolerance_s) - delay.seconds,
+            ]
         )
-        & steady_over_window(
-            maf_s,
-            t,
-            window_s=rule.window_s,
-            centre=frame["maf_gps"].to_numpy(),
-            max_span=rule.maf_span,
-            min_reads=rule.min_maf_reads,
+        start, end = t - rule.window_s, np.nanmax(partners, axis=1)
+        frame["window_end_s"] = end - t
+        steady = (
+            _steady_between(
+                rpm_s,
+                start,
+                end,
+                centre=frame["rpm"].to_numpy(),
+                max_span=rule.rpm_span,
+                min_reads=rule.min_rpm_reads,
+            )
+            & _steady_between(
+                maf_s,
+                start,
+                end,
+                centre=frame["maf_gps"].to_numpy(),
+                max_span=rule.maf_span,
+                min_reads=rule.min_maf_reads,
+            )
+            & _steady_between(
+                pulse,
+                start,
+                end,
+                centre=pulse.values,
+                max_span=rule.pulse_span,
+                min_reads=rule.min_pulse_reads,
+            )
         )
-        & steady_over_window(
-            pulse,
-            t,
-            window_s=rule.window_s,
-            centre=pulse.values,
-            max_span=rule.pulse_span,
-            min_reads=rule.min_pulse_reads,
+    else:
+        steady = (
+            steady_over_window(
+                rpm_s,
+                t,
+                window_s=rule.window_s,
+                centre=frame["rpm"].to_numpy(),
+                max_span=rule.rpm_span,
+                min_reads=rule.min_rpm_reads,
+            )
+            & steady_over_window(
+                maf_s,
+                t,
+                window_s=rule.window_s,
+                centre=frame["maf_gps"].to_numpy(),
+                max_span=rule.maf_span,
+                min_reads=rule.min_maf_reads,
+            )
+            & steady_over_window(
+                pulse,
+                t,
+                window_s=rule.window_s,
+                centre=pulse.values,
+                max_span=rule.pulse_span,
+                min_reads=rule.min_pulse_reads,
+            )
         )
-    )
     effective = pulse.values - frame["ecu_dead_time_ms"].to_numpy()
+    short = effective < rule.min_effective_pulse_ms
+    if chain.short_pulse is not None:
+        # The decoded short-pulse term (F01.4) lengthens a short DID word: the
+        # ECM commanded more than the plant would meter, so the read is short.
+        words = np.clip(np.nan_to_num(counts, nan=0.0), 0, 0xFFFF)
+        cal = ShortPulseCalibration(*(w.value for w in chain.short_pulse))
+        short = short | (short_pulse_linearize(words, cal) != words)
+    purging = np.zeros(len(t), dtype=bool)
     needed = list(PLANT_SAMPLE_INPUTS)
+    if profile.purge is not None:
+        pg = profile.purge
+        cmd = series_of(long, pg.command_spec)
+        frame["purge_cmd"] = nearest_value(cmd, t, pg.command_max_age_s)
+        on = cmd.times[np.isfinite(cmd.values) & (cmd.values != 0)]
+        # Purge read non-zero anywhere from off_holdoff_s before the read
+        # through its lambda partner's latest time.
+        since_on = _last_event_before(on, t + delay.bracket[1])
+        purging = since_on <= pg.off_holdoff_s + delay.bracket[1]
+        alpha = nearest_value(series_of(long, pg.fuel_factor_spec), t, rule.ecu_pair_tolerance_s)
+        frame["purge_alpha_logged"] = np.isfinite(alpha)
+        # Purge off: the firmware holds alpha at 1, so the vapour factor is 1.
+        frame["purge_alpha"] = np.where(purging, alpha, 1.0)
+        frame["purging"] = purging
+        needed.append("purge_cmd")
     missing = ~np.all(np.isfinite(frame[needed].to_numpy(dtype=float)), axis=1)
     lam = frame["lambda_obs"].to_numpy()
     lam_edges = np.fmax(frame["lambda_obs_lo"].to_numpy(), frame["lambda_obs_hi"].to_numpy())
     state = np.full(len(t), "eligible", dtype=object)
     checks: list[tuple[str, np.ndarray]] = [
-        ("short_pulse", effective < rule.min_effective_pulse_ms),
+        ("short_pulse", short),
+        ("purging", purging),
         ("transient", ~steady),
         ("post_fuel_cut", since_cut < holdoff),
         ("lambda_rail", (lam >= rule.lambda_rail) | (lam_edges >= rule.lambda_rail)),
@@ -350,6 +476,7 @@ def plant_inputs(frame: pd.DataFrame) -> PlantInputs:
         baro_kpa=col("baro_kpa"),
         iat_c=col("iat_c"),
         rail_kpa=col("rail_kpa"),
+        purge_alpha=col("purge_alpha") if "purge_alpha" in frame else None,
     )
 
 
@@ -634,10 +761,71 @@ def identify(
             eligible["region_id"].to_numpy(),
             profile,
         ),
+        "in_sample_stft_residual": stft_residual_corr(
+            100.0 * (ratio / value - 1.0), eligible["stft_pct"].to_numpy(dtype=float)
+        ),
+        "purge": purge_coverage(data, profile),
     }
 
 
 # -- evaluation ----------------------------------------------------------------------
+
+
+def stft_residual_corr(err: np.ndarray, stft_pct: np.ndarray) -> dict[str, Any]:
+    """Pearson correlation of the per-read lambda error with the ECM's STFT
+    paired to the same read (E09.11's second acceptance: E07.3's residual
+    tracked the trim at corr -0.69). A diagnostic of structure, never a plant
+    input: STFT is the controller's own estimate of the error. ``corr`` is NaN
+    with fewer than 3 paired reads or no spread in either."""
+    ok = np.isfinite(err) & np.isfinite(stft_pct)
+    n = int(ok.sum())
+    corr = math.nan
+    if n >= 3 and np.std(err[ok]) > 0 and np.std(stft_pct[ok]) > 0:
+        corr = float(np.corrcoef(err[ok], stft_pct[ok])[0, 1])
+    return {"n": n, "corr": corr}
+
+
+def purge_coverage(data: pd.DataFrame, profile: FuelPlantProfile) -> dict[str, Any]:
+    """What the purge input left unscored, and why: purging reads (vapour
+    unknown) and how many of them had the ECM's purge factor alpha logged. With
+    none logged, kappa (the delivered fraction of the ECM's vapour estimate) is
+    *never captured* on these recordings -- not a fit result; it runs under
+    its bracket and moves no scored read (alpha is 1 on every one)."""
+    if profile.purge is None:
+        return {"declared": False}
+    purging = data["purging"].to_numpy(dtype=bool)
+    logged = data["purge_alpha_logged"].to_numpy(dtype=bool)
+    alpha_reads = int((purging & logged).sum())
+    return {
+        "declared": True,
+        "purging_reads": int(purging.sum()),
+        "purging_reads_with_alpha": alpha_reads,
+        "alpha_spec": profile.purge.fuel_factor_spec,
+        PURGE_FRACTION_PARAMETER: (
+            "never_captured: alpha was not logged on any purging read, so kappa x "
+            "(1 - alpha) cannot be identified or scored here"
+            if alpha_reads == 0
+            else "unidentified: purging reads are not scored until kappa is identified"
+        ),
+    }
+
+
+def eligible_regions(data: pd.DataFrame) -> dict[str, Any]:
+    """Eligible reads and steady regions per recording, from the states alone
+    (no lambda error is computed): what a held-out evaluation would score."""
+    eligible = data[data["state"] == "eligible"]
+    return {
+        "reads": len(eligible),
+        "regions": int(eligible["region_id"].nunique()),
+        "per_session": {
+            name: {
+                "reads": int((eligible["session"] == name).sum()),
+                "regions": int(eligible.loc[eligible["session"] == name, "region_id"].nunique()),
+            }
+            for name in sorted(set(data["session"]))
+        },
+        "states": {str(k): int(v) for k, v in data["state"].value_counts().items()},
+    }
 
 
 def _region_groups(values: np.ndarray, region_ids: np.ndarray) -> list[np.ndarray]:
@@ -681,6 +869,32 @@ def _errors(
         out.lambda_delivered / eligible[lambda_column].to_numpy(dtype=float) - 1.0
     )
     return err
+
+
+def held_out_coverage(
+    frames: Sequence[pd.DataFrame], profile: FuelPlantProfile, delay: B06Rules
+) -> dict[str, Any]:
+    """What :func:`evaluate` would score, from the states alone: eligible reads
+    and steady regions per held-out recording (after the frozen plant's MAP
+    refusals), every other read by state, and the purge coverage. No lambda
+    error is computed and nothing is spent, so it can run before the once-only
+    evaluation. Refuses a recording that is not declared held out."""
+    data = pd.concat([f for f in frames if len(f)], ignore_index=True)
+    sessions = set(data["session"])
+    check_origin(sessions, profile)
+    outside = sorted(sessions - set(profile.split.held_out))
+    if outside:
+        raise FuelPlantRefusalError("not_held_out", f"{outside} are not declared held-out")
+    data = apply_manifold_refusals(data, profile, resolve_parameters(profile, delay))
+    covered = eligible_regions(data)
+    return {
+        "diagnostic": "states only: no lambda error computed, nothing spent",
+        "plant_version": profile.plant_version,
+        **covered,
+        "min_regions": profile.acceptance.min_regions,
+        "enough_regions": covered["regions"] >= profile.acceptance.min_regions,
+        "purge": purge_coverage(data, profile),
+    }
 
 
 def evaluate(
@@ -744,13 +958,24 @@ def evaluate(
 
     params = resolve_parameters(profile, delay)
     data = apply_manifold_refusals(data, profile, params)
+    acc = profile.acceptance
+    coverage_now = eligible_regions(data)
+    if coverage_now["regions"] < acc.min_regions:
+        # Decided by the states alone, before any lambda error exists: a verdict
+        # here could only be "fail on coverage", which says nothing about the
+        # plant and would spend the recordings. Refused, nothing spent.
+        raise FuelPlantRefusalError(
+            "held_out_too_thin",
+            f"{coverage_now['regions']} eligible steady regions ({coverage_now['reads']} reads) "
+            f"on {sorted(sessions)}, below the declared min_regions {acc.min_regions}; "
+            f"states {coverage_now['states']}",
+        )
     eligible = data[data["state"] == "eligible"].reset_index(drop=True)
     out = predict(plant_inputs(eligible), params, profile.geometry)
     lam_obs = eligible["lambda_obs"].to_numpy(dtype=float)
     err = 100.0 * (out.lambda_delivered / lam_obs - 1.0)
     fuel_err = 100.0 * (lam_obs / out.lambda_delivered - 1.0)
     regions = eligible["region_id"].to_numpy()
-    acc = profile.acceptance
 
     pooled = _stats(err, regions, profile)
     fuel = _stats(fuel_err, regions, profile)
@@ -852,6 +1077,15 @@ def evaluate(
     else:
         # Not a pass: too little enrichment to judge says so by name.
         check("enrichment_median_abs_pct", math.nan, acc.enrichment_median_abs_pct, None)
+    stft = stft_residual_corr(err, eligible["stft_pct"].to_numpy(dtype=float))
+    if acc.stft_residual_abs_corr_max is not None:
+        # A declared bound that cannot be evaluated (no paired STFT) is not met.
+        check(
+            "stft_residual_abs_corr",
+            abs(stft["corr"]),
+            acc.stft_residual_abs_corr_max,
+            bool(abs(stft["corr"]) <= acc.stft_residual_abs_corr_max),
+        )
     verdict = (
         "pass"
         if enough and all(c["pass"] for c in checks.values() if c["pass"] is not None)
@@ -869,6 +1103,8 @@ def evaluate(
         "closed_loop": closed,
         "enrichment": enrichment,
         "null_lambda_one": null,
+        "stft_residual": stft,
+        "purge": purge_coverage(data, profile),
         "per_session": per_session,
         "rail": rail_split,
         "parameter_band_pct": parameter_band,
@@ -1030,6 +1266,8 @@ def calibration_from_image(image: bytes, chain: PulseChain) -> PulseChainCalibra
             )
         return raw
 
+    for short_word in chain.short_pulse or ():
+        word(short_word)  # declared short-pulse words: refused on another program
     return PulseChainCalibration(
         dead_time_base=word(chain.dead_time_base),
         dead_time_slope=word(chain.dead_time_slope),

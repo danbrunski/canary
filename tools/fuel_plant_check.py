@@ -8,6 +8,7 @@ and the sessions root as ``--sessions-root DIR`` or ``--config canary.yaml``
 
     .venv/bin/python -m tools.fuel_plant_check chain --rom <plain image> [--sessions ...]
     .venv/bin/python -m tools.fuel_plant_check identify [--plant-version fuel-mv-2]
+    .venv/bin/python -m tools.fuel_plant_check coverage [--plant-version ...]
     .venv/bin/python -m tools.fuel_plant_check evaluate [--plant-version ...]
     .venv/bin/python -m tools.fuel_plant_check compare --plant-version fuel-mv-1 fuel-mv-2
 
@@ -18,7 +19,12 @@ that file's ``baseline`` (and the in-sample fit); for a plant that fits
 VE(rpm) it fits that first, on the same drives, and identifies the scale with
 it. ``evaluate`` refuses until that baseline is frozen, runs on
 ``split.held_out`` only, and appends every recording it scored to
-``spent_held_out`` -- the one write this tool makes. ``compare`` scores frozen
+``spent_held_out`` -- the one write this tool makes. ``coverage`` counts what
+``evaluate`` would score on ``split.held_out`` (eligible reads and steady
+regions per recording, every other read by state) from the states alone: no
+lambda error is computed and nothing is spent, so it can be run before the
+once-only evaluation (which refuses ``held_out_too_thin`` below the declared
+``min_regions``). ``compare`` scores frozen
 versions on identical samples, per sample, on recordings that are in-sample
 or already spent (never a fresh one); it writes nothing. ``chain`` also runs a
 negative control (the ECM's pressure correction removed), which must leave the
@@ -50,6 +56,7 @@ from src.analysis.fuel_plant_eval import (
     calibration_from_image,
     compare_versions,
     evaluate,
+    held_out_coverage,
     identify,
     identify_ve,
     pulse_chain_ratios,
@@ -67,7 +74,7 @@ except ImportError:  # loaded as `tools.<name>`: repo root on path
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["chain", "identify", "evaluate", "compare"])
+    parser.add_argument("command", choices=["chain", "identify", "coverage", "evaluate", "compare"])
     add_profile_dir_args(parser)
     parser.add_argument(
         "--plant-version",
@@ -98,7 +105,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     delay = load_b06(args.profile_dir, profile.delay)
     if args.command == "identify":
         names = profile.split.identification
-    elif args.command == "evaluate":
+    elif args.command in ("evaluate", "coverage"):
         names = profile.split.held_out
     else:
         names = args.sessions or [*profile.split.identification, *profile.split.held_out]
@@ -115,6 +122,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             result["volumetric_efficiency"] = ve
         else:
             result = identify(frames, profile, delay, sessions_root=args.sessions_root)
+    elif args.command == "coverage":
+        result = held_out_coverage(frames, profile, delay)
     elif args.command == "evaluate":
         result = evaluate(
             frames, profile, delay, sessions_root=args.sessions_root, profile_dir=args.profile_dir

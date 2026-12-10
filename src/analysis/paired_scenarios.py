@@ -85,7 +85,6 @@ from src.analysis.fuel_plant import (
     load_fuel_plant,
     plant_files,
     plant_qualification,
-    plant_reads,
     resolve_parameters,
     sensitivity_cases,
 )
@@ -448,7 +447,7 @@ def plant_parameters(
     overrides is exactly ``resolve_parameters`` with none."""
     if not overrides:
         return resolve_parameters(kit.plant, kit.delay)
-    unknown = sorted(set(overrides) - set(plant_reads(kit.plant.manifold_model)))
+    unknown = sorted(set(overrides) - set(kit.plant.reads()))
     if unknown:
         raise SimulationRefusalError(
             "override_unknown",

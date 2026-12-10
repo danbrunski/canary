@@ -1103,6 +1103,8 @@ _PLANT_KINDS: dict[str, EmptyKind] = {
     "lambda_rail": "outside_model",
     # Below the minimum effective pulse the injector is not the orifice law.
     "short_pulse": "outside_model",
+    # Purge vapour the plant cannot size (fuel-mv-4: kappa unidentified).
+    "purging": "outside_model",
     # The refusing manifold model's own refusals (fuel-mv-2 on).
     MAP_OUTSIDE_VE_FIT: "outside_model",
     MAP_ABOVE_AMBIENT: "outside_model",

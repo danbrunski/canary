@@ -628,6 +628,22 @@ supercharger is a hardware intervention with a new plant parameter set.
         pressure beside the pulse DID (item 2 below; 4 min, median
         370.7 kPa). The new pump (fitted before all four captures) puts warm
         rail pressure at the top of the 350 [305, 371] kPa working assumption.
+  - **fuel-mv-4 (E07.3a = E09.11, 2026-12-10, desk): declared, identified,
+    frozen; held-out not scored.** `fuel_plant_mv4.yaml`: purge (DID 0x1110)
+    as an input with κ, the delivered fraction of the ECM's vapour estimate
+    (purging reads refused: α was **never captured**, so κ(1 − α) is neither
+    identified nor scored); a bracketed MAF transfer error (0–9.6 %, acting
+    only on the declared VE floor); Ts from PID 0x42 only; the pairing leak
+    fixed (window through the partners' own times; the 09-23T142926 leak read
+    becomes `transient`); the short-pulse region refused by the decoded F01.4
+    term. Baseline `na-stock-2026-12-10.mv4` on the 10-26 pair: s =
+    0.052311 g/ms (90 % 0.050759–0.053309, 22 regions, 654 purge-off reads).
+    In-sample |err| p90 7.74 % (pass), region pass 0.545 (fail), corr(err,
+    STFT) −0.907 (fail): with purge off the residual still tracks the trim,
+    so purge is not the structural miss on these (idle) reads. The held-out
+    10-27 pair has 3 purge-off regions against min_regions 20: `evaluate`
+    refuses `held_out_too_thin` before computing any error, nothing spent.
+    Full record: E09.11.
   - **Remaining:** *(item 1's revised structure is specified as E09.11,
     fuel-mv-4: purge, MAF transfer error, PID 0x42, the short-pulse decode
     and the pairing fix, on E09.1's capture.)*
@@ -651,7 +667,8 @@ supercharger is a hardware intervention with a new plant parameter set.
          plant input before another VE/MAP revision. The short-pulse
          correction's decode (`0x9120`–`0x9126`) is still owed for the
          Te < 1.5 ms reads.
-       - the steady rule's MAF pairing leak (8 reads, above). *Root cause
+       - the steady rule's MAF pairing leak (8 reads, above). *Fixed in
+         fuel-mv-4 (`steady.window_spans_partners`, 2026-12-10).* *Root cause
          traced 2026-10-15 (E08.4's verifier), on 09-23T142926 DID round
          3047.* The pulse, throttle (3.3 %) and BFS reads are idle. The
          paired Mode 01 round 3048 reads RPM 775 at +97 ms and MAF 31.71 g/s

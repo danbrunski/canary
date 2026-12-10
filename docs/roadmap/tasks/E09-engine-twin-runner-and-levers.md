@@ -1100,7 +1100,7 @@ Pi; E09.13 Light. Items marked **listing** need the firmware session
   cell reports Δtrim as `changed`; the clamp is reproduced on the ±25 %
   reads E03.3 already rejects.
 
-- [ ] **E09.11 — fuel-mv-4: the plant's structure, not its VE.** **truck**
+- [~] **E09.11 — fuel-mv-4: the plant's structure, not its VE.** **truck**
   E07.3's residual tracks STFT; purge and a fast MAF transfer error are
   the named candidates. Declare a new `plant_version` with: purge flow as
   an input (DID 0x1110, polled since 2026-10-15), MAF transfer error as a
@@ -1168,6 +1168,111 @@ Pi; E09.13 Light. Items marked **listing** need the firmware session
       held-out λ test still decides. The unexplained ratio
       slope against battery voltage falls to 0.024/V with purge off
       (n = 685), and 0.04/V remains within settled purging reads.
+  - *Partial 2026-12-10 (desk, with E07.3a): fuel-mv-4 declared, identified
+    and frozen. The held-out drives were **not** scored: purge-off coverage
+    there is 3 regions against the declared 20, so `evaluate` refuses
+    (`held_out_too_thin`) before any lambda error exists, and nothing is
+    spent.*
+    - **Structure** (`data/nissan-xterra-2008/fuel_plant_mv4.yaml`, beside
+      fuel-mv-1..3, which are untouched; contract `other_plant_versions` and a
+      reconciled `internal_models` entry, `check_internal_models` returns
+      `[]`):
+      - *Purge* (`FuelPlantProfile.purge`): DID 0x1110 is an input. Total fuel
+        is injected × `fuel_plant.purge_vapour_factor` = 1 + κ(1 − α)/α (the
+        ECM's vapour estimate (1 − α)·BFS·φ/8 over what it injected, trims at
+        1). A read with purge non-zero anywhere from 2 s before it through its
+        lambda partner is `purging` (a new `STATES` entry, `outside_model` in
+        `twin_runner`) and never scored while κ is unidentified; purge off is
+        α = 1, factor exactly 1. No purge read within 1.5 s is
+        `missing_input`.
+      - *κ (`purge_delivered_fraction`): never captured.* α
+        (`mem:ECM_PURGE_FUEL_FACTOR_B1`) was logged on **0** of 3,679
+        identification and 0 of 2,289 held-out purging reads, so κ(1 − α) is
+        neither identified nor scored. It runs under the 0.3–0.8 bracket
+        (effect `purge_fuel_factor_never_captured`, named in every result) and
+        moves no scored read: in-sample sensitivity at both ends 0.000 pp. The
+        profile refuses κ as `known` or without a bracket inside [0, 1].
+      - *MAF transfer error* (`maf_transfer: bracketed`):
+        `maf_transfer_bias` 0 [0, 9.6] % (9.6 = the whole 0.912 scale/prior
+        gap as MAF reading high). A constant gain is absorbed by the lumped
+        scale and by every fitted VE band, so the plant applies it where it
+        survives, the declared VE floor (`predict`: floor × (1 + b/100)), and
+        only through MAP and injector dP. A *fast* transfer error is not
+        representable in a steady plant; the STFT bound tests for it.
+      - *Ts from PID 0x42 only* (`dead_time_from: voltage`): 5,591 of 5,592
+        identification reads have it within 2 s; the one without is
+        `missing_input`. Fuel-cut events (the holdoff) still use cut reads.
+      - *Pairing leak* (`steady.window_spans_partners`): the window is
+        [t − 2 s, max(t, rpm, MAF, λ − delay)]. On the committed slice the
+        leak read (09-23T142926, pulse 2.12 ms, MAF 31.71 g/s) goes
+        `eligible` → `transient`, with its partner 0.11 s after the pulse.
+        On the split drives the partners end p50 0.21 s, p99 0.30 s after the
+        pulse.
+      - *Short pulse*: the F01.4 words (cal `0x9120`–`0x9126`, declared in
+        `pulse_chain.short_pulse`, checked against an image by
+        `calibration_from_image`) refuse any DID word the term lengthens
+        (≤ 1.47 ms on ZS44A) as `short_pulse`. **The held-out drives stay
+        above the region**: minimum eligible DID 2.09 ms (identification
+        1.49 ms; 4 reads refused, all also Te < 1 ms). So E09.9's term was not
+        needed for this scoring.
+      - VE(rpm) re-fitted by the unbiased `rpm_quantile` rule (q0.9, ≥ 10
+        reads; M01.16); rail working assumption post-pump 366 [334, 391] kPa
+        from warm running AEM reads on post-pump drives outside the split
+        (10-27 evening and 11-08, 1.52 M reads).
+    - **Bounds, declared 2026-12-10 before any fit:** E07.3's (pooled median
+      ≤ 2 %, sample |err| p90 ≤ 8 %, ≥ 85 % of ≥ 20 regions within ±4 %,
+      enrichment ≤ 3 %) plus `stft_residual_abs_corr_max: 0.3`; a bound that
+      cannot be evaluated is not met.
+    - **Identification** (`tools.fuel_plant_check identify --plant-version
+      fuel-mv-4`; baseline `na-stock-2026-12-10.mv4`, sha256
+      `a77e46eb…b0be`, pinned): s = **0.052311 g/ms**, 90 % interval
+      0.050759–0.053309 (2000 region bootstraps), 22 regions, 654 purge-off
+      reads (2 `manifold_above_ambient`); 0.934 × the datasheet prior;
+      session medians 0.05268/0.05297. VE: only 2000–3000 rpm had ≥ 10 steady
+      reads above 0.7 (92; q0.9 **0.8066**); every other band runs at 0.7.
+    - **In-sample, against the declared bounds:** sample |err| p90
+      **7.74 %** (pass), pooled median +0.84 % (pass), region pass fraction
+      **0.545** (fail), corr(err, STFT) **−0.907** (fail; n 654). The null
+      model λ ≡ 1 has |err| p90 2.08 %. 652 of the 654 reads are below 5 g/s:
+      the ECM purges whenever it is off idle, so purge-off steady reads are
+      idle reads. Per sample err = −0.901 × STFT − 3.22; removing that term
+      leaves |err| p90 3.02 %. In-sample median shift at the bracket ends:
+      dead time −5.68/+6.40 pp, rail +4.02/−2.84, bank split ∓4.03, VE floor
+      +1.52/−0.60, MAF bias (9.6 %) −0.18, exhaust +0.04, delay −0.00/−0.06,
+      κ and AFRₛ 0.
+    - **Held out: not scored, not spent.** `tools.fuel_plant_check coverage`
+      (states only, no lambda): 59 eligible reads in **3** regions, all on
+      10-27T154559 (10-27T160919: 0); 720 `purging`, 1,119 `transient`, 727
+      `post_fuel_cut`, 204 `fuel_cut`, 36 `lambda_rail`, 18 `missing_input`.
+      `evaluate` ran once and refused `held_out_too_thin`; the plant file is
+      byte-identical after it and `spent_held_out` is empty. Both drives stay
+      never-scored for a later version.
+    - **Where the evidence points.** With purge off and α = 1 on every scored
+      read, the residual still tracks STFT at −0.91, so purge vapour is not
+      what the trim corrects on these reads, and it is not VE (+1.5/−0.6 pp)
+      or Ts from cut reads. Left: a fast MAF transfer error at idle, or the
+      lambda observation itself (λ_obs p10–p90 0.981–1.011 while STFT spans
+      −9.4..+3.1 %: the sensor and transport may smooth the trim's limit
+      cycle, which a pure-delay observation model cannot carry). Not tested
+      here.
+    - **Remaining:** (1) held-out drives that reach 20 scoreable regions:
+      α logged (the `purge_fuel_factor` window on the `tuning`/`twin`
+      profile, so purging reads can be scored once κ is identified), or long
+      purge-off steady stretches; (2) κ identified on identification drives
+      with α logged; (3) the twin-profile drive (E09.1).
+    - Tests: `tests/test_fuel_plant_mv4.py` (15 pass):
+      `test_fuel_mv_4_is_frozen_never_scored_and_names_what_was_never_captured`,
+      `test_the_purge_vapour_factor_and_its_limiting_cases`,
+      `test_the_plant_applies_the_purge_factor_and_refuses_a_missing_alpha`,
+      `test_a_constant_maf_bias_moves_only_the_declared_floor`,
+      `test_kappa_and_the_maf_bias_are_never_claimed_as_values` (4 cases),
+      `test_the_window_runs_through_the_partners_and_closes_the_pairing_leak`,
+      `test_ts_comes_from_pid_0x42_only`,
+      `test_purging_reads_are_named_and_never_scored`,
+      `test_the_short_pulse_region_is_refused_by_the_decoded_term`,
+      `test_a_declared_short_pulse_word_is_checked_against_the_image`,
+      `test_a_held_out_set_too_thin_to_judge_is_refused_before_any_error`,
+      `test_the_stft_bound_is_a_check_only_where_declared`.
 
 - [~] **E09.12 — Score the prediction of record on the plant-free outputs.**
   Five drives on ZS44A-20261004 exist (E08.7 item 5) and none is scored.

@@ -150,10 +150,21 @@ REFUSING_MODELS: frozenset[str] = frozenset(
 
 
 def plant_reads(manifold_model: str) -> tuple[str, ...]:
-    """The registry parameters one manifold form reads."""
+    """The registry parameters one manifold form reads (the whole set a plant
+    reads is :meth:`FuelPlantProfile.reads`, which adds its purge and MAF
+    transfer terms)."""
     if manifold_model == "speed_density_load_dependent":
         return PLANT_READS + LOAD_DEPENDENT_READS
     return PLANT_READS
+
+
+#: The delivered fraction of the ECM's own purge-vapour estimate (E09.11's
+#: kappa): read by, and only by, a plant that declares a purge input.
+PURGE_FRACTION_PARAMETER = "purge_delivered_fraction"
+#: A constant MAF transfer error, percent (MAF reads ``1 + b/100`` x the true
+#: air): read by, and only by, a plant that declares ``maf_transfer:
+#: bracketed``.
+MAF_TRANSFER_PARAMETER = "maf_transfer_bias"
 
 
 #: Per-sample MAP refusals of ``speed_density_refusing``, by name.
@@ -561,6 +572,40 @@ class SteadyRule(StrictModel):
     slow_max_age_s: float = Field(gt=0)
     battery_max_age_s: float = Field(gt=0)
     rail_window_s: float = Field(gt=0)
+    #: Whether the rpm/MAF/pulse steadiness window runs through the paired
+    #: partner reads' own times (E07.3's pairing leak, fixed in fuel-mv-4). With
+    #: ``False`` (fuel-mv-1..3, frozen) it ends at the pulse read, so a same-round
+    #: MAF read ~0.1 s *after* the pulse, taken from a launch, was paired with an
+    #: idle pulse and never seen by the 2 s look-back (09-23T142926 DID round
+    #: 3047: MAF 31.7 g/s 85 ms into a launch, against an idle pulse). With
+    #: ``True`` the window is ``[t - window_s, max(t, rpm, MAF, lambda - delay)]``.
+    window_spans_partners: bool = False
+    evidence: str = Field(min_length=1)
+
+
+class PurgeInput(StrictModel):
+    """EVAP purge as a plant input (E09.11, fuel-mv-4).
+
+    Purge vapour enters the manifold downstream of the MAF, so it is in neither
+    the MAF nor the pulse. The ECM shortens the pulse by its purge factor
+    ``alpha`` (``0xFFFF4698``, 1.0 = purge off) and estimates the vapour fuel as
+    ``(1 - alpha) x BFS x phi / 8``; the plant declares the vapour it actually
+    gets as ``kappa`` of that estimate (:func:`purge_vapour_factor`). A read is
+    scored only where the vapour is known: purge commanded off (DID ``0x1110``
+    reads exactly 0 while purge is off) through ``off_holdoff_s`` before the
+    read and its lambda partner, where ``alpha`` is 1 by the firmware's reset.
+    A purging read is never scored while ``kappa`` is not identified: it is
+    ``purging``, and the result counts how many of those had ``alpha`` logged.
+    """
+
+    #: The purge valve command (an actuator command, like the pulse).
+    command_spec: str
+    #: The ECM's purge fuel factor ``alpha``, bank 1, as a ratio.
+    fuel_factor_spec: str
+    #: A pulse read with no purge-command read this close is ``purge_unobserved``.
+    command_max_age_s: float = Field(gt=0)
+    #: Purge must have read 0 for this long before the read's lambda partner.
+    off_holdoff_s: float = Field(ge=0)
     evidence: str = Field(min_length=1)
 
 
@@ -608,6 +653,10 @@ class Acceptance(StrictModel):
     bootstrap_resamples: int = Field(ge=100)
     bootstrap_level: float = Field(gt=0, lt=1)
     seed: int
+    #: Pass only while ``|corr(lambda error, STFT)|`` over the held-out steady
+    #: reads stays at or below this (E09.11: E07.3's residual tracked the ECM's
+    #: trim at corr -0.69). ``None``: not declared (fuel-mv-1..3).
+    stft_residual_abs_corr_max: float | None = Field(default=None, gt=0, lt=1)
     evidence: str = Field(min_length=1)
 
 
@@ -667,6 +716,14 @@ class PulseChain(StrictModel):
     #: ago (the firmware session's rule: within 3 % over 0.5 s).
     check_bfs_lag_s: float = Field(gt=0)
     check_bfs_span: float = Field(gt=0)
+    #: The short-pulse linearisation words (cal ``0x9120``-``0x9126``, F01.4).
+    #: Declared: a pulse word the decoded term lengthens is ``short_pulse``
+    #: (``injector_pulse.short_pulse_linearize``), so a plant that meters the
+    #: DID word never scores a read where the ECM commanded a longer one.
+    #: ``None``: fuel-mv-1..3 (frozen), which refuse by effective pulse only.
+    short_pulse: (
+        tuple[CalibrationWord, CalibrationWord, CalibrationWord, CalibrationWord] | None
+    ) = None
     evidence: str = Field(min_length=1)
 
 
@@ -697,6 +754,20 @@ class FuelPlantProfile(StrictModel):
     #: Held-out recordings already scored, and under which baseline. A spent
     #: recording is never held-out evidence for another baseline or plant.
     spent_held_out: list[SpentRecord] = Field(default_factory=list)
+    #: Where the ECM's dead time ``Ts`` comes from. ``voltage_or_fuel_cut``
+    #: (fuel-mv-1..3): PID 0x42 where logged, else the session's own fuel-cut
+    #: pulse words. ``voltage`` (fuel-mv-4, E09.11): PID 0x42 only, so ``Ts`` is
+    #: never taken from fuel-cut reads; a read without one is ``missing_input``.
+    dead_time_from: Literal["voltage_or_fuel_cut", "voltage"] = "voltage_or_fuel_cut"
+    #: EVAP purge as an input (:class:`PurgeInput`); ``None`` for fuel-mv-1..3,
+    #: which never logged it.
+    purge: PurgeInput | None = None
+    #: ``inside_scale`` (fuel-mv-1..3): a MAF transfer error stays inside the
+    #: lumped scale and moves nothing else. ``bracketed`` (fuel-mv-4): the plant
+    #: reads :data:`MAF_TRANSFER_PARAMETER` under a bracket and applies it where
+    #: the scale cannot absorb it -- the manifold's floor bands (see
+    #: :func:`predict`).
+    maf_transfer: Literal["inside_scale", "bracketed"] = "inside_scale"
     #: What this version's approximations leave out, with their size where it
     #: is known (M01.19: IAT as charge temperature, idle MAP). Attached by
     #: :func:`load_fuel_plant` from :data:`LIMITATIONS_FILE`, which must name
@@ -743,13 +814,14 @@ class FuelPlantProfile(StrictModel):
                 "speed_density_refusing plant"
             )
         declared = {p.id: p for p in self.registry.parameters}
-        missing = [p for p in plant_reads(self.manifold_model) if p not in declared]
+        missing = [p for p in self.reads() if p not in declared]
         if missing:
             raise ValueError(
                 f"{self.manifold_model} reads parameters the registry does not declare: {missing}"
             )
         if self.manifold_model == "speed_density_load_dependent":
             _check_breathing_form(declared)
+        _check_structure_terms(self, declared)
         rule = self.volumetric_efficiency
         if (
             rule is not None
@@ -778,7 +850,7 @@ class FuelPlantProfile(StrictModel):
                 raise ValueError("baseline was identified on another plant_version")
             if self.baseline.hardware_configuration != self.hardware_configuration:
                 raise ValueError("baseline belongs to another hardware configuration")
-            reads = plant_reads(self.manifold_model)
+            reads = self.reads()
             identifiable = {
                 p.id
                 for p in self.registry.parameters
@@ -823,6 +895,55 @@ class FuelPlantProfile(StrictModel):
 
     def spent(self) -> dict[str, SpentRecord]:
         return {r.recording: r for r in self.spent_held_out}
+
+    def reads(self) -> tuple[str, ...]:
+        """Every registry parameter this plant reads: its manifold form's
+        (:func:`plant_reads`), plus kappa with a purge input and the MAF
+        transfer error when it is bracketed."""
+        out = plant_reads(self.manifold_model)
+        if self.purge is not None:
+            out += (PURGE_FRACTION_PARAMETER,)
+        if self.maf_transfer == "bracketed":
+            out += (MAF_TRANSFER_PARAMETER,)
+        return out
+
+
+def _check_structure_terms(
+    profile: FuelPlantProfile, declared: Mapping[str, PlantParameter]
+) -> None:
+    """fuel-mv-4's terms (E09.11), each held to what the evidence allows.
+
+    * kappa is never ``known`` and never in a baseline until a purging read
+      with ``alpha`` logged has identified it: it runs under a bracket inside
+      ``[0, 1]`` (a fraction of the ECM's own estimate), and every result names
+      its effect.
+    * The bracketed MAF transfer error is a working assumption, never a value:
+      nothing measures airflow independently of the MAF.
+    * The purge specs are inputs, never one of the ECU's target channels, and
+      ``Ts`` from PID 0x42 only needs the battery-voltage spec declared.
+    """
+    if profile.purge is not None:
+        kappa = declared[PURGE_FRACTION_PARAMETER]
+        wa = kappa.working_assumption
+        if kappa.status == "known" or wa is None:
+            raise ValueError(
+                f"{PURGE_FRACTION_PARAMETER} is unidentified until purging reads log alpha: "
+                "run it under a bracketed working assumption, never a known value"
+            )
+        if not (0.0 <= wa.bracket[0] and wa.bracket[1] <= 1.0):
+            raise ValueError(f"{PURGE_FRACTION_PARAMETER} is a fraction: bracket inside [0, 1]")
+        leaked = {profile.purge.command_spec, profile.purge.fuel_factor_spec} & set(
+            profile.command_specs
+        )
+        if leaked:
+            raise ValueError(f"target_as_input: the purge input reads {sorted(leaked)}")
+    if profile.maf_transfer == "bracketed":
+        bias = declared[MAF_TRANSFER_PARAMETER]
+        if bias.status != "requires_measurement" or bias.working_assumption is None:
+            raise ValueError(
+                f"{MAF_TRANSFER_PARAMETER}: no independent airflow reference exists, so a "
+                "bracketed MAF transfer error is a requires_measurement working assumption"
+            )
 
 
 def _check_breathing_form(declared: Mapping[str, PlantParameter]) -> None:
@@ -1287,6 +1408,25 @@ def effective_open_ms(pulse_ms: ArrayLike, dead_time_ms: ArrayLike) -> FloatArra
     return np.maximum(_f(pulse_ms) - _f(dead_time_ms), 0.0)
 
 
+def purge_vapour_factor(alpha: ArrayLike, kappa: float) -> FloatArray:
+    """Total fuel over injected fuel with purge vapour, ``1 + kappa (1 - alpha) / alpha``.
+
+    The ECM wants ``BFS x phi / 8``, injects ``alpha`` of it and credits the
+    purge vapour with the rest, ``(1 - alpha)`` (``alpha`` multiplies before the
+    wall film, the pressure correction and the trims, so in fuel mass the
+    estimate is ``(1 - alpha) / alpha`` of what was injected, the trims taken
+    as 1). The vapour actually delivered is ``kappa`` of that estimate (E09.11:
+    the trims say the ECM overestimates it, so ``kappa`` is not 1). Purge off is
+    ``alpha = 1``: exactly 1 whatever ``kappa`` is. An ``alpha`` that is not in
+    ``(0, 1]`` (not logged, or not a fraction) has no factor: NaN."""
+    a = _f(alpha)
+    if not 0.0 <= kappa <= 1.0:
+        raise FuelPlantRefusalError("kappa_not_a_fraction", f"kappa {kappa} outside [0, 1]")
+    ok = np.isfinite(a) & (a > 0.0) & (a <= 1.0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(ok, 1.0 + kappa * (1.0 - a) / np.where(ok, a, 1.0), np.nan)
+
+
 def delivered_lambda(air_g: ArrayLike, stoich_air_equiv_g: ArrayLike) -> FloatArray:
     """lambda from air mass and the stoichiometric-air equivalent of the fuel.
 
@@ -1345,7 +1485,7 @@ def resolve_parameters(
     values: dict[str, float] = {}
     effects: list[str] = []
     rail_effect = ""
-    for pid in plant_reads(profile.manifold_model):
+    for pid in profile.reads():
         p = profile.registry.get(pid)
         if pid == DELAY_PARAMETER:
             wa = p.working_assumption
@@ -1426,6 +1566,9 @@ class PlantInputs:
     #: Manifold pressure stated per sample, kPa (a scenario's prescribed
     #: boundary, E07.6). ``None``: speed density at the working VE.
     map_kpa: FloatArray | None = None
+    #: The ECM's purge fuel factor per sample (1.0 = purge off); required by,
+    #: and only by, a plant with a purge input (:func:`purge_vapour_factor`).
+    purge_alpha: FloatArray | None = None
 
 
 @dataclass(frozen=True)
@@ -1463,6 +1606,14 @@ def predict(inputs: PlantInputs, params: ResolvedParameters, geometry: Geometry)
     mean_air = air_per_event_g(inputs.maf_gps, inputs.rpm, geometry)
     air = mean_air * (v["bank_air_split"] * geometry.banks)
     refusal: NDArray[np.str_] | None = None
+    # A constant MAF transfer error b (MAF reads 1 + b/100 x the true air) is
+    # absorbed by everything fitted from the MAF: the lumped scale (lambda is
+    # air over metered fuel, both as MAF sees them) and a fitted VE band (charge
+    # fraction and VE carry the same factor, so MAP is unchanged). It survives
+    # only where the manifold runs a declared VE: there the true air at that VE
+    # is the MAF's at a VE (1 + b/100) higher. So the bias moves the floor, and
+    # through MAP the injector's dP, and nothing else.
+    ve_floor = v["manifold_pressure"] * (1.0 + v.get(MAF_TRANSFER_PARAMETER, 0.0) / 100.0)
     if inputs.map_kpa is not None:
         map_kpa = _f(inputs.map_kpa)
     elif params.manifold_model == "speed_density_load_dependent":
@@ -1474,7 +1625,7 @@ def predict(inputs: PlantInputs, params: ResolvedParameters, geometry: Geometry)
             inputs.baro_kpa,
             geometry,
             params.ve_curve,
-            v["manifold_pressure"],
+            ve_floor,
             compression_ratio=v["compression_ratio"],
             exhaust_ratio=v["exhaust_pressure_ratio"],
             exponent=v["residual_expansion_exponent"],
@@ -1489,18 +1640,33 @@ def predict(inputs: PlantInputs, params: ResolvedParameters, geometry: Geometry)
             inputs.baro_kpa,
             geometry,
             params.ve_curve,
-            v["manifold_pressure"],
+            ve_floor,
             fitted_at=params.ve_fitted_at,
         )
     else:
         map_kpa = manifold_pressure_speed_density(
-            mean_air, inputs.iat_c, inputs.baro_kpa, geometry, v["manifold_pressure"]
+            mean_air, inputs.iat_c, inputs.baro_kpa, geometry, ve_floor
         )
     measured = np.isfinite(inputs.rail_kpa)
     rail = np.where(measured, inputs.rail_kpa, v["rail_pressure"])
     dp = injector_delta_p_kpa(rail, inputs.baro_kpa, map_kpa)
     ff = flow_factor(dp, v["reference_delta_p"], v["injector_flow_exponent"])
     equiv = v[LUMPED_SCALE] * ff * te
+    extra: dict[str, FloatArray] = {}
+    if PURGE_FRACTION_PARAMETER in v:
+        if inputs.purge_alpha is None:
+            raise FuelPlantRefusalError(
+                "purge_input_missing",
+                "a plant with a purge input needs the ECM's purge factor per sample "
+                "(1.0 where purge is off)",
+            )
+        vapour = purge_vapour_factor(inputs.purge_alpha, v[PURGE_FRACTION_PARAMETER])
+        equiv = equiv * vapour
+        extra["purge_vapour_factor"] = vapour
+    elif inputs.purge_alpha is not None:
+        raise FuelPlantRefusalError(
+            "purge_input_unused", "this plant declares no purge input: alpha would be ignored"
+        )
     lam = delivered_lambda(air, equiv)
     return PlantOutput(
         air_g=air,
@@ -1514,6 +1680,7 @@ def predict(inputs: PlantInputs, params: ResolvedParameters, geometry: Geometry)
         rail_measured=measured,
         effects=params.effects,
         rail_effect=params.rail_effect,
+        extra=extra,
         manifold_refusal=refusal,
     )
 
@@ -1576,7 +1743,7 @@ def plant_qualification(profile: FuelPlantProfile) -> Qualification:
 def sensitivity_cases(profile: FuelPlantProfile, delay: B06Rules) -> dict[str, dict[str, float]]:
     """One override set per bracket end of every working assumption."""
     cases: dict[str, dict[str, float]] = {}
-    for pid in plant_reads(profile.manifold_model):
+    for pid in profile.reads():
         p = profile.registry.get(pid)
         if pid == "lambda_observation_delay":
             lo, hi = delay.bracket

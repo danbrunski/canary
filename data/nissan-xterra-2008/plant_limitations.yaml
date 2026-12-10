@@ -46,3 +46,19 @@ fuel_plant:
       rail + baro - MAP is then overstated, so modeled flow at idle is
       0.7-1.6 % high (rail 350 kPa): idle cells carry about +-1.5 % model
       uncertainty from this term.
+  fuel-mv-4:
+    - >-
+      Charge temperature is IAT. Speed density states MAP from the paired air
+      charge at the intake-air temperature, and the charge is warmer than IAT
+      at low flow (port and manifold heat pickup, not measured): a charge
+      20-40 K above IAT would put the true MAP 7-13 % above the stated one.
+    - >-
+      Idle MAP is understated. fuel-mv-3's residual-gas factor puts warm idle
+      near 22 kPa where a warm NA idle sits at about 28-35 kPa, so injector dP
+      and modeled idle flow are about 1 % high; the bracketed MAF transfer
+      error moves the idle floor too (maf_transfer_error_unmeasured).
+    - >-
+      Purging reads are not modelled. The purge fuel factor alpha was never
+      captured, so the delivered vapour (kappa x (1 - alpha) x BFS x phi / 8)
+      cannot be sized: every read with purge on within 2 s is refused
+      (`purging`), and the plant speaks only for purge-off operation.

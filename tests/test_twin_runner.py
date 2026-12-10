@@ -864,6 +864,7 @@ def test_every_state_the_plant_names_classifies() -> None:
         "fuel_cut",
         "lambda_rail",
         "short_pulse",
+        "purging",
         fuel_plant.MAP_OUTSIDE_VE_FIT,
         fuel_plant.MAP_ABOVE_AMBIENT,
     }
@@ -873,7 +874,7 @@ def test_every_state_the_plant_names_classifies() -> None:
     source = inspect.getsource(fuel_plant_eval.build_samples)
     block = source[source.index("checks: list") : source.index("for name, mask in checks")]
     named = set(re.findall(r'\(\s*"([a-z_]+)",', block))
-    assert len(named) == 8 and named <= set(fuel_plant_eval.STATES)
+    assert len(named) == 9 and named <= set(fuel_plant_eval.STATES)
     # The manifold refusals are states too, and the plant's input columns are
     # the evaluator's own list.
     plant_source = inspect.getsource(fuel_plant)
