@@ -82,6 +82,7 @@ from src.decode.target_phi_command import GATE_STATE_UNKNOWN, target_command, x_
 from src.jsonable import jsonable
 from src.paths import REPO_ROOT
 from src.preprocessing.loader import read_session
+from src.signals.bins import cell_codes, cell_names
 from src.timefmt import format_epoch
 from tests.target_phi_builders import EXPECT, fixture_frame, phi_session, phi_table, record_lines
 from tools import fuel_plant_check
@@ -1171,8 +1172,18 @@ HELD_OUT_BANDS = {
     "[10.0, 20.0)": (14, 22.2, 1),
     "[20.0, 40.0)": (25, 7.0, 1),
     "[40.0, 80.0)": (157, 0.85, 2),
-    "[80.0, inf)": (11, -0.55, 2),
+    # R24.6: the one bin rule closes the last band; no held-out read moved.
+    "[80.0, inf]": (11, -0.55, 2),
 }
+
+
+def _maf_bands(maf: pd.Series) -> np.ndarray:
+    """Each read's MAF band under the one bin rule (R24.6). Every read scored
+    here has a finite, non-negative MAF, so every read has a band."""
+    codes = cell_codes(maf, fuel_plant_eval.MAF_BANDS, out_of_range="drop")
+    assert (codes >= 0).all()
+    names: np.ndarray = np.asarray(cell_names(fuel_plant_eval.MAF_BANDS), dtype=object)[codes]
+    return names
 
 
 def _sha_of_plant_files() -> dict[str, str]:
@@ -1204,10 +1215,9 @@ def test_the_held_out_figures_through_the_runner_spending_nothing(
     err = _errors_of(lam)
     regions = eligible["region_id"].to_numpy()
     pooled = fuel_plant_eval._stats(err, regions, plant)
-    maf_band = pd.cut(eligible["maf_gps"], list(fuel_plant_eval.MAF_BANDS), right=False)
     bands = (
         pd.Series(err)
-        .groupby(maf_band.astype(str).to_numpy())
+        .groupby(_maf_bands(eligible["maf_gps"]))
         .agg(["size", "median"])
         .to_dict(orient="index")
     )
@@ -1296,8 +1306,7 @@ def test_fuel_mv_2_against_fuel_mv_1_per_sample_through_the_runner(
         regions.append(one.samples["region_id"].to_numpy()[common])
         label = theirs["sessions"][name]
         groups.append(np.full(int(common.sum()), label))
-        maf = pd.cut(one.samples["maf_gps"][common], list(fuel_plant_eval.MAF_BANDS), right=False)
-        bands.append(maf.astype(str).to_numpy())
+        bands.append(_maf_bands(one.samples["maf_gps"][common]))
     err = {v: np.concatenate(e) for v, e in errors.items()}
     region, group, band = np.concatenate(regions), np.concatenate(groups), np.concatenate(bands)
     assert len(region) == theirs["common_samples"] == 1490

@@ -79,6 +79,7 @@ from src.analysis.injector_pulse import (
 )
 from src.preprocessing.drives import physical_drives
 from src.session import is_synthetic_session
+from src.signals.bins import cell_codes, cell_names
 from src.signals.series import (
     Series,
     held_value,
@@ -119,6 +120,20 @@ PLANT_SAMPLE_INPUTS: tuple[str, ...] = (
 CO_OBSERVED_INPUTS: tuple[str, ...] = ("rpm", "maf_gps", "lambda_obs")
 #: MAF bands for coverage, g/s.
 MAF_BANDS: tuple[float, ...] = (0.0, 5.0, 10.0, 20.0, 40.0, 80.0, math.inf)
+
+
+def _maf_band_labels(maf: FloatArray) -> np.ndarray:
+    """Each sample's ``MAF_BANDS`` label under the one bin rule (R24.6), for the
+    coverage and comparison tables: ``[lo, hi)``, the last ``[80.0, inf]``.
+
+    ``None`` where a read has no band (non-finite or below 0 g/s); pandas'
+    ``groupby`` leaves those out, as it left out ``pd.cut``'s NaN before.
+    """
+    codes = cell_codes(maf, MAF_BANDS, out_of_range="drop")
+    names = np.asarray(cell_names(MAF_BANDS), dtype=object)
+    labels: np.ndarray = names[codes]
+    labels[codes < 0] = None
+    return labels
 
 
 def _last_event_before(events: FloatArray, at: FloatArray) -> FloatArray:
@@ -766,7 +781,7 @@ def evaluate(
         sensitivity[name] = float(np.median(e)) - pooled["median_pct"] if len(e) else math.nan
 
     fuelled = data[~data["state"].isin(["fuel_cut", "cold", "missing_input", "not_co_observed"])]
-    maf_band = pd.cut(eligible["maf_gps"], list(MAF_BANDS), right=False).astype(str)
+    maf_band = _maf_band_labels(eligible["maf_gps"].to_numpy(dtype=float))
     coverage = {
         "eligible_of_fuelled_warm": (
             float(len(eligible) / len(fuelled)) if len(fuelled) else math.nan
@@ -775,7 +790,7 @@ def evaluate(
         "regions_by_regime": eligible.groupby("regime")["region_id"].nunique().to_dict(),
         "regions_by_maf_band": eligible.groupby(maf_band)["region_id"].nunique().to_dict(),
         "median_error_by_maf_band_pct": pd.Series(err)
-        .groupby(maf_band.to_numpy())
+        .groupby(maf_band)
         .agg(["size", "median"])
         .to_dict(orient="index"),
         "rail_measured_fraction": float(eligible["rail_measured"].mean()) if len(eligible) else 0.0,
@@ -953,7 +968,7 @@ def compare_versions(
         errors[p.plant_version] = 100.0 * (out.lambda_delivered / lam_obs - 1.0)
     regions = rows["region_id"].to_numpy()
     groups = rows["session"].map(label).to_numpy()
-    maf_band = pd.cut(rows["maf_gps"], list(MAF_BANDS), right=False).astype(str).to_numpy()
+    maf_band = _maf_band_labels(rows["maf_gps"].to_numpy(dtype=float))
 
     def change_summary(change: np.ndarray) -> dict[str, Any]:
         return {
@@ -977,7 +992,8 @@ def compare_versions(
             out[key] = change_summary(change)
             # Per MAF band, still per sample: never two band medians side by side.
             out[f"{key}_by_maf_band"] = {
-                str(b): change_summary(change[bands == b]) for b in sorted(set(bands))
+                str(b): change_summary(change[bands == b])
+                for b in sorted({b for b in bands if b is not None})
             }
         return out
 

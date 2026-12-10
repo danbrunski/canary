@@ -19,6 +19,7 @@ import pytest
 
 from src.analysis.dyno_inertia import _binned
 from src.analysis.fuel_comp_fit import _maf_bins
+from src.analysis.fuel_plant_eval import MAF_BANDS, _maf_band_labels
 from src.analysis.tuning import GateReport, _cell_labels, delivery_error_from_gated
 from src.analysis.tuning_digest import _bands
 from src.analysis.workbench import _cells
@@ -161,15 +162,34 @@ def test_maf_bins_at_every_edge() -> None:
     assert _maf_bins(maf, EDGES).tolist() == [*EDGE_CELLS, -1, -1]
 
 
+def test_fuel_plant_maf_bands_at_every_edge() -> None:
+    """``fuel_plant_eval``'s coverage / comparison MAF bands. Were
+    ``pd.cut(right=False)`` (R24.6): the interior edges already started their
+    band, and as the top edge is ``inf`` no finite read moves. The last label
+    reads ``[80.0, inf]`` (was ``[80.0, inf)``) and a read with no band is
+    ``None`` (was NaN)."""
+    edges = list(MAF_BANDS)  # 0, 5, 10, 20, 40, 80, inf
+    maf = np.asarray([*edges, 4.999, 1e9, np.nan, -0.001])
+    assert _maf_band_labels(maf).tolist() == [
+        "[0.0, 5.0)",
+        "[5.0, 10.0)",
+        "[10.0, 20.0)",
+        "[20.0, 40.0)",
+        "[40.0, 80.0)",
+        "[80.0, inf]",
+        None,
+        "[0.0, 5.0)",
+        "[80.0, inf]",
+        None,
+        None,
+    ]
+
+
 # -- no copy grows back -------------------------------------------------------------
 
 #: Binning calls in ``src/`` that are not the rule. Each one is a copy to
 #: migrate, not a precedent: the list only shrinks.
-UNMIGRATED: dict[str, int] = {
-    # Two MAF-band ``pd.cut(..., right=False)`` (top edge dropped): the open
-    # R24.6 sub-item in docs/roadmap/tasks/R24-shared-primitives.md.
-    "src/analysis/fuel_plant_eval.py": 2,
-}
+UNMIGRATED: dict[str, int] = {}
 
 #: Functions that bin by a rule of their own, by the module that defines them.
 #: ``searchsorted`` is not here: it is also the time lookup's primitive.

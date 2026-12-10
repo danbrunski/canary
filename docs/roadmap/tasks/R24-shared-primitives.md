@@ -356,7 +356,7 @@ a fixture per caller proves it.
   - Must not change: any stored hash. `test_feature_pipeline_golden` (cache
     key) and the behavior-fingerprint tests are the pins.
 
-- [~] **R24.6 One bin rule.** `behavior/surface_eval.bin_indices` is the
+- [x] **R24.6 One bin rule.** `behavior/surface_eval.bin_indices` is the
   rule (R05.10 fixed a right-closed `pd.cut` that dropped left-edge values).
   It is bypassed by: `tuning.py`'s per-band grouping with `pd.cut` and
   default right-closed edges, the R05.10 shape again;
@@ -424,7 +424,7 @@ a fixture per caller proves it.
     updated with a dated note;
     label expectations updated in `test_tuning_digest.py` (2) and
     `test_wot_profile_facts.py` (1).
-  - [ ] `src/analysis/fuel_plant_eval.py`'s two MAF-band
+  - [x] `src/analysis/fuel_plant_eval.py`'s two MAF-band
     `pd.cut(..., right=False)` calls (the `maf_band` labels over `MAF_BANDS`),
     found after the list above was written: a sample exactly on the top MAF
     edge falls in no band. Move them to `cell_codes(..., out_of_range="drop")`
@@ -433,6 +433,45 @@ a fixture per caller proves it.
     `tests/test_bin_rule.py`. An output change like the rest of R24.6: count
     the samples that move on real drives. Coordinate with R24.7, which
     reshapes this module.
+    Done 2026-12-09. Both sites (`evaluate`'s coverage tables, `compare_versions`'
+    per-band change) call one `_maf_band_labels`, which is `cell_codes(...,
+    out_of_range="drop")` named by `cell_names`; `UNMIGRATED` is now empty.
+    **No sample moves band, and no count, region count or median changes;
+    only the last band's label does.** The premise above does not hold for
+    these bands: `MAF_BANDS`' top edge is `inf`, so the "top edge" is no
+    finite read, and an infinite one has no band under either rule.
+    `right=False` was already left-closed at every interior edge, the rule's
+    side. Pinned at HEAD first, then re-pinned (`test_bin_rule.py::
+    test_fuel_plant_maf_bands_at_every_edge`, reads at 0, 5, 10, 20, 40, 80,
+    inf, 4.999, 1e9, NaN, -0.001): every finite read in the same band before
+    and after; 80 and 1e9 labelled `[80.0, inf)` → `[80.0, inf]`; inf, NaN
+    and -0.001 no band before (NaN label) and after (`None`). Both tables
+    left a no-band read out before and after (`groupby` drops NaN and
+    `None`); the one difference is that `compare_versions` would have raised
+    `TypeError` sorting a NaN among the labels and now leaves it out, which
+    no eligible read reaches (`missing_input` refuses non-finite MAF, OBD MAF
+    is unsigned).
+    Committed slice (`tests/fixtures/fuel_plant/_capture-tuning-2026-09-23T142926`,
+    eligible MAF 3.59–144.2 g/s, no read on an edge), HEAD → tree, pinned in
+    `test_fuel_plant.py::test_the_maf_band_tables_on_the_held_out_slice`:
+    `evaluate` regions by band `[0,5)` 5, `[5,10)` 2, `[20,40)` 5, `[40,80)`
+    25, last 3; median error by band (reads, %) `[0,5)` 76 / +4.9353,
+    `[5,10)` 2 / −0.3970, `[20,40)` 6 / −3.9228, `[40,80)` 62 / −0.8225,
+    last 6 / −0.1241; `compare_versions` (fuel-mv-2 − fuel-mv-1) `[0,5)` n 37,
+    median +0.5578. Identical before and after; the last key reads
+    `[80.0, inf]` (was `[80.0, inf)`).
+    Real drives: `build_samples` over every recording fuel-mv-1/-2 identify
+    on, hold out or spent (7 sessions, incl. the RAM study with no eligible read), old and
+    new labels compared read by read: 0 eligible reads move (2 eligible reads
+    sit on an edge, `…09-22T235224`, same band under both rules; 9 reads on an
+    edge and 199 non-finite MAF across all states, none of those eligible). `test_twin_runner.py`'s
+    two slow real-drive tests restate the bands with `cell_codes` /
+    `cell_names` (they repeated the `pd.cut`), and pass on HEAD's rule and on
+    the tree: E07.3's held-out bands (614 / 24 / 14 / 25 / 157 / 11 reads,
+    medians +1.70 / +1.04 / +22.2 / +7.0 / +0.85 / −0.55 %) and the fuel-mv-2
+    vs fuel-mv-1 per-sample comparison (1490 common reads) unchanged; the
+    `HELD_OUT_BANDS` key is now `[80.0, inf]`. E07's band table quotes prose
+    labels ("over 80 g/s"), unchanged. Not in `scripts/ml_paths.txt`.
   - **This one changes outputs** wherever a copy disagrees with the rule. Its
     own commit, with the cells that move listed in the message.
 

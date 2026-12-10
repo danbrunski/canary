@@ -878,6 +878,43 @@ def test_a_plant_without_held_out_drives_never_qualifies(plant_mv2: FuelPlantPro
     assert not q.qualified and q.reason is not None and "undeclared recordings" in q.reason
 
 
+def test_the_maf_band_tables_on_the_held_out_slice(
+    plant: tuple[FuelPlantProfile, B06Rules],
+    plant_mv2: FuelPlantProfile,
+    fixture_samples: pd.DataFrame,
+) -> None:
+    """Per-band reads, regions and medians ``evaluate`` and ``compare_versions``
+    report on the committed slice (eligible MAF 3.59-144.2 g/s, no read on an
+    edge)."""
+    mv1, delay = plant
+    coverage = evaluate([fixture_samples], mv1, delay, sessions_root=ROOT, profile_dir=PROFILE)[
+        "coverage"
+    ]
+    # R24.6: the one bin rule names the last band closed (was "[80.0, inf)");
+    # no read here sits on an edge, so every count and median is unchanged.
+    top = "[80.0, inf]"
+    assert coverage["regions_by_maf_band"] == {
+        "[0.0, 5.0)": 5,
+        "[5.0, 10.0)": 2,
+        "[20.0, 40.0)": 5,
+        "[40.0, 80.0)": 25,
+        top: 3,
+    }
+    medians = coverage["median_error_by_maf_band_pct"]
+    assert {b: (m["size"], round(m["median"], 4)) for b, m in medians.items()} == {
+        "[0.0, 5.0)": (76, 4.9353),
+        "[5.0, 10.0)": (2, -0.397),
+        "[20.0, 40.0)": (6, -3.9228),
+        "[40.0, 80.0)": (62, -0.8225),
+        top: (6, -0.1241),
+    }
+    out = compare_versions([fixture_samples], [mv1, plant_mv2], delay)
+    by_band = out["spent_held_out"][f"abs_error_change_{MV2}_minus_fuel-mv-1_pct_by_maf_band"]
+    assert {b: (c["n"], round(c["median"], 4)) for b, c in by_band.items()} == {
+        "[0.0, 5.0)": (37, 0.5578)
+    }
+
+
 def test_versions_are_compared_per_sample_on_spent_drives_only(
     plant: tuple[FuelPlantProfile, B06Rules],
     plant_mv2: FuelPlantProfile,
