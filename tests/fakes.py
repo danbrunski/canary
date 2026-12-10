@@ -185,7 +185,13 @@ def slow_digest(seconds: float, calls: list[bool]) -> Callable[..., SessionDiges
     """A ``compute_digest`` stand-in that sleeps ``seconds`` and appends to
     ``calls`` whether it ran on a thread with a running event loop."""
 
-    def fake(session_dir: Path, config: CanaryConfig, **_: Any) -> SessionDigest:
+    def fake(
+        session_dir: Path,
+        config: CanaryConfig,
+        *,
+        trip: dict[str, Any] | None = None,
+        **_: Any,
+    ) -> SessionDigest:
         try:
             asyncio.get_running_loop()
             calls.append(True)
@@ -203,6 +209,7 @@ def slow_digest(seconds: float, calls: list[bool]) -> Callable[..., SessionDiges
             fingerprint_top_movers=[],
             new_dtcs=[],
             new_ledger_events=[],
+            trip=trip,
         )
 
     return fake

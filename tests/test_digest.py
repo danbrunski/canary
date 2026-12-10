@@ -12,6 +12,7 @@ from src.alerts.event_logger import AnomalyEventLogger
 from src.alerts.events import AnomalyEvent
 from src.alerts.notifier import format_digest_message
 from src.analysis.digest import (
+    SCHEMA_VERSION,
     SessionDigest,
     _fingerprint_top_movers,
     _top_behavior_deviations,
@@ -38,12 +39,12 @@ def test_compute_digest_raises_without_telemetry(tmp_path: Path) -> None:
     session = tmp_path / "2026-05-20T180000"
     session.mkdir()
     with pytest.raises(FileNotFoundError):
-        compute_digest(session, digest_config(tmp_path), now=RICH_SESSION_END)
+        compute_digest(session, digest_config(tmp_path), trip=None, now=RICH_SESSION_END)
 
 
 def test_compute_digest_duration_and_mode_seconds(tmp_path: Path) -> None:
     session = _session(tmp_path)
-    digest = compute_digest(session, digest_config(tmp_path), now=RICH_SESSION_END)
+    digest = compute_digest(session, digest_config(tmp_path), trip=None, now=RICH_SESSION_END)
     assert digest.session_id == session.name
     assert digest.duration_seconds > 0
     assert sum(digest.mode_seconds.values()) == pytest.approx(digest.duration_seconds)
@@ -65,7 +66,7 @@ def test_compute_digest_resamples_session_once(
         return real_resample(*args, **kwargs)  # type: ignore[arg-type]
 
     monkeypatch.setattr(digest_mod, "resample_and_segment", counted)
-    compute_digest(session, digest_config(tmp_path), now=RICH_SESSION_END)
+    compute_digest(session, digest_config(tmp_path), trip=None, now=RICH_SESSION_END)
 
     assert calls == 1
 
@@ -102,7 +103,7 @@ def test_compute_digest_gated_anomaly_counts_by_source_windowed(tmp_path: Path) 
     )
     logger.close()
 
-    digest = compute_digest(session, config, now=RICH_SESSION_END)
+    digest = compute_digest(session, config, trip=None, now=RICH_SESSION_END)
     assert digest.anomaly_counts_by_source == {"fused": 1, "behavior": 1}
 
 
@@ -131,10 +132,10 @@ def test_compute_digest_separates_evidence_role_events_from_alerts(tmp_path: Pat
     )
     logger.close()
 
-    digest = compute_digest(session, config, now=RICH_SESSION_END)
+    digest = compute_digest(session, config, trip=None, now=RICH_SESSION_END)
     assert digest.anomaly_counts_by_source == {"fused": 1}
     assert digest.evidence_counts_by_source == {"lstm_autoencoder": 1}
-    assert digest.schema_version == 2
+    assert digest.schema_version == SCHEMA_VERSION == 3
     payload = digest.to_dict()
     assert payload["evidence_counts_by_source"] == {"lstm_autoencoder": 1}
 
@@ -193,7 +194,7 @@ def test_capture_prefixed_digest_uses_its_timestamp_for_all_windows(tmp_path: Pa
         )
     )
 
-    digest = compute_digest(session, config, now=RICH_SESSION_END)
+    digest = compute_digest(session, config, trip=None, now=RICH_SESSION_END)
 
     assert digest.anomaly_counts_by_source == {"behavior": 1}
     assert [event["title"] for event in digest.new_ledger_events] == ["capture began"]
@@ -204,14 +205,14 @@ def test_compute_digest_new_dtcs_from_session_sidecar(tmp_path: Path) -> None:
     report = build_dtc_report(stored=["P0171"], pending=["P0300"], mil_on=True)
     (session / DTC_SIDECAR_FILENAME).write_text(json.dumps(report.to_dict(), default=str))
 
-    digest = compute_digest(session, digest_config(tmp_path), now=RICH_SESSION_END)
+    digest = compute_digest(session, digest_config(tmp_path), trip=None, now=RICH_SESSION_END)
     codes = {entry["code"] for entry in digest.new_dtcs}
     assert codes == {"P0171", "P0300"}
 
 
 def test_compute_digest_new_dtcs_empty_without_sidecar(tmp_path: Path) -> None:
     session = _session(tmp_path)
-    digest = compute_digest(session, digest_config(tmp_path), now=RICH_SESSION_END)
+    digest = compute_digest(session, digest_config(tmp_path), trip=None, now=RICH_SESSION_END)
     assert digest.new_dtcs == []
 
 
@@ -236,7 +237,7 @@ def test_compute_digest_new_ledger_events_windowed(tmp_path: Path) -> None:
         )
     )
 
-    digest = compute_digest(session, config, now=RICH_SESSION_END)
+    digest = compute_digest(session, config, trip=None, now=RICH_SESSION_END)
     assert len(digest.new_ledger_events) == 1
     assert digest.new_ledger_events[0]["title"] == "DTC P0171 stored"
 
@@ -255,7 +256,7 @@ def test_compute_digest_fingerprint_top_movers_vs_reference(tmp_path: Path) -> N
     )
     write_reference_epoch(config.daemon.reference_epoch, reference)
 
-    digest = compute_digest(session, config, now=RICH_SESSION_END)
+    digest = compute_digest(session, config, trip=None, now=RICH_SESSION_END)
     movers_by_stat = {m["stat"]: m for m in digest.fingerprint_top_movers}
     assert "idle_rpm_mean" in movers_by_stat
     assert movers_by_stat["idle_rpm_mean"]["z_score"] > 0
@@ -263,13 +264,13 @@ def test_compute_digest_fingerprint_top_movers_vs_reference(tmp_path: Path) -> N
 
 def test_compute_digest_without_reference_epoch_has_no_top_movers(tmp_path: Path) -> None:
     session = _session(tmp_path)
-    digest = compute_digest(session, digest_config(tmp_path), now=RICH_SESSION_END)
+    digest = compute_digest(session, digest_config(tmp_path), trip=None, now=RICH_SESSION_END)
     assert digest.fingerprint_top_movers == []
 
 
 def test_write_digest_is_atomic_tmp_rename(tmp_path: Path) -> None:
     session = _session(tmp_path)
-    digest = compute_digest(session, digest_config(tmp_path), now=RICH_SESSION_END)
+    digest = compute_digest(session, digest_config(tmp_path), trip=None, now=RICH_SESSION_END)
     path = write_digest(session, digest)
     assert path == session / DIGEST_FILENAME
     assert not (session / f"{DIGEST_FILENAME}.tmp").exists()

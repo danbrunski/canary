@@ -116,6 +116,11 @@ class TripEnd:
     #: Record-time epochs: first reading of motion, and the stop.
     started_epoch: float | None = None
     stopped_epoch: float | None = None
+    #: Record-time epoch of the trip end this tracker fired *before* this one
+    #: (its edge tick), ``None`` for the first since start. A session can hold
+    #: several trips; the digest's statistics for this trip open here when it
+    #: falls inside the session, so trip two never counts trip one (D03.63).
+    previous_end_epoch: float | None = None
 
 
 @dataclass
@@ -238,6 +243,7 @@ class GpsTracker:
         "_trip_sessions",
         "_trip_started_epoch",
         "_stop_session",
+        "_previous_end_epoch",
     )
 
     def _reset_trip_state(self) -> None:
@@ -259,6 +265,8 @@ class GpsTracker:
         self._trip_sessions: list[Path] = []
         self._trip_started_epoch: float | None = None
         self._stop_session: Path | None = None
+        #: The tick the last trip end fired (:attr:`TripEnd.previous_end_epoch`).
+        self._previous_end_epoch: float | None = None
 
     def suspend(self) -> None:
         """Set the live trip aside while a replay feeds the pipeline.
@@ -491,6 +499,7 @@ class GpsTracker:
         self._trip_active = False
         self._moving = False
         self._session.trip_edges += 1
+        previous, self._previous_end_epoch = self._previous_end_epoch, epoch
         return TripEnd(
             observed=False,
             speed_source=self._last_motion_source,
@@ -503,6 +512,7 @@ class GpsTracker:
             session=self._trip_sessions[-1] if self._trip_sessions else self._session_path,
             sessions=tuple(self._trip_sessions),
             started_epoch=self._trip_started_epoch,
+            previous_end_epoch=previous,
         )
 
     def _stationary_edge(self, epoch: float) -> TripEnd | None:
@@ -513,10 +523,12 @@ class GpsTracker:
             return None
         self._trip_active = False
         self._session.trip_edges += 1
-        return self._observed_end(
+        end = self._observed_end(
             f"stationary for {epoch - self._stationary_since_epoch:.0f} s "
             f"on {self._last_motion_source}"
         )
+        self._previous_end_epoch = epoch
+        return end
 
     def _observed_end(self, detail: str) -> TripEnd:
         return TripEnd(
@@ -527,6 +539,7 @@ class GpsTracker:
             sessions=tuple(self._trip_sessions),
             started_epoch=self._trip_started_epoch,
             stopped_epoch=self._stationary_since_epoch,
+            previous_end_epoch=self._previous_end_epoch,
         )
 
     def _note_trip_session(self, path: Path | None) -> None:
@@ -562,6 +575,7 @@ class GpsTracker:
                 session=self._trip_sessions[-1] if self._trip_sessions else self._session_path,
                 sessions=tuple(self._trip_sessions),
                 started_epoch=self._trip_started_epoch,
+                previous_end_epoch=self._previous_end_epoch,
             )
         return self._observed_end(
             f"daemon stopped with the vehicle stationary on {self._last_motion_source}"

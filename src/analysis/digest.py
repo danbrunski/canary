@@ -13,24 +13,33 @@ sidecars/logs the earlier phases of this doc already compute independently:
   :func:`~src.analysis.fingerprint.compute_fingerprint` /
   :mod:`~src.analysis.reference_epoch`
 * gated anomaly counts by source <- the ``anomalies-*.jsonl`` log
-  (:mod:`~src.alerts.event_logger`), windowed to this session
+  (:mod:`~src.alerts.event_logger`), windowed to this trip
+  (:func:`digest_window`, D03.63)
 * new DTCs <- the session's own ``dtc.json`` (Task 1.7) — ``DtcState``
   already re-flags a code as "new" for every session it's seen in (its own
   per-session ``_seen`` baseline resets on a session change), so everything
   in that sidecar for THIS session is "new" by that module's own definition
 * new ledger events <- :class:`~src.vehicle.vehicle_ledger.VehicleLedgerStore`
-  entries recorded during the session's time window
+  entries recorded during the same window
+
+Modes, fingerprint, anomalies and ledger share one window: the session's
+start for its first trip, the previous trip end for a later one, closing when
+the digest is computed. New DTCs and the tuning section stay session-wide
+(:data:`WINDOW_SESSION_WIDE_FIELDS`); the stored ``window`` block says so.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from datetime import timedelta as _timedelta
 from pathlib import Path
 from typing import Any
+
+import pandas as pd
 
 from src.alerts.event_logger import event_log_path, read_events
 from src.analysis.digest_admission import (
@@ -67,6 +76,7 @@ from src.analysis.fingerprint import compute_fingerprint
 from src.analysis.reference_epoch import read_reference_epoch
 from src.analysis.rolling_circumference import measure_session, write_rolling_circumference
 from src.analysis.session_classifier import classify_session
+from src.columns import TIMESTAMP_COLUMN
 from src.config import CanaryConfig
 from src.jsonable import json_default
 from src.preprocessing.loader import resample_and_segment
@@ -131,10 +141,16 @@ class SessionDigest:
     #: D03.29 — the trip this digest closes, when the trip-end edge produced
     #: it: start/stop times and every session the trip spanned, ordered by
     #: parsed start time (``src.control.trip_end.trip_block``). The digest's
-    #: statistics cover *this* session only; the block is what keeps a
-    #: capture started mid-drive, or a restart, from silently dropping the
-    #: rest of the drive. ``None`` for an on-demand or shutdown-less digest.
+    #: statistics cover *this* session only, cut to :attr:`window`; the block is
+    #: what keeps a capture started mid-drive, or a restart, from silently
+    #: dropping the rest of the drive. ``None`` for an on-demand or
+    #: shutdown-less digest.
     trip: dict[str, Any] | None = None
+    #: D03.63 — the span the statistics cover (:class:`DigestWindow`), derived
+    #: from :attr:`trip` by :func:`digest_window`, so the two cannot disagree.
+    #: Absent from a digest written before schema 3: there every statistic
+    #: covered the whole session, whichever trip the block named.
+    window: dict[str, Any] | None = None
     #: The driven tires' rolling circumference measured over this drive's
     #: steady cruise (:mod:`src.analysis.rolling_circumference`), or why there
     #: is none. Computed here because the digest already reads the session in
@@ -159,12 +175,98 @@ class SessionDigest:
             "new_ledger_events": list(self.new_ledger_events),
             "tuning": self.tuning,
             "trip": self.trip,
+            "window": self.window,
         }
 
 
-def _session_start(session_dir: Path) -> datetime | None:
+#: :attr:`DigestWindow.opened_by` — the session's first trip, an on-demand
+#: digest, or a previous trip end that lies before this session began.
+WINDOW_OPENED_AT_SESSION_START = "session_start"
+#: :attr:`DigestWindow.opened_by` — a later trip in the same session.
+WINDOW_OPENED_AT_PREVIOUS_TRIP_END = "previous_trip_end"
 
-    return session_started_at(session_dir)
+#: Digest fields that still describe the whole session whatever the window:
+#: ``dtc.json`` carries no read times, and the tuning section is the capture's.
+WINDOW_SESSION_WIDE_FIELDS = ("new_dtcs", "tuning")
+
+
+@dataclass(frozen=True)
+class DigestWindow:
+    """The span a digest's statistics cover (D03.63).
+
+    Opens at the previous trip end when one fell inside this session, else at
+    the session's start, and closes when the digest is computed (``now``). The
+    first trip in a session therefore covers exactly what every digest covered
+    before D03.63; only a later trip's opening moves. The telemetry frame
+    loses rows after :attr:`ended_at` (none exist when the digest is computed
+    at the trip end) and, when :attr:`cuts_start`, rows before
+    :attr:`started_at`. A window opened at the session's start keeps its
+    earliest rows, as before: a row stamped a little before the name's start
+    (a clock step) stays in.
+    """
+
+    started_at: datetime
+    ended_at: datetime
+    opened_by: str
+
+    @property
+    def cuts_start(self) -> bool:
+        return self.opened_by == WINDOW_OPENED_AT_PREVIOUS_TRIP_END
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "started_at": _format_timestamp(self.started_at),
+            "ended_at": _format_timestamp(self.ended_at),
+            "opened_by": self.opened_by,
+            "session_wide": list(WINDOW_SESSION_WIDE_FIELDS),
+        }
+
+
+def digest_window(
+    session_dir: Path, trip: Mapping[str, Any] | None, *, end: datetime
+) -> DigestWindow:
+    """The window for a digest of ``trip`` in ``session_dir`` ending at ``end``.
+
+    ``trip`` is the digest's own ``trip`` block
+    (:func:`src.control.trip_end.trip_block`), the one source of the boundary:
+    its ``previous_trip_end_at`` opens the window when it lies after the
+    session's parsed start. ``None`` (an on-demand digest) is the whole session.
+    """
+    session_start = session_started_at(session_dir)
+    previous = _previous_trip_end(trip)
+    if previous is not None and (session_start is None or previous > session_start):
+        return DigestWindow(previous, end, WINDOW_OPENED_AT_PREVIOUS_TRIP_END)
+    return DigestWindow(session_start or end, end, WINDOW_OPENED_AT_SESSION_START)
+
+
+def _previous_trip_end(trip: Mapping[str, Any] | None) -> datetime | None:
+    stamp = trip.get("previous_trip_end_at") if trip else None
+    if not isinstance(stamp, str):
+        return None
+    try:
+        return parse_iso_utc(stamp)
+    except ValueError:
+        return None
+
+
+def _cut_to_window(segmented: pd.DataFrame, window: DigestWindow) -> pd.DataFrame:
+    """``segmented`` holding only the rows inside ``window``.
+
+    Cut after segmentation, so a mode's dwell and look-back see the rows that
+    precede the window, as they did on the live tick. A frame with nothing
+    outside the window is returned as it came.
+    """
+    if segmented.empty or TIMESTAMP_COLUMN not in segmented.columns:
+        return segmented
+    stamps = pd.to_datetime(segmented[TIMESTAMP_COLUMN], utc=True)
+    keep = stamps <= pd.Timestamp(window.ended_at)
+    if window.cuts_start:
+        keep &= stamps >= pd.Timestamp(window.started_at)
+    if bool(keep.all()):
+        return segmented
+    cut = segmented.loc[keep].reset_index(drop=True)
+    cut.attrs = dict(segmented.attrs)
+    return cut
 
 
 def _anomaly_counts_by_source(
@@ -312,9 +414,17 @@ def compute_digest(
     session_dir: Path,
     config: CanaryConfig,
     *,
+    trip: dict[str, Any] | None,
     now: datetime | None = None,
 ) -> SessionDigest:
     """Assemble the full digest for one completed trip.
+
+    ``trip`` is required (D03.63): the trip-end handler passes its
+    :func:`~src.control.trip_end.trip_block`, which becomes the digest's
+    ``trip`` and decides its :func:`digest_window`; a whole-session digest
+    (on demand, no trip) says so with ``trip=None``. Before, the block was
+    attached after the fact and every statistic covered the whole session, so
+    trip two's digest counted trip one's modes, fingerprint and anomalies.
 
     Raises ``FileNotFoundError`` when the session has no telemetry parquet
     (mirrors every other post-hoc sidecar in this doc — caller treats it as
@@ -322,9 +432,12 @@ def compute_digest(
     """
     session_id = session_dir.name
     end = datetime.now(UTC) if now is None else now
-    start = _session_start(session_dir) or end
+    window = digest_window(session_dir, trip, end=end)
+    start = window.started_at
 
-    segmented = resample_and_segment([session_dir], config, value="value_number")
+    segmented = _cut_to_window(
+        resample_and_segment([session_dir], config, value="value_number"), window
+    )
     try:
         classification = classify_session(session_dir, config, segmented=segmented)
         duration_seconds = classification.duration_seconds
@@ -355,6 +468,8 @@ def compute_digest(
         new_dtcs=_new_dtcs(session_dir),
         new_ledger_events=_new_ledger_events(ledger, start, end),
         tuning=_tuning_section(session_dir, config),
+        trip=trip,
+        window=window.to_dict(),
         rolling_circumference=measure_session(session_dir, config),
     )
 
@@ -513,7 +628,7 @@ def get_or_compute_digest(
         write_digest_skipped(session_dir, skipped, catalog_db=catalog_db)
         return None
     try:
-        digest = compute_digest(session_dir, config, now=now)
+        digest = compute_digest(session_dir, config, trip=None, now=now)
     except FileNotFoundError:
         return None
     return persist_digest(session_dir, digest, catalog_db=catalog_db)
@@ -534,8 +649,12 @@ __all__ = [
     "SCHEMA_VERSION",
     "SKIP_SCHEMA_VERSION",
     "TOP_LEVEL_RANK_KEY",
+    "WINDOW_OPENED_AT_PREVIOUS_TRIP_END",
+    "WINDOW_OPENED_AT_SESSION_START",
+    "WINDOW_SESSION_WIDE_FIELDS",
     "DigestBudgets",
     "DigestSkipped",
+    "DigestWindow",
     "SessionDigest",
     "clear_digest_skipped",
     "compute_digest",
@@ -544,6 +663,7 @@ __all__ = [
     "digest_preflight",
     "digest_row_budget",
     "digest_span_budget_seconds",
+    "digest_window",
     "get_or_compute_digest",
     "persist_digest",
     "write_digest",

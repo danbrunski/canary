@@ -2089,12 +2089,51 @@ that closed its task checklist.
     (`tests/test_dashboard_api.py`); `tests/test_trip_end_digest.py`,
     `test_digest.py`, `test_storage_catalog.py`, `test_brain_jobs.py` and
     `test_daemon_shutdown_deadline.py` pass unchanged.
-  - **Not landed / owed.** (1) A digest's *statistics* still cover the whole
-    session, so trip two's digest includes trip one's anomalies and modes; its
-    `trip` block names the window but the anomaly/ledger/fingerprint windows
-    are not cut to it. (2) The synchronous `handle_trip_end` (offline scripts)
-    takes no trip. (3) Pi/drive: confirm two digests from a real two-trip
-    capture (`trip_digests/` holds two `.json` after a stop-and-go). (4) ~~A
+  - **Not landed / owed.** (1) ~~A digest's *statistics* still cover the whole
+    session~~ **fixed 2026-12-10:** modes, fingerprint, anomaly counts and
+    ledger events now cover a `window` (`digest_window`,
+    `src/analysis/digest.py`). It opens at the previous trip end when that lies
+    inside the session, otherwise at the session's start, and it closes at
+    `now`. The tracker hands the boundary over: `TripEnd.previous_end_epoch` is
+    the tick of the last edge (`src/analysis/gps_tracker.py`), and
+    `trip_block` records it as `previous_trip_end_at`. `compute_digest`,
+    `compute_digest_under_limit` and `compute_digest_off_loop` now take `trip`
+    as a **required** keyword. The window is derived from that block, and the
+    block becomes the digest's `trip`. The handler no longer attaches it
+    afterwards (`dataclasses.replace` removed), and a whole-session digest has
+    to say `trip=None` (only `get_or_compute_digest`, on demand). The frame is
+    cut after segmentation, so dwell and look-back still see the preceding
+    rows. `new_dtcs` and `tuning` stay session-wide and the `window` block
+    names them (`session_wide`). `SCHEMA_VERSION` 2→3. **First trip in a
+    session: unchanged**, since its window opens at the session's start as
+    before. The test compares each statistic with a `trip=None` digest at the
+    same `now`. **Stored digests:** they are not recomputed. A schema-2 digest
+    has no `window`, and if it belongs to a later trip it still counts the
+    earlier ones. `docs/mcp-server.md`, the `get_session_digest` docstring and
+    `tests/fixtures/mcp_tool_snapshot.json` describe `window`. Evidence:
+    `tests/test_trip_digests_per_trip.py::test_a_second_trip_in_one_session_counts_none_of_the_first_trips_rows`
+    drives the real `GpsTracker` over a 220 s two-trip session through
+    `handle_trip_end_off_loop`. Trip two reads anomalies `{"behavior": 1}`,
+    no highway seconds and ≤101 s. Over the same session, the whole-session
+    shape HEAD computed for trip two read `{"fused": 1, "behavior": 1}`,
+    highway 60 s and 201 s. Also:
+    `test_the_tracker_names_the_previous_trip_end_on_the_next_one`,
+    `test_a_digest_names_its_trip_from_the_block_its_window_came_from` (a call
+    without `trip` raises `TypeError`), and
+    `test_a_previous_trip_end_before_the_session_opens_at_the_session_start`.
+    All four fail at HEAD. Digest, trip-end, per-trip, speed-source and
+    tracker tests: 134 passed. Layering, source rules, catalog, brain-job,
+    shutdown-deadline and MCP tests: 257 passed. The push-gate tier was
+    14003 passed; its 6 failures and 1 error are in other in-flight files
+    (fuel plant, committees golden, `test_ml_tier_workers.py`). (2) ~~The
+    synchronous `handle_trip_end` takes no
+    trip~~ **stale, verified 2026-12-10:** it no longer exists (removed in
+    `91530fcd`, R29.15). `grep -rn "def handle_trip_end"` over
+    `src scripts tools` finds only the two `handle_trip_end_off_loop`
+    (`src/control/trip_end.py`, `src/daemon/runtime.py`). Both pass the trip.
+    (3) **Owed, Pi/drive:** confirm two digests from a real two-trip capture
+    (`trip_digests/` holds two `.json` after a stop-and-go). The second one's
+    `window.opened_by` should be `previous_trip_end`. (4) ~~A
     narrow misorder remains through the trip-less path~~ **fixed 2026-11-12:**
     an on-demand whole-session digest could replace trip two's refusal, and if
     trip one's real digest landed after it, trip one took the top level back,

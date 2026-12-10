@@ -55,7 +55,12 @@ log = logging.getLogger("src.analysis.digest")
 #: evidence block as empty. It is deliberately *not* recomputed: the digest
 #: window ends at "now" when computed after the fact, so a late recompute
 #: would count events from long after the trip.
-SCHEMA_VERSION = 2
+#: 3 (D03.63): modes, fingerprint, anomalies and ledger cover the ``window``
+#: block, which opens at the previous trip end for a session's later trips. A
+#: schema-2 digest has no ``window``: it covered the whole session, so a later
+#: trip's schema-2 digest also counts the earlier trips. It is not recomputed
+#: either, for the same reason.
+SCHEMA_VERSION = 3
 
 
 #: 2 (P02.1): adds ``span_seconds`` / ``span_budget_seconds``, and

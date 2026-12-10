@@ -139,6 +139,7 @@ def compute_digest_under_limit(
     session_dir: Path,
     config: CanaryConfig,
     *,
+    trip: dict[str, Any] | None,
     now: datetime | None = None,
     address_space_bytes: int | None = None,
 ) -> SessionDigest:
@@ -147,11 +148,13 @@ def compute_digest_under_limit(
     Module-level and picklable on purpose — ``spawn`` has to import it by
     name. The limit goes on *before* any data is read, so the first oversized
     allocation raises ``MemoryError`` here instead of growing until the
-    kernel intervenes in the parent's process tree.
+    kernel intervenes in the parent's process tree. ``trip`` (the
+    :func:`trip_block`, or ``None`` for the whole session) is required, as on
+    :func:`~src.analysis.digest.compute_digest`: it decides the window.
     """
     if address_space_bytes is not None:
         limit_address_space(address_space_bytes)
-    return compute_digest(session_dir, config, now=now)
+    return compute_digest(session_dir, config, trip=trip, now=now)
 
 
 def tuning_section_under_limit(
@@ -182,6 +185,7 @@ async def compute_digest_off_loop(
     session_dir: Path,
     config: CanaryConfig,
     *,
+    trip: dict[str, Any] | None,
     now: datetime | None = None,
     executor: Executor | None = None,
     timeout: float = DIGEST_TIMEOUT_SECONDS,
@@ -208,6 +212,7 @@ async def compute_digest_off_loop(
         compute_digest_under_limit,
         session_dir,
         config,
+        trip=trip,
         now=now,
         address_space_bytes=ceiling,
     )
@@ -322,6 +327,12 @@ def trip_block(trip: TripEnd, session_dir: Path) -> dict[str, Any]:
     ``_capture-…`` sorts before every live session by string). The digest's
     statistics (modes, anomalies, fingerprint) cover that one session;
     ``coverage`` says so, so no reader mistakes them for the whole drive.
+
+    ``previous_trip_end_at`` is the tick the tracker's previous trip end fired
+    (D03.63). It is the one boundary the digest cuts its statistics at: when it
+    falls inside the session, this trip's window opens there instead of at the
+    session's start (:func:`~src.analysis.digest.digest_window`), so a second
+    trip in one session never counts the first.
     """
     from src.session import session_sort_key
 
@@ -340,6 +351,7 @@ def trip_block(trip: TripEnd, session_dir: Path) -> dict[str, Any]:
         "sessions": [path.name for path in spanned],
         "coverage": "end_session_only" if len(spanned) > 1 else "whole_trip",
         "detail": trip.detail,
+        "previous_trip_end_at": _stamp(trip.previous_end_epoch),
     }
 
 
@@ -401,6 +413,7 @@ async def handle_trip_end_off_loop(  # noqa: PLR0913
         digest = await compute_digest_off_loop(
             session_dir,
             config,
+            trip=block,
             now=now,
             executor=executor,
             timeout=timeout,
@@ -470,8 +483,6 @@ async def handle_trip_end_off_loop(  # noqa: PLR0913
         if _IN_FLIGHT.get(flight) is current_task:
             _IN_FLIGHT.pop(flight, None)
 
-    if block is not None:
-        digest = dataclasses.replace(digest, trip=block)
     payload = persist_digest(session_dir, digest, catalog_db=catalog_db)
     if payload is None:
         return None

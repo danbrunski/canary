@@ -307,7 +307,7 @@ def test_a_tuning_section_out_of_memory_is_the_childs_refusal_not_absent_data(
     monkeypatch.setattr(tuning_digest, "read_aligned", out_of_memory)
     capture = _session(tmp_path, name="_capture-tuning-2026-05-20T180000")
     with pytest.raises(MemoryError):
-        compute_digest(capture, digest_config(tmp_path), now=RICH_SESSION_END)
+        compute_digest(capture, digest_config(tmp_path), trip=None, now=RICH_SESSION_END)
 
 
 # --- 3. the address-space ceiling -----------------------------------------
@@ -347,7 +347,11 @@ def test_compute_digest_under_limit_caps_before_reading_anything(
 
     monkeypatch.setattr(trip_end, "compute_digest", spy)
     digest = compute_digest_under_limit(
-        session, digest_config(tmp_path), now=RICH_SESSION_END, address_space_bytes=1234 * _MIB
+        session,
+        digest_config(tmp_path),
+        trip=None,
+        now=RICH_SESSION_END,
+        address_space_bytes=1234 * _MIB,
     )
     assert order == [f"limit:{1234 * _MIB}", "compute"]
     assert digest.session_id == session.name
@@ -410,7 +414,7 @@ async def test_a_thread_pool_digest_refuses_rather_than_capping_the_caller(
     with ThreadPoolExecutor(max_workers=1) as pool:
         with pytest.raises(child_pool.AddressSpaceCapRefusedError):
             await compute_digest_off_loop(
-                session, digest_config(tmp_path), now=RICH_SESSION_END, executor=pool
+                session, digest_config(tmp_path), trip=None, now=RICH_SESSION_END, executor=pool
             )
     assert resource.getrlimit(resource.RLIMIT_AS) == before
 
@@ -493,7 +497,9 @@ async def test_a_dead_child_is_reported_not_hung(tmp_path: Path) -> None:
 
     session = _session(tmp_path)
     with pytest.raises(TripEndDigestUnavailableError, match="failed"):
-        await compute_digest_off_loop(session, digest_config(tmp_path), executor=_Broken())
+        await compute_digest_off_loop(
+            session, digest_config(tmp_path), trip=None, executor=_Broken()
+        )
     # The hook turns it into a recorded refusal, never an exception.
     assert (
         await handle_trip_end_off_loop(session, digest_config(tmp_path), executor=_Broken()) is None

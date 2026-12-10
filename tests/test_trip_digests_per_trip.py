@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from src.alerts.events import AnomalySource
 from src.analysis.digest import (
     REASON_NO_SPEED_SOURCE,
     REASON_OVER_SPAN_BUDGET,
@@ -566,3 +567,166 @@ async def test_a_refusal_that_removes_the_top_level_digest_reindexes_the_catalog
     assert row.digest is None
     assert row.digest_skipped is not None
     assert row.digest_skipped["reason"] == REASON_OVER_SPAN_BUDGET
+
+
+# --- a later trip's statistics open at the previous trip end ------------------
+
+#: The two-trip session's start (its name) and the tracker's trip-end window.
+_TWO_TRIP_BASE = 1_779_300_000.0  # 2026-05-20T18:00:00Z
+_TWO_TRIP_WINDOW = 30.0
+
+
+def _two_trip_records() -> list[Any]:
+    """Idle 10 s; trip one on the highway (10-69); stopped (70-109); trip two in
+    town (110-169); stopped to the end (170-219). 1 Hz, Mode 01 only."""
+    from src.telemetry import TelemetryRecord
+
+    records = []
+    for i in range(220):
+        t = _TWO_TRIP_BASE + i
+        if 10 <= i < 70:
+            rpm, speed, maf, load = 2200.0, 100.0, 15.0, 45.0
+        elif 110 <= i < 170:
+            rpm, speed, maf, load = 1500.0, 40.0, 8.0, 35.0
+        else:
+            rpm, speed, maf, load = 800.0, 0.0, 3.0, 25.0
+        records.extend(
+            [
+                TelemetryRecord.obd(t, "RPM", rpm, "rpm"),
+                TelemetryRecord.obd(t, "SPEED", speed, "km/h"),
+                TelemetryRecord.obd(t, "THROTTLE_POS", 10.0, "%"),
+                TelemetryRecord.obd(t, "COOLANT_TEMP", 90.0, "C"),
+                TelemetryRecord.obd(t, "RUN_TIME", float(i + 600), "s"),
+                TelemetryRecord.obd(t, "CONTROL_MODULE_VOLTAGE", 14.2, "V"),
+                TelemetryRecord.obd(t, "MAF", maf, "g/s"),
+                TelemetryRecord.obd(t, "ENGINE_LOAD", load, "%"),
+            ]
+        )
+    return records
+
+
+def _two_trip_ends(session: Path, records: list[Any]) -> list[tuple[TripEnd, float]]:
+    """The real tracker's trip ends over ``records``, each with its edge tick."""
+    from src.analysis.gps_tracker import GpsTracker
+
+    tracker = GpsTracker(trip_end_stationary_seconds=_TWO_TRIP_WINDOW)
+    tracker.enter_session(session)
+    ends: list[tuple[TripEnd, float]] = []
+    for record in records:
+        if tracker.accepts(record):
+            end = tracker.observe(record)
+            if end is not None:
+                ends.append((end, record.timestamp.timestamp()))
+    return ends
+
+
+def _log_anomaly(config: CanaryConfig, epoch: float, source: AnomalySource) -> None:
+    from datetime import UTC, datetime
+
+    from src.alerts.event_logger import AnomalyEventLogger
+    from src.alerts.events import AnomalyEvent
+
+    logger = AnomalyEventLogger(config.daemon.anomalies_dir)
+    stamp = datetime.fromtimestamp(epoch, tz=UTC).isoformat()
+    logger.log(AnomalyEvent(timestamp=stamp, source=source, model_version="v1", score=0.9))
+    logger.close()
+
+
+def test_the_tracker_names_the_previous_trip_end_on_the_next_one(tmp_path: Path) -> None:
+    session = tmp_path / "2026-05-20T180000"
+    (one, edge_one), (two, edge_two) = _two_trip_ends(session, _two_trip_records())
+    assert one.previous_end_epoch is None, "the first trip since start follows nothing"
+    assert two.previous_end_epoch == edge_one
+    assert edge_one < two.started_epoch < edge_two  # type: ignore[operator]
+    block = trip_end.trip_block(two, session)
+    assert block["previous_trip_end_at"] is not None
+
+
+async def test_a_second_trip_in_one_session_counts_none_of_the_first_trips_rows(
+    tmp_path: Path,
+) -> None:
+    """D03.63 owed (1): the per-trip records landed, but every statistic still
+    covered the whole session, so trip two's digest counted trip one's highway
+    minutes and its anomalies. The window now opens at the previous trip end,
+    which the tracker hands the trip-end handler; the first trip is unchanged."""
+    from datetime import UTC, datetime
+
+    from src.analysis.digest import (
+        WINDOW_OPENED_AT_PREVIOUS_TRIP_END,
+        WINDOW_OPENED_AT_SESSION_START,
+        compute_digest,
+    )
+    from src.storage.parquet_writer import write_records_to_parquet
+
+    records = _two_trip_records()
+    session = tmp_path / "2026-05-20T180000"
+    write_records_to_parquet(records, session, max_rows=10_000)
+    config = digest_config(tmp_path)
+    _log_anomaly(config, _TWO_TRIP_BASE + 30, "fused")  # trip one, on the highway
+    _log_anomaly(config, _TWO_TRIP_BASE + 140, "behavior")  # trip two, in town
+    (first, edge_one), (second, edge_two) = _two_trip_ends(session, records)
+
+    def at(epoch: float) -> datetime:
+        return datetime.fromtimestamp(epoch, tz=UTC)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        one = await handle_trip_end_off_loop(
+            session, config, trip=first, now=at(edge_one), executor=pool
+        )
+        two = await handle_trip_end_off_loop(
+            session, config, trip=second, now=at(edge_two), executor=pool
+        )
+    assert one is not None and two is not None
+
+    # Trip two: its own town driving and anomaly, none of trip one's.
+    assert two["window"]["opened_by"] == WINDOW_OPENED_AT_PREVIOUS_TRIP_END
+    assert two["window"]["started_at"] == two["trip"]["previous_trip_end_at"]
+    assert two["anomaly_counts_by_source"] == {"behavior": 1}
+    assert two["mode_seconds"].get("highway", 0.0) == 0.0, two["mode_seconds"]
+    assert two["mode_seconds"].get("city", 0.0) > 0.0, two["mode_seconds"]
+    assert 60.0 <= two["duration_seconds"] <= edge_two - edge_one + 1.0
+
+    # Trip one: exactly the whole-session digest it always was, at the same now.
+    assert one["window"]["opened_by"] == WINDOW_OPENED_AT_SESSION_START
+    whole = compute_digest(session, config, trip=None, now=at(edge_one)).to_dict()
+    for name in (
+        "duration_seconds",
+        "mode_seconds",
+        "anomaly_counts_by_source",
+        "evidence_counts_by_source",
+        "fingerprint_top_movers",
+        "top_behavior_deviations",
+        "new_ledger_events",
+    ):
+        assert one[name] == whole[name], name
+    assert one["mode_seconds"].get("highway", 0.0) > 0.0, one["mode_seconds"]
+    assert one["anomaly_counts_by_source"] == {"fused": 1}
+
+
+def test_a_digest_names_its_trip_from_the_block_its_window_came_from(tmp_path: Path) -> None:
+    """The trip block is an argument, not attached afterwards: the window and
+    the ``trip`` a reader sees cannot come from two different trips."""
+    from src.analysis.digest import compute_digest, digest_window
+
+    session = _session(tmp_path)
+    config = digest_config(tmp_path)
+    block = trip_end.trip_block(_trip(session, FIRST_START, FIRST_STOP), session)
+    digest = compute_digest(session, config, trip=block, now=RICH_SESSION_END)
+    assert digest.trip == block
+    assert digest.window == digest_window(session, block, end=RICH_SESSION_END).to_dict()
+    with pytest.raises(TypeError):
+        compute_digest(session, config, now=RICH_SESSION_END)  # type: ignore[call-arg]
+
+
+def test_a_previous_trip_end_before_the_session_opens_at_the_session_start(
+    tmp_path: Path,
+) -> None:
+    """A trip whose predecessor ended in an earlier session (a capture started
+    since) covers its own session from the start, as before."""
+    from src.analysis.digest import WINDOW_OPENED_AT_SESSION_START, digest_window
+
+    session = _session(tmp_path)
+    block = {"started_at": "2026-05-20T18:00:30Z", "previous_trip_end_at": "2026-05-20T17:00:00Z"}
+    window = digest_window(session, block, end=RICH_SESSION_END)
+    assert window.opened_by == WINDOW_OPENED_AT_SESSION_START
+    assert not window.cuts_start

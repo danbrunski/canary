@@ -32,7 +32,10 @@ async def get_session_digest(client: DaemonClient, *, session_id: str) -> dict[s
     A session can hold several trips (D03.63). Each trip end gets its own digest
     or refusal; the answer here is the *newest* trip's, and ``trips`` (on the
     digest, and in the 409 body) lists every trip's status, so an earlier trip's
-    digest is visible even when the newest was refused.
+    digest is visible even when the newest was refused. A digest's statistics
+    cover its ``window`` block: a later trip's open at the previous trip end,
+    so they never count an earlier trip (schema 3; a schema-2 digest has no
+    ``window`` and covered the whole session).
 
     Authenticated (auth-consistency follow-up to Task 5.6): the digest
     aggregates the vehicle ledger and per-session fingerprint z-scores,
