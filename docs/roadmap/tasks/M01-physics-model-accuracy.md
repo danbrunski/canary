@@ -892,8 +892,14 @@ them; absolute and "corrected" figures do not.
       prerequisite detail and each run's `flags.squat_slope` carry the label
       (`test_dyno_workbench` asserts it).
 
-- [ ] **M01.11 (Question) Driven-wheel slip under full throttle is not
-  bounded.** `decoded:VEHICLE_SPEED_2D1` is described in `data/bindings.yaml`
+- [~] **M01.11 (Question) Driven-wheel slip under full throttle is not
+  bounded.** *Answered 2026-12-10 from data on disk
+  (`data/analyses/2026-12-10-m01-11-wheel-slip.md`). 0x2D1 follows the
+  driven wheels. 0x6F7_A stays within ±0.1 %/kN of GPS ground speed. WOT
+  slip is +1.9 % in 2nd and +1.2 % in 3rd against 0x6F7_A (+0.8…+2.2 % and
+  +0.5…+1.4 % against GPS). Dyno power reads high by it; the two-gear inertia
+  fit does not. The fixes are owed (last two boxes).*
+  `decoded:VEHICLE_SPEED_2D1` is described in `data/bindings.yaml`
   as a vehicle speed of unknown wheel origin. It reads 0.932 × GPS while
   0x6F7 reads 0.9203 ×, consistent with different wheels, and both ratios
   were measured at steady cruise. Two to five percent longitudinal slip in
@@ -901,14 +907,122 @@ them; absolute and "corrected" figures do not.
   follows the driven wheels, power and the two-gear inertia fit read high by
   about the slip, more in lower gears, so it does not cancel between gears.
   The rpm-against-speed gear check cannot see it.
-  - [ ] From data on disk: the per-sample ratio of 0x2D1 to lagged GPS speed
+  - [x] From data on disk: the per-sample ratio of 0x2D1 to lagged GPS speed
     during pulls against the same ratio at cruise (`compare_channels`, then
     the ratio itself). And against an undriven-wheel ABS speed if one is
     bound.
-  - [ ] The same effect is in `rolling_circumference.py` (it measures the
+    - **Data.** 17 sessions with 0x2D1, 0x6F7 and the torque broadcast
+      (2026-09-20 to 11-12), read column-selected. Four of them carry usable
+      GPS speed: three on the HAT receiver, one on the USB receiver. Pull
+      windows are the dyno's own step 1: `detect_pulls` with
+      `PullDetection()` defaults on `ECM_RPM`. Samples count only in one
+      gear (rpm/speed within 4 % of a ratio over ±1.5 s).
+    - **Which wheels (CAN only, no lag to fit).** Each ratio is regressed on
+      axle force `F = T_arb·N/r` and on `a/v` (the latter absorbs any delay).
+      - 0x2D1 against rpm through the gear: −0.03 to −0.04 %/kN. It follows
+        the driven wheels.
+      - 0x2D1 against `WHEEL_SPEED_6F7_A`: **+0.18 to +0.34 %/kN**, positive
+        in 16 of 16 sessions (SE ≤ 0.017).
+      - 0x6F7_C and 0x280 follow 0x2D1 (|slope| ≤ 0.015).
+      - No undriven-wheel speed is *bound*. 0x6F7_A behaves as one, and the
+        binding's "do not difference the 0x6F7 fields for slip" rests on a
+        left–right yaw test that cannot see a front–rear split.
+    - **`compare_channels` then the ratio** (`2026-10-27T173734`, 20 ms
+      pairs), 0x6F7_A against 0x2D1:
+      - pulls: 3,854 pairs, slope 1.0221, r² 0.9997, `stable`; per-sample
+        median 1.0218 (IQR 1.0168–1.0262)
+      - light cruise: 15,674 pairs, slope 1.0091, `stable`; median 1.0094
+        (IQR 1.0071–1.0117)
+      - Against GPS in the same pulls (0.31 s lag): 0x2D1/GPS 0.9372 and
+        0x6F7_A/GPS 0.9184, against 0.9338 and 0.9249 at cruise. Both are
+        `drifting`: the split is right, but where GPS sits inside it moves
+        with any lag error.
+    - **Measured GPS lag** (derivative cross-correlation, the same 1 s filter
+      on both signals).
+      - HAT receiver: 0.38–0.44 s on in-gear deceleration, and
+        **0.315 ± 0.009 s** from a joint level fit (ratio on `F` and `a/v`).
+      - USB receiver: 1.69–1.73 s.
+      - On accelerating segments 0x2D1 shows 0.1 s more lag than 0x6F7_A
+        (0.43 against 0.34, 0.74 against 0.62, 2.06 against 1.96). That is
+        the slip, not a clock: slip grows with force, so the driven-wheel
+        derivative leads.
+      - A 0.1 s lag error is 0.7–2 % of ratio in a 2nd-gear pull, so pulls
+        cannot be referenced to GPS directly.
+    - **GPS reference on steady cruise**, lag applied (no lag enters at
+      constant speed), regressed on `F` and `a/v`:
+      - 0x2D1/GPS **+0.108 ± 0.017 %/kN** (HAT, 3 drives, n = 1,005) and
+        **+0.287 ± 0.068** (USB, n = 321)
+      - 0x6F7_A/GPS **−0.107 ± 0.018** and **+0.061 ± 0.068**
+      - Ground speed is near 0x6F7_A, to ±0.1 %/kN.
+    - **WOT slip by gear** (`ECM_THROTTLE_SENSOR_V` ≥ 4.0 V), 0x2D1 against
+      0x6F7_A, less the +0.15 % already in the 0.932 calibration. Each line
+      gives the median, IQR and n.
+      - 2nd: **+1.9 %**, IQR +1.5…+2.3, n = 429 (26 windows, 8 sessions),
+        95 % CI of the median +1.7…+2.2
+      - 3rd: **+1.2 %**, IQR +1.0…+1.4, n = 503 (18 windows, 10 sessions),
+        CI +1.0…+1.3
+      - 4th: +0.9 %, n = 84; 5th: +0.8 %, n = 174
+      - 1st: not resolved (13 samples, one session)
+      - Against GPS, carrying the cruise slopes to WOT force: 2nd
+        +0.8…+2.2 %, 3rd +0.5…+1.4 %. That is below the 2–5 % assumed above.
+      - Slip curve: −0.30 % at −2…0 kN, +0.50 % at 2–4 kN, +1.82 % at
+        8–10 kN.
+    - **Falsification, cruise against cruise** (alternating 30 s blocks):
+      the 0x2D1/0x6F7_A |difference| has a median of 0.026 %, 16 of 17
+      sessions within ±0.16 %. 2nd-gear WOT slip is about 70 times that.
+    - **Dyno.**
+      - Power (`F·v`, `v` = 0x2D1/0.932, `F` from the IMU) reads high
+        against ground speed by the slip: +0.9 % at 1,500 rpm rising to
+        +2.1 % in 2nd, +1.0–1.4 % in 3rd, against 0x6F7_A.
+      - On `_capture-tuning-2026-11-11T174602`'s WOT pulls: +2.5 / +2.2 /
+        +2.3 % in 2nd, +1.7 / +1.5 % in 3rd.
+      - The **two-gear inertia fit is not biased**: `α = N·a/r` is the
+        engine's true angular acceleration *because* `a` is the driven
+        wheels'. Feeding it a ground speed would make `η·I_e` read 2.7 %
+        high.
+      - The gear check cannot see slip.
+      - The dyno's per-window GPS scale check ranged −2.7…+1.6 % on the
+        10-27 pulls, uncorrelated with slip, so it cannot bound it.
+      - No stored session has an IMU frame, so no dyno power was computed
+        end to end.
+      - `detect_pulls` flags 20 of 24 rises in the 11-11 capture as `dip`
+        (`lift_or_shift`), including single-gear WOT pulls. The tables use
+        every window's in-gear samples; the dyno-accepted subset agrees.
+  - [ ] **Dyno speed for power: hub or road** (proposed 2026-12-10, not
+    made). Keep 0x2D1 for `a` (α, the rotating-mass term, the gear check).
+    Take `v` in `P = F·v` from a ground-referenced source declared in
+    `dyno.yaml` (0x6F7_A / 0.9203, or 0x2D1 corrected by the slip curve).
+    - Expected effect at WOT: −1.9 % (2nd) and −1.2 % (3rd) against
+      0x6F7_A; −2.5 / −2.2 / −2.3 % and −1.7 / −1.5 % on the 11-11 capture's
+      pulls.
+    - Needs a second speed role in `motion_sources`. 0x6F7_A as undriven
+      rests on behavior and agrees with GPS only to ±0.1 %/kN. Hub
+      (current, the correct axle torque) against road (comparable with a
+      chassis dyno) is the operator's call.
+    - Belongs with H07.12, the first IMU drive.
+    - Also owed: the 0x6F7_A/C finding in `data/bindings.yaml`, and
+      "0x2D1 = driven wheels" in `dyno.yaml`'s evidence.
+  - [~] The same effect is in `rolling_circumference.py` (it measures the
     driven tires including slip): about 0.3–0.5 % at flat cruise and more
     with grade and headwind, the same size as the 0.15–0.43 % drive-to-drive
     scatter in the tread-depth estimate. Gate on grade and tractive effort.
+    - *Measured 2026-12-10; the gate is not implemented.* With the module's
+      own steady-pair rule, `C` falls **0.14 ± 0.02 % per kN** of
+      same-instant axle force (HAT drives) and 0.33 ± 0.07 (USB drive),
+      receiver lag applied. At the module's own same-instant pairing it is
+      −0.15 to −0.47 per drive.
+      - Drives cruise at a median 0.6–2.0 kN, so each reads 0.15–0.5 % below
+        its zero-force circumference, and drives differ by 0.2–0.4 %: the
+        size of the scatter, as estimated.
+      - A per-drive extrapolation to F = 0 *widened* the scatter (s.d.
+        0.18 → 0.34 % over four drives).
+      - **Remaining:** gate pairs on |F| (or compare drives at matched
+        force), or correct with a fixed per-vehicle slope held as profile
+        data. Gate grade from GPS altitude, which is vehicle-agnostic.
+        Tractive force needs a profile-declared torque channel
+        (`ECM_TORQUE_ARBITRATED` here). Also noted: the module's same-instant
+        pairing ignores the GPS lag, worth up to ~0.2 % per pair on the USB
+        receiver and ~0.02 % on the HAT.
 
 - [x] **M01.12 Data notes in `data/nissan-xterra-2008/dyno.yaml`.**
   Wheel-side inertia is given as "about 19.4 kg m²" beside "~119 kg"; at
