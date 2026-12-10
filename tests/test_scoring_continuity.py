@@ -625,7 +625,7 @@ def test_applying_a_sequence_result_records_its_window_span() -> None:
     pipeline._recorder = recorder
     pipeline._components = SimpleNamespace(  # type: ignore[assignment]
         replay_controller=None,
-        capture_controller=None,
+        capture_controller=SimpleNamespace(active=None),
         model_managers={"lstm_autoencoder": SimpleNamespace(current=None)},
     )
     pipeline._if = SimpleNamespace(apply=lambda *_a: [])  # type: ignore[assignment]

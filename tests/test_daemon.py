@@ -15,7 +15,9 @@ import pytest
 import uvicorn
 
 from src.alerts.events import AnomalyEvent
+from src.collection.capture_profiles import CaptureProfileSources, CaptureProfileStore
 from src.config import CanaryConfig, DaemonConfig
+from src.control.profile_capture import CaptureAutostart, ProfileCaptureSession
 from src.daemon import (
     TelemetrySink,
     _record_to_dict,
@@ -28,6 +30,7 @@ from src.daemon import (
     run_telemetry_fanout,
 )
 from src.daemon.broadcast import Broadcaster
+from src.daemon.components import CaptureLifecycle, DaemonComponents
 from src.daemon.health import HealthMonitor
 from src.models.manager import ModelManager, SwapAttempt
 from src.models.manifest import CURRENT_MANIFEST_FORMAT_VERSION
@@ -882,7 +885,18 @@ async def test_run_daemon_capture_autostart_sees_the_live_replay_controller(
     from src.collection import tuning_profile
     from src.control.capture_autostart import CaptureAutostartDecider, CaptureAutostartRule
     from src.daemon import run_daemon
+    from src.daemon import runtime as runtime_mod
 
+    # The autostart is the daemon's own and goes to the app and its shutdown (R29.12),
+    # not onto the record, so take it as it is built.
+    autostarts: list[CaptureAutostart] = []
+
+    class _Recording(CaptureAutostart):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            autostarts.append(self)
+
+    monkeypatch.setattr(runtime_mod, "CaptureAutostart", _Recording)
     components = build_components(config)
     stop = asyncio.Event()
     daemon_task = asyncio.create_task(
@@ -890,14 +904,11 @@ async def test_run_daemon_capture_autostart_sees_the_live_replay_controller(
     )
     try:
         await wait_until(
-            lambda: (
-                components.replay_controller is not None
-                and components.capture_autostart is not None
-            ),
+            lambda: components.replay_controller is not None and bool(autostarts),
             what="run_daemon wiring the replay controller and the autostart",
         )
-        controller, autostart = components.replay_controller, components.capture_autostart
-        assert controller is not None and autostart is not None
+        controller, autostart = components.replay_controller, autostarts[0]
+        assert controller is not None
         monkeypatch.setattr(
             controller, "status", lambda: SimpleNamespace(running=True, replay_id="replay-x")
         )
@@ -978,6 +989,27 @@ async def test_run_daemon_propagates_collector_failure_without_hanging(
         )
 
 
+def _bare_capture(components: DaemonComponents) -> CaptureLifecycle:
+    """The capture lifecycle over a record with no writer and no live source: all
+    ``serve_in_background`` needs to build an app that is not under test."""
+    config = components.config
+    session = ProfileCaptureSession(
+        storage_writer=None,
+        capture_controller=components.capture_controller,
+        profile_store=CaptureProfileStore(
+            CaptureProfileSources.of(config.daemon),
+            config.collection,
+            config.daemon.behavior_models,
+            custom_pids_path=config.daemon.custom_pids,
+        ),
+        health_monitor=components.health_monitor,
+    )
+    return CaptureLifecycle(
+        session=session,
+        autostart=CaptureAutostart(session, None, lambda: None, tick_seconds=lambda: 2.0),
+    )
+
+
 async def test_serve_in_background_force_exits_when_server_wont_stop(
     config: CanaryConfig,
     monkeypatch: pytest.MonkeyPatch,
@@ -1006,7 +1038,9 @@ async def test_serve_in_background_force_exits_when_server_wont_stop(
 
     async def _use() -> None:
         async with serve_in_background(
-            components, server_factory=lambda config: cast(uvicorn.Server, wedged)
+            components,
+            capture=_bare_capture(components),
+            server_factory=lambda config: cast(uvicorn.Server, wedged),
         ):
             pass
 
@@ -1041,7 +1075,9 @@ async def test_serve_in_background_installs_the_token_redaction(
 
     try:
         async with serve_in_background(
-            components, server_factory=lambda config: cast(uvicorn.Server, _Server())
+            components,
+            capture=_bare_capture(components),
+            server_factory=lambda config: cast(uvicorn.Server, _Server()),
         ):
             pass
         for n in PATH_LOGGERS:

@@ -35,13 +35,12 @@ from src.collection.capture_profiles import CaptureProfileSources, CaptureProfil
 from src.collection.imu_collector import ImuHealth
 from src.config import CanaryConfig
 from src.control.audit import ControlAuditLogger
-from src.control.capture import CaptureController
 from src.control.profile_capture import CaptureAutostart, ProfileCaptureSession
 from src.control.replay_control import ReplayController
 from src.daemon import build_components
 from src.daemon import server as server_mod
 from src.daemon.broadcast import Broadcaster
-from src.daemon.components import DaemonComponents
+from src.daemon.components import CaptureLifecycle, DaemonComponents
 from src.dashboard.api import create_app
 from src.dashboard.app_context import AppContext
 from src.features.live import LiveFeatureSource
@@ -231,12 +230,14 @@ def test_the_control_event_publisher_writes_the_audit_log_and_the_context_bus(
 # ------------------------------------------------------------- the daemon app
 
 
-def _wired_components(tmp_path: Path, config: CanaryConfig) -> DaemonComponents:
-    """``build_components`` with every optional component a running daemon has."""
+def _wired_components(
+    tmp_path: Path, config: CanaryConfig
+) -> tuple[DaemonComponents, CaptureLifecycle]:
+    """``build_components`` with every optional component a running daemon has,
+    and the capture lifecycle ``run_daemon`` hands the app beside it."""
     components = build_components(config, load_models=False)
     writer = ParquetTelemetryWriter(config.collection.storage_path)
     components.storage_writer = AsyncParquetTelemetryWriter(writer)
-    components.capture_controller = CaptureController(lambda: writer.paths.root)
     components.replay_controller = ReplayController(
         queue=asyncio.Queue(),
         writer=writer,
@@ -252,19 +253,19 @@ def _wired_components(tmp_path: Path, config: CanaryConfig) -> DaemonComponents:
         config.daemon.behavior_models,
         custom_pids_path=config.daemon.custom_pids,
     )
-    components.profile_capture = ProfileCaptureSession(
+    session = ProfileCaptureSession(
         storage_writer=components.storage_writer,
         capture_controller=components.capture_controller,
         profile_store=store,
         health_monitor=components.health_monitor,
     )
-    components.capture_autostart = CaptureAutostart(
-        components.profile_capture,
+    autostart = CaptureAutostart(
+        session,
         components.live_source,
         lambda: components.replay_controller,
         tick_seconds=lambda: 2.0,
     )
-    return components
+    return components, CaptureLifecycle(session=session, autostart=autostart)
 
 
 #: ``DaemonComponents`` attribute -> the ``AppContext`` field ``_build_app`` hands it to.
@@ -291,23 +292,23 @@ COMPONENT_TO_CONTEXT: dict[str, str] = {
     "force_poll_trigger": "force_poll_trigger",
     "inference_timing": "inference_timing",
     "live_source": "live_source",
-    "profile_capture": "session",
-    "capture_autostart": "autostart",
 }
 
 
 @pytest.fixture
-def daemon_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[FastAPI, DaemonComponents]:
+def daemon_app(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[FastAPI, DaemonComponents, CaptureLifecycle]:
     config = _config(tmp_path)
     monkeypatch.setenv(config.daemon.control_token_env, "secret")
-    components = _wired_components(tmp_path, config)
-    return server_mod._build_app(components), components
+    components, capture = _wired_components(tmp_path, config)
+    return server_mod._build_app(components, capture), components, capture
 
 
 def test_the_daemons_app_hands_each_live_component_to_the_context(
-    daemon_app: tuple[FastAPI, DaemonComponents],
+    daemon_app: tuple[FastAPI, DaemonComponents, CaptureLifecycle],
 ) -> None:
-    app, components = daemon_app
+    app, components, capture = daemon_app
     ctx: AppContext = app.state.app_context
     for attribute, field in COMPONENT_TO_CONTEXT.items():
         live = getattr(components, attribute)
@@ -320,16 +321,19 @@ def test_the_daemons_app_hands_each_live_component_to_the_context(
     assert ctx.behavior_models_path == config.daemon.behavior_models
     assert ctx.accepted_baselines_path == config.daemon.accepted_baselines
     assert ctx.resolved_control_token == "secret"
-    assert ctx.profile_store is components.profile_capture.profile_store  # type: ignore[union-attr]
+    # R29.12: the capture lifecycle arrives as one required argument, not as two
+    # late-assigned components, so the routes drive the pair shutdown stops.
+    assert ctx.session is capture.session and ctx.autostart is capture.autostart
+    assert ctx.profile_store is capture.session.profile_store
     assert ctx.feedback_store is not None and ctx.network_reader is not None
 
 
 def test_no_field_a_route_can_read_is_none_in_the_daemons_app(
-    daemon_app: tuple[FastAPI, DaemonComponents],
+    daemon_app: tuple[FastAPI, DaemonComponents, CaptureLifecycle],
 ) -> None:
     """The failure the four-layer spelling allowed: a route handed ``None`` for an
     object the daemon has. Every field is set, bar the one that is ``None`` by design."""
-    app, _components = daemon_app
+    app, _components, _capture = daemon_app
     ctx: AppContext = app.state.app_context
     unset = sorted(
         f.name
@@ -340,10 +344,10 @@ def test_no_field_a_route_can_read_is_none_in_the_daemons_app(
 
 
 def test_the_daemons_routes_act_on_the_live_components(
-    daemon_app: tuple[FastAPI, DaemonComponents],
+    daemon_app: tuple[FastAPI, DaemonComponents, CaptureLifecycle],
 ) -> None:
     """Handlers, not just fields: each reads the object the daemon owns."""
-    app, components = daemon_app
+    app, components, _capture = daemon_app
     auth = auth_headers()
     client = TestClient(app)
 
@@ -359,7 +363,7 @@ def test_the_daemons_routes_act_on_the_live_components(
     events = components.control_broadcaster.subscribe()
     started = client.post("/control/captures", json={"purpose": "wiring-probe"}, headers=auth)
     assert started.status_code == 201, started.text
-    assert components.capture_controller.current_capture() is not None  # type: ignore[union-attr]
+    assert components.capture_controller.current_capture() is not None
     # ...and a non-control module sees that same controller (rom_library).
     backup = client.get("/control/rom/backup", headers=auth).json()
     capture = next(c for c in backup["preconditions"] if c["id"] == "capture")

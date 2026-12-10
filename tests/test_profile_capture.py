@@ -32,6 +32,7 @@ from src.control.profile_capture import (
     ProfileCaptureSession,
     ProfileCaptureStart,
 )
+from src.daemon.components import CaptureLifecycle
 from src.daemon.health import HealthMonitor
 from src.storage.async_writer import AsyncParquetTelemetryWriter
 from src.storage.capture_manifest import read_capture_manifest
@@ -185,8 +186,13 @@ async def test_run_daemon_shutdown_stops_through_the_session(
     config = daemon_test_config(tmp_path)
     reasons: list[str] = []
     deadlines: list[float | None] = []
+    sessions: list[ProfileCaptureSession] = []
 
     class _Recording(ProfileCaptureSession):
+        def __init__(self, **kwargs: Any) -> None:
+            super().__init__(**kwargs)
+            sessions.append(self)
+
         async def stop(
             self, reason: Any = "operator_stop", *, deadline: float | None = None
         ) -> dict[str, Any]:
@@ -208,7 +214,7 @@ async def test_run_daemon_shutdown_stops_through_the_session(
         )
     )
     try:
-        await wait_until(lambda: components.profile_capture is not None, what="session built")
+        await wait_until(lambda: bool(sessions), what="session built")
         tuning_profile.activate(
             CaptureProfile(
                 name="tuning",
@@ -255,11 +261,13 @@ async def test_an_http_started_capture_ended_by_daemon_shutdown_reports_its_epoc
     monkeypatch.setenv(config.daemon.control_token_env, "secret")
 
     apps: list[Any] = []
+    lifecycles: list[CaptureLifecycle] = []
     real_build = server_mod._build_app
 
-    def _capturing(components: Any) -> Any:
-        app = real_build(components)
+    def _capturing(components: Any, capture: CaptureLifecycle) -> Any:
+        app = real_build(components, capture)
         apps.append(app)
+        lifecycles.append(capture)
         return app
 
     monkeypatch.setattr(server_mod, "_build_app", _capturing)
@@ -286,8 +294,8 @@ async def test_an_http_started_capture_ended_by_daemon_shutdown_reports_its_epoc
     try:
         await wait_until(lambda: bool(apps), what="the daemon's app built")
         app = apps[0]
-        assert app.state.app_context.session is components.profile_capture
-        assert app.state.app_context.autostart is components.capture_autostart
+        assert app.state.app_context.session is lifecycles[0].session
+        assert app.state.app_context.autostart is lifecycles[0].autostart
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://daemon") as client:
             started = await client.post(
@@ -305,6 +313,21 @@ async def test_an_http_started_capture_ended_by_daemon_shutdown_reports_its_epoc
     assert _persistence(stored)["loss_epoch_start"] is not None
     manifest = read_capture_manifest(capture_dir)
     assert manifest is not None and manifest.end_reason == "daemon_shutdown"
+
+
+def _record_sessions(monkeypatch: pytest.MonkeyPatch) -> list[ProfileCaptureSession]:
+    """The sessions ``run_daemon`` builds, so a test can drive the one it owns the way
+    the routes do. The record no longer carries it (R29.12): the daemon hands it to the
+    app and to its own shutdown, and nowhere else."""
+    sessions: list[ProfileCaptureSession] = []
+    real_init = ProfileCaptureSession.__init__
+
+    def _init(self: ProfileCaptureSession, **kwargs: Any) -> None:
+        real_init(self, **kwargs)
+        sessions.append(self)
+
+    monkeypatch.setattr(ProfileCaptureSession, "__init__", _init)
+    return sessions
 
 
 class _DigestHoldingTheSlot:
@@ -394,6 +417,7 @@ async def test_run_daemon_shutdown_with_a_digest_holding_the_slot_fits_the_unit_
             stops.append(time.monotonic() - began)
 
     monkeypatch.setattr(ProfileCaptureSession, "stop", _timed_stop)
+    sessions = _record_sessions(monkeypatch)
     components = build_components(config)
     stats = tmp_path / "can0-statistics"
     stats.mkdir()
@@ -415,9 +439,8 @@ async def test_run_daemon_shutdown_with_a_digest_holding_the_slot_fits_the_unit_
         )
     )
     async with _DigestHoldingTheSlot():
-        await wait_until(lambda: components.profile_capture is not None, what="session built")
-        assert components.profile_capture is not None
-        started = await components.profile_capture.start(ProfileCaptureStart(profile="fuel-map"))
+        await wait_until(lambda: bool(sessions), what="session built")
+        started = await sessions[0].start(ProfileCaptureStart(profile="fuel-map"))
         capture_dir = Path(started["output_session_dir"])
         began = time.monotonic()
         stop.set()

@@ -823,7 +823,7 @@ def test_build_components_gives_the_role_gate_the_configured_cadence(tmp_path: P
     config.daemon.models_dir = tmp_path / "models"
     config.daemon.anomalies_dir = tmp_path / "anomalies"
     components = build_components(config, load_models=False)
-    assert components.role_gate._forward_every_n_ticks == 3  # type: ignore[union-attr]
+    assert components.role_gate._forward_every_n_ticks == 3
 
 
 def _gate_report(cadence: int | None, episodes: dict[str, int]) -> dict[str, Any]:

@@ -1100,7 +1100,7 @@ it; go after that work lands.
     pipeline closes the twin and the proposals; the stages a tick records) and
     `tests/test_live_observer.py` (5).
 
-- [~] **R29.12 `run_daemon` (382 lines) keeps its start order and its
+- [x] **R29.12 `run_daemon` (382 lines) keeps its start order and its
   teardown order as two hand-maintained lists.** Tasks are created in four
   places and cancelled by a separate tuple in `finally`; a new task needs both
   edits and a missed one outlives shutdown. `DaemonComponents` has eight
@@ -1108,11 +1108,10 @@ it; go after that work lands.
   `drain_kwargs()` returns `dict[str, Any]` splatted into the 22-parameter
   `drain_queue_with_broadcast`, losing types at the seam R04.13 called
   dangerous. `CANARY_CONFIG`'s default is written in two files.
-  **Done: the three sub-items and the `CANARY_CONFIG` default. Left: the eight
-  late-assigned `DaemonComponents` fields (no sub-item asked for them; they
-  change what every consumer null-checks, a wider edit than this item).**
-  `run_daemon` is still 382 lines (docstring included): the two lists went,
-  not the length.
+  **Done: the three sub-items, the `CANARY_CONFIG` default and the
+  late-assigned `DaemonComponents` fields (the last sub-bullet, field by
+  field).** `run_daemon` is still 386 lines (docstring included): the two lists
+  went, not the length.
   - [x] A task registry (`spawn(name, coro)`, `cancel_all()` in reverse
     order). New `src/daemon/tasks.py`: `TaskRegistry.spawn(name, coro, *,
     group)` / `adopt(name, task, *, group)` (a duplicate name is refused),
@@ -1163,6 +1162,94 @@ it; go after that work lands.
     `drain_queue_with_broadcast(` outside `pipeline.py` and `drain.py`), empty
     allowlist. `CANARY_CONFIG`'s default is `components.canary_config_path()`,
     used by the job controller and the config reloader.
+  - [x] `DaemonComponents`' late-assigned `X | None` fields. At HEAD twelve
+    fields were `| None`; eight were assigned after construction (`role_gate`,
+    `sequence_detector_controller`, `capture_controller`, `storage_writer`,
+    `profile_capture`, `live_source`, `capture_autostart`,
+    `replay_controller`), two were always built (`job_controller`,
+    `gps_tracker`) and two are config-gated (`imu_health`, `idle_shutdown`).
+    Six are still `| None`, each for a stated reason, and the set is pinned.
+    A mutable record cannot make "read before assigned" a type error, so the
+    shape per field is: build it with the record where it can be; keep it off
+    the record where only `run_daemon` can build it and only two consumers use
+    it; keep `| None` only where `None` is a real state of a root.
+    - **Became non-optional, built with the record** (`build_components`):
+      `role_gate` (a constructor argument; it was a local assigned onto the
+      record three lines later), `job_controller` and `gps_tracker` (always
+      built: `gps_tracker` regardless of GPS, D03.29), and, as `field(init=False)`
+      set in `__post_init__` because each holds the record,
+      `sequence_detector_controller` (it swaps `model_managers` and
+      `sequence_model_type`) and `capture_controller` (its session-path provider
+      is `DaemonComponents._recording_root`, which reads `storage_writer` when a
+      capture starts: no writer, no session, the controller's own "daemon has no
+      current session" refusal). `run_daemon` no longer assigns a
+      `CaptureController`. Null-checks deleted: `_current_generation`
+      (`capture_controller`), `shutdown_trip_target` and `shutdown_trip_end`
+      (`gps_tracker`: one branch each), the `use_bindings` guard,
+      `run_daemon`'s online-training condition and `serve_in_background`'s
+      callback wiring (`job_controller`); `DrainWiring.gps_tracker` is typed
+      `GpsTracker`.
+    - **Moved off the record**: `profile_capture` and `capture_autostart`. Only
+      `run_daemon` can build them (the session needs the writer, the autostart
+      needs the live source) and only the HTTP app and daemon shutdown read
+      them. They are now locals of `run_daemon` wrapped in a frozen
+      `components.CaptureLifecycle(session, autostart)`, which
+      `serve_in_background(components, *, capture, server_factory=None)` and
+      `server._build_app(components, capture)` require. `_build_app`'s
+      `RuntimeError("daemon app built before run_daemon wired
+      profile_capture/capture_autostart")` is gone: with the argument required
+      there is nothing to refuse, and the R03.5 failure (a private pair, the
+      capture's start epoch where shutdown never looks) cannot be written.
+      Shutdown stops the autostart (a local, `None` when the live-source build
+      failed first, as before) and `capture_session.stop("daemon_shutdown")`
+      exactly where it did.
+    - **Stayed `| None`, with the reason on the field and in
+      `OPTIONAL_COMPONENTS` of `tests/test_daemon_components.py`** (which
+      fails when this set changes, naming R29.12): `sequence_model_type` (no
+      sequence detector enabled), `imu_health` and `idle_shutdown` (feature
+      off in config), `storage_writer` (the root that owns the storage path
+      wires it, `run_daemon` or the harness; opening a writer creates the
+      session directory, which a bare record must not), `live_source` (built
+      in a thread after collection starts and never built when inference is
+      off or the build fails: `None` means "no live inference", never "not
+      wired yet", because inference only starts once it exists) and
+      `replay_controller` (needs the live source, so built after it; a root
+      with no runtime replay, the validation harness and unit tests, has none;
+      the retention sweeper starts before it and reads it each pass, when no
+      replay can be running). Their consumers (`inference`, `retention`,
+      `plausibility_live`, `twin_live`) keep a `None` branch that is another
+      root's behaviour, not a startup window. Why not a stage object for
+      these three: the tick path reads them from the record at call time, and
+      the harness and the ~30 test files that call `build_components` run it with
+      some of them absent.
+      `test_run_daemon_has_wired_what_a_task_reads_before_that_task_starts`
+      records the record when the drain, inference and the HTTP app start:
+      the writer is set at the drain, and the live source and replay
+      controller at inference and the app.
+    - **Start and teardown order unchanged.** Nothing here is a task: the
+      moved constructions (`CaptureController`, the session, the autostart)
+      happen at the same points of `run_daemon`, the first one now at
+      `build_components` (no I/O, no task). `tests/test_daemon_task_order.py`
+      passes untouched (3). Replay A/B, `tools/replay_event_diff.py ab` over
+      `tests/fixtures/ground_truth/drive-slice`, 45 s, the real IF and LSTM
+      artifacts, HEAD worktree vs this tree: events identical (0), 77 score
+      messages identical (102 floats, max |delta| 0), counters identical; the
+      only difference is the session path in `meta`.
+    - Tests changed for the new shape: `tests/test_app_context_wiring.py`
+      (`_wired_components` returns the lifecycle; two `COMPONENT_TO_CONTEXT`
+      rows became `ctx.session is capture.session`),
+      `tests/test_profile_capture.py` (3 daemon tests take the session from
+      the one `ProfileCaptureSession` the daemon builds, and `_capturing`
+      takes the lifecycle), `tests/test_daemon.py` (the autostart is taken as
+      it is built; the two bare `serve_in_background` tests pass a lifecycle),
+      `tests/test_role_gate.py` and `tests/test_sequence_cadence.py` (a
+      meaningless `is not None` and an unused `type: ignore` dropped),
+      `tests/test_scoring_continuity.py` and
+      `tests/test_sequence_novelty_screen.py` (their stand-in components said
+      `capture_controller=None`; they now carry `SimpleNamespace(active=None)`).
+      New: `tests/test_daemon_components.py` (4: the optional set, what a bare
+      record always has, the capture controller following the writer, the
+      daemon-root wiring order).
 
 - [x] **R29.13 `RomBackupJob` is a 920-line class.** Lifecycle (~150 lines),
   preconditions (90), the wire protocol (~275: `_listen`, `_send`,

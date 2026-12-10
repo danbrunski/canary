@@ -64,7 +64,7 @@ class DrainWiring:
     """
 
     telemetry_broadcaster: Broadcaster
-    gps_tracker: GpsTracker | None
+    gps_tracker: GpsTracker
     dtc_state: DtcState
     dtc_emitter: AnomalyEventEmitter
     monitor_state: MonitorState

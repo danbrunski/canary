@@ -82,6 +82,21 @@ class DaemonComponents:
     #: inside the inference loop, so ``ReplayController`` can reach it and
     #: reset it on the replay boundary (Phase 7.1).
     persistence_gate: PersistenceGate
+    #: A06.5 — effective detector roles: ``models.roles`` demoted to
+    #: ``evidence`` for any ``alert``-configured detector whose served
+    #: artifact has no accepted alert-budget verdict beside it. The emitter
+    #: reads it per event, the live detectors stamp their fusion sources from
+    #: it, and ``/status`` ``health.detector_roles`` shows configured vs
+    #: effective with the reason. Built by :func:`build_components` and bound
+    #: to the record there, so it exists wherever the record does (R29.12).
+    role_gate: DetectorRoleGate
+    #: Subprocess jobs (retrain, refit, online training); the control routes and
+    #: the online-training scheduler share this one instance. Always built.
+    job_controller: JobController
+    #: GPS live-state + trip odometer. Built whether or not GPS is enabled
+    #: (D03.29): trips end from vehicle speed first, so a GPS-less install
+    #: still digests. Always built.
+    gps_tracker: GpsTracker
     #: ``model_type`` of the active sequence-detector slot (e.g.
     #: ``"lstm_autoencoder"``), or ``None`` when no sequence detector is
     #: enabled. The serve loop looks up its manager by this key, so switching
@@ -109,49 +124,80 @@ class DaemonComponents:
     #: Vehicle maintenance/intervention ledger (Task 3.1) — a new stored DTC
     #: (Task 3.4) and operator/MCP writes both append here.
     vehicle_ledger: VehicleLedgerStore = field(default_factory=VehicleLedgerStore)
-    capture_controller: CaptureController | None = None
-    job_controller: JobController | None = None
-    replay_controller: ReplayController | None = None
-    #: GPS live-state + trip odometer, or ``None`` when no GPS is enabled.
-    gps_tracker: GpsTracker | None = None
-    #: The IMU collector's counters for ``/status.imu`` (H02.5), or ``None``
-    #: when no IMU is configured.
-    imu_health: ImuHealth | None = None
-    #: Live read/swap of the active sequence-detector backbone (set in
-    #: ``build_components`` once the component record exists).
-    sequence_detector_controller: SequenceDetectorController | None = None
-    #: The daemon's one durable Parquet writer (set by ``run_daemon`` after it
-    #: builds ``storage_writer`` — ``None`` in tests that never wire storage).
-    #: Task 1.1 follow-up: lets ``run_live_inference`` persist derived
-    #: performance channels through the *same* writer ``run_storage_sink``
-    #: uses, instead of a second Parquet-writing path.
-    storage_writer: AsyncParquetTelemetryWriter | None = None
-    #: Shared live telemetry state used by inference and the dashboard's
-    #: no-I/O vehicle-state classification.
-    live_source: LiveFeatureSource | None = None
-    #: Escalates a sustained parked-with-power state to a poweroff (spec
-    #: §3.7.6). ``None`` when ``IdleShutdownConfig.enabled`` is false, which
-    #: is the shipped default — the inference tick then skips it entirely.
-    idle_shutdown: IdleShutdownMonitor | None = None
     #: C08 — per-tick stage timing, loop lateness and overload counters for
     #: the live-inference scheduler; written by ``run_live_inference`` (loop
     #: only), read by ``/status`` ``detectors.inference``.
     inference_timing: InferenceTimingRecorder = field(default_factory=InferenceTimingRecorder)
-    #: A06.5 — effective detector roles: ``models.roles`` demoted to
-    #: ``evidence`` for any ``alert``-configured detector whose served
-    #: artifact has no accepted alert-budget verdict beside it. The emitter
-    #: reads it per event, the live detectors stamp their fusion sources from
-    #: it, and ``/status`` ``health.detector_roles`` shows configured vs
-    #: effective with the reason. ``None`` in tests that build components by
-    #: hand (the configured roles then apply as before).
-    role_gate: DetectorRoleGate | None = None
-    #: R03.5 — the profile-capture lifecycle (start/stop/pause/quality) and
-    #: the autostart that drives it, built by ``run_daemon`` once the writer
-    #: and live source exist. The dashboard routes and daemon shutdown share
-    #: these instances, so a capture ended by shutdown is judged against the
-    #: same in-memory start epoch a manual stop would use.
-    profile_capture: ProfileCaptureSession | None = None
-    capture_autostart: CaptureAutostart | None = None
+    #: The IMU collector's counters for ``/status.imu`` (H02.5). Optional because
+    #: the feature is: ``None`` when ``hardware.imu.enabled`` is false.
+    imu_health: ImuHealth | None = None
+    #: Escalates a sustained parked-with-power state to a poweroff (spec
+    #: §3.7.6). Optional because the feature is: ``None`` when
+    #: ``IdleShutdownConfig.enabled`` is false, which is the shipped default --
+    #: the inference tick then skips it entirely.
+    idle_shutdown: IdleShutdownMonitor | None = None
+    #: The next three are what a root wires in, not what the record is built
+    #: from (R29.12). Each stays ``None`` in a root that has none of it (the
+    #: validation harness, a unit test), and a consumer's ``None`` branch is that
+    #: root's behaviour, not a window to be careful about. ``run_daemon`` wires
+    #: the writer before any task starts, and the live source and the replay
+    #: controller before inference and the HTTP app do (pinned by
+    #: ``tests/test_daemon_components.py``).
+    #:
+    #: The daemon's one durable Parquet writer, built by ``run_daemon`` (or
+    #: handed to it) and by the validation harness, because opening one creates
+    #: the session directory, which a bare record must not. ``None`` in tests
+    #: that never wire storage. Task 1.1 follow-up: lets ``run_live_inference``
+    #: persist derived performance channels through the *same* writer
+    #: ``run_storage_sink`` uses, instead of a second Parquet-writing path.
+    storage_writer: AsyncParquetTelemetryWriter | None = None
+    #: Shared live telemetry state used by inference and the dashboard's
+    #: no-I/O vehicle-state classification. Built in a thread after collection
+    #: is already running (~14 s on a cold boot), and ``None`` for good when
+    #: ``enable_live_inference`` is off or the build fails: the daemon then
+    #: records without live inference. So ``None`` means "no live inference",
+    #: never "not wired yet" -- inference only starts once this exists.
+    live_source: LiveFeatureSource | None = None
+    #: Runtime replay of a stored session. Needs the live source it resets at
+    #: each replay boundary, so ``run_daemon`` builds it right after that, still
+    #: before inference and the HTTP app. ``None`` in the validation harness and
+    #: in bare records: a root with no runtime replay. The retention sweeper
+    #: starts before it exists and reads this each pass; a replay cannot be
+    #: running then.
+    replay_controller: ReplayController | None = None
+    #: The capture window controller. Its session path is the writer's, read
+    #: when a capture starts, so it needs no writer to be built: a record with
+    #: none answers "no current session" instead of being ``None``.
+    capture_controller: CaptureController = field(init=False)
+    #: Live read/swap of the active sequence-detector backbone; it holds this
+    #: record (it swaps ``model_managers`` and ``sequence_model_type``), so it is
+    #: built in ``__post_init__``.
+    sequence_detector_controller: SequenceDetectorController = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.sequence_detector_controller = SequenceDetectorController(self)
+        self.capture_controller = CaptureController(self._recording_root)
+
+    def _recording_root(self) -> Path | None:
+        """The directory the writer is filling now, or ``None`` with no writer."""
+        writer = self.storage_writer
+        return None if writer is None else writer.paths.root
+
+
+@dataclass(frozen=True)
+class CaptureLifecycle:
+    """The profile-capture lifecycle the daemon's HTTP app and its shutdown share.
+
+    Only ``run_daemon`` can build it: the session needs the writer, and the
+    autostart needs the live source, which is built after collection starts
+    (R03.5). It is not a field of :class:`DaemonComponents` because it exists
+    only from that point: ``serve_in_background`` requires one, so an app that
+    would build a private pair, with a capture's start epoch held where shutdown
+    never looks (``loss_epoch_start: None``), cannot be started.
+    """
+
+    session: ProfileCaptureSession
+    autostart: CaptureAutostart
 
 
 def build_components(config: CanaryConfig, *, load_models: bool = True) -> DaemonComponents:
@@ -210,6 +256,11 @@ def build_components(config: CanaryConfig, *, load_models: bool = True) -> Daemo
         alert_tuner=tuner,
         health_monitor=HealthMonitor(),
         persistence_gate=persistence_gate,
+        role_gate=role_gate,
+        job_controller=_make_job_controller(config),
+        # D03.29: built whether or not GPS is enabled -- trip ends come from
+        # vehicle speed first, so a GPS-less install still digests.
+        gps_tracker=GpsTracker(state_path=config.daemon.trip_state),
         behavior_live=BehaviorLiveState(),
         dtc_state=DtcState(
             stale_after_seconds=max(
@@ -227,13 +278,6 @@ def build_components(config: CanaryConfig, *, load_models: bool = True) -> Daemo
         ),
         freeze_frame_trigger=freeze_frame_trigger,
         vehicle_ledger=VehicleLedgerStore(config.daemon.vehicle_ledger),
-        capture_controller=None,
-        job_controller=_make_job_controller(config),
-        gps_tracker=(
-            # D03.29: built whether or not GPS is enabled -- trip ends come
-            # from vehicle speed first, so a GPS-less install still digests.
-            GpsTracker(state_path=config.daemon.trip_state)
-        ),
         imu_health=ImuHealth() if config.hardware.imu.enabled else None,
         idle_shutdown=(
             IdleShutdownMonitor.from_config(config.collection.idle_shutdown)
@@ -241,10 +285,8 @@ def build_components(config: CanaryConfig, *, load_models: bool = True) -> Daemo
             else None
         ),
     )
-    # Needs a reference back to the assembled record (model_managers +
-    # sequence_model_type are what it swaps), so wire it after construction.
-    components.sequence_detector_controller = SequenceDetectorController(components)
-    components.role_gate = role_gate
+    # The gate resolves a source's served model through the assembled record
+    # (``model_managers`` + the live ``sequence_model_type``), so it binds after.
     role_gate.bind(
         functools.partial(_loaded_for_source, components),
         on_change=functools.partial(components.health_monitor.set_detector_block, "detector_roles"),
@@ -451,6 +493,7 @@ def _sequence_model_type(config: CanaryConfig) -> str | None:
 # Queue draining with broadcaster fan-out
 
 __all__ = [
+    "CaptureLifecycle",
     "DaemonComponents",
     "build_components",
 ]

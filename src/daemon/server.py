@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.log import install_token_redaction
 
-from .components import DaemonComponents
+from .components import CaptureLifecycle, DaemonComponents
 
 if TYPE_CHECKING:
     import uvicorn
@@ -20,11 +20,16 @@ log = logging.getLogger(__name__)
 DASHBOARD_SHUTDOWN_SECONDS = 5.0
 
 
-def _build_app(components: DaemonComponents) -> Any:
+def _build_app(components: DaemonComponents, capture: CaptureLifecycle) -> Any:
     """Import the dashboard API and build the app; called in a thread.
 
     uvicorn is imported here too, off the loop, so the import in
     :func:`serve_in_background` is a ``sys.modules`` lookup.
+
+    ``capture`` is the lifecycle ``run_daemon`` built and its shutdown stops
+    (R03.5): the routes must drive the *same* one, or an HTTP-started capture's
+    start epoch lives in a session shutdown never sees (``loss_epoch_start:
+    None``). Required, so ``create_app`` cannot be left to build a private pair.
     """
     import uvicorn  # noqa: F401
 
@@ -32,18 +37,6 @@ def _build_app(components: DaemonComponents) -> Any:
     from src.models.feedback import FeedbackStore
     from src.provisioning.reader import NetworkStatusReader
 
-    # R03.5: the routes must drive the *same* capture lifecycle the shutdown
-    # path stops, or an HTTP-started capture's start epoch lives in a session
-    # shutdown never sees (loss_epoch_start: None). `run_daemon` builds both
-    # right after the writer; with a writer wired, refuse rather than let
-    # create_app build a private pair. (No writer: captures are unavailable
-    # anyway, as in a bare component record.)
-    if components.storage_writer is not None and (
-        components.profile_capture is None or components.capture_autostart is None
-    ):
-        raise RuntimeError(
-            "daemon app built before run_daemon wired profile_capture/capture_autostart"
-        )
     return create_app(
         components.config,
         anomalies_dir=components.config.daemon.anomalies_dir,
@@ -73,8 +66,8 @@ def _build_app(components: DaemonComponents) -> Any:
         force_poll_trigger=components.force_poll_trigger,
         inference_timing=components.inference_timing,
         live_source=components.live_source,
-        profile_capture=components.profile_capture,
-        capture_autostart=components.capture_autostart,
+        profile_capture=capture.session,
+        capture_autostart=capture.autostart,
         network_reader=NetworkStatusReader(),
     )
 
@@ -83,6 +76,7 @@ def _build_app(components: DaemonComponents) -> Any:
 async def serve_in_background(
     components: DaemonComponents,
     *,
+    capture: CaptureLifecycle,
     server_factory: Callable[..., uvicorn.Server] | None = None,
 ) -> AsyncIterator[uvicorn.Server]:
     """Run the FastAPI dashboard inside the same event loop as the collectors.
@@ -96,20 +90,22 @@ async def serve_in_background(
     Why uvicorn.Server.serve() rather than uvicorn.run(): the latter spins
     its own event loop, which conflicts with the daemon's. ``Server.serve``
     is the documented "I already have a loop" entry.
+
+    ``capture`` is the capture lifecycle the app's routes drive and the
+    daemon's shutdown stops (:class:`~src.daemon.components.CaptureLifecycle`).
     """
     # Building the app is ~11 s on a cold boot (2026-09-22). Collection is
     # already running by now, so do it in a thread rather than stall the loop
     # every sink runs on — including the import of the API module tree
     # (FastAPI and every route's dependencies), which used to happen at this
     # module's import, on the main thread, before any collector ran (S01.3).
-    app = await asyncio.to_thread(_build_app, components)
+    app = await asyncio.to_thread(_build_app, components, capture)
     startup = components.health_monitor.startup
     startup.mark("app_built")
-    if components.job_controller is not None:
-        loop = asyncio.get_running_loop()
-        components.job_controller.set_event_callback(
-            lambda event: components.control_broadcaster.publish_threadsafe(loop, event)
-        )
+    loop = asyncio.get_running_loop()
+    components.job_controller.set_event_callback(
+        lambda event: components.control_broadcaster.publish_threadsafe(loop, event)
+    )
     import uvicorn  # already loaded by _build_app, in the thread
 
     # D03.71: ``/ws/control?token=...`` must never reach the journal. Already

@@ -18,7 +18,7 @@ from src.storage.parquet_writer import ParquetTelemetryWriter
 
 from . import runtime as _runtime
 from . import server as _server
-from .components import DaemonComponents, build_components
+from .components import CaptureLifecycle, DaemonComponents, build_components
 from .drain import (
     TelemetrySink,
     _record_to_dict,
@@ -85,6 +85,7 @@ DRAIN_SHUTDOWN_SECONDS = _runtime.DRAIN_SHUTDOWN_SECONDS
 async def serve_in_background(
     components: DaemonComponents,
     *,
+    capture: CaptureLifecycle,
     server_factory: Callable[..., uvicorn.Server] | None = None,
 ) -> AsyncIterator[uvicorn.Server]:
     """Run the dashboard in the background.
@@ -93,7 +94,9 @@ async def serve_in_background(
     effective for existing tests and external callers.
     """
     _server.DASHBOARD_SHUTDOWN_SECONDS = DASHBOARD_SHUTDOWN_SECONDS
-    async with _serve_in_background(components, server_factory=server_factory) as server:
+    async with _serve_in_background(
+        components, capture=capture, server_factory=server_factory
+    ) as server:
         yield server
 
 
@@ -127,6 +130,7 @@ async def run_daemon(
 __all__ = [
     "DASHBOARD_SHUTDOWN_SECONDS",
     "DRAIN_SHUTDOWN_SECONDS",
+    "CaptureLifecycle",
     "DaemonComponents",
     "TelemetrySink",
     "build_components",

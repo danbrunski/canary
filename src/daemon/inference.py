@@ -252,10 +252,8 @@ def _current_generation(components: DaemonComponents) -> GenerationToken:
         replay_state = components.replay_controller.status()
         if replay_state.running:
             replay_id = replay_state.replay_id
-    capture_id: str | None = None
-    if components.capture_controller is not None:
-        active = components.capture_controller.active
-        capture_id = active.capture_id if active is not None else None
+    active = components.capture_controller.active
+    capture_id = active.capture_id if active is not None else None
     versions: list[tuple[str, str | None]] = []
     for name, manager in sorted(components.model_managers.items()):
         loaded = manager.current

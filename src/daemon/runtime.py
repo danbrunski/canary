@@ -14,7 +14,6 @@ from src.collection.capture_profiles import CaptureProfileSources, CaptureProfil
 from src.collection.kline.plan import KlineCatalog
 from src.collection.record_arming import RecordArmingGate
 from src.config import CanaryConfig
-from src.control.capture import CaptureController
 from src.control.capture_finalize import finalize_interrupted_capture
 from src.control.profile_capture import (
     AUTOSTART_TICK_SECONDS,
@@ -30,7 +29,7 @@ from src.storage.parquet_writer import ParquetTelemetryWriter
 from src.storage.sessions import last_heard, latest_session
 from src.telemetry import TelemetryRecord
 
-from .components import DaemonComponents, build_components, canary_config_path
+from .components import CaptureLifecycle, DaemonComponents, build_components, canary_config_path
 from .drain import PipelineBarrier
 from .ingress import LiveIngress
 from .online_training import run_online_training_scheduler
@@ -222,8 +221,6 @@ def shutdown_trip_target(
       speed, or a session that did show motion, still gets its report card.
     """
     tracker = components.gps_tracker
-    if tracker is None:
-        return active_session, None
     pending = tracker.pending_trip()
     if pending is not None:
         return (pending.session or active_session), pending
@@ -341,7 +338,7 @@ async def shutdown_trip_end(
                 ),
                 timeout=budget + MIN_FALLBACK_DIGEST_SECONDS,
             )
-        elif components.gps_tracker is not None:
+        else:
             # No digest: say so if the session was blind long enough that a
             # drive could have gone unseen, exactly as a rotation would have
             # (D03.29).
@@ -570,14 +567,13 @@ async def run_daemon(
         if writer is None
         else writer
     )
-    components.capture_controller = CaptureController(lambda: storage_writer.paths.root)
     # Task 1.1 follow-up: give run_live_inference the same writer instance
     # drain_queue_with_broadcast wires into run_storage_sink below, so derived
     # channels land in the same Parquet session as everything else.
     components.storage_writer = storage_writer
     # R03.5: one capture lifecycle, shared by the routes and the shutdown
     # below, so a capture shutdown ends is judged against its start epoch.
-    components.profile_capture = ProfileCaptureSession(
+    capture_session = ProfileCaptureSession(
         storage_writer=storage_writer,
         capture_controller=components.capture_controller,
         profile_store=CaptureProfileStore(
@@ -634,10 +630,9 @@ async def run_daemon(
     # that frame itself. Nothing else here decodes: decoded rows are never
     # stored (P02.8, ``drain.storable``), and the live source decodes every
     # binding for the detectors and the dashboard on its own.
-    if components.gps_tracker is not None:
-        components.gps_tracker.use_bindings(
-            load_bindings(DEFAULT_BINDINGS_PATH) if DEFAULT_BINDINGS_PATH.exists() else None
-        )
+    components.gps_tracker.use_bindings(
+        load_bindings(DEFAULT_BINDINGS_PATH) if DEFAULT_BINDINGS_PATH.exists() else None
+    )
 
     # The live source is built after collection starts (below); the drain's
     # live sink joins the fanout when this resolves.
@@ -693,7 +688,7 @@ async def run_daemon(
             footer_ledger=config.daemon.retention_footer_ledger,
         ),
     )
-    if config.online_training.enabled and components.job_controller is not None:
+    if config.online_training.enabled:
         # Task 3.2: config-gated, defaults off (see OnlineTrainingConfig). Only
         # created when explicitly enabled — an unconfigured/disabled daemon
         # behaves exactly as before, no new background task at all.
@@ -721,14 +716,15 @@ async def run_daemon(
     # shutdown sequence in ``finally`` (HTTP answers while the daemon winds
     # down, as before) — and a failure while building still runs that
     # sequence, now that collectors are already recording by then.
+    capture_autostart: CaptureAutostart | None = None
     async with AsyncExitStack() as stack:
         try:
             live_source = await _build_live_source_off_loop(
                 components, enabled=enable_live_inference
             )
             components.live_source = live_source
-            components.capture_autostart = CaptureAutostart(
-                components.profile_capture,
+            capture_autostart = CaptureAutostart(
+                capture_session,
                 live_source,
                 lambda: components.replay_controller,
                 tick_seconds=lambda: AUTOSTART_TICK_SECONDS,
@@ -792,7 +788,12 @@ async def run_daemon(
                     group=Group.INFERENCE,
                 )
 
-            await stack.enter_async_context(serve_in_background(components))
+            await stack.enter_async_context(
+                serve_in_background(
+                    components,
+                    capture=CaptureLifecycle(session=capture_session, autostart=capture_autostart),
+                )
+            )
             done, _ = await asyncio.wait(
                 [stop_task, *collector_tasks], return_when=asyncio.FIRST_COMPLETED
             )
@@ -820,13 +821,13 @@ async def run_daemon(
                 pipeline.drain_task.cancel()
                 with suppress(asyncio.CancelledError):
                     await pipeline.drain_task
-            if components.capture_autostart is not None:
-                await components.capture_autostart.aclose()
+            if capture_autostart is not None:
+                await capture_autostart.aclose()
             if tuning_profile.is_active():
                 # The same stop the routes use, so the verdict reconciles
                 # against the capture's own start epoch (R03.5); before, this
                 # path passed `start=None` and reported no loss_epoch_start.
-                await components.profile_capture.stop("daemon_shutdown", deadline=stop_deadline)
+                await capture_session.stop("daemon_shutdown", deadline=stop_deadline)
             # Task 5.4 fallback trip-end trigger: the drive can end because
             # the daemon stopped (Pi shutdown) rather than a clean
             # GPS-detected stop. One deadline, from the start of shutdown
