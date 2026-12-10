@@ -40,7 +40,7 @@ opportunistic on any sustained climb.
 
 ## Needs a few minutes of the truck
 
-- [ ] **D04.1 Is 0x1112 a closed-throttle switch or a fuel-cut flag?**
+- [x] **D04.1 Is 0x1112 a closed-throttle switch or a fuel-cut flag?**
   Block 5 found a binary register: `1` in 97 % of decel-cut-like samples, `0`
   in every high-load sample, and it covers 104 of the 116 samples where the
   wideband sat at its lean rail — a *superset* of full fuel cut, which fits
@@ -59,6 +59,37 @@ opportunistic on any sustained climb.
   tables it matches; anything else stays a candidate. Bonus: whether it leads
   or lags the PW floor by more than one sample says whether it is an input
   (switch) or an output (fuelling state).
+  **2026-12-10, settled from data on disk without the truck
+  ([analysis](../../../data/analyses/2026-12-10-d04-1-did-0x1112.md)): it is
+  the closed-throttle (idle-position) flag, the FSM's `CLSD THL POS`, and not
+  a fuel-cut flag.** The four 2026-09-17 did_log files give 2,683 reads. Each
+  read is paired with the nearest reads of PW (0x1206), pedal (0x120D),
+  relative TPS (0x111E), rpm, speed and coolant, and a regime counts only when
+  the reads on both sides agree. Coolant was 91–93 °C at idle, so warm idle
+  was verified.
+  - **The truth table matches closed-throttle.** 0x1112 reads `1`:
+    - at fuelled warm idle, 385/402 (stopped: 270/271);
+    - in DFCO, 329/329;
+    - on closed-pedal fuelled coasts at ≥ 1,000 rpm, 44/49;
+    - at KOEO (2026-08-04 sweep), 1/1.
+
+    It reads `1` with the pedal pressed in only 38/1,193, all with relative
+    TPS ≤ 6 and 37 at an edge.
+  - **The fuel-cut relation fails on the same samples.** It scores 78.4 %,
+    against 97.0 % for "pedal released and cruise control not holding the
+    throttle" on 2,405 stable samples.
+  - **The relation can fail.** The only other 0/1 DIDs, 0x1244 and 0x1245,
+    score 46.0 % and read `1` in 0/402 idle samples. No DID in 0x1100–0x12FF
+    equals 0x1112.
+  - **New, not in the FSM.** The flag reads `0` while cruise control holds
+    the throttle with the pedal released (366/366), and from key-off onwards.
+  - **Bonus.** It led the PW floor by at least one read in 21/68 cut onsets,
+    and stayed `1` while fuel returned in 11/68 exits. It is an input, not
+    the fuelling state.
+
+  The firmware pointer is `0xFFFF62A9`; its runtime writer is not resolved
+  statically. 0x1112 is not catalogued in `data/dids.yaml`; an entry is
+  proposed for operator review, not applied.
 
 - [~] **D04.2 Map the decel-fuel-cut boundary.** DFCO only ever appears in
   this repo as an exclusion (`fs == 4` caveats, `censored_ceiling_afr`, the
