@@ -28,6 +28,15 @@ Work strictly top to bottom — the order encodes real dependencies.
   bands + document, and log which path was taken.
 - **`relative` → `sigma` rename** (ml-hardening 9.4): do it, with a
   backward-compat alias accepted at load and a deprecation note.
+- **Detector retrain corpus** (operator, 2026-12-10; replaces the 2026-09-23
+  "ZS44A-20260920 only" choice for D03.25, D03.51, D03.52, A02.3, A04.x, B05-B07
+  refits and M01.20's retrain): pool every tune from ZS44A-20260920 onward
+  (20260920, 20261004, 20261110, 20261111, 20261111-2), training-eligible
+  default-profile drives only, and hold out at least one drive on the
+  running tune (20261111-2) for the false-alarm check. If the pooled model
+  alarms on that held-out drive, fall back to the running tune alone once it
+  has enough drives (`min_training_drives_per_mode`). One retrain covers
+  M01.20's 3.954 L and M01.6's change once M01.6 is decided.
 
 ## Blocked-overnight markers (annotate in source doc, skip, move on)
 
