@@ -64,6 +64,7 @@ from src.analysis.fuel_plant import (
     ResolvedParameters,
     VeCurve,
     bootstrap_median,
+    check_hardware_period,
     predict,
     refuse_spent_elsewhere,
     resolve_parameters,
@@ -156,33 +157,7 @@ def _last_event_before(events: FloatArray, at: FloatArray) -> FloatArray:
 
 
 def _specs(profile: FuelPlantProfile) -> list[str]:
-    s = profile.specs
-    purge = (
-        [profile.purge.command_spec, profile.purge.fuel_factor_spec]
-        if profile.purge is not None
-        else []
-    )
-    return list(
-        dict.fromkeys(
-            [
-                s.pulse,
-                s.rpm,
-                s.maf,
-                s.lambda_observed,
-                s.baro,
-                s.intake_temp,
-                s.coolant,
-                s.battery_voltage,
-                s.rail_pressure,
-                s.bfs,
-                s.stft,
-                s.ltft,
-                s.reference_phi,
-                s.fuel_cut_reference,
-                *purge,
-            ]
-        )
-    )
+    return list(profile.channel_roles())
 
 
 def _paired_times(anchor: FloatArray, series: Series, tolerance_s: float) -> FloatArray:
@@ -942,6 +917,7 @@ def evaluate(
         sessions, delay.informed_by, "leaked_b06", "they informed B06's delay or regime rules"
     )
     refuse_spent_elsewhere(profile_dir, profile, sorted(sessions))
+    check_hardware_period(profile_dir, profile, sorted(sessions))
     sha = baseline.sha256()
     spent_elsewhere = sorted(
         name

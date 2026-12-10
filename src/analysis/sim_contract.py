@@ -54,6 +54,7 @@ from __future__ import annotations
 
 import math
 import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -62,6 +63,7 @@ from pydantic import Field, model_validator
 from src.analysis.ecu_application import ApplicationModel
 from src.artifact_hash import sha256_json
 from src.refusal import ReasonedRefusal
+from src.session import classify_session_name
 from src.strict_model import StrictModel
 from src.yaml_load import load_yaml_model
 
@@ -321,9 +323,38 @@ class HardwareParameter(StrictModel):
 
 
 class HardwareConfiguration(StrictModel):
+    """One physical build of the vehicle. Its period is required: a plant is
+    identified and scored on recordings from one configuration only, and a
+    recording belongs to a configuration by its start time (E09.11, operator
+    2026-12-10: the fuel-pump change is a new configuration, never pooled)."""
+
     id: str = Field(pattern=_ID)
     meaning: str = Field(min_length=1)
+    #: In service from this instant (UTC; ``None``: since the start of the
+    #: vehicle's record) up to, not including, ``in_service_until`` (``None``:
+    #: still fitted). Between two configurations a date-only change leaves a
+    #: gap no configuration covers: a recording there belongs to none.
+    in_service_from: datetime | None
+    in_service_until: datetime | None
+    in_service_evidence: str = Field(min_length=1)
     parameters: list[HardwareParameter] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _period(self) -> HardwareConfiguration:
+        for name in ("in_service_from", "in_service_until"):
+            when = getattr(self, name)
+            if when is not None and when.utcoffset() is None:
+                raise ValueError(f"hardware {self.id}: {name} needs a UTC offset")
+        start, end = self.in_service_from, self.in_service_until
+        if start is not None and end is not None and not start < end:
+            raise ValueError(f"hardware {self.id}: in service from {start} until {end}")
+        return self
+
+    def covers(self, when: datetime) -> bool:
+        """Whether a recording starting at ``when`` was made on this build."""
+        after = self.in_service_from is None or when >= self.in_service_from
+        before = self.in_service_until is None or when < self.in_service_until
+        return after and before
 
 
 # -- plant subsystems (E07.5) ---------------------------------------------------------
@@ -760,6 +791,7 @@ class SimContract(StrictModel):
         by_id = {q.id: q for q in self.quantities}
         for q in self.quantities:
             _check_quantity(q, by_id, units, clocks)
+        _check_hardware_periods(self.hardware_configurations)
         for h in self.hardware_configurations:
             _unique(f"{h.id} parameter", [p.id for p in h.parameters])
             stray = [p.units for p in h.parameters if p.units not in units]
@@ -809,6 +841,11 @@ class SimContract(StrictModel):
             raise SimulationRefusalError("mode_undeclared", f"the contract declares no {mode_id!r}")
         return found
 
+    def hardware_at(self, when: datetime) -> HardwareConfiguration | None:
+        """The configuration a recording starting at ``when`` was made on;
+        ``None`` in a gap between two (periods never overlap)."""
+        return next((h for h in self.hardware_configurations if h.covers(when)), None)
+
     def hardware(self, config_id: str) -> HardwareConfiguration:
         found = next((h for h in self.hardware_configurations if h.id == config_id), None)
         if found is None:
@@ -820,6 +857,36 @@ class SimContract(StrictModel):
 
     def by_manifest_node(self) -> dict[str, Quantity]:
         return {q.manifest_node: q for q in self.quantities if q.manifest_node is not None}
+
+
+def recording_hardware(contract: SimContract, recording: str) -> str | None:
+    """The hardware configuration ``recording`` was made on, by its start time
+    (``src.session``'s one parser); ``None`` for a name with no start time or
+    one in a gap between configurations."""
+    parsed = classify_session_name(recording)
+    if parsed is None:
+        return None
+    found = contract.hardware_at(parsed.started_at)
+    return None if found is None else found.id
+
+
+def _check_hardware_periods(configs: list[HardwareConfiguration]) -> None:
+    """Two configurations are never in service at once: a recording belongs to
+    one build or to none."""
+    # ``None`` (since the start of the record) sorts first; the flag decides
+    # before two datetimes are ever compared with it.
+    ordered = sorted(
+        configs,
+        key=lambda h: (h.in_service_from is not None, h.in_service_from or datetime.min),
+    )
+    for a, b in zip(ordered, ordered[1:], strict=False):
+        if a.in_service_until is None or b.in_service_from is None:
+            raise ValueError(f"hardware {a.id} and {b.id} are both in service at once")
+        if b.in_service_from < a.in_service_until:
+            raise ValueError(
+                f"hardware {b.id} starts {b.in_service_from}, before {a.id} ends "
+                f"{a.in_service_until}"
+            )
 
 
 def _matches(pattern: str, text: str) -> bool:
@@ -1053,6 +1120,13 @@ def _check_internal_model(
         stray = sorted({n for n in names if n not in by_id})
         if stray:
             raise ValueError(f"fit of {fit.parameter}: names undeclared quantities {stray}")
+        for name in fit.fitted_on:
+            built_on = recording_hardware(contract, name)
+            if built_on not in fit.hardware_configurations:
+                raise ValueError(
+                    f"fit of {fit.parameter}: {name} was recorded on {built_on or 'no declared'} "
+                    f"hardware, not {fit.hardware_configurations}; a fit never pools two builds"
+                )
         for hw_id in fit.hardware_configurations:
             if hw_id not in hardware:
                 raise ValueError(f"fit of {fit.parameter}: undeclared hardware {hw_id!r}")
@@ -1457,5 +1531,6 @@ __all__ = [
     "check_scenario",
     "leak_channels",
     "load_contract",
+    "recording_hardware",
     "score_group",
 ]

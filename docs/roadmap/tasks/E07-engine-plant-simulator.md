@@ -644,6 +644,15 @@ supercharger is a hardware intervention with a new plant parameter set.
     10-27 pair has 3 purge-off regions against min_regions 20: `evaluate`
     refuses `held_out_too_thin` before computing any error, nothing spent.
     Full record: E09.11.
+    *2026-12-10, operator decisions:* the fuel-pump change is a new hardware
+    configuration. `na_stock_injectors_2026_10` (stock pump, until
+    2026-10-25) and `na_stock_injectors_aeromotive_pump_2026_10` (from
+    2026-10-26T00:31:59Z) are dated in the contract from vehicle ledger
+    845f72c1. A plant naming a recording from another build is refused
+    (`hardware_configuration_mixed`). fuel-mv-1..3 are wholly stock-pump and
+    fuel-mv-4 wholly post-pump, so nothing was re-identified. fuel-mv-4's
+    baseline sha moved `a77e46eb…` → `ccc2d989…` with the re-declaration. The
+    STFT bound stays 0.3. α logging is owed a Pi live read (E09.11).
   - **Remaining:** *(item 1's revised structure is specified as E09.11,
     fuel-mv-4: purge, MAF transfer error, PID 0x42, the short-pulse decode
     and the pairing fix, on E09.1's capture.)*

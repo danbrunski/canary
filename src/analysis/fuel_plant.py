@@ -58,6 +58,7 @@ from numpy.typing import ArrayLike, NDArray
 from pydantic import Field, model_validator
 
 from src.analysis.lambda_delivery import Eligibility
+from src.analysis.sim_contract import CONTRACT_FILE, load_contract, recording_hardware
 from src.artifact_hash import sha256_json
 from src.refusal import ReasonedRefusal
 from src.strict_model import StrictModel
@@ -550,6 +551,39 @@ class Specs(StrictModel):
     fuel_cut_reference: str
 
 
+ChannelRole = Literal["paired", "context"]
+
+#: How the pulse-read kernel (``fuel_plant_eval.build_samples``) reads each
+#: :class:`Specs` field: ``paired``, within a pairing tolerance of the pulse
+#: read (so a capture must read it in the pulse's round or window); ``context``,
+#: as of a declared age. Every field has exactly one role
+#: (:meth:`FuelPlantProfile.channel_roles` refuses one without), so a capture
+#: derived from the plant (E09.1's twin profile) cannot miss a new input.
+SPEC_ROLES: dict[str, ChannelRole] = {
+    "pulse": "paired",
+    "rpm": "paired",
+    "maf": "paired",
+    "lambda_observed": "paired",
+    "bfs": "paired",
+    "baro": "context",
+    "intake_temp": "context",
+    "coolant": "context",
+    "battery_voltage": "context",
+    "rail_pressure": "context",
+    "stft": "context",
+    "ltft": "context",
+    "reference_phi": "context",
+    "fuel_cut_reference": "context",
+}
+#: The same for :class:`PurgeInput`'s ``*_spec`` fields: alpha is paired with
+#: the pulse read (``ecu_pair_tolerance_s``), the valve command read as of
+#: ``command_max_age_s``.
+PURGE_SPEC_ROLES: dict[str, ChannelRole] = {
+    "command_spec": "context",
+    "fuel_factor_spec": "paired",
+}
+
+
 class SteadyRule(StrictModel):
     """Which pulse reads are steady enough to score a mean-value plant on."""
 
@@ -896,6 +930,33 @@ class FuelPlantProfile(StrictModel):
     def spent(self) -> dict[str, SpentRecord]:
         return {r.recording: r for r in self.spent_held_out}
 
+    def channel_roles(self) -> dict[str, ChannelRole]:
+        """Every channel spec this plant reads, with how the pulse-read kernel
+        pairs it (:data:`SPEC_ROLES`, :data:`PURGE_SPEC_ROLES`): the one list a
+        capture covering the plant is derived from. A spec field with no
+        declared role is refused, so a new plant input cannot be left out."""
+        sources: list[tuple[StrictModel, dict[str, ChannelRole]]] = [(self.specs, SPEC_ROLES)]
+        if self.purge is not None:
+            sources.append((self.purge, PURGE_SPEC_ROLES))
+        out: dict[str, ChannelRole] = {}
+        for model, roles in sources:
+            fields = [
+                f for f in type(model).model_fields if model is self.specs or f.endswith("_spec")
+            ]
+            unroled = sorted(set(fields) - set(roles))
+            if unroled:
+                raise FuelPlantRefusalError(
+                    "channel_role_undeclared",
+                    f"{type(model).__name__} fields {unroled} have no pairing role: a capture "
+                    "derived from the plant would not read them",
+                )
+            for name in fields:
+                spec = getattr(model, name)
+                # An input paired anywhere is paired (the stricter read wins).
+                if out.get(spec) != "paired":
+                    out[spec] = roles[name]
+        return out
+
     def reads(self) -> tuple[str, ...]:
         """Every registry parameter this plant reads: its manifold form's
         (:func:`plant_reads`), plus kappa with a purge input and the MAF
@@ -1059,7 +1120,56 @@ def load_fuel_plant(
         raise FuelPlantRefusalError("plant_version_mismatch", f"{path.name} is not {plant_version}")
     refuse_spent_elsewhere(profile_dir, profile, profile.split.held_out)
     limits = plant_limitations(profile_dir)[profile.plant_version]
+    check_hardware_period(profile_dir, profile, declared_recordings(profile))
     return profile.model_copy(update={"limitations": limits}), loaded.sha256
+
+
+def declared_recordings(profile: FuelPlantProfile) -> list[str]:
+    """Every recording the declaration names: the split, the baseline's
+    ``fitted_on`` and the spent ledger."""
+    names = [*profile.split.identification, *profile.split.held_out]
+    names += profile.baseline.fitted_on if profile.baseline is not None else []
+    names += [r.recording for r in profile.spent_held_out]
+    return sorted(set(names))
+
+
+def check_hardware_period(
+    profile_dir: Path, profile: FuelPlantProfile, recordings: Sequence[str]
+) -> None:
+    """Refuse any of ``recordings`` not made on the plant's own hardware
+    configuration (``hardware_configuration_mixed``).
+
+    A recording belongs to the configuration whose declared period in the
+    contract (``engine_sim_contract.yaml``) holds its start time, or to none in
+    the gap a date-only change leaves. Pooling two builds is what this refuses:
+    the 2026-10-25 fuel-pump change moved warm-idle STFT by ~13 points (vehicle
+    ledger 845f72c1), so a plant fitted across it fits neither (operator,
+    2026-12-10, E09.11). :func:`load_fuel_plant` checks every recording the
+    declaration names, and ``fuel_plant_eval.evaluate`` what it is about to
+    score. A labelled synthetic plant scores ``_sim-*`` traces only
+    (``fuel_plant_eval.check_origin``), which no build made."""
+    if profile.synthetic:
+        return
+    try:
+        contract, _ = load_contract(profile_dir)
+    except FileNotFoundError as missing:
+        raise FuelPlantRefusalError(
+            "hardware_undeclared",
+            f"{profile_dir} has no {CONTRACT_FILE}: the hardware periods a recording is "
+            "placed by are declared there",
+        ) from missing
+    own = contract.hardware(profile.hardware_configuration).id
+    mixed = {
+        name: recording_hardware(contract, name) or "no declared configuration"
+        for name in recordings
+        if recording_hardware(contract, name) != own
+    }
+    if mixed:
+        raise FuelPlantRefusalError(
+            "hardware_configuration_mixed",
+            f"{profile.plant_version} is a plant of {own}, but {mixed} were recorded on "
+            "other hardware; a hardware change is a new plant, never pooled",
+        )
 
 
 def refuse_spent_elsewhere(

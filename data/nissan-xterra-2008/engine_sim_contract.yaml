@@ -141,9 +141,25 @@ events:
       at power-up (0x0275EC); restore list in 0x02D1F4
       (docs/ecu-firmware-analysis.md, F01.11).
 
+# Each configuration is one physical build, in service over a declared period
+# (UTC, end exclusive). A recording belongs to the build whose period holds its
+# start time; one in the gap a date-only change leaves belongs to none, and no
+# plant is identified or scored across two builds (fuel_plant.
+# check_hardware_period; operator 2026-12-10, E09.11: the fuel-pump change is a
+# new configuration, never pooled).
 hardware_configurations:
   - id: na_stock_injectors_2026_10
     meaning: 'Naturally aspirated VQ40DE, stock injectors and pump, returnless regulator as delivered; AEM rail pressure gauge fitted 2026-10-04.'
+    in_service_from: null
+    in_service_until: '2026-10-25T00:00:00Z'
+    in_service_evidence: >-
+      Until the stock in-tank pump module came out: vehicle ledger entry
+      845f72c15362401b86605244bb0c417e ("Fuel pump module replaced", kind
+      repair, intervention hardware, corpus_boundary true; recorded by the
+      operator 2026-10-26T14:30:17Z), occurred_at 2026-10-25, a date with no
+      time, so the period ends at the earliest instant of that date. The last
+      recording on the stock pump is 2026-10-10T191803; none exists between it
+      and the change.
     parameters:
       - {id: displacement, units: L, status: known,
          evidence: 'VQ40DE 3.954 L (vehicle profile fact)'}
@@ -153,6 +169,33 @@ hardware_configurations:
          evidence: 'The ECU''s Ts = max(0, 47 + ((175 - Vb) x 92) >> 7) is its compensation, not the injector''s measured latency.'}
       - {id: rail_pressure_behaviour, units: kPa, status: identifiable,
          evidence: 'sensor:FUEL_PRESSURE at 100 Hz since 2026-10-04 (anti-alias firmware 2026-10-04 21:52:33Z); droops with airflow.'}
+      - {id: maf_transfer_bias, units: percent, status: requires_measurement,
+         evidence: 'No independent airflow reference; a MAF error and an injector-flow error are not separable from lambda alone.'}
+      - {id: lambda_observation_delay, units: s, status: requires_measurement,
+         evidence: 'B06.3: transport delay not estimated (status not_estimated); never fitted on a test pull.'}
+  - id: na_stock_injectors_aeromotive_pump_2026_10
+    meaning: 'Naturally aspirated VQ40DE, stock injectors, Aeromotive 340 in-tank pump assembly (pump, regulator, filter, level sender and tank temperature sensor in one module), returnless layout kept; AEM rail pressure gauge as before.'
+    in_service_from: '2026-10-26T00:31:59Z'
+    in_service_until: null
+    in_service_evidence: >-
+      From the first recording after the pump module went in, session
+      2026-10-26T003159 (vehicle ledger 845f72c15362401b86605244bb0c417e,
+      occurred_at 2026-10-25: the local date; the work ended that evening
+      PDT). Known answer: the ledger says FUEL_LEVEL read a stuck 96.1 % on
+      the new module until the codes set by cranking it unplugged were cleared
+      at ~00:50Z 2026-10-26, and session 2026-10-26T003705 reads FUEL_LEVEL
+      96.08 % on all 37 reads (00:37:49-00:48:29Z), 33-34 % from
+      2026-10-26T011432 on. Warm-idle rail 53.78 psi against 50.79 on the stock
+      pump, the same gauge (supercharger-build.md F0, fuel_system.yaml).
+    parameters:
+      - {id: displacement, units: L, status: known,
+         evidence: 'VQ40DE 3.954 L (vehicle profile fact)'}
+      - {id: injector_static_flow, units: g_per_s, status: requires_measurement,
+         evidence: 'The ROM gives K and the 0x9254 scaler, which are the ECU''s belief, not the injector; a flow bench or an independent fuel measurement is needed. MAF bias must not be absorbed into it. Same injectors as the stock-pump build; the pump moves the rail, not the injector.'}
+      - {id: injector_dead_time, units: ms, status: requires_measurement,
+         evidence: 'The ECU''s Ts = max(0, 47 + ((175 - Vb) x 92) >> 7) is its compensation, not the injector''s measured latency.'}
+      - {id: rail_pressure_behaviour, units: kPa, status: identifiable,
+         evidence: 'sensor:FUEL_PRESSURE where logged on this build: from 2026-10-27T16:06Z (the ADC was disconnected for the swap until then; supercharger-build.md F0). Droops more with airflow than the stock pump (+3.0 psi at 0-10 g/s, +1.3 psi at 60-100 g/s, _capture-tuning-2026-10-27T160919).'}
       - {id: maf_transfer_bias, units: percent, status: requires_measurement,
          evidence: 'No independent airflow reference; a MAF error and an injector-flow error are not separable from lambda alone.'}
       - {id: lambda_observation_delay, units: s, status: requires_measurement,
@@ -1157,7 +1200,7 @@ subsystems:
               band, else the 0.7 floor. Part load is the residual-gas factor.
             identified_from: [mass_air_flow, engine_speed, barometric_pressure, intake_air_temperature]
             inherits: [maf_transfer_bias]
-            hardware_configurations: [na_stock_injectors_2026_10]
+            hardware_configurations: [na_stock_injectors_aeromotive_pump_2026_10]
             bounds:
               - {quantity: engine_speed, minimum: 500.0, maximum: 6500.0,
                  evidence: 'The declared bands. Only 2000-3000 rpm had 10 steady reads above 0.7 (92; fitted 0.8066); every other band runs at the floor. Outside: outside_ve_fit.'}
@@ -1173,7 +1216,9 @@ subsystems:
               maf_transfer_bias). Frozen in fuel_plant_mv4.yaml baseline
               na-stock-2026-12-10.mv4 (s = 0.052311 g/ms, 90 % 0.050759-0.053309).
     applicability:
-      hardware_configurations: [na_stock_injectors_2026_10]
+      # fuel-mv-1..3 run the stock-pump build, fuel-mv-4 the Aeromotive one
+      # (each plant file names its own; fuel_plant.check_hardware_period).
+      hardware_configurations: [na_stock_injectors_2026_10, na_stock_injectors_aeromotive_pump_2026_10]
       bounds:
         - {quantity: coolant_temperature, minimum: 70.0, maximum: 130.0,
            evidence: 'fuel_plant.yaml steady.min_coolant_c: warm only, wall wetting and cold enrichment are not modelled.'}

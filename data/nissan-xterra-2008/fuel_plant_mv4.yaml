@@ -40,14 +40,19 @@
 #   * VE(rpm) is re-fitted on the identification drives with the unbiased
 #     rpm_quantile rule (M01.16); the full-breathing / residual-gas form is
 #     fuel-mv-3's.
-#   * The rail working assumption is the post-pump one (new pump fitted
-#     between 2026-10-10 and 2026-10-26; every split drive is after it).
+#   * The rail working assumption is the post-pump one, and the plant is
+#     declared on the post-pump build, na_stock_injectors_aeromotive_pump_2026_10
+#     (re-declared 2026-12-10, operator: the fuel-pump change is a new hardware
+#     configuration, never pooled with the stock pump). Its period in
+#     engine_sim_contract.yaml starts 2026-10-26T00:31:59Z (vehicle ledger
+#     845f72c1, pump module replaced 2026-10-25); every split drive is inside
+#     it, and fuel_plant.check_hardware_period refuses any recording that is not.
 #
 # Schema: src/analysis/fuel_plant.py (FuelPlantProfile); evaluation:
 # src/analysis/fuel_plant_eval.py; CLI: tools/fuel_plant_check.py.
 schema_version: 1
 plant_version: fuel-mv-4
-hardware_configuration: na_stock_injectors_2026_10
+hardware_configuration: na_stock_injectors_aeromotive_pump_2026_10
 manifold_model: speed_density_load_dependent
 dead_time_from: voltage
 maf_transfer: bracketed
@@ -398,6 +403,7 @@ acceptance:
   bootstrap_resamples: 2000
   bootstrap_level: 0.9
   seed: 20261005
+  # Operator-confirmed 2026-12-10 (E09.11 Q2): the bound stays at 0.3.
   stft_residual_abs_corr_max: 0.3
   evidence: >-
     E07.3's bounds (fuel-mv-1..3), so the structural change is judged on the
@@ -405,12 +411,19 @@ acceptance:
     -0.69 over steady reads (-0.53 within ~1 s regions); a plant carrying the
     missing input leaves only pairing jitter between the trim's limit cycle and
     the lambda read, so |corr| <= 0.3 (a weak association) is required, and a
-    bound that cannot be evaluated (no paired STFT) is not met.
+    bound that cannot be evaluated (no paired STFT) is not met. The operator
+    confirmed 0.3 on 2026-12-10, after the in-sample -0.907.
 
 # fuel-mv-4's baseline hardware parameter set, frozen 2026-12-10 -- sha256
 # (computed by BaselineParameterSet.sha256, never supplied):
-#   a77e46eba1783df166d0add3b49222069941ed565e1f40e43caeaab36bf0b0be (pinned in
+#   ccc2d989f5ced13e965436a4a2e2d1294e406d2b5aa8f1cf701e43f655b9e940 (pinned in
 #   tests/test_fuel_plant_mv4.py)
+# Re-declared 2026-12-10 on the post-pump build: the hardware_configuration
+# moved from na_stock_injectors_2026_10 (sha
+# a77e46eba1783df166d0add3b49222069941ed565e1f40e43caeaab36bf0b0be) to
+# na_stock_injectors_aeromotive_pump_2026_10; the values, drives and intervals
+# are unchanged (every identification drive was already post-pump), and no
+# held-out drive was scored under either sha.
 # from `tools.fuel_plant_check identify --plant-version fuel-mv-4` on
 # split.identification. The values are identify's output, unedited. Nothing was
 # scored on the held-out drives before (or after) this freeze.
@@ -419,7 +432,7 @@ baseline:
   frozen: true
   frozen_on: 2026-12-10
   plant_version: fuel-mv-4
-  hardware_configuration: na_stock_injectors_2026_10
+  hardware_configuration: na_stock_injectors_aeromotive_pump_2026_10
   fitted_on:
     - _capture-tuning-2026-10-26T010515
     - _capture-tuning-2026-10-26T140411

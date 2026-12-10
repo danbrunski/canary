@@ -22,6 +22,7 @@ import pandas as pd
 import pytest
 from pydantic import ValidationError
 
+from src.analysis import fuel_plant
 from src.analysis.fuel_plant import (
     MAF_TRANSFER_PARAMETER,
     PURGE_FRACTION_PARAMETER,
@@ -63,6 +64,11 @@ def _raw() -> dict[str, Any]:
     return raw
 
 
+def fuel_plant_raw(name: str) -> dict[str, Any]:
+    raw: dict[str, Any] = load_yaml((PROFILE / name).read_text())
+    return raw
+
+
 def _mv4() -> FuelPlantProfile:
     return load_fuel_plant(PROFILE, MV4)[0]
 
@@ -86,8 +92,11 @@ def test_fuel_mv_4_is_frozen_never_scored_and_names_what_was_never_captured() ->
     assert {v: f.name for v, f in plant_files(PROFILE).items()}[MV4] == MV4_FILE
     mv4 = _mv4()
     assert mv4.baseline is not None and mv4.baseline.frozen
+    # Re-declared on the post-pump build 2026-12-10 (operator: the pump is a new
+    # hardware configuration); before, on na_stock_injectors_2026_10, a77e46eb.
+    assert mv4.hardware_configuration == "na_stock_injectors_aeromotive_pump_2026_10"
     assert mv4.baseline.sha256() == (
-        "a77e46eba1783df166d0add3b49222069941ed565e1f40e43caeaab36bf0b0be"
+        "ccc2d989f5ced13e965436a4a2e2d1294e406d2b5aa8f1cf701e43f655b9e940"
     )
     assert (
         mv4.baseline.fitted_on
@@ -386,8 +395,17 @@ def test_a_held_out_set_too_thin_to_judge_is_refused_before_any_error(tmp_path: 
     for path in [*plant_files(PROFILE).values(), PROFILE / "plant_limitations.yaml"]:
         if path.name != "fuel_plant.yaml":  # fuel-mv-1 spent the slice
             shutil.copy(path, tmp_path / path.name)
-    shutil.copy(PROFILE / "lambda_delivery.yaml", tmp_path / "lambda_delivery.yaml")
+    for name in ("lambda_delivery.yaml", "engine_sim_contract.yaml"):
+        shutil.copy(PROFILE / name, tmp_path / name)
     raw = _raw()
+    # The slice is a stock-pump drive: the scratch plant is declared on that
+    # build, with fuel-mv-1's stock-pump identification drives, or the load
+    # refuses it (hardware_configuration_mixed, the next test).
+    stock = fuel_plant_raw("fuel_plant.yaml")
+    raw["hardware_configuration"] = stock["hardware_configuration"]
+    raw["baseline"]["hardware_configuration"] = stock["hardware_configuration"]
+    raw["split"]["identification"] = stock["split"]["identification"]
+    raw["baseline"]["fitted_on"] = stock["split"]["identification"]
     raw["split"]["held_out"] = [FIXTURE.name]
     (tmp_path / MV4_FILE).write_text(json.dumps(raw, default=str))
     profile, _ = load_fuel_plant(tmp_path, MV4)
@@ -424,3 +442,43 @@ def test_the_stft_bound_is_a_check_only_where_declared() -> None:
     check = judged["checks"]["stft_residual_abs_corr"]
     assert check == {"value": abs(corr), "bound": 0.05, "pass": False}
     assert judged["verdict"] == "fail"
+
+
+def test_the_tuning_profile_reads_every_fuel_mv_4_input_but_the_unread_alpha() -> None:
+    """fuel-mv-4's never-scored drives come from the ``tuning`` profile (the
+    twin profile cannot carry the purge command: tests/test_twin_profile.py).
+    It reads every input the plant declares (``channel_roles``; the AEM rail
+    is an external sensor) except alpha, which the live-read rule keeps out of
+    every profile until a key-on read promotes it (E09.11, operator Q1 =
+    log alpha, 2026-12-10). When that read lands this test fails until the
+    purge_fuel_factor window is in ``tuning``. Measured on the fake clock
+    (2026-12-10): with the window added, alpha is read 0.163 s after the
+    pulse DID, past the 0.1 s ``ecu_pair_tolerance_s`` fuel-mv-4 pairs it at,
+    and the 4 Hz Mode 01 batch falls from 2.76 to 1.91 Hz."""
+    catalog = load_yaml((PROFILE / "capture_profiles.yaml").read_text())
+    tuning = next(p for p in catalog["profiles"] if p["name"] == "tuning")
+    polled = {f"obd:{p}" for p in tuning["mode01"]}
+    polled |= {f"did:{d}" for d in tuning["mode22"]}
+    polled |= {f"mem:{m}" for m in tuning["memory"]}
+    mv4 = _mv4()
+    unread = {s for s in mv4.channel_roles() if not s.startswith("sensor:")} - polled
+    assert unread == {"mem:ECM_PURGE_FUEL_FACTOR_B1"}
+    dids = load_yaml(Path("data/dids.yaml").read_text())
+    alpha = next(m for m in dids["memory"] if m["name"] == "ECM_PURGE_FUEL_FACTOR_B1")
+    assert alpha["confidence"] == "hypothesized"
+    assert {e["method"] for e in alpha["evidence"]} == {"disassembly"}
+
+
+def test_every_plant_input_has_a_declared_pairing_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A capture derived from the plant reads what ``channel_roles`` lists, so
+    a spec field without a role is refused rather than silently unread."""
+    mv4 = _mv4()
+    roles = mv4.channel_roles()
+    assert roles["did:ECM_EVAP_PURGE_CMD"] == "context"
+    assert roles["mem:ECM_PURGE_FUEL_FACTOR_B1"] == "paired"
+    assert set(load_fuel_plant(PROFILE)[0].channel_roles()) < set(roles)
+    lacking = {k: v for k, v in fuel_plant.SPEC_ROLES.items() if k != "stft"}
+    monkeypatch.setattr(fuel_plant, "SPEC_ROLES", lacking)
+    with pytest.raises(FuelPlantRefusalError) as refused:
+        mv4.channel_roles()
+    assert refused.value.reason == "channel_role_undeclared" and "stft" in str(refused.value)

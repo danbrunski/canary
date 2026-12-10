@@ -84,11 +84,17 @@ PULSE_STAGE = "injector_pulse_word"
 #: and the selector read a constant 0. 0xFFFF283C has never been read. The
 #: fill byte (a chain reproduction) and the X trace (the X relation, 168 of
 #: 194 exact) left this set on 2026-10-16 with their known-answer reads.
+#: fuel-mv-4's purge factor alpha (0xFFFF4698, window purge_fuel_factor) joined
+#: on 2026-12-10, when the derivation started reading every plant input by its
+#: declared role: catalogued from the listing and hypothesized, never read
+#: live, so no profile may poll it yet (the tuning profile included: E09.11's
+#: owed key-on read).
 FUEL_AWAITING_LIVE_READ = frozenset(
     {
         "mem:ECM_AIR_CHARGE_SLOT_103A",
         "mem:ECM_UPREV_MAP_SELECTOR",
         "mem:ECM_FUEL_TRANSIENT_FLAGS",
+        "mem:ECM_PURGE_FUEL_FACTOR_B1",
     }
 )
 #: The ignition timing chain's words (E05.4 (b)/(c), 2026-10-17): the trim
@@ -141,6 +147,17 @@ TIMING_27C6_AWAITING_LIVE_READ = frozenset(
 )
 TIMING_AWAITING_LIVE_READ = TIMING_CHAIN_AWAITING_LIVE_READ | TIMING_27C6_AWAITING_LIVE_READ
 AWAITING_LIVE_READ = FUEL_AWAITING_LIVE_READ | TIMING_AWAITING_LIVE_READ
+#: Plant inputs the derivation names that this profile does not read, because
+#: reading them moves E07.4's fill byte past its margin (measured in
+#: test_the_purge_command_does_not_fit_beside_the_fill_byte): fuel-mv-4's
+#: purge valve command, DID 0x1110. The scheduler reads a window's DIDs in a
+#: fixed order before its memory reads, and 0x1110 lands after the pulse DID
+#: whatever the profile's list order, so the fill byte trails the pulse by
+#: 0.095 s, inside 0.1 s by less than a request slot. Consequence: a twin
+#: drive gives fuel-mv-4 no purge read, so every pulse read is
+#: ``missing_input`` there (test_fuel_mv_4_cannot_score_a_twin_drive). Pinned,
+#: so the set cannot grow silently.
+FILL_BYTE_DISPLACED = frozenset({"did:ECM_EVAP_PURGE_CMD"})
 
 
 def _runner_spec(channel: str, dids: DidMap = DIDS) -> str:
@@ -165,9 +182,11 @@ def kernel_declarations(
     - target phi: the coolant, mode and steadiness gates (as-of reads within
       their ages; the lookup inputs are the manifest's);
     - the pulse word (``build_samples``, every fuel plant version): pulse, BFS
-      (0.1 s), rpm, MAF and lambda (0.3 s) and the E07.4 case's load input
-      (its own tolerance) paired; trims, baro, IAT, coolant, battery, the
-      reference phi, the fuel-cut reference and the rail as context."""
+      (0.1 s), rpm, MAF and lambda (0.3 s), the purge factor (fuel-mv-4) and
+      the E07.4 case's load input (its own tolerance) paired; trims, baro,
+      IAT, coolant, battery, the reference phi, the fuel-cut reference, the
+      rail and the purge command as context, each by the role the plant
+      declares (``FuelPlantProfile.channel_roles``)."""
     twin, _ = load_twin_definition(profile_dir)
     inputs: dict[str, list[str]] = {
         "base_fuel_schedule_word": [
@@ -189,20 +208,13 @@ def kernel_declarations(
         ],
         PULSE_STAGE: [],
     }
+    # Every channel each plant version reads, by the role the plant itself
+    # declares (``FuelPlantProfile.channel_roles``): purge and its factor came
+    # in with fuel-mv-4, and a hand list here had missed them (2026-12-10).
     for version in plant_files(profile_dir):
-        specs = load_fuel_plant(profile_dir, version)[0].specs
-        inputs[PULSE_STAGE] += [specs.pulse, specs.bfs, specs.rpm, specs.maf, specs.lambda_observed]
-        context[PULSE_STAGE] += [
-            specs.stft,
-            specs.ltft,
-            specs.baro,
-            specs.intake_temp,
-            specs.coolant,
-            specs.battery_voltage,
-            specs.reference_phi,
-            specs.fuel_cut_reference,
-            specs.rail_pressure,
-        ]
+        roles = load_fuel_plant(profile_dir, version)[0].channel_roles()
+        inputs[PULSE_STAGE] += [spec for spec, role in roles.items() if role == "paired"]
+        context[PULSE_STAGE] += [spec for spec, role in roles.items() if role == "context"]
     inputs[PULSE_STAGE] += [case.load_input for case in load_interventions(profile_dir).cases]
     return inputs, context, dict(DOWNSTREAM)
 
@@ -218,6 +230,14 @@ def derive(
         kernel_context=context,
         downstream=downstream,
     )
+
+
+def split_displaced(gaps: list[str]) -> tuple[list[str], set[str]]:
+    """The gaps that are not :data:`FILL_BYTE_DISPLACED`, and the displaced
+    specs found among them."""
+    displaced = {s for g in gaps for s in FILL_BYTE_DISPLACED if f": {s} (" in g}
+    rest = [g for g in gaps if not any(f": {s} (" in g for s in FILL_BYTE_DISPLACED)]
+    return rest, displaced
 
 
 def refused_by_live_read_rule(channel: MemoryChannel) -> bool:
@@ -433,7 +453,9 @@ def test_every_observation_of_every_evaluable_output_is_in_the_twin_profile(
     model: ApplicationModel, twin_profile: CaptureProfile
 ) -> None:
     gaps, blocked = profile_gaps(derive(model), twin_profile)
-    assert gaps == []
+    rest, displaced = split_displaced(gaps)
+    assert rest == []
+    assert displaced == FILL_BYTE_DISPLACED
     assert blocked == AWAITING_LIVE_READ
 
 
@@ -463,6 +485,7 @@ def test_a_node_gaining_an_observation_the_profile_lacks_fails(
         + "      - {spec: 'did:ECM_RPM_COARSE', address: 0xFFFF11D8, relation: alias}\n",
     )
     gaps, blocked = profile_gaps(derive(mutated), twin_profile)
+    gaps, _ = split_displaced(gaps)
     assert blocked == AWAITING_LIVE_READ
     assert gaps == [
         f"{output}: did:ECM_RPM_COARSE (node:engine_speed_word, mode22_round) not in mode22"
@@ -495,6 +518,7 @@ def test_a_timing_node_gaining_an_observation_the_profile_lacks_fails(
         + "      - {spec: 'did:ECM_IGNITION_TIMING', address: 0xFFFF11FF, relation: alias}\n",
     )
     gaps, blocked = profile_gaps(derive(mutated), twin_profile)
+    gaps, _ = split_displaced(gaps)
     assert blocked == AWAITING_LIVE_READ
     assert gaps == [
         "ignition_timing: did:ECM_IGNITION_TIMING (node:timing_final_byte, mode22_round) "
@@ -517,8 +541,37 @@ def test_an_output_gaining_an_unread_memory_observation_changes_the_pinned_set(
         + "      - {spec: 'mem:ECM_AIR_CHARGE_SLOT_1038', address: 0xFFFF1038, relation: alias}\n",
     )
     gaps, blocked = profile_gaps(derive(mutated), twin_profile)
-    assert gaps == []
+    assert split_displaced(gaps)[0] == []
     assert blocked - AWAITING_LIVE_READ == {"mem:ECM_AIR_CHARGE_SLOT_1038"}
+
+
+def _polled(profile: CaptureProfile) -> set[str]:
+    out = {f"obd:{p}" for p in profile.mode01}
+    out |= {f"did:{d}" for d in profile.mode22}
+    return out | {f"mem:{m}" for m in profile.memory}
+
+
+def test_fuel_mv_4_cannot_score_a_twin_drive(twin_profile: CaptureProfile) -> None:
+    """What the twin profile leaves each plant version unread (external
+    sensors aside). fuel-mv-1..3: nothing. fuel-mv-4: its purge command (a
+    pulse read with no purge read within 1.5 s is ``missing_input``, so a twin
+    drive scores no fuel-mv-4 read at all) and alpha (awaiting its live read).
+    E09.11 had the twin drive adding to fuel-mv-4's held-out set; until the
+    purge command fits, fuel-mv-4's never-scored drives come from ``tuning``."""
+    unread = {
+        version: {
+            spec
+            for spec in load_fuel_plant(PROFILE_DIR, version)[0].channel_roles()
+            if not spec.startswith("sensor:") and spec not in _polled(twin_profile)
+        }
+        for version in plant_files(PROFILE_DIR)
+    }
+    assert unread == {
+        "fuel-mv-1": set(),
+        "fuel-mv-2": set(),
+        "fuel-mv-3": set(),
+        "fuel-mv-4": FILL_BYTE_DISPLACED | {"mem:ECM_PURGE_FUEL_FACTOR_B1"},
+    }
 
 
 # -- the profile's own contract ---------------------------------------------------------
@@ -839,6 +892,8 @@ def test_the_awaited_channels_add_no_window_and_bound_the_ram_maf_pairing(
     0.1 s on 372 of 3,089 reads (_capture-tuning-2026-09-23T142926)."""
     awaited = sorted(s.split(":", 1)[1] for s in FUEL_AWAITING_LIVE_READ)
     awaited.remove("ECM_FUEL_TRANSIENT_FLAGS")
+    # Alpha is a window of its own (purge_fuel_factor): its own test below.
+    awaited.remove("ECM_PURGE_FUEL_FACTOR_B1")
     profile = twin_profile.model_copy(update={"memory": twin_profile.memory + tuple(awaited)})
     requests, readings = simulate(clock, profile, SIMULATED_S)
     after = _first_entry(requests)
@@ -860,6 +915,33 @@ def test_the_awaited_channels_add_no_window_and_bound_the_ram_maf_pairing(
     to_edge = np.minimum(reads - edges[which, 0], edges[which, 1] - reads)
     assert (to_edge > 0).all()
     assert (nearest_gaps(readings, bfs, "MAF", after) >= to_edge).all()
+
+
+@pytest.mark.slow
+def test_the_purge_command_does_not_fit_beside_the_fill_byte(
+    clock: FakeClock, twin_profile: CaptureProfile
+) -> None:
+    """The measured reason for :data:`FILL_BYTE_DISPLACED` (2026-12-10). DID
+    0x1110 in every session window is read after the pulse DID and before
+    the memory reads, whatever its place in the profile's list, so the fill
+    byte trails the pulse DID by 0.095 s on the fake clock (0.084 s without
+    it): inside 0.1 s by less than a request slot, which the operator's 0.1 s
+    (2026-10-13) does not allow. If a scheduler change reads it after the
+    fill byte, this test fails and says so."""
+    for mode22 in (
+        ("ECM_EVAP_PURGE_CMD", *twin_profile.mode22),
+        (*twin_profile.mode22, "ECM_EVAP_PURGE_CMD"),
+    ):
+        profile = twin_profile.model_copy(update={"mode22": mode22})
+        requests, readings = simulate(clock, profile, 30.0)
+        after = _first_entry(requests)
+        for window, _ in session_windows(requests):
+            reads = [d[1:4].hex() for _at, d in window if d[1] in (0x22, 0x23)]
+            assert reads.index("221110") > reads.index("221206")
+            assert reads.index("221110") < next(i for i, r in enumerate(reads) if r[:2] == "23")
+        fill = nearest_gaps(readings, "DID_1206", "mem:ECM_FUEL_COMP_X_INPUT", after)
+        assert fill.max() < 0.1
+        assert not _within(fill, 0.1)
 
 
 #: The 4 Hz Mode 01 group the fuel kernels pair (weight 1.0 at 4 Hz).

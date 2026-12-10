@@ -1273,6 +1273,82 @@ Pi; E09.13 Light. Items marked **listing** need the firmware session
       `test_a_declared_short_pulse_word_is_checked_against_the_image`,
       `test_a_held_out_set_too_thin_to_judge_is_refused_before_any_error`,
       `test_the_stft_bound_is_a_check_only_where_declared`.
+  - **Operator decisions 2026-12-10, implemented the same day (desk).**
+    - *Q2: the STFT bound stays at 0.3.* Recorded beside
+      `stft_residual_abs_corr_max` in `fuel_plant_mv4.yaml` (comment and
+      acceptance evidence): operator-confirmed 2026-12-10, after the in-sample
+      −0.907.
+    - *Q3: the fuel-pump change is a new hardware configuration.*
+      `engine_sim_contract.yaml` now dates every configuration
+      (`in_service_from` / `in_service_until`, UTC, required;
+      `sim_contract.HardwareConfiguration`, periods never overlap).
+      `na_stock_injectors_2026_10` (stock pump) ends `2026-10-25T00:00:00Z`;
+      `na_stock_injectors_aeromotive_pump_2026_10` starts
+      `2026-10-26T00:31:59Z`. Date source: the vehicle ledger entry
+      `845f72c15362401b86605244bb0c417e` ("Fuel pump module replaced",
+      intervention hardware, `corpus_boundary: true`, recorded 2026-10-26T14:30Z;
+      laptop copy in `~/canary-data/backups/pi-20261112/.../vehicle_ledger.jsonl`),
+      `occurred_at: 2026-10-25` (a date only). The gap between the two
+      periods belongs to no build; no session exists in it (last stock-pump
+      session 2026-10-10T191803, first post-pump 2026-10-26T003159). Known
+      answer for the start: the ledger's stuck 96.1 % FUEL_LEVEL on the new
+      module is in 2026-10-26T003705 (96.08 % on all 37 reads, 00:37–00:48Z;
+      33–34 % from 2026-10-26T011432). `labelled_events.yaml` has no pump
+      entry (L01.7, A02.7's file) and `tune_revisions.yaml` holds flashes only.
+      - *Mixing refused by construction:* `fuel_plant.check_hardware_period`
+        places each recording by its start time (`src.session`'s parser) and
+        refuses `hardware_configuration_mixed` for any split, `fitted_on` or
+        spent recording off the plant's own build (at `load_fuel_plant`) and
+        for anything `evaluate` is about to score; a plant dir without the
+        contract is `hardware_undeclared`. A contract parameter fit whose
+        `fitted_on` straddles builds does not validate.
+      - *Where the drives fall:* fuel-mv-1..3's identification and held-out
+        (09-21..10-04) are all stock pump; fuel-mv-4's identification (the
+        two 10-26 drives) and held-out (10-27T154559/160919) are all
+        Aeromotive, and so are the rail-assumption drives (10-27 evening,
+        11-08). Nothing straddles, so no re-identification was needed.
+      - *fuel-mv-4 re-declared* on `na_stock_injectors_aeromotive_pump_2026_10`
+        (plant and baseline; values, drives and intervals unchanged).
+        Baseline sha256 `a77e46eba1783df166d0add3b49222069941ed565e1f40e43caeaab36bf0b0be`
+        → `ccc2d989f5ced13e965436a4a2e2d1294e406d2b5aa8f1cf701e43f655b9e940`.
+        `spent_held_out` is still `[]`; `evaluate` was not called.
+    - *Q1 = (a), log α on future drives:* **not yet possible; [~].** The
+      tuning drives run the repo catalog's `tuning`
+      (`data/nissan-xterra-2008/capture_profiles.yaml`; every
+      `_capture-tuning-*` snapshot through 2026-11-12 names it, and the Pi's
+      overrides in the 2026-11-12 backup are `fuel-pulsation` and `ram-study`
+      only). α (`ECM_PURGE_FUEL_FACTOR_B1/B2`, window `purge_fuel_factor`) is
+      `confidence: hypothesized` with disassembly evidence only, and
+      `tests/test_memory_catalog_knock_lambda.py` refuses such a channel in any
+      profile. The Pi's 2026-10-10 `memory_verify.json` lists both as
+      `unverifiable` with no value. Measured on the fake clock (10 ms
+      answers) with the window added to `tuning`: α is read **0.163 s** after
+      the pulse DID, past the 0.1 s `ecu_pair_tolerance_s` fuel-mv-4 pairs it
+      at, so α logged there would still never pair; the 4 Hz Mode 01 batch
+      falls from 2.76 to 1.91 Hz; demand 77.5 → 79.5 channel reads/s, 81.5 →
+      83.5 req/s unbatched (budget 90).
+      - *Can't recur silently:* `test_the_tuning_profile_reads_every_fuel_mv_4_input_but_the_unread_alpha`
+        pins α as the only fuel-mv-4 input `tuning` lacks, and fails once α is
+        promoted until the window is added.
+      - *Twin profile:* the derivation now reads every plant input by the role
+        the plant declares (`FuelPlantProfile.channel_roles`, `SPEC_ROLES` /
+        `PURGE_SPEC_ROLES`; a spec field without a role is refused
+        `channel_role_undeclared`). It names DID 0x1110 and α. α joins
+        `FUEL_AWAITING_LIVE_READ`. DID 0x1110 cannot be added: the scheduler
+        reads it after the pulse DID whatever the list order, and the fill byte
+        trails the pulse by 0.095 s, inside 0.1 s by less than a request slot
+        (`test_the_purge_command_does_not_fit_beside_the_fill_byte`). It is
+        pinned in `FILL_BYTE_DISPLACED`. **Consequence:** a twin drive scores
+        no fuel-mv-4 read (every pulse read `missing_input`), so the twin drive
+        does not add to fuel-mv-4's held-out set
+        (`test_fuel_mv_4_cannot_score_a_twin_drive`). Its never-scored drives
+        come from `tuning`.
+      - **Remaining (operator, Pi):** one key-on/idle drive with α logged, then
+        promote α in `data/dids.yaml` with live-read evidence (α = 1.0, raw
+        0x6400, while DID 0x1110 reads 0; moving off it while purging), then
+        add the window to `tuning`. Also needed: a pairing for α that its
+        0.163 s position can meet. That means a new plant version, since
+        fuel-mv-4 is frozen at 0.1 s.
 
 - [~] **E09.12 — Score the prediction of record on the plant-free outputs.**
   Five drives on ZS44A-20261004 exist (E08.7 item 5) and none is scored.

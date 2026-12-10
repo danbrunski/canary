@@ -372,7 +372,17 @@ profiles:
     stays at 0.083 s. The window grows a request slot: BFS DID to Mode 01 rpm
     0.195 s (limit 0.25), pulse to rpm and MAF 0.184 s (0.3). The other fifteen
     chain words still wait, the two trim bytes of that window included (read that
-    day, not checked against their tables).'
+    day, not checked against their tables).
+
+
+    2026-12-10: the derivation reads every fuel plant input by the role the plant
+    declares (FuelPlantProfile.channel_roles), so fuel-mv-4''s purge command DID
+    0x1110 and its purge factor alpha are named. Neither is polled here: alpha
+    awaits its live read, and 0x1110 is read after the pulse DID whatever its
+    place in the list, which puts the fill byte 0.095 s after the pulse, inside
+    0.1 s by less than a request slot (tests/test_twin_profile.py
+    FILL_BYTE_DISPLACED). So a twin drive scores no fuel-mv-4 read (every pulse
+    read missing_input); fuel-mv-4''s never-scored drives come from tuning.'
   experimental: true
   mode01:
     RPM: 1.0
