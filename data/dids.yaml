@@ -2028,6 +2028,42 @@ dids:
       the fuel tank temperature sensor at key-on, engine off (P0183 expected)
       would confirm it.
 
+  - did: 0x1112
+    name: ECM_CLOSED_THROTTLE_POS
+    byte_start: 0
+    byte_length: 1
+    response_length: 1
+    response_length_source: 'did_log 2026-09-17 roadload-1..3 + paced47: 2,683 reads, all 1 byte; did_log header width 1'
+    byte_order: big
+    scale: 1.0
+    offset: 0.0
+    unit: raw  # 1 = idle position (FSM CONSULT "CLSD THL POS" ON), 0 = off
+    confidence: high
+    plausible_min: 0
+    plausible_max: 1
+    evidence:
+      - session: did_log-2026-09-17-roadload-1..3 + paced47 (+ KOEO sweep 2026-08-04)
+        method: regime_truth_table_vs_pedal_pw
+        transport: can
+        finding: >
+          1 at fuelled warm idle 385/402, DFCO 329/329, fuelled closed-pedal
+          coast >=1000 rpm 44/49, KOEO 1/1; 0 with pedal pressed 1155/1193 and
+          under cruise control with pedal released 366/366. Fuel-cut relation
+          78.4 % vs 97.0 % for "pedal released and cruise control not holding
+          the throttle" (n=2,405). Neighbours 0x1244/0x1245 score 46 %.
+          data/analyses/2026-12-10-d04-1-did-0x1112.md.
+      - session: firmware-ZS44A-20260920
+        method: firmware_can_did_pointer_table
+        transport: can
+        finding: >
+          CAN table 0x24988 entry 0x12 = 0xFFFF62A9 (low byte of word 62A8);
+          runtime writer not resolved statically.
+    notes: >
+      ECM idle-position judgement from the accelerator pedal (FSM CLSD THL POS).
+      Also 0 while cruise control drives the throttle and after key-off. Not a
+      fuel-cut flag: it reads 1 at fuelled idle and stays 1 when fuel resumes
+      at closed pedal (D04.1, operator-approved catalog entry 2026-12-10).
+
   - did: 0x1115
     name: ECM_EVAP_PRESSURE_SLOW
     byte_start: 0
