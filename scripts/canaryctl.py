@@ -83,11 +83,11 @@ def _resolve_default(file_env: dict[str, str], *names: str) -> str | None:
 
     A blank value falls through to the next name or tier. The token precedence
     (``--token``, then env var, alias, env file, ``CANARY_CONTROL_TOKEN_FILE``,
-    ``/etc/canary/control.token``) is the one ``passive_client.resolve_token``
+    ``/etc/canary/control.token``) is the one ``daemon_http.resolve_token``
     implements; ``tests/test_daemon_http_token.py`` pins that they agree.
     """
     for name in names:
-        from_env = (os.environ.get(name) or "").strip()  # as passive_client.resolve_token does
+        from_env = (os.environ.get(name) or "").strip()  # as daemon_http.resolve_token does
         if from_env:
             return from_env
     for name in names:

@@ -1014,7 +1014,8 @@ class _StatusServer:
         self.answers = list(answers)
         self.calls = 0
 
-        def fake_urlopen(url: str, timeout: float = 0) -> Any:
+        def fake_urlopen(request: Any, timeout: float = 0) -> Any:
+            url = request.full_url
             assert url.endswith("/companion/status")
             self.calls += 1
             answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]

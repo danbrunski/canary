@@ -7,28 +7,18 @@ the tool learns whether it is silent by asking ``GET /control/passive``. This
 module is that question. ``tools/_bus_tool.require_passive`` turns the answer
 into the verdict ``open_client`` demands.
 
-Stdlib-only (``urllib``) so a tool can run from a bare checkout.
+Stdlib-only (``urllib``) so a tool can run from a bare checkout. The HTTP and
+token half is :mod:`src.control.daemon_http`.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import urllib.error
-import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 
-#: The Pi's control token file (``scripts/install_pi.sh`` writes it).
-DEFAULT_TOKEN_PATH = Path("/etc/canary/control.token")
-#: Where a tool on the Pi reaches the daemon. One default for every tool —
-#: ``verify_memory_channels`` used ``localhost`` while the rest used 127.0.0.1.
-DEFAULT_DAEMON_URL = "http://127.0.0.1:8000"
-#: The token environment variable (``daemon.control_token_env``'s default).
-TOKEN_ENV = "CANARY_CONTROL_TOKEN"
-#: Overrides the token file's path, as in ``install_pi.sh`` and ``scripts/canaryctl.py``.
-TOKEN_FILE_ENV = "CANARY_CONTROL_TOKEN_FILE"
+from src.control.daemon_http import open_url
 
 
 @dataclass(frozen=True)
@@ -39,66 +29,6 @@ class PassiveStatus:
 
 
 PassiveChecker = Callable[[], PassiveStatus]
-
-
-def _env_file_values() -> dict[str, str]:
-    """``KEY=VALUE`` pairs of ``$CANARY_ENV_FILE`` / ``~/.canary/env``; ``{}`` if unreadable.
-
-    Parsed as ``scripts/canaryctl.py``'s ``_load_env_file`` does (blank lines,
-    ``#`` comments, a leading ``export``, one pair of quotes), minus its
-    permissions warning. ``tests/test_daemon_http_token.py`` feeds both the
-    same files.
-    """
-    override = os.environ.get("CANARY_ENV_FILE")
-    env_file = Path(override).expanduser() if override else Path.home() / ".canary" / "env"
-    try:
-        text = env_file.read_text()
-    except (OSError, UnicodeDecodeError, RuntimeError):
-        return {}
-    values: dict[str, str] = {}
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        if line.startswith("export "):
-            line = line[len("export ") :].lstrip()
-        key, _, val = line.partition("=")
-        key, val = key.strip(), val.strip()
-        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
-            val = val[1:-1]
-        if key:
-            values[key] = val
-    return values
-
-
-def resolve_token(path: Path | None = None) -> str | None:
-    """The control token, in the order ``scripts/canaryctl.py`` uses.
-
-    1. ``$CANARY_CONTROL_TOKEN``, then ``$CANARY_TOKEN`` (the legacy alias);
-    2. the same two names in ``$CANARY_ENV_FILE`` (default ``~/.canary/env``);
-    3. the token file: ``path``, else ``$CANARY_CONTROL_TOKEN_FILE``, else
-       the Pi's ``/etc/canary/control.token``.
-
-    A blank value at any tier falls through to the next. R30.13: ``canaryctl``
-    honored the file override, the alias and the env file and this did not, so
-    two tools could authenticate differently against one Pi;
-    ``tests/test_daemon_http_token.py`` pins the whole table.
-    """
-    names = (TOKEN_ENV, "CANARY_TOKEN")
-    for name in names:
-        token = (os.environ.get(name) or "").strip()
-        if token:
-            return token
-    file_values = _env_file_values()
-    for name in names:
-        token = file_values.get(name, "").strip()
-        if token:
-            return token
-    token_file = path or Path(os.environ.get(TOKEN_FILE_ENV) or DEFAULT_TOKEN_PATH)
-    try:
-        return token_file.read_text().strip() or None
-    except (OSError, UnicodeDecodeError):
-        return None
 
 
 def http_passive_checker(
@@ -113,11 +43,8 @@ def http_passive_checker(
     url = base_url.rstrip("/") + "/control/passive"
 
     def _check() -> PassiveStatus:
-        request = urllib.request.Request(url, method="GET")
-        if token:
-            request.add_header("Authorization", f"Bearer {token}")
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with open_url(url, timeout=timeout, token=token) as response:
                 body = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             return PassiveStatus(False, None, f"GET {url} -> HTTP {exc.code}")
@@ -152,13 +79,8 @@ def passive_problem(status: PassiveStatus, check_seconds: float) -> str | None:
 
 
 __all__ = [
-    "DEFAULT_DAEMON_URL",
-    "DEFAULT_TOKEN_PATH",
-    "TOKEN_ENV",
-    "TOKEN_FILE_ENV",
     "PassiveChecker",
     "PassiveStatus",
     "http_passive_checker",
     "passive_problem",
-    "resolve_token",
 ]

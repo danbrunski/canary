@@ -13,9 +13,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from src.control.daemon_http import DEFAULT_DAEMON_URL
 from src.paths import ANOMALIES_DIR, CONTROL_DIR
 
-DEFAULT_DAEMON_URL = "http://127.0.0.1:8000"
 DEFAULT_BIND_HOST = "0.0.0.0"
 DEFAULT_BIND_PORT = 8001
 # Default data root matches ``scripts/install_pi.sh``'s ``CANARY_DATA_DIR``;

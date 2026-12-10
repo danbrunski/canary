@@ -60,7 +60,6 @@ from src.companion.schemas import (
     SyncSessionRequest,
 )
 from src.companion.services import (
-    _base_url,
     _download_session_export,
     _library_session_to_control_dict,
     _manifest_version,
@@ -69,6 +68,7 @@ from src.companion.services import (
     import_session_archive,
     run_queued_action,
 )
+from src.control.daemon_http import base_url
 from src.control.models import MODEL_TYPES
 from src.dashboard.app_context import AppContext
 from src.dashboard.routes.control.responses import http_artifact_path
@@ -130,7 +130,7 @@ class CompanionLink:
                 status_code=400,
                 detail="pi_host is required: no Pi linked (POST /companion/pi) or configured",
             )
-        return _base_url(selected)
+        return base_url(selected)
 
     def link(self, host_or_url: str, *, source: str) -> dict[str, Any]:
         url = base_url_of(host_or_url)

@@ -38,7 +38,6 @@ import sys
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 import webbrowser
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
@@ -58,6 +57,7 @@ if __name__ == "__main__":
 import yaml  # noqa: E402
 
 from src.config import DAEMON_STATE_LAYOUT, CanaryConfig  # noqa: E402
+from src.control.daemon_http import open_url  # noqa: E402
 from src.control.rom_library import RomLibraryError  # noqa: E402
 from src.paths import REPO_ROOT  # noqa: E402
 from src.yaml_load import load_yaml  # noqa: E402
@@ -384,17 +384,15 @@ def http_add(base_url: str, token: str) -> AddRom:
 
     def add(data: bytes, filename: str) -> tuple[dict[str, Any], bool]:
         url = f"{base_url}/control/rom/library?{urllib.parse.urlencode({'filename': filename})}"
-        request = urllib.request.Request(
-            url,
-            data=data,
-            method="POST",
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "application/octet-stream",
-            },
-        )
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
+            with open_url(
+                url,
+                method="POST",
+                token=token,
+                data=data,
+                content_type="application/octet-stream",
+                timeout=60,
+            ) as response:
                 body = json.load(response)
         except urllib.error.HTTPError as exc:
             detail = _error_detail(exc)
@@ -550,7 +548,7 @@ def wait_until_up(
                 f"the daemon exited with status {code} before it answered.\n{_log_tail(log_path)}",
             )
         try:
-            with urllib.request.urlopen(f"{base_url}/status", timeout=2) as response:
+            with open_url(f"{base_url}/status", timeout=2) as response:
                 if response.status == 200:
                     return
         except (urllib.error.URLError, OSError):
@@ -584,7 +582,7 @@ def companion_line(
     status: dict[str, Any] | None = None
     while True:
         try:
-            with urllib.request.urlopen(f"{base_url}/companion/status", timeout=2) as response:
+            with open_url(f"{base_url}/companion/status", timeout=2) as response:
                 status = json.loads(response.read())
         except urllib.error.HTTPError as exc:
             if exc.code == 404:

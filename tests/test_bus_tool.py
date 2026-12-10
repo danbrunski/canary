@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from src.config import CanaryConfig
-from src.control import passive_client
+from src.control import daemon_http, passive_client
 from src.paths import REPO_ROOT
 from tools import _bus_tool, probe_local_identifier, scan_constant_dids
 
@@ -146,7 +146,7 @@ def test_no_daemon_skips_the_http_check(monkeypatch: pytest.MonkeyPatch) -> None
 
 def test_one_daemon_url_default() -> None:
     """``verify_memory_channels`` defaulted to ``localhost``, the rest to 127.0.0.1."""
-    assert _args().daemon_url == passive_client.DEFAULT_DAEMON_URL == "http://127.0.0.1:8000"
+    assert _args().daemon_url == daemon_http.DEFAULT_DAEMON_URL == "http://127.0.0.1:8000"
 
 
 # ---------------------------------------------------------------------------

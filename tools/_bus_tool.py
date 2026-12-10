@@ -40,13 +40,12 @@ from src.collection.isotp import (
     expected_responder,
 )
 from src.config import CanaryConfig
+from src.control.daemon_http import DEFAULT_DAEMON_URL, resolve_token
 from src.control.passive_client import (
-    DEFAULT_DAEMON_URL,
     PassiveChecker,
     PassiveStatus,
     http_passive_checker,
     passive_problem,
-    resolve_token,
 )
 from src.decode.dids import did_access
 

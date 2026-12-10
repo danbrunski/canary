@@ -1120,6 +1120,30 @@ RULES: tuple[Rule, ...] = (
             "def run(profile): ...\n"
         ),
     ),
+    Rule(
+        name="stdlib-urlopen-outside-daemon-http",
+        why=(
+            "three stdlib HTTP clients (canaryctl, passive_client, three sites in canary_desk) "
+            "each built their own Request and Authorization header, and two token resolvers "
+            "disagreed about CANARY_CONTROL_TOKEN_FILE (R30.13). Open the daemon with "
+            "src.control.daemon_http.open_url (token via resolve_token, URL via base_url)"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_regex_finder(r"\burlopen\("),
+        exempt=lambda rel: rel == "src/control/daemon_http.py",
+        allowed={
+            "scripts/canaryctl.py": (
+                2,
+                "stdlib-only on purpose: docs/truck-test.md tells the operator to scp this one "
+                "file to a laptop with no checkout, so it imports nothing from src; "
+                "tests/test_daemon_http_token.py pins its token and base-URL rules to "
+                "daemon_http's",
+            ),
+        },
+        bad="with urlopen(req, timeout=5) as r:\n    pass\nurllib.request.urlopen(url)\n",
+        good="with open_url(url, timeout=5) as r:\n    pass\n",
+    ),
 )
 
 

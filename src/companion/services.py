@@ -119,13 +119,6 @@ def _safe_extract_zip(archive: zipfile.ZipFile, target_root: Path) -> None:
             shutil.copyfileobj(source, dest)
 
 
-def _base_url(host: str) -> str:
-    base = host.rstrip("/")
-    if not base.startswith(("http://", "https://")):
-        return f"http://{base}"
-    return base
-
-
 def _request_json(
     host: str,
     method: str,
@@ -271,7 +264,6 @@ def _manifest_version(manifest: Mapping[str, Any]) -> str | None:
 __all__ = [
     "import_session_archive",
     "run_queued_action",
-    "_base_url",
     "_download_session_export",
     "_library_session_to_control_dict",
     "_make_job_controller",

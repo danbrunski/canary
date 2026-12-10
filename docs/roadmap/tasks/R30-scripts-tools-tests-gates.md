@@ -950,8 +950,8 @@ they started.
     value differs must equal the variant's named `OVERRIDES` set exactly (12
     for pi, 7 dev, 13 sim), so a stale override and an unlisted drift both fail.
 
-- [~] **R30.13 Small duplicates.**
-  - Three stdlib HTTP clients (`scripts/canaryctl.py`,
+- [x] **R30.13 Small duplicates.**
+  - [x] Three stdlib HTTP clients (`scripts/canaryctl.py`,
     `src/control/passive_client.py`, three `urlopen` sites in
     `scripts/canary_desk.py`) and two token resolvers:
     `canaryctl` honors `CANARY_CONTROL_TOKEN_FILE`, `passive_client` does
@@ -972,28 +972,85 @@ they started.
     `resolve_token(path)` now defaults to `None` (was
     `DEFAULT_TOKEN_PATH`; an explicit path still wins), a `UnicodeDecodeError`
     reading the token file now reads as no token, and a laptop with the token
-    only in `~/.canary/env` now authenticates via `tools/_bus_tool.py`. NOT done: a shared `daemon_http.py`
-    and the `canary_desk.py` `urlopen` sites. `canaryctl` imports nothing
-    from `src`, and `import src.control.<anything>` runs `src/control/__init__`
-    (capture controller, pandas via `storage.sessions`: measured 1.1 s) on
-    every CLI call; sharing code needs `src.control` made lazy or a package
-    outside it first.
-  - `_base_url` is byte-identical in `canaryctl.py` and
+    only in `~/.canary/env` now authenticates via `tools/_bus_tool.py`.
+    **Done 2026-12-09 (uncommitted, for review): merged, except `canaryctl`,
+    which stays a copy by design.** The measurement that stopped the
+    2026-11-13 attempt (importing `src.control.<anything>` costs 1.1 s of
+    pandas) was not the real constraint; `docs/truck-test.md:49` is: "clone
+    it on the laptop or `scp` it". `canaryctl.py` is a one-file client for a
+    machine with no checkout, so it cannot import `src` at all, however
+    cheap the import. Everything else shares one module,
+    `src/control/daemon_http.py` (stdlib only, in the `control` layer; no new
+    layer row): `base_url`, `resolve_token` and its constants
+    (`DEFAULT_DAEMON_URL`, `DEFAULT_TOKEN_PATH`, `TOKEN_ENV`,
+    `TOKEN_FILE_ENV`), `_env_file_values`, and `build_request` / `open_url`
+    (the `Request`, the `Authorization: Bearer` header, `urlopen`; `urllib`
+    errors propagate so each caller keeps its own policy). `passive_client`
+    keeps only `PassiveStatus`, `http_passive_checker` (same messages, same
+    2 s timeout) and `passive_problem`. Callers moved to `open_url`:
+    `canary_desk.http_add` (60 s, bearer, octet-stream),
+    `canary_desk`'s `/status` and `/companion/status` polls (2 s, no token),
+    `companion/discovery.urlopen_json` (Accept header). `companion/services`
+    lost its byte-identical `_base_url` (`companion_link` imports
+    `daemon_http.base_url`), and `mcp_server/config` takes
+    `DEFAULT_DAEMON_URL` from `daemon_http` instead of a third spelling.
+    `tools/_bus_tool` imports the token and URL from `daemon_http`.
+    `tests/test_daemon_http_token.py` now pins `canaryctl` against
+    `daemon_http` (token table, `_load_env_file` pairs, `DEFAULT_TOKEN_PATH`,
+    `_base_url` on 5 inputs) and adds two tests for `build_request` /
+    `open_url` (bearer only with a token, method, data, Content-Type,
+    Accept, timeout). Regrowth guard: `tests/test_source_rules.py` rule
+    `stdlib-urlopen-outside-daemon-http` (`urlopen(` in `src`, `scripts`,
+    `tools`; allowlist `scripts/canaryctl.py` 2, with the scp reason). One
+    behaviour difference: a malformed URL (`Request` raises `ValueError`) is
+    now inside the callers' `try`, so the passive check and the discovery
+    probe report it as unreachable / no answer where it used to raise; the
+    desk's two polls catch `ValueError` only on `/companion/status`, as
+    before. Tests: `test_canary_desk.py` `_StatusServer` fake takes the
+    `Request` it now receives (was a bare URL string).
+  - [x] `_base_url` is byte-identical in `canaryctl.py` and
     `companion/services.py`; `venv_python` in `install_deps.py` and
     `venv_launch.py`.
-    **Not merged, now pinned equal (2026-11-13):** each pair sits on one side
-    of a bootstrap/stdlib boundary (`canaryctl` for the reason above;
-    `install_deps` / `venv_launch` run before any project import). Parity
-    tests in `tests/test_daemon_http_token.py` (`_base_url` on 5 inputs;
-    `venv_python` on linux/win32/darwin). Remainder: the merge itself.
-  - Thirty-two of 57 scripts open with the same double `_cli` import list.
-    Not attempted 2026-11-13: a 32-script mechanical change tied to R30.6's
-    one-ignore decision for the same `try/except ImportError` dance; do it
-    with R30.6.
-  - Library functions living in scripts that tests import by name
+    **Done 2026-12-09, in part by not merging.** `companion/services._base_url`
+    is gone (above); `canaryctl._base_url` stays beside its client for the
+    scp reason and is pinned equal to `daemon_http.base_url` on five inputs.
+    `venv_python` stays in both: `install_deps.py` is run as a file by the
+    system `python3` and `venv_launch.py` before any project import, so
+    either would import the other through the same
+    `try: import X / except ImportError: import scripts.X` dance R30.13's
+    next bullet is about, to save six lines. The two are pinned equal on
+    linux / win32 / darwin.
+  - [x] Thirty-two of 57 scripts open with the same double `_cli` import list.
+    **Not changed, 2026-12-09: no single import resolves both ways.** Counted
+    today: 33 scripts and 20 tools use `try: from _cli import (...)
+    except ImportError: from scripts._cli import (...)`. A file run
+    (`python scripts/x.py`) has `scripts/` on `sys.path` and not the repo
+    root, so only `_cli` resolves; a test or `-m` import has the root and not
+    `scripts/`, so only `scripts._cli` resolves; the repo root is what `_cli`
+    itself puts on the path, so it cannot be imported first. Options tried on
+    paper, each worse than the 6-line pair: `pythonpath = [".", "scripts"]`
+    for pytest (two module objects, `_cli` and `scripts._cli`, and mypy's
+    "source file found twice" with `mypy_path`); an editable install that
+    maps `scripts` / `tools` (the venv's finder maps `src` only; every
+    existing venv, the Pi's included, would need reinstalling, and
+    `install_deps.py` runs before the venv exists); a `scripts/scripts`
+    symlink (Windows, and mypy recursion). `tests/test_script_imports.py::
+    test_a_bare_cli_import_falls_back_to_the_package` already makes the pair
+    unmissable (a bare import without the fallback fails). No regrowth guard:
+    a new script has no alternative to guard toward.
+  - [x] Library functions living in scripts that tests import by name
     (`lambda_delivery_evidence.py`'s six checks, `timing_compare.py`): move
     one only when a second caller appears. `ups_shutdown_watch.py` stays
     stdlib-only on purpose.
+    **Checked 2026-12-09, nothing to move:** `rg` finds no importer of either
+    module outside its own test and the docs; no second caller has appeared,
+    and the item's own rule is to wait for one. `ups_shutdown_watch.py`
+    unchanged. A neighbouring copy noted, not merged:
+    `tools/import_uprev_log.KNOWN_COLUMNS` (superset) and
+    `timing_compare.UPREV_COLUMNS` map the same four UpRev headers to
+    different names (channel vs. short frame column); a tool importing a
+    script is what `test_no_script_imports_another_script_except_cli`
+    forbids.
 
 The eight "JSON-safe" converters (`_jsonable`, `_json_default`) are R24.10.
 

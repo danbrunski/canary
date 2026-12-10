@@ -40,13 +40,13 @@ import threading
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from typing import Any
 
 from src.coerce import nonempty_str
+from src.control.daemon_http import open_url
 
 PRODUCT = "canary"
 DEFAULT_PORT = 8000
@@ -279,9 +279,8 @@ def sweep_candidates(
 
 def urlopen_json(url: str, timeout: float) -> tuple[int, Any]:
     """The default probe: status code and parsed body; ``(0, None)`` when nothing answers."""
-    request = urllib.request.Request(url, headers={"Accept": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - http(s) only
+        with open_url(url, timeout=timeout, accept="application/json") as response:
             body = response.read()
             status = int(response.status)
     except urllib.error.HTTPError as exc:
