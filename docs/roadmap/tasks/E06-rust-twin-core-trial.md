@@ -262,6 +262,9 @@ does no bus, disk or network I/O, and has no dependency on Python objects.
       and the stored twin path hands the kernel no tuple today (all 174 Oct
       4 candidates unevaluable), so these timings bound a kernel the live
       twin does not yet reach.
+  - *Inapplicable since E06.4's defer decision (2026-12-10):* the under-load
+    protocol below is kept for the revisit trigger, not owed now. E06.3 stays
+    `[~]` because its own acceptance (the under-load arms) was never met.
   - *Owed under load (protocol):* missed ticks and collector loss under
     representative collection load. Two things gate it:
     - **The twin must actually call its kernel.** It needs a capture whose
@@ -301,7 +304,7 @@ does no bus, disk or network I/O, and has no dependency on Python objects.
        E04.3's replay procedure. Report decisions/s and `twin_eval` per
        backend.
 
-- [ ] **E06.4 — Record the adoption decision and deployment implications.**
+- [x] **E06.4 — Record the adoption decision and deployment implications.**
   *(Input, 2026-10-15: [E09](E09-engine-twin-runner-and-levers.md) "Where
   Rust would pay" lists which simulator parts a port would help, per
   measured numbers: the per-tick ECU kernels and the live observer, later
@@ -327,6 +330,23 @@ does no bus, disk or network I/O, and has no dependency on Python objects.
   crate's `pub const` lines with the Python attributes they were copied from
   (it also fails on a new, unmapped constant). It does not replace the shared
   vector files, which only run when someone builds the wheel.
+  **Decision, 2026-12-10 (operator): defer.** Measured reason (E06.3's Pi
+  run, `data/analyses/2026-10-08-e06-3-pi-bench.json`): the per-tick Python
+  path already sits far inside E04.3's limits on the Pi (`predict` p99
+  13.1 µs, max 82.6 µs, against ≤1 ms p99 / ≤5 ms max); Rust's ~20× only
+  matters for 4,096-tuple batches (Python 83 ms), which no live path runs. The
+  cost is real: `rust/` is outside every gate and the wheel is hand-built,
+  so adoption means pinned toolchains, ARM64 artifacts, a parity gate and a
+  Pi rollback; and the decode it would freeze is still moving (E09.3, E09.7,
+  E09.8, E09.10 add nodes), which E09's "Where Rust would pay" rule says
+  doubles the churn. **Revisit trigger:** a per-tick stateful path (E09.3's
+  replay or E09.6's live observer) measured on the Pi under collection load
+  above E04.3's ≤1 ms p99 / ≤5 ms max in Python, or the coupled plant rollout
+  (E07.5/E07.6) existing. **Consequences:** the conditional rollout work is
+  inapplicable (pinned toolchain, Pi artifacts, parity gate, backend switch in
+  `src/daemon/twin_live.py`, Pi install/rollback), and so are E06.3's owed
+  under-load arms. The live twin runs the qualified Python reference. The
+  crate and `tests/test_ecu_twin_rust_constants.py` stay as they are.
 
 ## Sources and limits
 
