@@ -22,6 +22,8 @@ function snapshot(overrides: Partial<PowerSnapshot> = {}): PowerStatusResponse {
       min_discharge_rate_pct_per_hour: 6,
       soc_critical: false,
       critical_soc_pct: 15,
+      soc_hard_floor: false,
+      hard_floor_soc_pct: 5,
       shutdown_state: "input_present",
       countdown_reason: null,
       soc: 91.5,
@@ -155,7 +157,7 @@ describe("PowerPanel", () => {
       snapshot({
         input_lost: true,
         on_battery: true,
-        soc: 5,
+        soc: 8,
         soc_critical: true,
         shutdown_state: "held_keepalive",
         countdown_reason: "input_lost_soc_critical",
@@ -169,6 +171,30 @@ describe("PowerPanel", () => {
         /held by the keep-alive hold \(input lost, SoC at or below the critical floor\)/,
       ),
     ).toBeInTheDocument();
+  });
+
+  it("says the hard floor ends a keep-alive hold, in its own words", async () => {
+    mocks.getPowerStatus.mockResolvedValue(
+      snapshot({
+        input_lost: true,
+        on_battery: true,
+        discharging: true,
+        soc: 4,
+        soc_critical: true,
+        soc_hard_floor: true,
+        shutdown_state: "counting_down",
+        countdown_reason: "input_lost_hard_floor_over_keepalive",
+        seconds_lost: 100,
+        keepalive_remaining_s: 600,
+      }),
+    );
+    render(createElement(PowerPanel, { token: "secret" }));
+    expect(await screen.findByText("Shutdown in")).toBeInTheDocument();
+    expect(
+      screen.getByText(/input lost, SoC at or below the hard floor, keep-alive hold overridden/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/4\.0% — hard floor \(at or below 5%/)).toBeInTheDocument();
+    expect(screen.queryByText(/held by the keep-alive hold/)).not.toBeInTheDocument();
   });
 
   it("sets a keep-alive hold and refreshes", async () => {

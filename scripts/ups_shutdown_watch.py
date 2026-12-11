@@ -48,23 +48,37 @@ Design notes:
     barrel jack, carry the Pi, and plug into bench USB-C before the grace
     expires — the discharge stops, the countdown aborts, and the session is
     never interrupted. A real key-off with no rescue shuts down after the
-    grace. ``UPS_CRITICAL_SOC`` is an independent hard floor.
+    grace. ``UPS_CRITICAL_SOC`` is an independent floor (and see the hard floor
+    below).
   * **Keep-alive hold.** For a bench transition *longer* than the grace, the
     operator sets "keep alive N min" from the dashboard/MCP, which writes an
     expiry epoch to ``UPS_KEEPALIVE_FILE``; while unexpired the watchdog holds
     regardless of power. This is also the backstop if the gauge can't be read.
-  * **Keep-alive vs critical SoC: the keep-alive wins.** The main loop checks
-    the hold before it feeds the debouncer and resets the countdown clock while
-    the hold is active, so ``UPS_CRITICAL_SOC`` does *not* override it: an armed
-    hold keeps the Pi up at 5 % SoC with input lost. The floor only decides
-    whether input loss counts (``on_battery`` below) when no hold is active.
-    The hold expires on its own and the countdown then starts from zero. (If a
-    floor that overrides the hold is wanted, that is an operator decision —
-    D03.67.) Pinned by ``tests/test_ups_shutdown.py``.
+  * **Keep-alive vs the SoC floors (D03.67, operator 2026-12-10).** Two
+    floors, and the keep-alive sits between them:
+      - Above ``UPS_CRITICAL_HARD_SOC`` (default 5 %) **the keep-alive wins over
+        the critical floor** (``UPS_CRITICAL_SOC``, 15 %): the main loop checks
+        the hold before it feeds the debouncer and resets the countdown clock
+        while the hold is active, so an armed hold keeps the Pi up at 8 % SoC
+        with input lost. The critical floor only decides whether input loss
+        counts (``on_battery`` below) when no hold is active.
+      - At or below the hard floor **the hold no longer prevents shutdown**,
+        provided power is truly lost by the same test the critical path uses
+        (input lost, the battery draining or critical): the countdown runs
+        through the hold, and ``shutdown_state`` reads ``counting_down`` with
+        ``countdown_reason`` ``input_lost_hard_floor_over_keepalive``. With
+        input present nothing counts at any SoC, so a cell charging at 4 %
+        never powers the Pi off. With no SoC reading the hold wins (it is the
+        backstop for a dead gauge).
+      - ``UPS_CRITICAL_HARD_SOC`` must be below ``UPS_CRITICAL_SOC``; the
+        watchdog refuses to start otherwise (``validate_soc_floors``).
+    The hold expires on its own and the countdown then starts from zero.
+    Pinned by ``tests/test_ups_shutdown.py``.
   * **Status heartbeat reports conditions, not one flag.** ``input_lost`` (PLD),
     ``discharging`` (measured SoC slope, with its rate), ``soc_critical`` and
     the countdown's ``shutdown_state`` / ``countdown_reason`` are written as
-    separate fields (``build_status_record``). ``on_battery()`` is the shutdown
+    separate fields (``build_status_record``; ``soc_hard_floor`` joins them).
+    ``on_battery()`` is the shutdown
     gate's combination "discharging or critical" — it is true at SoC 12.9 %
     while charging with input present — so it is no longer published as such.
 
@@ -80,6 +94,8 @@ Configuration is via environment variables (set in the systemd unit):
   UPS_MIN_DISCHARGE_RATE=6  %/hr of SoC drop that counts as "on battery"
   UPS_CRITICAL_SOC=15       at/below this SoC (%), input-lost => shut down
                             regardless of the measured rate (protect cells)
+  UPS_CRITICAL_HARD_SOC=5   at/below this SoC (%), input-lost => shut down even
+                            through a keep-alive hold; must be < UPS_CRITICAL_SOC
   UPS_DISCHARGE_WINDOW=120  seconds of SoC history used to estimate the rate
   UPS_DISCHARGE_MIN_SPAN=40 min seconds of history before trusting the rate
   UPS_KEEPALIVE_FILE=...    hold file (epoch expiry); default /run/canary/ups_keepalive
@@ -200,6 +216,32 @@ def soc_critical(soc: float | None, *, critical_soc: float) -> bool | None:
     return soc <= critical_soc
 
 
+def soc_hard_floor(soc: float | None, *, hard_soc: float) -> bool | None:
+    """Is the SoC at or below the hard floor, where a keep-alive hold stops
+    protecting the Pi? ``None`` without a reading (the hold then wins)."""
+    if soc is None:
+        return None
+    return soc <= hard_soc
+
+
+def validate_soc_floors(*, critical_soc: float, hard_soc: float) -> None:
+    """Refuse a configuration whose hard floor is not below the critical floor.
+
+    The hard floor overrides a keep-alive hold; the critical floor does not. A
+    hard floor at or above the critical one would make the hold meaningless
+    (the override would fire at every SoC the critical floor does), so it is
+    refused rather than silently accepted. Raises ``ValueError``.
+    """
+    if hard_soc < 0:
+        raise ValueError(f"UPS_CRITICAL_HARD_SOC={hard_soc:g} must not be negative")
+    if hard_soc >= critical_soc:
+        raise ValueError(
+            f"UPS_CRITICAL_HARD_SOC={hard_soc:g} must be below "
+            f"UPS_CRITICAL_SOC={critical_soc:g}: the hard floor ends a keep-alive "
+            "hold, the critical floor does not"
+        )
+
+
 def on_battery(
     rate_pct_per_hour: float | None,
     soc: float | None,
@@ -302,6 +344,7 @@ def shutdown_state(
     battery_state: bool | None,
     discharging_now: bool | None,
     critical_now: bool | None,
+    hard_floor_now: bool | None,
     require_discharge: bool,
     keepalive_remaining_s: float,
 ) -> tuple[str, str | None]:
@@ -317,12 +360,17 @@ def shutdown_state(
       * ``counting_down``       — input lost and not confirmed external:
         ``seconds_lost`` counts toward ``grace_s`` and powers off.
       * ``held_keepalive``      — it would be counting down (``reason`` says why)
-        but an operator keep-alive hold is active. **The hold wins over a
-        critical SoC**: the main loop checks the hold first and resets the
-        clock, so a keep-alive never lets the critical floor power the Pi off.
+        but an operator keep-alive hold is active. **The hold wins over the
+        critical SoC** (above the hard floor): the main loop checks the hold
+        first and resets the clock, so the critical floor never powers the Pi
+        off through a keep-alive.
+      * ``counting_down`` *through* a hold — the SoC is at/below the hard floor
+        (``UPS_CRITICAL_HARD_SOC``) and power is truly lost: the hold is
+        overridden, ``reason`` is ``input_lost_hard_floor_over_keepalive``.
 
     ``reason`` is set exactly for the two counting states: ``input_lost_discharging``,
-    ``input_lost_soc_critical`` (the cells are at/below the floor), or
+    ``input_lost_soc_critical`` (the cells are at/below the floor),
+    ``input_lost_hard_floor_over_keepalive`` (a hold the hard floor ended), or
     ``input_lost_unconfirmed`` (gauge has no verdict yet, or the discharge gate is
     off: PLD alone). Mirrors ``power_truly_lost`` so the report cannot drift from
     what the loop does.
@@ -331,6 +379,8 @@ def shutdown_state(
         return "disarmed", None
     if not power_truly_lost(input_is_lost, battery_state, require_discharge=require_discharge):
         return ("held_external_power" if input_is_lost else "input_present"), None
+    if keepalive_remaining_s > 0 and hard_floor_now:
+        return "counting_down", "input_lost_hard_floor_over_keepalive"
     if discharging_now:
         reason = "input_lost_discharging"
     elif critical_now:
@@ -349,6 +399,8 @@ def build_status_record(
     discharge_rate: float | None,
     critical_now: bool | None,
     critical_soc_pct: float,
+    hard_floor_now: bool | None,
+    hard_floor_soc_pct: float,
     min_discharge_rate: float,
     require_discharge: bool,
     soc: float | None,
@@ -372,6 +424,9 @@ def build_status_record(
       * ``discharging``   — SoC falling faster than ``min_discharge_rate_pct_per_hour``
         (``discharge_rate_pct_per_hour`` is the measured slope), whatever the input.
       * ``soc_critical``  — SoC at/below ``critical_soc_pct``, draining or charging.
+      * ``soc_hard_floor`` — SoC at/below ``hard_floor_soc_pct``: with power truly
+        lost, this ends a keep-alive hold (``countdown_reason``
+        ``input_lost_hard_floor_over_keepalive``).
       * ``shutdown_state`` / ``countdown_reason`` — what the shutdown logic is doing
         and why (see ``shutdown_state``).
       * ``on_battery``    — legacy alias, kept for old readers. True only when
@@ -386,6 +441,7 @@ def build_status_record(
         battery_state=battery_state,
         discharging_now=discharging_now,
         critical_now=critical_now,
+        hard_floor_now=hard_floor_now,
         require_discharge=require_discharge,
         keepalive_remaining_s=keepalive_remaining_s,
     )
@@ -405,6 +461,8 @@ def build_status_record(
         "min_discharge_rate_pct_per_hour": min_discharge_rate,
         "soc_critical": critical_now,
         "critical_soc_pct": critical_soc_pct,
+        "soc_hard_floor": hard_floor_now,
+        "hard_floor_soc_pct": hard_floor_soc_pct,
         "shutdown_state": state,
         "countdown_reason": reason,
         "soc": soc,
@@ -561,6 +619,7 @@ def main() -> int:
     require_discharge = _env_int("UPS_REQUIRE_DISCHARGE", 1) != 0
     min_discharge_rate = _env_float("UPS_MIN_DISCHARGE_RATE", 6.0)
     critical_soc = _env_float("UPS_CRITICAL_SOC", 15.0)
+    hard_soc = _env_float("UPS_CRITICAL_HARD_SOC", 5.0)
     # Wider window + min-span so the slow SoC drop of a big 4-cell pack is
     # detected reliably (a 30s look was too subtle -> missed real discharge).
     discharge_window = _env_float("UPS_DISCHARGE_WINDOW", 120.0)
@@ -568,6 +627,12 @@ def main() -> int:
     keepalive_file = os.environ.get("UPS_KEEPALIVE_FILE", "/run/canary/ups_keepalive")
     status_file = os.environ.get("UPS_STATUS_FILE", "/run/canary/ups_status")
     dry_run = _env_int("UPS_DRY_RUN", 0) != 0
+
+    try:
+        validate_soc_floors(critical_soc=critical_soc, hard_soc=hard_soc)
+    except ValueError as exc:
+        log.error("refusing to start: %s", exc)
+        return 2
 
     if not ups_present(i2c_bus, i2c_addr):
         log.warning(
@@ -585,6 +650,8 @@ def main() -> int:
                 discharge_rate=None,
                 critical_now=None,
                 critical_soc_pct=critical_soc,
+                hard_floor_now=None,
+                hard_floor_soc_pct=hard_soc,
                 min_discharge_rate=min_discharge_rate,
                 require_discharge=require_discharge,
                 soc=None,
@@ -622,7 +689,8 @@ def main() -> int:
 
     log.info(
         "UPS watchdog armed: GPIO%d on gpiochip%d, %.0fs grace, poll %.1fs, "
-        "discharge-gate=%s (>= %.1f%%/hr or SoC <= %.0f%%), keep-alive=%s%s",
+        "discharge-gate=%s (>= %.1f%%/hr or SoC <= %.0f%%), keep-alive=%s "
+        "(ended at SoC <= %.0f%%)%s",
         pin,
         chip,
         delay,
@@ -631,6 +699,7 @@ def main() -> int:
         min_discharge_rate,
         critical_soc,
         keepalive_file,
+        hard_soc,
         " [DRY-RUN]" if dry_run else "",
     )
     was_counting = False
@@ -659,6 +728,11 @@ def main() -> int:
             # Operator keep-alive hold: "keep alive N min" from the dashboard/MCP
             # pins the watchdog open regardless of power (for a long bench move).
             hold_s = keepalive_remaining(read_keepalive(keepalive_file), time.time())
+            # At/below the hard floor a hold stops protecting the Pi, but only
+            # when power is truly lost (the critical path's own test: input lost
+            # and the battery draining or critical). Input present never counts.
+            hard_floor_now = soc_hard_floor(soc, hard_soc=hard_soc)
+            hold_overridden = hold_s > 0 and bool(hard_floor_now) and truly_lost
 
             write_status(
                 status_file,
@@ -670,6 +744,8 @@ def main() -> int:
                     discharge_rate=rate,
                     critical_now=soc_critical(soc, critical_soc=critical_soc),
                     critical_soc_pct=critical_soc,
+                    hard_floor_now=hard_floor_now,
+                    hard_floor_soc_pct=hard_soc,
                     min_discharge_rate=min_discharge_rate,
                     require_discharge=require_discharge,
                     soc=soc,
@@ -681,7 +757,7 @@ def main() -> int:
                 ),
             )
 
-            if hold_s > 0:
+            if hold_s > 0 and not hold_overridden:
                 if truly_lost and not warned_keepalive:
                     log.warning(
                         "input lost but keep-alive hold active (%.0fs left) — not shutting down",
@@ -693,6 +769,14 @@ def main() -> int:
                 time.sleep(poll)
                 continue
             warned_keepalive = False
+            if hold_overridden and not was_counting:
+                log.warning(
+                    "SoC %.1f%% at/below the hard floor (%.0f%%) with power lost — "
+                    "keep-alive hold (%.0fs left) no longer protects the Pi",
+                    0.0 if soc is None else soc,
+                    hard_soc,
+                    hold_s,
+                )
 
             # Visibility: PLD reads "power lost" but the battery isn't draining
             # -> external (bench) power present. Log once per episode, not per poll.

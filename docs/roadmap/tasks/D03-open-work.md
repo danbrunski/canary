@@ -2399,7 +2399,7 @@ that closed its task checklist.
     `tests/test_bus_tool.py`
     `test_open_client_hears_the_bcm_only_with_its_response_id` checks both
     sides on a virtual bus: heard with `--response-id 765`, `None` without.
-- [~] **D03.67 `GET /control/power` says `on_battery: true` with input
+- [x] **D03.67 `GET /control/power` says `on_battery: true` with input
   present.** *Seen 2026-11-10 17:00Z (SoC 12.9 %, charging, input present)
   and 2026-11-12 04:07Z (SoC 94.5 %, input present at 11.5 V, key on, engine
   off).* `scripts/ups_shutdown_watch.py` `on_battery()` is true when the SoC
@@ -2449,14 +2449,36 @@ that closed its task checklist.
   slope. Still worth a look: `discharging` turns boolean once the watchdog has
   history, and a real key-off reads `counting_down` with
   `input_lost_discharging`.
-  **Operator decision (not taken):** should a critical-SoC floor override a
-  keep-alive hold to protect the cells? Today it does not (an armed hold keeps
-  the Pi up at 5 % SoC with input lost until the cells cut out). Options: (a)
-  keep as is (the operator asked for the hold, in those words); (b) a hard
-  floor, e.g. `UPS_CRITICAL_HARD_SOC` (~5 %), below which input loss powers off
-  regardless of a hold; (c) cap the hold's length instead. Recommendation: (b)
-  with the floor well under 15 %, since a deep discharge is the one outcome the
-  hold cannot undo. Behaviour left unchanged pending a decision.
+  **Operator decision 2026-12-10: option (b), implemented 2026-12-10
+  (laptop).** Above `UPS_CRITICAL_HARD_SOC` (default 5 %, env, same as
+  `UPS_CRITICAL_SOC`) a keep-alive still beats the 15 % critical floor; at or
+  below it the hold no longer prevents shutdown, but only where the critical
+  path counts (`power_truly_lost`: input lost, battery draining or critical),
+  so a cell charging at 4 % with input present never powers the Pi off. With
+  no SoC reading the hold wins. The countdown then runs through the hold:
+  `shutdown_state: counting_down`, `countdown_reason:
+  input_lost_hard_floor_over_keepalive`. A hard floor not below the critical
+  floor (or negative) is refused at start (`validate_soc_floors`, exit 2).
+  `soc_hard_floor` + `hard_floor_soc_pct` ride beside `soc_critical` in the
+  heartbeat, `GET /control/power`, the MCP tool description, the dashboard
+  panel (types, test, e2e fixture) and `systemd/ups-shutdown.service`; docs:
+  watchdog docstring, `docs/headless-api.md`, `docs/mcp-server.md`.
+  `test_keepalive_beats_critical_soc_in_the_main_loop` became
+  `test_keepalive_beats_critical_soc_above_the_hard_floor_in_the_main_loop`
+  (soc 8 %), beside `test_hard_floor_ends_a_keepalive_hold_when_input_is_lost_in_the_main_loop`,
+  `test_hard_floor_is_inclusive_and_configurable_in_the_main_loop`,
+  `test_hard_floor_with_input_present_never_counts_in_the_main_loop` and
+  `test_hard_floor_not_below_critical_floor_refuses_to_start` (all drive
+  `main()` with the fake GPIO/gauge/clock). Evidence: `pytest
+  tests/test_ups_shutdown.py tests/test_dashboard_ups.py
+  tests/test_control_power.py tests/test_mcp_tools.py
+  tests/test_mcp_tool_snapshot.py` 104 passed; `pnpm typecheck`, eslint and
+  prettier on the changed files clean, vitest `PowerPanel.test.ts` 13 passed.
+  **Owed on the Pi:** deploy the watchdog (pull, then `sudo systemctl restart
+  ups-shutdown`; the unit file gained `Environment=UPS_CRITICAL_HARD_SOC=5`, so
+  `install_pi.sh` or a `daemon-reload` is needed for the unit text, though the
+  script's default is 5 without it). Until then the Pi runs the 11-12 watchdog,
+  where a hold wins at any SoC, and `soc_hard_floor` reads `null`.
 - [~] **D03.68 Broadcast `ECM_COOLANT_TEMP` once read 94/118 °C beside PID
   0x05's 49/78 °C (2026-11-10 drive log, "Loose ends").** *Checked
   2026-11-12 on the laptop.* The stored decode is right: on both 2026-11-12

@@ -102,8 +102,8 @@ def build_power_snapshot(
     values so it's trivially unit-testable.
 
     The watchdog's conditions pass through as separate fields (``input_lost``,
-    ``discharging`` + its rate, ``soc_critical``, ``shutdown_state`` +
-    ``countdown_reason``; D03.67) and ``on_battery`` is kept as a legacy alias
+    ``discharging`` + its rate, ``soc_critical``, ``soc_hard_floor``,
+    ``shutdown_state`` + ``countdown_reason``; D03.67) and ``on_battery`` is kept as a legacy alias
     that is never true beside ``input_lost: false``. A heartbeat from a watchdog
     older than D03.67 lacks the new keys, so they read ``None`` and its own
     ``on_battery`` (which could say "critically low or draining" with input
@@ -122,6 +122,8 @@ def build_power_snapshot(
             "min_discharge_rate_pct_per_hour": None,
             "soc_critical": None,
             "critical_soc_pct": None,
+            "soc_hard_floor": None,
+            "hard_floor_soc_pct": None,
             "shutdown_state": None,
             "countdown_reason": None,
             "soc": None,
@@ -144,6 +146,8 @@ def build_power_snapshot(
         "min_discharge_rate_pct_per_hour": status.get("min_discharge_rate_pct_per_hour"),
         "soc_critical": status.get("soc_critical"),
         "critical_soc_pct": status.get("critical_soc_pct"),
+        "soc_hard_floor": status.get("soc_hard_floor"),
+        "hard_floor_soc_pct": status.get("hard_floor_soc_pct"),
         "shutdown_state": status.get("shutdown_state"),
         "countdown_reason": status.get("countdown_reason"),
         "soc": status.get("soc"),

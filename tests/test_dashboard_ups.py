@@ -128,6 +128,8 @@ def test_build_power_snapshot_passes_conditions_through() -> None:
         "min_discharge_rate_pct_per_hour": 6.0,
         "soc_critical": False,
         "critical_soc_pct": 15.0,
+        "soc_hard_floor": False,
+        "hard_floor_soc_pct": 5.0,
         "shutdown_state": "input_present",
         "countdown_reason": None,
         "soc": 94.5,
@@ -143,6 +145,8 @@ def test_build_power_snapshot_passes_conditions_through() -> None:
     assert snap["discharge_rate_pct_per_hour"] == -18.5
     assert snap["soc_critical"] is False
     assert snap["critical_soc_pct"] == 15.0
+    assert snap["soc_hard_floor"] is False
+    assert snap["hard_floor_soc_pct"] == 5.0
     assert snap["shutdown_state"] == "input_present"
     assert snap["countdown_reason"] is None
 
@@ -153,6 +157,7 @@ def test_build_power_snapshot_from_an_older_watchdog_has_null_conditions() -> No
     snap = build_power_snapshot(status, keepalive_remaining_s=0.0, now=1000.0)
     assert snap["discharging"] is None
     assert snap["soc_critical"] is None
+    assert snap["soc_hard_floor"] is None
     assert snap["shutdown_state"] is None
     assert snap["countdown_reason"] is None
 
@@ -165,6 +170,8 @@ def test_build_power_snapshot_without_watchdog_has_every_condition_key() -> None
         "min_discharge_rate_pct_per_hour",
         "soc_critical",
         "critical_soc_pct",
+        "soc_hard_floor",
+        "hard_floor_soc_pct",
         "shutdown_state",
         "countdown_reason",
     ):

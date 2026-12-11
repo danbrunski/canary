@@ -75,6 +75,8 @@ const POWER: PowerStatusResponse = {
     min_discharge_rate_pct_per_hour: 6,
     soc_critical: false,
     critical_soc_pct: 15,
+    soc_hard_floor: false,
+    hard_floor_soc_pct: 5,
     shutdown_state: "input_present",
     countdown_reason: null,
     soc: 96,

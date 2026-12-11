@@ -740,13 +740,18 @@ export interface ControlEvent {
 
 /** What the watchdog's shutdown countdown is doing (D03.67). A countdown that
  *  would run but is overridden by a keep-alive hold is `held_keepalive` — the
- *  hold wins even at a critical SoC. */
+ *  hold wins over a critical SoC above the hard floor. At or below the hard
+ *  floor with power lost the hold no longer prevents shutdown, and the state is
+ *  `counting_down` with reason `input_lost_hard_floor_over_keepalive`. */
 export type PowerShutdownState =
   "disarmed" | "input_present" | "held_external_power" | "counting_down" | "held_keepalive";
 
 /** Why the countdown runs (or would, under a hold). */
 export type PowerCountdownReason =
-  "input_lost_discharging" | "input_lost_soc_critical" | "input_lost_unconfirmed";
+  | "input_lost_discharging"
+  | "input_lost_soc_critical"
+  | "input_lost_unconfirmed"
+  | "input_lost_hard_floor_over_keepalive";
 
 /** `GET /control/power` — UPS (X1202) watchdog state, read from the
  *  watchdog's own heartbeat file (see scripts/ups_shutdown_watch.py). All
@@ -754,8 +759,11 @@ export type PowerCountdownReason =
  *  running (`watchdog_running: false`) or hasn't written its first
  *  heartbeat yet. `input_lost` (PLD line), `discharging` (measured SoC fall)
  *  and `soc_critical` are independent measurements; `on_battery` is a legacy
- *  alias (true only with `input_lost`). A watchdog older than D03.67 sends
- *  `null` for every field from `discharging` through `countdown_reason`. */
+ *  alias (true only with `input_lost`). `soc_hard_floor` (SoC at or below
+ *  `hard_floor_soc_pct`) is where a keep-alive hold stops protecting the Pi. A
+ *  watchdog older than D03.67 sends `null` for every field from `discharging`
+ *  through `countdown_reason`, and one older than the hard floor sends `null`
+ *  for `soc_hard_floor` and `hard_floor_soc_pct`. */
 export interface PowerSnapshot {
   watchdog_running: boolean;
   watchdog_stale: boolean | null;
@@ -767,6 +775,8 @@ export interface PowerSnapshot {
   min_discharge_rate_pct_per_hour: number | null;
   soc_critical: boolean | null;
   critical_soc_pct: number | null;
+  soc_hard_floor: boolean | null;
+  hard_floor_soc_pct: number | null;
   shutdown_state: PowerShutdownState | null;
   countdown_reason: PowerCountdownReason | null;
   soc: number | null;

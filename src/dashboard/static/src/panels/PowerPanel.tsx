@@ -31,6 +31,8 @@ const COUNTDOWN_REASON: Record<PowerCountdownReason, string> = {
   input_lost_discharging: "input lost, battery discharging",
   input_lost_soc_critical: "input lost, SoC at or below the critical floor",
   input_lost_unconfirmed: "input lost, battery state not confirmed",
+  input_lost_hard_floor_over_keepalive:
+    "input lost, SoC at or below the hard floor, keep-alive hold overridden",
 };
 
 /** The shutdown countdown is running (or would, under a keep-alive hold). A
@@ -91,6 +93,10 @@ function batteryLabel(p: PowerSnapshot): string {
 
 function socLabel(p: PowerSnapshot): string {
   const base = formatPct(p.soc);
+  if (p.soc_hard_floor) {
+    const hard = p.hard_floor_soc_pct == null ? "" : ` ${p.hard_floor_soc_pct.toFixed(0)}%`;
+    return `${base} — hard floor (at or below${hard}; ends a keep-alive hold)`;
+  }
   if (!p.soc_critical) return base;
   const floor = p.critical_soc_pct == null ? "" : ` ${p.critical_soc_pct.toFixed(0)}%`;
   return `${base} — critical (at or below${floor})`;
@@ -169,7 +175,12 @@ export function PowerPanel({ token }: PowerPanelProps) {
                 </div>
                 <div className={definitionRowClass}>
                   <dt className={definitionTermClass}>Battery SoC</dt>
-                  <dd className={cn(definitionValueClass, power.soc_critical && toneClass("warn"))}>
+                  <dd
+                    className={cn(
+                      definitionValueClass,
+                      (power.soc_critical || power.soc_hard_floor) && toneClass("warn"),
+                    )}
+                  >
                     {socLabel(power)}
                   </dd>
                 </div>

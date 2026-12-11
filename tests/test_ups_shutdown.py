@@ -214,6 +214,8 @@ def _record(**over: object) -> dict[str, object]:
         "discharge_rate": 0.0,
         "critical_now": False,
         "critical_soc_pct": 15.0,
+        "hard_floor_now": False,
+        "hard_floor_soc_pct": 5.0,
         "min_discharge_rate": 6.0,
         "require_discharge": True,
         "soc": 87.654,
@@ -237,6 +239,8 @@ def test_build_status_record_shape() -> None:
         "min_discharge_rate_pct_per_hour": 6.0,
         "soc_critical": False,
         "critical_soc_pct": 15.0,
+        "soc_hard_floor": False,
+        "hard_floor_soc_pct": 5.0,
         "shutdown_state": "input_present",
         "countdown_reason": None,
         "soc": 87.654,
@@ -255,6 +259,7 @@ def test_build_status_record_disarmed_has_none_fields() -> None:
         discharging_now=None,
         discharge_rate=None,
         critical_now=None,
+        hard_floor_now=None,
         soc=None,
         vcell=None,
         seconds_lost=0.0,
@@ -352,16 +357,59 @@ def test_bench_input_lost_flat_soc_is_held_external() -> None:
     assert record["countdown_reason"] is None
 
 
-def test_keepalive_wins_over_critical_soc_in_the_report() -> None:
+def test_keepalive_wins_over_critical_soc_above_the_hard_floor_in_the_report() -> None:
     record = _record(
         input_is_lost=True,
         battery_state=True,
         critical_now=True,
-        soc=5.0,
+        hard_floor_now=False,
+        soc=8.0,
         keepalive_remaining_s=600.0,
     )
     assert record["shutdown_state"] == "held_keepalive"
     assert record["countdown_reason"] == "input_lost_soc_critical"
+
+
+def test_hard_floor_overrides_keepalive_in_the_report_with_its_own_reason() -> None:
+    record = _record(
+        input_is_lost=True,
+        battery_state=True,
+        discharging_now=True,
+        critical_now=True,
+        hard_floor_now=True,
+        soc=4.0,
+        keepalive_remaining_s=600.0,
+    )
+    assert record["shutdown_state"] == "counting_down"
+    assert record["countdown_reason"] == "input_lost_hard_floor_over_keepalive"
+    assert record["soc_hard_floor"] is True
+
+
+def test_hard_floor_with_input_present_reports_input_present_even_with_a_hold() -> None:
+    record = _record(
+        input_is_lost=False,
+        battery_state=True,
+        critical_now=True,
+        hard_floor_now=True,
+        soc=4.0,
+        keepalive_remaining_s=600.0,
+    )
+    assert record["shutdown_state"] == "input_present"
+    assert record["countdown_reason"] is None
+
+
+def test_soc_hard_floor_is_a_measurement() -> None:
+    assert ups.soc_hard_floor(5.0, hard_soc=5.0) is True
+    assert ups.soc_hard_floor(5.1, hard_soc=5.0) is False
+    assert ups.soc_hard_floor(None, hard_soc=5.0) is None
+
+
+def test_validate_soc_floors_refuses_a_hard_floor_not_below_the_critical_floor() -> None:
+    ups.validate_soc_floors(critical_soc=15.0, hard_soc=5.0)
+    ups.validate_soc_floors(critical_soc=15.0, hard_soc=0.0)
+    for hard in (15.0, 20.0, -1.0):
+        with pytest.raises(ValueError, match="UPS_CRITICAL_HARD_SOC"):
+            ups.validate_soc_floors(critical_soc=15.0, hard_soc=hard)
 
 
 def test_record_conditions_never_contradict_for_any_combination() -> None:
@@ -371,23 +419,34 @@ def test_record_conditions_never_contradict_for_any_combination() -> None:
         for battery_state in (None, False, True):
             for discharging_now in (None, False, True):
                 for critical_now in (None, False, True):
-                    for hold in (0.0, 60.0):
-                        for gate in (True, False):
-                            r = _record(
-                                input_is_lost=input_lost,
-                                battery_state=battery_state,
-                                discharging_now=discharging_now,
-                                critical_now=critical_now,
-                                keepalive_remaining_s=hold,
-                                require_discharge=gate,
-                            )
-                            if not input_lost:
-                                assert r["on_battery"] is False
-                                assert r["shutdown_state"] == "input_present"
-                            counting = r["shutdown_state"] in ("counting_down", "held_keepalive")
-                            assert (r["countdown_reason"] is not None) is counting
-                            if counting:
-                                assert input_lost
+                    for hard in (None, False, True):
+                        for hold in (0.0, 60.0):
+                            for gate in (True, False):
+                                r = _record(
+                                    input_is_lost=input_lost,
+                                    battery_state=battery_state,
+                                    discharging_now=discharging_now,
+                                    critical_now=critical_now,
+                                    hard_floor_now=hard,
+                                    keepalive_remaining_s=hold,
+                                    require_discharge=gate,
+                                )
+                                if not input_lost:
+                                    assert r["on_battery"] is False
+                                    assert r["shutdown_state"] == "input_present"
+                                counting = r["shutdown_state"] in (
+                                    "counting_down",
+                                    "held_keepalive",
+                                )
+                                assert (r["countdown_reason"] is not None) is counting
+                                if counting:
+                                    assert input_lost
+                                if r["shutdown_state"] == "held_keepalive":
+                                    assert not hard
+                                if r["countdown_reason"] == (
+                                    "input_lost_hard_floor_over_keepalive"
+                                ):
+                                    assert hard and hold > 0
 
 
 class _EndingClock(FakeClock):
@@ -415,6 +474,7 @@ def _run_loop(
     gpio_level: int,
     hold_minutes: float,
     seconds: float,
+    env: dict[str, str] | None = None,
 ) -> tuple[list[bool], dict[str, object]]:
     """Run ``main()`` against a fake GPIO line, fuel gauge and clock.
 
@@ -450,6 +510,8 @@ def _run_loop(
     monkeypatch.setenv("UPS_KEEPALIVE_FILE", str(keepalive))
     monkeypatch.setenv("UPS_STATUS_FILE", str(status))
     monkeypatch.setenv("UPS_SHUTDOWN_DELAY", "30")
+    for key, value in (env or {}).items():
+        monkeypatch.setenv(key, value)
     monkeypatch.setattr(ups, "time", clock)
     monkeypatch.setattr(ups, "ups_present", lambda _b, _a: True)
     monkeypatch.setattr(ups, "read_soc", lambda _b, _a: soc)
@@ -460,19 +522,98 @@ def _run_loop(
     return poweroffs, json.loads(status.read_text())
 
 
-def test_keepalive_beats_critical_soc_in_the_main_loop(
+def test_keepalive_beats_critical_soc_above_the_hard_floor_in_the_main_loop(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The rule: an armed keep-alive holds even at SoC below the critical
-    floor with input lost. Four grace periods pass and nothing powers off."""
+    """The rule above the hard floor: an armed keep-alive holds at a SoC below
+    the critical floor (15 %) with input lost. Four grace periods pass and
+    nothing powers off."""
     poweroffs, status = _run_loop(
-        monkeypatch, tmp_path, soc=5.0, gpio_level=0, hold_minutes=30, seconds=120
+        monkeypatch, tmp_path, soc=8.0, gpio_level=0, hold_minutes=30, seconds=120
     )
     assert poweroffs == []
     assert status["shutdown_state"] == "held_keepalive"
     assert status["countdown_reason"] == "input_lost_soc_critical"
     assert status["soc_critical"] is True
+    assert status["soc_hard_floor"] is False
     assert status["seconds_lost"] == 0.0
+
+
+def test_hard_floor_ends_a_keepalive_hold_when_input_is_lost_in_the_main_loop(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """At/below the hard floor (5 %) with input lost, the hold no longer
+    prevents shutdown: the countdown runs through it and fires at the grace."""
+    poweroffs, status = _run_loop(
+        monkeypatch, tmp_path, soc=4.0, gpio_level=0, hold_minutes=30, seconds=120
+    )
+    assert poweroffs == [False]
+    assert status["shutdown_state"] == "counting_down"
+    assert status["countdown_reason"] == "input_lost_hard_floor_over_keepalive"
+    assert status["soc_hard_floor"] is True
+    assert status["hard_floor_soc_pct"] == 5.0
+    remaining = status["keepalive_remaining_s"]
+    assert isinstance(remaining, int | float) and remaining > 0
+
+
+def test_hard_floor_is_inclusive_and_configurable_in_the_main_loop(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    poweroffs, status = _run_loop(
+        monkeypatch,
+        tmp_path,
+        soc=5.0,
+        gpio_level=0,
+        hold_minutes=30,
+        seconds=120,
+        env={"UPS_CRITICAL_HARD_SOC": "5"},
+    )
+    assert poweroffs == [False]
+    assert status["countdown_reason"] == "input_lost_hard_floor_over_keepalive"
+    poweroffs, status = _run_loop(
+        monkeypatch,
+        tmp_path,
+        soc=5.0,
+        gpio_level=0,
+        hold_minutes=30,
+        seconds=120,
+        env={"UPS_CRITICAL_HARD_SOC": "3"},
+    )
+    assert poweroffs == []
+    assert status["shutdown_state"] == "held_keepalive"
+    assert status["hard_floor_soc_pct"] == 3.0
+
+
+def test_hard_floor_with_input_present_never_counts_in_the_main_loop(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A cell charging at 4 % with input present and a hold armed must not
+    power the Pi off, the same as the critical floor without a hold."""
+    poweroffs, status = _run_loop(
+        monkeypatch, tmp_path, soc=4.0, gpio_level=1, hold_minutes=30, seconds=120
+    )
+    assert poweroffs == []
+    assert status["input_lost"] is False
+    assert status["soc_hard_floor"] is True
+    assert status["shutdown_state"] == "input_present"
+    assert status["countdown_reason"] is None
+    assert status["seconds_lost"] == 0.0
+    poweroffs, status = _run_loop(
+        monkeypatch, tmp_path, soc=4.0, gpio_level=1, hold_minutes=0, seconds=120
+    )
+    assert poweroffs == []
+    assert status["shutdown_state"] == "input_present"
+
+
+def test_hard_floor_not_below_critical_floor_refuses_to_start(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("UPS_STATUS_FILE", str(tmp_path / "status"))
+    monkeypatch.setenv("UPS_CRITICAL_SOC", "15")
+    monkeypatch.setenv("UPS_CRITICAL_HARD_SOC", "15")
+    monkeypatch.setattr(ups, "ups_present", lambda _b, _a: True)
+    assert ups.main() == 2
+    assert not (tmp_path / "status").exists()
 
 
 def test_critical_soc_without_keepalive_powers_off_in_the_main_loop(

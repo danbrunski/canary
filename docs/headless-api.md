@@ -333,20 +333,32 @@ false` beside a falling or critical SoC is a normal reading, not a contradiction
 | `input_lost` | the PLD line only (GPIO6 low). |
 | `discharging`, `discharge_rate_pct_per_hour`, `min_discharge_rate_pct_per_hour` | SoC falling faster than the floor (default 6 %/h) over the 120 s window, with the measured slope (negative = discharging, positive = charging). `null` until 40 s of history. True with input present on a sagging supply (key-on, engine off at 11.5 V). |
 | `soc_critical`, `critical_soc_pct` | SoC at or below the floor (default 15 %), whether the cell is draining or charging. |
+| `soc_hard_floor`, `hard_floor_soc_pct` | SoC at or below the hard floor (default 5 %, `UPS_CRITICAL_HARD_SOC`, always below the critical floor), whether the cell is draining or charging. With power lost it ends a keep-alive hold. |
 | `shutdown_state` | what the countdown is doing: `disarmed`; `input_present` (nothing counts, whatever the SoC says); `held_external_power` (input lost but the battery is confirmed flat: bench USB-C); `counting_down` (`seconds_lost` toward `grace_s`, then power off); `held_keepalive` (a countdown that would run is overridden by a hold). |
-| `countdown_reason` | why it counts (set for `counting_down` and `held_keepalive` only): `input_lost_discharging`, `input_lost_soc_critical`, `input_lost_unconfirmed` (no gauge verdict yet, or `UPS_REQUIRE_DISCHARGE=0`: PLD alone). |
+| `countdown_reason` | why it counts (set for `counting_down` and `held_keepalive` only): `input_lost_discharging`, `input_lost_soc_critical`, `input_lost_unconfirmed` (no gauge verdict yet, or `UPS_REQUIRE_DISCHARGE=0`: PLD alone), `input_lost_hard_floor_over_keepalive` (a hold the hard floor ended: `shutdown_state` is `counting_down`, not `held_keepalive`). |
 | `on_battery` | **legacy alias**, kept for old readers. True only when `input_lost` and the battery is draining or critical; false when input is present or the battery is confirmed flat; `null` when input is lost and the gauge has no verdict yet. It is never true beside `input_lost: false`. New code reads the fields above. |
 | `soc`, `vcell`, `seconds_lost`, `grace_s`, `keepalive_remaining_s` | gauge reading, cell volts, seconds of the running countdown, grace window, hold left. |
 
-**Keep-alive vs critical SoC: the keep-alive wins.** The watchdog's loop checks
-the hold before it counts: while a hold is active it resets the countdown, so the
-critical floor (`UPS_CRITICAL_SOC`) does not override it, and an armed hold keeps
-the Pi up at 5 % SoC with input lost (`shutdown_state: held_keepalive`,
-`countdown_reason: input_lost_soc_critical`). Without a hold, input loss at a
-critical SoC counts down at once even if the gauge shows no discharge, and with
-input present nothing counts at any SoC. The hold expires on its own and the
-countdown then starts from zero. Pinned by
-`tests/test_ups_shutdown.py::test_keepalive_beats_critical_soc_in_the_main_loop`.
+**Keep-alive vs the SoC floors** (operator, 2026-12-10). Above the hard floor
+**the keep-alive wins over the critical floor**: the watchdog's loop checks the
+hold before it counts, so while a hold is active it resets the countdown, and
+`UPS_CRITICAL_SOC` (15 %) does not override it: an armed hold keeps the Pi up at
+8 % SoC with input lost (`shutdown_state: held_keepalive`, `countdown_reason:
+input_lost_soc_critical`). At or below the **hard floor**
+(`UPS_CRITICAL_HARD_SOC`, 5 %) the hold no longer prevents shutdown, but only
+where the critical path would count: input lost (and the battery draining or
+critical). The countdown then runs through the hold with `shutdown_state:
+counting_down` and `countdown_reason: input_lost_hard_floor_over_keepalive`, so
+it cannot be read as an ordinary critical-SoC countdown. With input present
+nothing counts at any SoC (a cell charging at 4 % does not power the Pi off), and
+with no SoC reading the hold wins (it is the backstop for a dead gauge). The hard
+floor must be below the critical floor; the watchdog refuses to start otherwise.
+Without a hold, input loss at a critical SoC counts down at once even if the gauge
+shows no discharge. The hold expires on its own and the countdown then starts from
+zero. Pinned by `tests/test_ups_shutdown.py`
+(`test_keepalive_beats_critical_soc_above_the_hard_floor_in_the_main_loop`,
+`test_hard_floor_ends_a_keepalive_hold_when_input_is_lost_in_the_main_loop`,
+`test_hard_floor_with_input_present_never_counts_in_the_main_loop`).
 
 A watchdog older than D03.67 sends none of the new fields: they read `null` and
 its own `on_battery` (draining or critically low, input or not) passes through
