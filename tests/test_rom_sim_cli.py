@@ -37,7 +37,7 @@ from src.analysis.fuel_plant import plant_qualification
 from src.analysis.rom_effects import CellEdit, RomEffectRefusalError, compare_roms, make_candidate
 from src.analysis.rom_image import revision_match
 from src.analysis.rom_levers import classify_edit
-from src.analysis.sim_cells import CellTable
+from src.analysis.sim_cells import CLAIM_OUTPUTS, CellTable
 from src.analysis.sim_design import load_design
 from src.analysis.sim_montecarlo import load_sim_kit
 from src.analysis.sim_report import render_report
@@ -117,7 +117,15 @@ def test_a_synthetic_pair_and_a_grid_design_write_all_three_files(
     traces = pd.read_parquet(out / "traces.parquet")
     assert set(traces["session"]) == {result["traces_session"]}
     assert is_synthetic_session(result["traces_session"])
-    assert len(traces) == table.n_points * table.draws * len(table.outputs)
+    # One trace per simulated output; the claim rows hold no data to trace (E07.5a).
+    simulated = [name for name in table.outputs if name not in CLAIM_OUTPUTS]
+    assert len(traces) == table.n_points * table.draws * len(simulated)
+    assert set(traces["output"]) == set(simulated)
+    assert all(
+        cell.outputs[name].status in ("unsupported", "no_points")
+        for cell in table.cells
+        for name in CLAIM_OUTPUTS
+    )
     # report.html: the caveat block precedes the first chart, and the page
     # is the report of exactly this result.
     html = (out / "report.html").read_text()
@@ -129,6 +137,17 @@ def test_a_synthetic_pair_and_a_grid_design_write_all_three_files(
     for needle in (world["sha"], world["candidate_sha"], "cli test spec.yaml"):
         assert needle in html
     assert "http://" not in html and "https://" not in html
+
+
+def test_the_run_prints_the_claim_line_inspect_prints(
+    world: dict[str, Any], spec_run: dict[str, Any]
+) -> None:
+    """E07.5a: torque and power are refused for the edit by name, in the run's
+    own output and in the result file, as ``inspect`` says it."""
+    [line] = spec_run["result"]["claim"]
+    assert line.startswith("torque/power claim for this edit (")
+    assert "refused" in line
+    assert line in _expected_messages(world, (world["root"] / "candidate.bin").read_bytes())
 
 
 def test_the_run_facts_the_report_needs_come_from_the_provenance(spec_run: dict[str, Any]) -> None:
@@ -170,6 +189,9 @@ def test_the_rom_file_route_makes_the_same_cell_table_as_the_spec_route(
     )
     assert code == 0 and payload["candidate_sha256"] == world["candidate_sha"]
     via_file = json.loads((tmp_path / "result.json").read_text())
+    # The claim line is printed, and saved, and is the one inspect prints (E07.5a).
+    assert payload["claim"] == via_file["claim"] == spec_run["result"]["claim"]
+    assert payload["claim"][0].startswith("torque/power claim for this edit (")
     assert via_file["candidate"]["route"] == "candidate_file"
     assert via_file["cell_table"] == spec_run["result"]["cell_table"]
     # The file route has no selector: one row per table the file changed.

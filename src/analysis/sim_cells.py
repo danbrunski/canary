@@ -82,6 +82,7 @@ from pydantic import Field, model_validator
 
 from src.analysis.air_charge_twin import AirChargeCalibration, AirChargeRefusalError
 from src.analysis.ecu_application import ApplicationModelRefusalError
+from src.analysis.engine_dynamics import claim_refusals
 from src.analysis.paired_scenarios import (
     _BFS_OUTPUT,
     _ECU_OUTPUTS,
@@ -98,6 +99,7 @@ from src.analysis.paired_steady import (
 )
 from src.analysis.rom_effects import EffectReport
 from src.analysis.rom_image import sha256_hex
+from src.analysis.rom_levers import reached_controls
 from src.analysis.sim_contract import SimContract, SimulationRefusalError
 from src.analysis.sim_design import SimDesign
 from src.analysis.sim_montecarlo import MonteCarloResult
@@ -173,6 +175,12 @@ ROM_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "delivered_lambda": (_BFS_OUTPUT, _TWIN_OUTPUT),
     "fuel_per_event_g": (_BFS_OUTPUT, _TWIN_OUTPUT),
 }
+#: The claim rows every cell carries beside the simulated outputs (E07.5a):
+#: output name -> the claim (``engine_dynamics.CLAIMS``) it stands for. They
+#: hold no data, because the plant computes no torque or power a claim could
+#: rest on; every pair is ``unsupported`` with the claim's refusals as its
+#: reasons, so a torque or brake-power figure cannot be read off this table.
+CLAIM_OUTPUTS: Final[dict[str, str]] = {"engine_torque": "torque", "brake_power": "power"}
 #: The learned trims a candidate event can reset (the fuel side reads them).
 _LEARNED_KEYS: tuple[str, ...] = ("stft_pct", "ltft_pct")
 #: Relative tolerance on the table's weight bookkeeping (float summation only).
@@ -735,6 +743,81 @@ def _check_reach(result: MonteCarloResult, reach: Mapping[str, Reach]) -> None:
             )
 
 
+def claim_reasons(effects: EffectReport, contract: SimContract) -> dict[str, list[str]]:
+    """The refusals behind each claim row (:data:`CLAIM_OUTPUTS`), from the
+    run's contract mode and what the edit changes
+    (:func:`~src.analysis.rom_levers.reached_controls`).
+
+    No subsystem standing is supplied, as for the timing block's torque line
+    (:func:`~src.analysis.sim_timing.ignition_timing_block`): nothing here has
+    validated a stage, so every stage the claim rests on is
+    ``subsystem_not_validated``. A claim with no refusal would be a number this
+    table owes and cannot compute, so it is refused outright
+    (``claim_row_supported``) rather than shown as ``unsupported`` with no
+    reason."""
+    if effects.mode is None:
+        raise SimulationRefusalError(
+            "claim_mode_unstated",
+            "the claim rows are the run's contract mode's: compare_roms(..., mode=mode)",
+        )
+    controls = reached_controls(effects, contract)
+    out: dict[str, list[str]] = {}
+    for output, claim in CLAIM_OUTPUTS.items():
+        reasons = claim_refusals(contract, {}, effects.mode, claim, changed_controls=controls)
+        if not reasons:
+            raise SimulationRefusalError(
+                "claim_row_supported",
+                f"{claim} has no refusal for mode {effects.mode} and an edit changing "
+                f"{list(controls)}, but this table holds no {output} to show",
+            )
+        out[output] = reasons
+    return out
+
+
+def _claim_cell(pairs: _Pairs, reasons: Sequence[str]) -> OutputCell:
+    """A claim row in one cell: every pair unsupported with the claim's reasons."""
+    if pairs.idx.size == 0:
+        return OutputCell(
+            status="no_points",
+            pairs=0,
+            supported_share=None,
+            unsupported_share=None,
+            support=[],
+            quantiles=None,
+            changed_share=None,
+        )
+    return OutputCell(
+        status="unsupported",
+        pairs=int(pairs.idx.size),
+        supported_share=0.0,
+        unsupported_share=1.0,
+        support=[
+            SupportEntry(
+                status="unsupported",
+                reasons=list(reasons),
+                pairs=int(pairs.idx.size),
+                weight_share=1.0,
+            )
+        ],
+        quantiles=None,
+        changed_share=None,
+    )
+
+
+def _claim_reach(
+    result: MonteCarloResult, reasons: Mapping[str, Sequence[str]]
+) -> dict[str, Reach]:
+    """The claim rows' reach: the edit's own controls are what the refusals
+    name, so a row is ``reached`` unless the two images are identical."""
+    identical = result.rom_report.get("outcome") == "identical"
+    return {
+        name: Reach(status="no_change", basis=["rom:identical"])
+        if identical
+        else Reach(status="reached", basis=[f"claim:{claim}", *reasons[name][:1]])
+        for name, claim in CLAIM_OUTPUTS.items()
+    }
+
+
 def _coordinates(
     result: MonteCarloResult, design: SimDesign, axes: CellAxes
 ) -> tuple[IntArray, IntArray, NDArray[np.object_]]:
@@ -989,6 +1072,8 @@ def aggregate_cells(
     _check_inputs(result, design, axes, effects)
     reach = _reach(result)
     _check_reach(result, reach)
+    claims = claim_reasons(effects, axes.contract)
+    reach.update(_claim_reach(result, claims))
     rows, cols, unplaced_reason = _coordinates(result, design, axes)
     n, d = result.n_points, result.draws
     pair_w = np.repeat((result.weights / d)[:, None], d, axis=1)
@@ -1013,7 +1098,8 @@ def aggregate_cells(
     order = np.argsort(cell_id, kind="stable")
     sorted_ids = cell_id[order]
     cells: list[Cell] = []
-    counts: dict[str, Counter[str]] = {name: Counter() for name in result.outputs}
+    outputs_listed = [*result.outputs, *CLAIM_OUTPUTS]
+    counts: dict[str, Counter[str]] = {name: Counter() for name in outputs_listed}
     for r in range(len(axes.rows.breakpoints)):
         for c in range(n_cols):
             k = r * n_cols + c
@@ -1024,6 +1110,7 @@ def aggregate_cells(
                 name: _output_cell(result, name, pairs, reach[name], empty)
                 for name in result.outputs
             }
+            outputs.update({name: _claim_cell(pairs, claims[name]) for name in CLAIM_OUTPUTS})
             for name, oc in outputs.items():
                 counts[name][oc.status] += 1
             by_loop: list[LoopBlock] = []
@@ -1099,7 +1186,7 @@ def aggregate_cells(
         result_digest=result.digest(),
         draws=d,
         n_points=n,
-        outputs=list(result.outputs),
+        outputs=outputs_listed,
         headline_by_loop=dict(HEADLINE_BY_LOOP),
         rows=_axis_info(axes.rows),
         cols=_axis_info(axes.cols),
@@ -1111,7 +1198,7 @@ def aggregate_cells(
         unplaced=unplaced,
         status_counts={
             name: {s: counts[name][s] for s in STATUSES if counts[name][s]}
-            for name in result.outputs
+            for name in outputs_listed
         },
         overlay=overlay,
         cells=cells,
@@ -1133,12 +1220,14 @@ __all__ = [
     "TOOL_VERSION",
     "TRIM_AUTHORITY_UNDECODED",
     "X_NOT_COMPUTED",
+    "CLAIM_OUTPUTS",
     "CellAxes",
     "CellStatus",
     "CellTable",
     "GridAxis",
     "aggregate_cells",
     "cell_ranges",
+    "claim_reasons",
     "cell_table_schema",
     "fuel_comp_axes",
     "nearest_breakpoint",

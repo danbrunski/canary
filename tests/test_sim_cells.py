@@ -31,7 +31,9 @@ from src.analysis.rom_effects import (
     OutputEffect,
     make_candidate,
 )
+from src.analysis.rom_levers import reached_controls
 from src.analysis.sim_cells import (
+    CLAIM_OUTPUTS,
     HEADLINE_BY_LOOP,
     MEMBERSHIP,
     SCHEMA_VERSION,
@@ -42,6 +44,7 @@ from src.analysis.sim_cells import (
     aggregate_cells,
     cell_ranges,
     cell_table_schema,
+    claim_reasons,
     fuel_comp_axes,
     nearest_breakpoint,
     target_afr_axes,
@@ -415,7 +418,8 @@ def test_a_learned_reset_reaches_the_fuel_side_and_identical_images_are_no_chang
     same, eff = _hand(design, draws=2, rom_outputs=unchanged, outcome="identical")
     table = aggregate_cells(same, design, axes, effects=eff)
     assert {r.status for r in table.reach.values()} == {"no_change"}
-    assert {o.status for o in table.cell(1, 4).outputs.values()} == {"unchanged"}
+    simulated = {n: o for n, o in table.cell(1, 4).outputs.items() if n not in CLAIM_OUTPUTS}
+    assert {o.status for o in simulated.values()} == {"unchanged"}
 
 
 # -- quantiles -----------------------------------------------------------------------------
@@ -906,6 +910,117 @@ def test_the_cell_table_is_explicit_versioned_json(
     # Status counts cover every cell, per output.
     for name in OUTPUTS:
         assert sum(data["status_counts"][name].values()) == 256
+
+
+# -- E07.5a: the torque and brake-power rows, refused ---------------------------------------
+
+
+def test_torque_and_brake_power_are_unsupported_rows_with_the_claims_own_reasons(
+    kit_and_image: tuple[SimKit, bytes], axes: CellAxes
+) -> None:
+    """The plant computes no torque a claim could rest on: both rows are in
+    ``outputs`` and in every visited cell, ``unsupported`` for every pair, with
+    the stage refusals as reasons and no number of any kind."""
+    kit, image = kit_and_image
+    design = cells_design(image, kit, dict(rpm=800.0))
+    result, effects = _hand(design, draws=2)
+    table = aggregate_cells(result, design, axes, effects=effects)
+    assert set(CLAIM_OUTPUTS) == {"engine_torque", "brake_power"}
+    assert table.outputs == [*OUTPUTS, "engine_torque", "brake_power"]
+    visited = [c for c in table.cells if c.pairs]
+    assert visited
+    for cell in table.cells:
+        for name in CLAIM_OUTPUTS:
+            oc = cell.outputs[name]
+            assert oc.quantiles is None and oc.changed_share is None
+            if not cell.pairs:
+                assert oc.status == "no_points"
+                continue
+            assert oc.status == "unsupported" and oc.pairs == cell.pairs
+            assert (oc.supported_share, oc.unsupported_share) == (0.0, 1.0)
+            [entry] = oc.support
+            assert entry.status == "unsupported" and entry.weight_share == 1.0
+            assert any(
+                r.startswith("subsystem_not_validated:torque_production") for r in entry.reasons
+            )
+    # The reasons are the claim's own, per row, from the run's contract mode.
+    torque = visited[0].outputs["engine_torque"].support[0].reasons
+    assert torque == claim_reasons(effects, axes.contract)["engine_torque"]
+    # The run's contract mode gives torque no role, which is the first thing it says.
+    assert torque[0].startswith("engine_torque_not_computed")
+    # Counted like every output, and reached like the edit.
+    for name in CLAIM_OUTPUTS:
+        assert table.status_counts[name] == {
+            "unsupported": len(visited),
+            "no_points": 256 - len(visited),
+        }
+        assert table.reach[name].status == "reached"
+    assert json.loads(table.to_json())["cells"][0]["outputs"]["brake_power"]["quantiles"] is None
+
+
+def test_a_real_fuel_edit_names_the_lambda_control_in_its_torque_refusal(
+    kit_and_image: tuple[SimKit, bytes], axes: CellAxes, uncertainty: LoadedUncertainty
+) -> None:
+    """The refusals follow the edit: a Fuel Comp change moves the pulse, a
+    ``lambda`` control (and whatever else the edit reaches) that no available
+    measurement excites."""
+    kit, image = kit_and_image
+    candidate = make_candidate(
+        image, kit.rom_map, [CellEdit("fuel_compensation", 4, 4, 148, slot=1)], base_label="t"
+    ).image
+    design = cells_design(image, kit, dict(rpm=2000.0, fill_byte_lo=40, fill_byte_hi=100))
+    result, effects = cells_run(kit, image, candidate, design, uncertainty, draws=4)
+    controls = reached_controls(effects, axes.contract)
+    assert "lambda" in controls
+    table = aggregate_cells(result, design, axes, effects=effects)
+    for name in CLAIM_OUTPUTS:
+        [entry] = table.cell(4, 4).outputs[name].support
+        for control in controls:
+            assert any(r.startswith(f"{control}_response_unmeasured") for r in entry.reasons), name
+        assert table.reach[name].status == "reached"
+
+
+def test_the_claim_rows_cannot_carry_a_number_whatever_the_plant_data_says(
+    kit_and_image: tuple[SimKit, bytes], axes: CellAxes
+) -> None:
+    """Hand the run a huge delta on every simulated output: the claim rows have
+    no data to read it from, so they stay unsupported with no quantiles."""
+    kit, image = kit_and_image
+    design = cells_design(image, kit, dict(rpm=800.0))
+    shifted = {name: np.full((1, 2), 7.0) for name in OUTPUTS}
+    result, effects = _hand(design, draws=2, candidate=shifted)
+    table = aggregate_cells(result, design, axes, effects=effects)
+    for cell in table.cells:
+        for name in CLAIM_OUTPUTS:
+            assert cell.outputs[name].quantiles is None
+            assert cell.outputs[name].status in ("unsupported", "no_points")
+    assert table.cell(1, 4).outputs["injector_pulse_ms"].status == "changed"
+
+
+def test_identical_images_leave_the_claim_rows_unsupported_but_no_change(
+    kit_and_image: tuple[SimKit, bytes], axes: CellAxes
+) -> None:
+    kit, image = kit_and_image
+    design = cells_design(image, kit, dict(rpm=800.0))
+    unchanged = _rom_outputs(base_fuel_schedule_word="unchanged", target_equiv_ratio="unchanged")
+    result, effects = _hand(design, draws=2, rom_outputs=unchanged, outcome="identical")
+    table = aggregate_cells(result, design, axes, effects=effects)
+    assert {table.reach[n].status for n in CLAIM_OUTPUTS} == {"no_change"}
+    assert table.cell(1, 4).outputs["engine_torque"].status == "unsupported"
+
+
+def test_a_claim_with_no_refusal_or_no_mode_is_refused_not_shown(
+    kit_and_image: tuple[SimKit, bytes], axes: CellAxes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kit, image = kit_and_image
+    design = cells_design(image, kit, dict(rpm=800.0))
+    _, effects = _hand(design, draws=2)
+    modeless = dataclasses.replace(effects, mode=None)
+    assert _refusal(claim_reasons, modeless, axes.contract) == "claim_mode_unstated"
+    import src.analysis.sim_cells as cells
+
+    monkeypatch.setattr(cells, "claim_refusals", lambda *a, **k: [])
+    assert _refusal(claim_reasons, effects, axes.contract) == "claim_row_supported"
 
 
 # -- no write path ---------------------------------------------------------------------------

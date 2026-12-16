@@ -91,17 +91,22 @@ def test_a_gauge_reading_needs_a_depth() -> None:
     assert TireRecord(action="rotated").tread_depth_mm is None
 
 
-def _measured(storage: Path, session: str, circumference: float) -> None:
+NO_SE = object()
+
+
+def _measured(storage: Path, session: str, circumference: float, *, se_pct: object = 0.03) -> None:
+    """A drive's sidecar; ``se_pct=NO_SE`` leaves the field out altogether."""
     session_dir = storage / session
     session_dir.mkdir(parents=True)
-    block = {
+    block: dict[str, object] = {
         "available": True,
         "method_version": METHOD_VERSION,
         "rpm_channel": "obd:RPM",
         "median_m": circumference,
         "n_pairs": 500,
-        "se_pct": 0.03,
     }
+    if se_pct is not NO_SE:
+        block["se_pct"] = se_pct
     (session_dir / "rolling_circumference.json").write_text(json.dumps(block))
 
 
@@ -211,6 +216,143 @@ def test_a_pressure_change_since_the_baseline_is_named(tmp_path: Path) -> None:
     status = tire_status(storage, ledger)
     assert status["estimate"] is not None
     assert any("pressure changed" in c for c in status["caveats"])
+
+
+# -- D03.35 b: drives weighted by 1/SE^2, never equally ----------------------------------
+
+
+def _se_m(c: float, se_pct: float) -> float:
+    return c * se_pct / 100.0
+
+
+def test_drives_are_weighted_by_inverse_variance(tmp_path: Path) -> None:
+    """Two drives, SE 1 : 2, weigh 4 : 1: the mean sits 1/5 of the way to the noisy one."""
+    storage = tmp_path / "sessions"
+    _measured(storage, "2026-10-01T120000", 2.550, se_pct=0.05)
+    _measured(storage, "2026-10-02T120000", 2.560, se_pct=0.10)
+    status = tire_status(storage, _ledger(tmp_path))
+    assert status["current"]["circumference_m"] == pytest.approx(2.550 + 0.010 / 5, abs=1e-5)
+    assert status["current"]["weighting"] == "inverse_variance"
+    # Weights are 4 : 1 (SE is proportional to the circumference, so near enough).
+    assert status["current"]["effective_drives"] == pytest.approx(25 / 17, rel=1e-3)
+
+
+def test_equal_standard_errors_weigh_drives_equally(tmp_path: Path) -> None:
+    storage = tmp_path / "sessions"
+    values = (2.556, 2.561, 2.558, 2.563, 2.555, 2.560)
+    for day, c in enumerate(values, start=1):
+        _measured(storage, f"2026-10-0{day}T120000", c)
+    current = tire_status(storage, _ledger(tmp_path))["current"]
+    # 2.5588 would be the mean of the six; equal SE (as a fraction of C) differ by <0.3 %.
+    assert current["circumference_m"] == pytest.approx(sum(values) / 6, abs=2e-5)
+    assert current["effective_drives"] == pytest.approx(6.0, abs=0.01)
+
+
+def test_one_noisy_drive_no_longer_drags_the_trend(tmp_path: Path) -> None:
+    """Two measured drives: the equal-weight median was their midpoint, so a
+    noisy drive (SE 1.5 %, +1.6 %) dragged it by 20 mm. Weighted by 1/SE^2 it
+    barely moves it."""
+    storage = tmp_path / "sessions"
+    _measured(storage, "2026-10-01T120000", 2.559, se_pct=0.03)
+    _measured(storage, "2026-10-02T120000", 2.600, se_pct=1.5)
+    current = tire_status(storage, _ledger(tmp_path))["current"]
+    equal_weight_median = (2.559 + 2.600) / 2
+    assert abs(current["circumference_m"] - 2.559) < 2e-4
+    assert abs(equal_weight_median - 2.559) > 0.02
+    assert current["effective_drives"] == pytest.approx(1.0, abs=0.001)
+
+
+def test_noisy_drives_cannot_pull_a_median_of_ten(tmp_path: Path) -> None:
+    """Five precise drives at 2.559 and five noisy ones at 2.570: the
+    equal-weight median of the ten is 2.5645, the weighted trend stays on the
+    drives that are known."""
+    storage = tmp_path / "sessions"
+    for day in range(1, 6):
+        _measured(storage, f"2026-10-0{day}T120000", 2.559, se_pct=0.03)
+    for day in range(6, 10):
+        _measured(storage, f"2026-10-0{day}T120000", 2.570, se_pct=1.0)
+    _measured(storage, "2026-10-10T120000", 2.570, se_pct=1.0)
+    current = tire_status(storage, _ledger(tmp_path))["current"]
+    assert current["drives"] == 10
+    assert current["circumference_m"] == pytest.approx(2.559, abs=2e-4)
+
+
+def test_the_uncertainty_keeps_the_drive_to_drive_scatter(tmp_path: Path) -> None:
+    """A weighted trend whose drives each claim a tiny SE is still no better
+    than the drives agree: the uncertainty never drops below the scatter term."""
+    storage = tmp_path / "sessions"
+    spread = (2.540, 2.575, 2.552, 2.568, 2.545, 2.571, 2.549, 2.566)
+    for day, c in enumerate(spread, start=1):
+        _measured(storage, f"2026-10-0{day}T120000", c, se_pct=0.01)
+    current = tire_status(storage, _ledger(tmp_path))["current"]
+    within = _se_m(2.558, 0.01) / math.sqrt(len(spread))  # the weights' own error
+    assert current["uncertainty_m"] > 10 * within
+
+
+@pytest.mark.parametrize(
+    "se_pct",
+    [NO_SE, None, 0, 0.0, -0.05, float("nan"), float("inf"), "0.03", True],
+    ids=["missing", "null", "zero", "zero-float", "negative", "nan", "inf", "string", "bool"],
+)
+def test_a_drive_with_no_usable_se_is_refused_by_name_never_weighted_equally(
+    tmp_path: Path, se_pct: object
+) -> None:
+    storage = tmp_path / "sessions"
+    for day in range(1, 4):
+        _measured(storage, f"2026-10-0{day}T120000", 2.559, se_pct=0.03)
+    # A wildly off drive: given an equal weight it would move the trend by 10 mm.
+    _measured(storage, "2026-10-04T120000", 2.659, se_pct=se_pct)
+    status = tire_status(storage, _ledger(tmp_path))
+    assert status["refused_drives"] == [
+        {
+            "session": "2026-10-04T120000",
+            "started_at": status["refused_drives"][0]["started_at"],
+            "circumference_m": 2.659,
+            "reason": "no_usable_se",
+            "se_pct": status["refused_drives"][0]["se_pct"],
+        }
+    ]
+    assert [d["session"] for d in status["drives"]] == [
+        "2026-10-01T120000",
+        "2026-10-02T120000",
+        "2026-10-03T120000",
+    ]
+    assert status["current"]["drives"] == 3
+    assert status["current"]["circumference_m"] == pytest.approx(2.559)
+    assert any("no_usable_se" in c and "2026-10-04T120000" in c for c in status["caveats"])
+
+
+def test_when_every_drive_lacks_an_se_there_is_no_trend_and_the_refusal_says_why(
+    tmp_path: Path,
+) -> None:
+    storage = tmp_path / "sessions"
+    for day in range(1, 4):
+        _measured(storage, f"2026-10-0{day}T120000", 2.559, se_pct=NO_SE)
+    status = tire_status(storage, _ledger(tmp_path))
+    assert status["current"] is None
+    assert len(status["refused_drives"]) == 3
+    assert any("no_usable_se" in c for c in status["caveats"])
+    assert any("no drive since the series start" in c for c in status["caveats"])
+
+
+def test_the_drives_since_the_gauge_reading_are_weighted_too(tmp_path: Path) -> None:
+    """The wear is the baseline minus the drives since, both weighted: a noisy
+    drive after the reading cannot fake or hide wear."""
+    storage = tmp_path / "sessions"
+    for day in range(1, 6):
+        _measured(storage, f"2026-10-0{day}T120000", 2.559)
+    _measured(storage, "2026-10-12T120000", 2.559 - 1.5 * MM, se_pct=0.03)
+    _measured(storage, "2026-10-13T120000", 2.559 + 10 * MM, se_pct=2.0)  # noisy, +10 mm
+    ledger = _ledger(tmp_path)
+    ledger.record(
+        occurred_at=date(2026, 10, 5),
+        kind="maintenance",
+        title="tread gauge",
+        tires=TireRecord(action="tread_measured", tread_depth_mm=10.0),
+    )
+    estimate = tire_status(storage, ledger)["estimate"]
+    assert estimate["drives_since_reading"] == 2
+    assert estimate["worn_since_baseline_mm"] == pytest.approx(1.5, abs=0.05)
 
 
 def test_the_tires_route_serves_the_trend(tmp_path: Path) -> None:

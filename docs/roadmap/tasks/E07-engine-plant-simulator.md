@@ -1162,6 +1162,51 @@ supercharger is a hardware intervention with a new plant parameter set.
        E09.7 session's files: `sim_cells.OUTPUTS` torque/brake-power rows as
        `unsupported` with these reasons, and `rom_sim run` printing the claim
        line (`inspect` already prints it).
+       - [x] **E07.5a, the desk part, built 2026-12-16.** Checked for a gap
+         first: `sim_timing._torque_and_knock` gave only the *timing block* a
+         `torque`/`knock` refusal (spark, under the coupled-rollout mode); the
+         cell table had no torque or brake-power row at all, and `rom_sim run`
+         printed no claim line (only `inspect` did, through `levers.messages`),
+         so the item was open, not duplicated.
+         - `sim_cells.CLAIM_OUTPUTS` = `engine_torque` (claim `torque`) and
+           `brake_power` (claim `power`). `aggregate_cells` appends both to the
+           table's `outputs`, to every cell's `outputs` (`unsupported` for
+           every pair, `supported_share` 0, `quantiles` None, the claim's
+           refusals as the one support entry's reasons; `no_points` where the
+           design never visited), `status_counts` and `reach`. There is no data
+           behind them, so a torque or power figure cannot be read off the
+           table. Reasons are `engine_dynamics.claim_refusals` under the run's
+           own contract mode with the edit's controls from the new
+           `rom_levers.reached_controls` (the model-free half of
+           `changed_controls`, split out; same result) and no stage standing,
+           as the timing block does: `engine_torque_not_computed` (the mode
+           gives it no role), `subsystem_not_validated:torque_production`,
+           `:fuel_delivery`, and `<control>_response_unmeasured` per control
+           the edit reaches (a Fuel Comp edit reaches `lambda` and `spark`).
+           `claim_reasons` refuses a claim with no refusal
+           (`claim_row_supported`) and a report with no mode
+           (`claim_mode_unstated`) rather than show a row with no reason.
+         - `rom_sim run` prints the claim line in its stdout summary and saves
+           it as `claim` in `result.json`; it is `rom_levers.claim_line` (the
+           old private `_claim_line`, made public), the line `inspect` prints,
+           so the two cannot differ (`test_rom_sim_cli`).
+         - The report page and the dashboard iterate `table.outputs`, so both
+           show the two rows as unsupported with no change to either.
+           `traces.parquet` still has only the simulated outputs.
+         - Goldens: `tests/fixtures/sim_timing_golden.json` moved, in the three
+           `editor.*.response` digests only (`timing` and `trim_b_block`
+           unchanged). Shown to be only the new rows: removing the 516 claim
+           keys (2 rows x 256 cells, `reach`, `status_counts`) and the two
+           names from `outputs` from the response reproduces the previous
+           digests exactly, for all three cases.
+         - Tests: `test_sim_cells` 33 (5 new: rows and reasons, real-edit
+           controls, no number from any plant data, identical images,
+           claim_reasons refusals); `test_rom_sim_cli` (claim line printed and
+           saved, equals `inspect`'s); `test_rom_editor`'s negative control
+           now asserts the rows unsupported and the rest unchanged. `-m ""`
+           on `test_sim_timing`, `test_sim_cells`, `test_rom_sim_cli`,
+           `test_rom_editor`: pass. The stage itself stays unvalidated: this
+           refuses the claim, it does not make one.
   - **Stage 4, the desk part (2026-10-17, queue entry Q27: "nothing that
     fits a parameter").** E09.13's minimum model, built as a declared
     structure; its standing is derived like every stage's and is not

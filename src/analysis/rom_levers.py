@@ -560,25 +560,15 @@ class EditControls(FrozenStrictModel):
     unresolved: tuple[str, ...] = ()
 
 
-def changed_controls(
-    report: EffectReport, model: ApplicationModel, contract: SimContract
-) -> EditControls:
-    """The controls an edit changes, from the comparison: the contract
-    quantities whose manifest node the change reaches, followed downstream
-    through ECU quantities to the actuators they command. A timing-table edit
-    reaches the timing byte (``spark``); a fuel edit the pulse (``lambda``)."""
+def reached_controls(report: EffectReport, contract: SimContract) -> tuple[str, ...]:
+    """The controls an edit changes, from the comparison alone (no application
+    model): the contract quantities whose manifest node the change reaches,
+    followed downstream through ECU quantities to the actuators they command.
+    Empty for a refused or identical comparison, and for a change reaching no
+    contract quantity; :func:`changed_controls` says which of those."""
     if report.reason is not None or report.outcome == "identical":
-        return EditControls()
+        return ()
     carriers = contract.by_manifest_node()
-    unresolved: list[str] = []
-    if any("unknown_bytes_changed" in o.reasons for o in report.outputs):
-        unresolved.append("unknown_bytes_changed")
-    for effect in report.outputs:
-        if (
-            effect.status != "unchanged"
-            and _carrier(model, model.output(effect.output), carriers) is None
-        ):
-            unresolved.append(f"output_not_in_contract:{effect.output}")
     reached = set(report.changed_nodes) | {n for o in report.outputs for n in o.path}
     stack = [q.id for node, q in carriers.items() if node in reached]
     dependents: dict[str, list[Quantity]] = {}
@@ -598,11 +588,33 @@ def changed_controls(
                 controls.add(dep.actuator.control)
             elif dep.kind == "ecu":
                 stack.append(dep.id)
+    return tuple(sorted(controls))
+
+
+def changed_controls(
+    report: EffectReport, model: ApplicationModel, contract: SimContract
+) -> EditControls:
+    """The controls an edit changes (:func:`reached_controls`), and why the
+    set may be incomplete. A timing-table edit reaches the timing byte
+    (``spark``); a fuel edit the pulse (``lambda``)."""
+    if report.reason is not None or report.outcome == "identical":
+        return EditControls()
+    carriers = contract.by_manifest_node()
+    unresolved: list[str] = []
+    if any("unknown_bytes_changed" in o.reasons for o in report.outputs):
+        unresolved.append("unknown_bytes_changed")
+    for effect in report.outputs:
+        if (
+            effect.status != "unchanged"
+            and _carrier(model, model.output(effect.output), carriers) is None
+        ):
+            unresolved.append(f"output_not_in_contract:{effect.output}")
+    controls = reached_controls(report, contract)
     if not controls and not unresolved:
         # The edit changed bytes but reaches no contract quantity, so nothing
         # says what it moves: refused, never read as "changes nothing".
         unresolved.append("no_contract_quantity_reached")
-    return EditControls(controls=tuple(sorted(controls)), unresolved=tuple(unresolved))
+    return EditControls(controls=controls, unresolved=tuple(unresolved))
 
 
 def edit_claim_refusals(
@@ -917,7 +929,7 @@ def classify_edit(
         else o
         for o in outputs
     ]
-    claim = _claim_line(report, model, contract, qualification)
+    claim = claim_line(report, model, contract, qualification)
     return LeverClassification(
         outcome=report.outcome,
         regime=regime,
@@ -927,7 +939,7 @@ def classify_edit(
     )
 
 
-def _claim_line(
+def claim_line(
     report: EffectReport,
     model: ApplicationModel,
     contract: SimContract,
@@ -1014,6 +1026,8 @@ __all__ = [
     "chain_standing",
     "changed_controls",
     "classify_edit",
+    "claim_line",
     "edit_claim_refusals",
+    "reached_controls",
     "require_edit_claim",
 ]

@@ -65,6 +65,7 @@ from src.analysis.paired_scenarios import rpm_word as sim_rpm_word
 from src.analysis.paired_steady import TRIM_AUTHORITY_UNDECODED
 from src.analysis.rom_edit_spec import load_edit_spec
 from src.analysis.rom_image import revision_match, sha256_hex, table_values
+from src.analysis.sim_cells import CLAIM_OUTPUTS
 from src.analysis.sim_contract import EcuIdentity, PlantIdentity
 from src.analysis.sim_design import SimDesign, SimDesignRefusalError
 from src.analysis.sim_montecarlo import MonteCarloResult
@@ -424,6 +425,11 @@ def test_the_negative_control_is_unchanged_in_every_visited_cell(negative: Run) 
     for cell in visited:
         for name, o in cell["outputs"].items():
             where = (cell["row"], cell["col"], name)
+            if name in CLAIM_OUTPUTS:
+                # The torque and brake-power rows hold no data whatever the
+                # edit (E07.5a); their reasons are the claim's, not the grid's.
+                assert o["status"] == "unsupported" and o["quantiles"] is None, where
+                continue
             statuses[o["status"]] += 1
             assert o["status"] in ("unchanged", "unsupported"), where
             assert o["changed_share"] in (0.0, None), where

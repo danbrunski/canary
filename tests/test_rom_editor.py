@@ -38,6 +38,7 @@ from src.analysis.rom_edit_spec import build_candidate, load_edit_spec, parse_ed
 from src.analysis.rom_effects import RomEffectRefusalError, compare_roms
 from src.analysis.rom_image import ImageFormatError, revision_match, sha256_hex
 from src.analysis.rom_levers import classify_edit
+from src.analysis.sim_cells import CLAIM_OUTPUTS
 from src.analysis.sim_contract import SimulationRefusalError
 from src.analysis.sim_montecarlo import DESIGN_ASSUMPTION_PREFIX, MonteCarloResult
 from src.analysis.sim_timing import ignition_timing_points, timing_tables
@@ -503,15 +504,23 @@ def test_the_negative_control_is_unchanged_in_every_visited_cell(
     assert len(open_cells) == 5
     assert all(c["loop_shares"] == {"open_loop": 1.0} for c in open_cells)
     for cell in open_cells:
-        assert set(cell["outputs"]) == set(OUTPUTS)
+        assert set(cell["outputs"]) == {*OUTPUTS, *CLAIM_OUTPUTS}
+        # The torque and brake-power rows hold no data: unsupported whatever the edit (E07.5a).
+        for name in CLAIM_OUTPUTS:
+            assert cell["outputs"][name]["status"] == "unsupported", name
+            assert cell["outputs"][name]["quantiles"] is None, name
         for name, o in cell["outputs"].items():
+            if name in CLAIM_OUTPUTS:
+                continue
             where = (cell["row"], cell["col"], name)
             assert o["status"] == "unchanged", where
             assert o["supported_share"] == 1.0 and o["changed_share"] == 0.0, where
             assert o["quantiles"]["delta"] == {"p05": 0.0, "p50": 0.0, "p95": 0.0}, where
     ecu = ("base_fuel_schedule", "target_phi")
     for name, o in visited[closed]["outputs"].items():
-        if name in ecu:
+        if name in CLAIM_OUTPUTS:
+            assert o["status"] == "unsupported" and o["quantiles"] is None, name
+        elif name in ecu:
             assert o["status"] == "unchanged", name
         else:
             assert o["status"] == "unsupported", name

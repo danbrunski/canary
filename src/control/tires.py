@@ -29,11 +29,19 @@ Rules:
 - Uncertainty comes from the drives themselves (their scatter / √n). The
   Xterra's drives on the Pi scattered by 0.43 % (≈1.7 mm of tread) per drive
   (2026-10-04, 9 drives; one +1 % outlier).
+- Every aggregate over drives (the baseline, the current figure, the drives
+  since the gauge reading) is weighted by each drive's own 1/SE², never equally
+  (D03.35 b). The SE is the one the drive's sidecar carries, the standard error
+  of its median (``se_pct``, 1.2533 σ/√n over its steady-cruise pairs). A drive
+  whose sidecar has no usable SE (missing, not a number, not finite, not > 0) is
+  refused by name (``no_usable_se``) and listed under ``refused_drives``: it is
+  not trended and never given an equal weight in its place.
 """
 
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -45,7 +53,7 @@ from src.storage.session_products import read_rolling_circumference
 from src.storage.sessions import is_session_dir_name, session_started_at
 from src.vehicle.vehicle_ledger import VehicleEvent, VehicleLedgerStore
 
-#: Drives the "current" circumference is the median of.
+#: Drives the "current" circumference is the weighted mean of.
 CURRENT_DRIVES = 10
 #: A gauge reading is tied to the drives within this many days of it.
 BASELINE_WINDOW_DAYS = 21
@@ -55,6 +63,10 @@ MIN_BASELINE_DRIVES = 3
 BASELINE_DRIVES = 5
 #: Per-drive scatter used when too few drives exist to measure it (2026-09).
 DEFAULT_DRIVE_SCATTER_PCT = 0.15
+#: How the drives are combined, stated on the readout.
+WEIGHTING = "inverse_variance"
+#: Why a drive is left out of the trend when its sidecar carries no SE.
+NO_USABLE_SE = "no_usable_se"
 
 
 def tire_status(
@@ -67,28 +79,38 @@ def tire_status(
     events = [e for e in ledger.records() if e.tires is not None]
     reset = _latest(events, ("rotated", "replaced"))
     series_start = reset.occurred_at if reset is not None else None
-    drives = [d for d in _drives(storage_path) if series_start is None or d["date"] >= series_start]
+    found, refused = _drives(storage_path)
+    drives = [d for d in found if series_start is None or d["date"] >= series_start]
+    refused = [d for d in refused if series_start is None or d["date"] >= series_start]
     out: dict[str, Any] = {
         "method_version": METHOD_VERSION,
         "series_start": series_start.isoformat() if series_start else None,
         "series_reset_by": _event_ref(reset),
         "drives": [_drive_json(d) for d in drives],
+        "refused_drives": [_refused_json(d) for d in refused],
         "current": None,
         "baseline": None,
         "estimate": None,
         "caveats": [],
     }
+    if refused:
+        out["caveats"].append(
+            f"{len(refused)} drive(s) refused as {NO_USABLE_SE} (the sidecar carries no usable "
+            "standard error, so the drive cannot be weighted): "
+            + ", ".join(d["session"] for d in refused)
+        )
     if not drives:
         out["caveats"].append("no drive since the series start has a steady-cruise measurement")
         return out
     scatter_pct = _scatter_pct(drives)
     recent = drives[-CURRENT_DRIVES:]
-    current_m = float(np.median([d["median_m"] for d in recent]))
-    current_se_m = current_m * scatter_pct / 100.0 / math.sqrt(len(recent))
+    current = _weighted(recent, scatter_pct)
     out["current"] = {
-        "circumference_m": round(current_m, 5),
-        "uncertainty_m": round(current_se_m, 5),
+        "circumference_m": round(current.value_m, 5),
+        "uncertainty_m": round(current.se_m, 5),
         "drives": len(recent),
+        "effective_drives": round(current.effective_drives, 2),
+        "weighting": WEIGHTING,
         "drive_scatter_pct": round(scatter_pct, 3),
         "through": recent[-1]["date"].isoformat(),
     }
@@ -124,8 +146,8 @@ def tire_status(
             f"{BASELINE_WINDOW_DAYS} days; {MIN_BASELINE_DRIVES} fix its circumference"
         )
         return out
-    base_m = float(np.median([d["median_m"] for d in near]))
-    base_se_m = base_m * scatter_pct / 100.0 / math.sqrt(len(near))
+    base = _weighted(near, scatter_pct)
+    base_m, base_se_m = base.value_m, base.se_m
     baseline.update({"status": "fixed", "circumference_m": round(base_m, 5)})
     # Wear is read only from drives after the reading. The latest drives
     # overall can be the very drives that fixed the baseline, and their
@@ -145,8 +167,8 @@ def tire_status(
             "no measured drive since the gauge reading yet: the estimate is the reading itself"
         )
     else:
-        since_m = float(np.median([d["median_m"] for d in since]))
-        since_se_m = since_m * scatter_pct / 100.0 / math.sqrt(len(since))
+        after = _weighted(since, scatter_pct)
+        since_m, since_se_m = after.value_m, after.se_m
         worn_mm = (base_m - since_m) / (2.0 * math.pi) * 1000.0
         worn_se_mm = math.hypot(base_se_m, since_se_m) / (2.0 * math.pi) * 1000.0
         out["estimate"] = {
@@ -171,11 +193,13 @@ def tire_status(
     return out
 
 
-def _drives(storage_path: Path) -> list[dict[str, Any]]:
-    """Every session's tire measurement, oldest first."""
+def _drives(storage_path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Every session's tire measurement, oldest first, and the measured drives
+    refused for want of a usable SE (:data:`NO_USABLE_SE`), oldest first."""
     found: list[dict[str, Any]] = []
+    refused: list[dict[str, Any]] = []
     if not storage_path.is_dir():
-        return found
+        return found, refused
     for session_dir in storage_path.iterdir():
         if not session_dir.is_dir() or not is_session_dir_name(session_dir.name):
             continue
@@ -187,17 +211,69 @@ def _drives(storage_path: Path) -> list[dict[str, Any]]:
         started = session_started_at(session_dir.name)
         if started is None or not isinstance(block.get("median_m"), (int, float)):
             continue
-        found.append(
-            {
-                "session": session_dir.name,
-                "started_at": started,
-                "date": started.date(),
-                "median_m": float(block["median_m"]),
-                "n_pairs": int(block.get("n_pairs") or 0),
-                "se_pct": block.get("se_pct"),
-            }
-        )
-    return sorted(found, key=lambda d: d["started_at"])
+        drive: dict[str, Any] = {
+            "session": session_dir.name,
+            "started_at": started,
+            "date": started.date(),
+            "median_m": float(block["median_m"]),
+            "n_pairs": int(block.get("n_pairs") or 0),
+            "se_pct": block.get("se_pct"),
+        }
+        se_m = _se_m(drive["median_m"], drive["se_pct"])
+        if se_m is None:
+            refused.append({**drive, "reason": NO_USABLE_SE})
+            continue
+        drive["se_m"] = se_m
+        found.append(drive)
+    return sorted(found, key=_started), sorted(refused, key=_started)
+
+
+def _started(drive: dict[str, Any]) -> datetime:
+    started: datetime = drive["started_at"]
+    return started
+
+
+def _se_m(median_m: float, se_pct: object) -> float | None:
+    """A drive's standard error in metres from its sidecar's ``se_pct`` (the
+    standard error of its median, % of the median); ``None`` when there is no
+    usable one: a weight of 1/SE² needs a finite SE above zero."""
+    if isinstance(se_pct, bool) or not isinstance(se_pct, (int, float)):
+        return None
+    if not math.isfinite(se_pct) or se_pct <= 0.0 or not math.isfinite(median_m):
+        return None
+    return median_m * float(se_pct) / 100.0
+
+
+@dataclass(frozen=True)
+class _Weighted:
+    """An inverse-variance combination of drives."""
+
+    value_m: float
+    se_m: float
+    #: Kish's effective number of drives, (Σw)²/Σw²: n when weights are equal,
+    #: toward 1 when one drive dominates.
+    effective_drives: float
+
+
+def _weighted(drives: list[dict[str, Any]], scatter_pct: float) -> _Weighted:
+    """The circumference of ``drives`` weighted by 1/SE² (D03.35 b), and its
+    uncertainty. Every drive here carries a usable SE (``_drives`` refuses the
+    rest by name); a drive without one cannot reach this function, so none is
+    ever weighted equally in its place.
+
+    The uncertainty is the larger of two: the weights' own, 1/√Σw, and the
+    drive-to-drive scatter over the effective number of drives. The first
+    alone would be the pairs' sampling error and ignore that drives scatter
+    by more than their SE says (0.15 % against an SE of 0.03-0.10 %,
+    2026-10-03); the second is what the trend used before weighting."""
+    values = np.asarray([d["median_m"] for d in drives], dtype=float)
+    weights = 1.0 / np.square(np.asarray([d["se_m"] for d in drives], dtype=float))
+    total = float(weights.sum())
+    value = float((weights * values).sum() / total)
+    n_eff = total * total / float(np.square(weights).sum())
+    within = 1.0 / math.sqrt(total)
+    between = value * scatter_pct / 100.0 / math.sqrt(n_eff)
+    return _Weighted(value_m=value, se_m=max(within, between), effective_drives=n_eff)
 
 
 def _scatter_pct(drives: list[dict[str, Any]]) -> float:
@@ -230,6 +306,16 @@ def _drive_json(drive: dict[str, Any]) -> dict[str, Any]:
         "started_at": drive["started_at"].isoformat(),
         "circumference_m": drive["median_m"],
         "n_pairs": drive["n_pairs"],
+        "se_pct": drive["se_pct"],
+    }
+
+
+def _refused_json(drive: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "session": drive["session"],
+        "started_at": drive["started_at"].isoformat(),
+        "circumference_m": drive["median_m"],
+        "reason": drive["reason"],
         "se_pct": drive["se_pct"],
     }
 

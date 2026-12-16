@@ -3626,8 +3626,43 @@ that closed its task checklist.
   pairs, the laptop's figure again. Every drive more than 0.5 % off had
   fewer than 100 pairs and a per-drive SE ≥0.14 %; `2026-09-10T002208` is
   one of them (55 pairs, SE 0.25 %). Current: 2.5587 m ± 0.0021 (last 10).
-  Not yet used: the trend weights the last 10 drives equally, though
-  each drive carries its own SE.
+  *Not yet used then: the trend weighted the last 10 drives equally, though
+  each drive carries its own SE.*
+  - [x] **(b) Weighted by 1/SE² (2026-12-16).** `src/control/tires.py`. The
+    SE was already in every sidecar: `rolling_circumference.py`'s `se_pct`,
+    1.2533 σ/√n of the drive's steady-cruise pairs as a % of its median, so
+    `se_m = median_m × se_pct / 100` and nothing is recomputed. Every
+    aggregate over drives (the baseline's ≤5 nearest drives, the current last
+    10, and the drives since the gauge reading, so the wear subtraction uses
+    one estimator on both sides) is now the inverse-variance mean, not the
+    median. Uncertainty is the larger of 1/√Σw and drive-to-drive scatter over
+    Kish's effective drive count, so a drive's tiny SE cannot make the trend
+    look tighter than the drives agree (0.15 % scatter against a 0.03-0.10 %
+    SE, above). A drive whose sidecar has no usable SE (missing, null, zero,
+    negative, NaN, inf, a string or a bool) is refused by name
+    (`no_usable_se`): it is left out of the trend, listed under
+    `refused_drives` with its session and value, and named in `caveats`; it is
+    never given an equal weight. If every drive is refused there is no trend
+    and the caveats say so. `GET /control/tires` gains `refused_drives` and,
+    on `current`, `effective_drives` and `weighting`; nothing was removed.
+    Tests (`tests/test_tire_wear.py`, 27 pass, was 9): SE 1:2 weighs 4:1 to
+    the exact mean; equal SEs give the plain mean; two drives, one noisy (SE
+    1.5 %, +1.6 %), no longer drag the trend (the equal-weight median was
+    20 mm off the known drive, weighted is under 0.2 mm); five noisy drives of
+    ten no longer pull it; the uncertainty keeps the scatter term; nine
+    unusable SE values each refuse by name and leave the trend unchanged;
+    all-refused; the drives since the reading are weighted too (a noisy +10 mm
+    drive moves the 1.5 mm wear by under 0.05 mm).
+    **Figures that moved** (laptop corpus, 25 measured drives with SEs, no
+    ledger event, so no tread figure here): current circumference **2.55851 m
+    ± 0.00205 → 2.55583 m ± 0.00282** (last 10, effective drives 5.3 of 10:
+    the long, low-SE highway drives now carry the trend; −2.7 mm of
+    circumference, which would read as 0.43 mm of tread if it were all wear,
+    and is mostly the change of estimator). The KO3 baseline (12.07 mm,
+    2026-10-04) is a gauge reading and does not move; the Pi's *estimated*
+    depth and `worn_since_baseline_mm` will, at the first read after deploy,
+    and cannot be computed offline (the Pi's ledger and sidecars are not here).
+    Compare before and after on the Pi before quoting a wear rate across it.
 
   **Remaining (operator):**
   - one gauge reading on the driven (rear) tires, recorded from the card,

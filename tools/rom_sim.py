@@ -96,7 +96,7 @@ from src.analysis.rom_editor import (
     simulate_cells,
 )
 from src.analysis.rom_effects import Candidate, RomEffectRefusalError
-from src.analysis.rom_levers import classify_edit
+from src.analysis.rom_levers import claim_line, classify_edit
 from src.analysis.rom_sim_world import SimWorld, load_spec
 from src.analysis.sim_cells import TOOL_VERSION as CELLS_TOOL_VERSION
 from src.analysis.sim_contract import SimulationRefusalError
@@ -748,6 +748,14 @@ def cmd_run(args: argparse.Namespace) -> dict[str, Any]:
         "run": run_facts,
         "cell_table": table.to_dict(),
         "ignition_timing": timing,
+        "claim": list(
+            claim_line(
+                sim.compare(base, candidate, in_mode=True),
+                sim.kit.model,
+                sim.kit.contract,
+                plant_qualification(sim.kit.plant),
+            )
+        ),
     }
     html = render_report(table.to_json(), run=run_facts, timing=timing)
     try:
@@ -759,6 +767,10 @@ def cmd_run(args: argparse.Namespace) -> dict[str, Any]:
     _publish(out, {RESULT_JSON: text, REPORT_HTML: html}, traces)
     return {
         "command": "run",
+        # Torque and brake power are refused for this edit by name (E07.5 item 8),
+        # the same line ``inspect`` prints; the cell table's engine_torque and
+        # brake_power rows are unsupported for the same reasons (E07.5a).
+        "claim": document["claim"],
         "directory": str(out),
         "files": {name: str(out / name) for name in (RESULT_JSON, TRACES_PARQUET, REPORT_HTML)},
         "result_digest": document["result_digest"],
