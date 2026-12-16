@@ -28,6 +28,10 @@ import type {
   RomEditPreviewRequest,
   RomSimRequest,
   RomSimResult,
+  RomSimRun,
+  RomSimRunAnnotation,
+  RomSimRunList,
+  RomSimRunNaming,
   RomTypicalValues,
 } from "../types/romEditor";
 import type {
@@ -272,20 +276,56 @@ export async function exportRomEdits(token: string, sha: string, request: RomEdi
  *  is required. A refusal is a 400 `sim_refused`, a recording capture a 409
  *  `analysis_deferred`, another analysis a 409 `analysis_busy`, a child that
  *  died or timed out a 503 `analysis_unavailable`. Can take minutes, so the
- *  caller owns the `signal`. */
+ *  caller owns the `signal`. The run is saved on the daemon (W09.7); `naming`
+ *  is its optional label and note, kept beside the run, not part of the request. */
 export async function simulateRomEdits(
   token: string,
   sha: string,
   request: RomSimRequest,
   signal?: AbortSignal,
+  naming?: Partial<RomSimRunNaming>,
 ) {
-  const path = `${librarySha(sha)}/simulate`;
+  const path = `${librarySha(sha)}/simulate${queryString({
+    run_label: naming?.label?.trim(),
+    run_note: naming?.note?.trim(),
+  })}`;
   const body = await controlJson<RomSimResult>(path, token, {
     method: "POST",
     body: jsonBody(request),
     signal,
   });
   return requireFields(path, body, ["cells", "caveats", "provenance", "design"]);
+}
+
+/** `GET /control/rom/sim/runs?sha=` — the saved simulation runs of base image
+ *  `sha`, newest first by created time, with the vehicle's current contract sha
+ *  to compare each run's with (W09.7). */
+export async function getRomSimRuns(token: string, sha: string, signal?: AbortSignal) {
+  const path = `/control/rom/sim/runs${queryString({ sha })}`;
+  const body = await controlJson<RomSimRunList>(path, token, { signal });
+  return requireFields(path, body, ["runs", "unreadable"]);
+}
+
+/** `GET /control/rom/sim/runs/{run_id}` — one saved run, its stored response
+ *  included: no recompute. */
+export async function getRomSimRun(token: string, runId: string, signal?: AbortSignal) {
+  const path = `/control/rom/sim/runs/${encodeURIComponent(runId)}`;
+  const body = await controlJson<RomSimRun>(path, token, { signal });
+  return requireFields(path, body, ["run_id", "status", "request", "response"]);
+}
+
+/** `POST /control/rom/sim/runs/{run_id}/annotation` — the run's label and note,
+ *  replaced as a pair (blank clears). The only part of a saved run that changes. */
+export function setRomSimRunAnnotation(
+  token: string,
+  runId: string,
+  annotation: { label: string | null; note: string | null },
+) {
+  return controlJson<{ run_id: string; annotation: RomSimRunAnnotation }>(
+    `/control/rom/sim/runs/${encodeURIComponent(runId)}/annotation`,
+    token,
+    { method: "POST", body: jsonBody(annotation) },
+  );
 }
 
 /** `GET /control/rom/editor/typical-values?sha=` — the declared typical values

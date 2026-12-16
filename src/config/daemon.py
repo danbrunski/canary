@@ -105,6 +105,13 @@ class DaemonConfig(StrictModel):
     #: the Pi, gitignored ``data/control/`` on the laptop, and per vehicle
     #: (``scope_config``).
     rom_library_dir: Path = CONTROL_DIR / "rom_library"
+    #: The ROM Editor's saved simulation runs (W09.7): one immutable directory
+    #: per run (``src.control.sim_runs``), each carrying the full response, the
+    #: request that produced it and the commit and contract it ran under. Small
+    #: JSON, kept forever (no retention sweep). Per vehicle (``scope_config``);
+    #: under ``state_dir`` on the Pi and the desk, gitignored ``data/control/``
+    #: on the laptop.
+    sim_runs_dir: Path = CONTROL_DIR / "sim" / "runs"
     #: Which ``rom_map.yaml`` describes a library image. ``active_profile``: the
     #: vehicle this daemon is scoped to, the only one a Pi in its own truck ever
     #: reads. ``calibration_id``: whichever profile's map lists the image's
@@ -207,6 +214,7 @@ DAEMON_STATE_LAYOUT: dict[str, Path] = {
     "custom_pids": Path("control/custom_pids.yaml"),
     "capture_profile_overrides": Path("control/capture_profile_overrides.yaml"),
     "rom_library_dir": Path("control/rom_library"),
+    "sim_runs_dir": Path("sim/runs"),
     "memory_ledger": Path("control/memory.jsonl"),
     "retention_footer_ledger": Path("control/retention_footers.json"),
 }

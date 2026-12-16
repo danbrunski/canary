@@ -88,6 +88,20 @@ describe("useSimRun (R28.5)", () => {
     expect(sim.run.elapsedS).toBe(4);
   });
 
+  it("passes the run's label and note on, and counts every answer (a result or a refusal)", async () => {
+    vi.mocked(simulateRomEdits)
+      .mockResolvedValueOnce(buildSimResult())
+      .mockRejectedValueOnce(new Error("refused"));
+    const { result } = mount();
+    expect(result.current.settled).toBe(0);
+    const naming = { label: "candidate for flash 20261215", note: "" };
+    await act(() => result.current.run(buildRequest(), naming));
+    expect(vi.mocked(simulateRomEdits).mock.calls[0]?.[4]).toEqual(naming);
+    expect(result.current.settled).toBe(1);
+    await act(() => result.current.run(buildRequest()));
+    expect(result.current.settled).toBe(2);
+  });
+
   it("says a failed run failed, by its reason", async () => {
     vi.mocked(simulateRomEdits).mockRejectedValue(new Error("pi went away"));
     const { result } = mount();

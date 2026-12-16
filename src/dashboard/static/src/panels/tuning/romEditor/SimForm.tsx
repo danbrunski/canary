@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { useSimFormState } from "../../../hooks/useSimFormState";
 import {
   CANDIDATE_EVENT_CHOICES,
@@ -17,8 +19,8 @@ import {
   saveRemembered,
 } from "../../../lib/romSim";
 import { COST_FIT, type TimedRun } from "../../../lib/romSimSize";
-import { buttonClass, cn, selectClass } from "../../../styles";
-import type { RomEdit, RomSimRequest } from "../../../types/romEditor";
+import { buttonClass, cn, inputClass, selectClass } from "../../../styles";
+import type { RomEdit, RomSimRequest, RomSimRunNaming } from "../../../types/romEditor";
 import type { RomTableValues } from "../../../types/romLibrary";
 import { Choice, NumberInput, Remembered, Typical } from "./SimFields";
 import { SimEdges, SimPresets, SimRememberedBanner, SimTypicalValues } from "./SimFormSections";
@@ -50,8 +52,12 @@ export function SimForm({
   startedAt: number | null;
   /** This server's earlier runs (`romSimSize.loadTimings`), for the estimate. */
   timings: TimedRun[];
-  onRun: (request: RomSimRequest) => void;
+  /** `naming` is the run's optional label and note (kept beside the saved run,
+   *  not part of the request); blank when the operator typed none. */
+  onRun: (request: RomSimRequest, naming: RomSimRunNaming) => void;
 }) {
+  const [runLabel, setRunLabel] = useState("");
+  const [runNote, setRunNote] = useState("");
   const form = useSimFormState({ token, sha, tables, label, edits, timings });
   const { state, readout, suggestion, change } = form;
   const { values, remembered, typical } = state;
@@ -67,7 +73,7 @@ export function SimForm({
   function run() {
     if (!check.request || disabled || running) return;
     saveRemembered(values);
-    onRun(check.request);
+    onRun(check.request, { label: runLabel, note: runNote });
   }
 
   return (
@@ -298,6 +304,35 @@ export function SimForm({
               {wotWarning}
             </p>
           )}
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex flex-col gap-1 text-sm" htmlFor="sim-run-label">
+              Run label (optional)
+              <input
+                id="sim-run-label"
+                className={cn(inputClass, "w-72")}
+                type="text"
+                maxLength={200}
+                placeholder="candidate for flash 20261215"
+                value={runLabel}
+                onChange={(event) => setRunLabel(event.target.value)}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm" htmlFor="sim-run-note">
+              Run note (optional)
+              <input
+                id="sim-run-note"
+                className={cn(inputClass, "w-96 max-w-full")}
+                type="text"
+                maxLength={4000}
+                value={runNote}
+                onChange={(event) => setRunNote(event.target.value)}
+              />
+            </label>
+          </div>
+          <p className="text-xs text-fg-dim">
+            Every run that reaches the simulator is saved on the daemon, tied to what produced it.
+            The label and note are kept beside the run.
+          </p>
           <button
             type="submit"
             className={buttonClass}

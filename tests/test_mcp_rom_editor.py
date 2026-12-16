@@ -1001,3 +1001,78 @@ async def test_daemon_refusals_reach_the_caller_with_status_and_body(
         else []
     ):
         assert word in str(exc_info.value)
+
+
+# -- saved runs (W09.7) -------------------------------------------------------------------------
+
+
+async def test_simulate_sends_run_label_and_note_as_query_not_in_the_request() -> None:
+    seen: list[httpx.Request] = []
+    client = await _daemon(lambda _r: httpx.Response(200, json={"run_id": "r"}), seen)
+    result = await rom_editor_tool.simulate_rom_edit(
+        client,
+        sha=SHA,
+        request=SIM_REQUEST,
+        detail="full",
+        run_label="candidate for flash 20261215",
+        run_note="after the KS1 repair",
+    )
+    await client.aclose()
+    assert result == {"run_id": "r"}
+    (request,) = seen
+    assert dict(request.url.params) == {
+        "run_label": "candidate for flash 20261215",
+        "run_note": "after the KS1 repair",
+    }
+    assert json.loads(request.content) == SIM_REQUEST
+
+
+async def test_simulate_without_a_label_sends_no_query() -> None:
+    seen: list[httpx.Request] = []
+    client = await _daemon(lambda _r: httpx.Response(200, json={}), seen)
+    await rom_editor_tool.simulate_rom_edit(client, sha=SHA, request=SIM_REQUEST)
+    await client.aclose()
+    assert seen[0].url.query == b""
+
+
+async def test_list_sim_runs_forwards_the_sha_filter_and_returns_the_body() -> None:
+    seen: list[httpx.Request] = []
+    body = {"runs": [], "count": 0}
+    client = await _daemon(lambda _r: httpx.Response(200, json=body), seen)
+    assert await rom_editor_tool.list_sim_runs(client, sha=SHA) == body
+    assert await rom_editor_tool.list_sim_runs(client) == body
+    await client.aclose()
+    filtered, unfiltered = seen
+    assert filtered.method == "GET" and filtered.url.path == "/control/rom/sim/runs"
+    assert dict(filtered.url.params) == {"sha": SHA}
+    assert unfiltered.url.query == b""
+    assert filtered.headers["authorization"] == "Bearer secret"
+
+
+async def test_get_sim_run_stays_inside_its_path_segment() -> None:
+    seen: list[httpx.Request] = []
+    client = await _daemon(lambda _r: httpx.Response(200, json={"run_id": "x"}), seen)
+    await rom_editor_tool.get_sim_run(client, run_id="20261210T120000Z-abcdef01")
+    await rom_editor_tool.get_sim_run(client, run_id="../x?y")
+    await client.aclose()
+    assert seen[0].url.path == "/control/rom/sim/runs/20261210T120000Z-abcdef01"
+    assert seen[1].url.raw_path.startswith(b"/control/rom/sim/runs/..%2Fx%3Fy")
+
+
+async def test_set_sim_run_annotation_posts_both_fields_and_audits(tmp_path: Any) -> None:
+    from src.mcp_server.audit import MCPAuditLogger
+    from src.mcp_server.write_tools.sim_runs import set_sim_run_annotation
+
+    seen: list[httpx.Request] = []
+    client = await _daemon(lambda _r: httpx.Response(200, json={"run_id": "r"}), seen)
+    audit = MCPAuditLogger(tmp_path / "audit.jsonl")
+    await set_sim_run_annotation(
+        client, audit, run_id="20261210T120000Z-abcdef01", label="L", note=None
+    )
+    await client.aclose()
+    (request,) = seen
+    assert request.method == "POST"
+    assert request.url.path == "/control/rom/sim/runs/20261210T120000Z-abcdef01/annotation"
+    assert json.loads(request.content) == {"label": "L", "note": None}
+    record = json.loads((tmp_path / "audit.jsonl").read_text().splitlines()[-1])
+    assert record["action"] == "mcp.set_sim_run_annotation" and record["result"] == "ok"

@@ -1045,7 +1045,10 @@
       "body": true,
       "method": "POST",
       "path": "/control/rom/library/{sha}/simulate",
-      "query": [],
+      "query": [
+        "run_label",
+        "run_note"
+      ],
       "status_code": null
     },
     {
@@ -1061,6 +1064,32 @@
       "body": false,
       "method": "GET",
       "path": "/control/rom/library/{sha}/trace",
+      "query": [],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": false,
+      "method": "GET",
+      "path": "/control/rom/sim/runs",
+      "query": [
+        "sha"
+      ],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": false,
+      "method": "GET",
+      "path": "/control/rom/sim/runs/{run_id}",
+      "query": [],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": true,
+      "method": "POST",
+      "path": "/control/rom/sim/runs/{run_id}/annotation",
       "query": [],
       "status_code": null
     },

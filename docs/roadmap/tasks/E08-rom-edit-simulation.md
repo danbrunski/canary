@@ -1645,6 +1645,13 @@ refusal carries a stable `reason` string that tests assert by name.
     (AGENTS.md: no analysis on the Pi while it collects), with artifacts under
     `/data/canary/sim/`, declared in `tests/test_state_dir.py`.
   - Shares E07.7's Pi integration rather than a second runtime.
+  - **2026-12-10: the desk part of persisted runs landed** (W09.7, operator
+    decision "save only what makes sense for rom simulations"): the desk and
+    the daemon save each simulate under `daemon.sim_runs_dir`
+    (`<state_dir>/sim/runs/<vehicle>/<run_id>/`, declared in
+    `tests/test_state_dir.py`) and the ROM Editor lists and re-opens them. The
+    Pi part is unchanged and not built: no Pi-side simulation job after
+    collection stops, and E07.7's Pi integration stays as it is.
 
 - [x] **E08.9 — Desk launcher: one script brings up the GUI on a laptop.**
   Requested 2026-10-15 by the operator: "a single python script that a user

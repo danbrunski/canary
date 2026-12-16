@@ -51,6 +51,7 @@ import { PreviewResult } from "./romEditor/PreviewResult";
 import { RecentMenu } from "./romEditor/RecentMenu";
 import { SimForm } from "./romEditor/SimForm";
 import { SimCancelled, SimFailureAlert, SimRunning } from "./romEditor/SimRunStatus";
+import { SavedRuns } from "./romEditor/SavedRuns";
 import { SimResults } from "./romEditor/SimResults";
 import { TableTree } from "./romEditor/TableTree";
 import { RevisionChip } from "./romLibraryParts";
@@ -641,7 +642,7 @@ const Workspace = memo(function Workspace({
               blocked={simBlocked}
               startedAt={sim.kind === "running" ? sim.startedAt : null}
               timings={simRun.timings}
-              onRun={(simRequest) => void simRun.run(simRequest)}
+              onRun={(simRequest, naming) => void simRun.run(simRequest, naming)}
             />
             {sim.kind === "running" && (
               <SimRunning
@@ -661,6 +662,16 @@ const Workspace = memo(function Workspace({
               <SimFailureAlert failure={sim.failure} cancelled={simRun.abandoned} />
             )}
           </div>
+        </Panel>
+        <Panel title="Saved runs">
+          <SavedRuns
+            key={sha}
+            token={token}
+            sha={sha}
+            baseLabel={entry.label ?? entry.filename ?? sha.slice(0, 12)}
+            tables={baseTables}
+            settled={simRun.settled}
+          />
         </Panel>
         {sim.kind === "ok" && (
           <Panel title="Simulation result">

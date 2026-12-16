@@ -130,6 +130,20 @@ function route(
     [`GET /control/rom/library/${SHA_K106}/tables`]: { ...TABLES_WITH_FUEL_COMP, sha256: SHA_K106 },
     [`POST ${PREVIEW_PATH(SHA_TUNED)}`]: preview,
     [`POST ${PREVIEW_PATH(SHA_K106)}`]: preview,
+    // The Saved runs panel's list (W09.7): none saved, for any base.
+    ...Object.fromEntries(
+      [SHA_TUNED, SHA_K106, SHA_UNRECORDED].map((sha) => [
+        `GET /control/rom/sim/runs?sha=${sha}`,
+        {
+          runs: [],
+          count: 0,
+          unreadable: [],
+          base_sha256: sha,
+          current_contract_sha256: null,
+          current_contract_unavailable: null,
+        },
+      ]),
+    ),
     [`GET /control/rom/library/${SHA_UNRECORDED}/tables`]: {
       ...TABLES_WITH_FUEL_COMP,
       sha256: SHA_UNRECORDED,

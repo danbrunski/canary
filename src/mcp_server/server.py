@@ -145,6 +145,9 @@ from src.mcp_server.write_tools import (
     sessions as sessions_write_tool,
 )
 from src.mcp_server.write_tools import (
+    sim_runs as sim_runs_write_tool,
+)
+from src.mcp_server.write_tools import (
     trigger_poll as trigger_poll_write_tool,
 )
 from src.mcp_server.write_tools import (
@@ -223,6 +226,8 @@ READ_DELEGATIONS: tuple[Delegation, ...] = (
     Delegation(brain_tool.get_brain_job),
     Delegation(rom_editor_tool.preview_rom_edit),
     Delegation(rom_editor_tool.simulate_rom_edit),
+    Delegation(rom_editor_tool.list_sim_runs),
+    Delegation(rom_editor_tool.get_sim_run),
 )
 
 #: Write-side tools that are pure delegations; ``needs_audit`` injects the audit logger.
@@ -252,6 +257,7 @@ WRITE_DELEGATIONS: tuple[Delegation, ...] = (
     Delegation(replay_write_tool.stop_replay, needs_audit=True),
     Delegation(feedback_tool.record_feedback, needs_audit=True),
     Delegation(vehicle_ledger_write_tool.record_vehicle_event, needs_audit=True),
+    Delegation(sim_runs_write_tool.set_sim_run_annotation, needs_audit=True),
     Delegation(replay_tool.get_replay_status),
 )
 

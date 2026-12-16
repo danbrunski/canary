@@ -132,7 +132,12 @@ from src.analysis.sim_cells import (
     fuel_comp_axes,
     target_afr_axes,
 )
-from src.analysis.sim_contract import EcuIdentity, PlantIdentity, SimulationRefusalError
+from src.analysis.sim_contract import (
+    EcuIdentity,
+    PlantIdentity,
+    SimulationRefusalError,
+    load_contract,
+)
 from src.analysis.sim_design import (
     LoadBasis,
     SimDesign,
@@ -1318,6 +1323,19 @@ def refusal_kind(exc: BaseException) -> str | None:
     return None
 
 
+def current_contract_sha256(profile_dir: Path) -> tuple[str | None, str | None]:
+    """``(sha256 of the profile's simulator contract file, None)``, or ``(None,
+    why)`` when the vehicle has no contract or it does not load. The sha a
+    saved run is compared with (W09.7): a run made under another contract is
+    shown with a note, never hidden."""
+    try:
+        return load_contract(Path(profile_dir))[1], None
+    except FileNotFoundError:
+        return None, "the vehicle declares no simulator contract"
+    except ValueError as exc:  # YamlModelError
+        return None, f"the simulator contract does not load: {exc}"
+
+
 def _refused(kind: str, reason: str, message: str) -> dict[str, Any]:
     return {"refused": {"kind": kind, "reason": reason, "message": message}}
 
@@ -1425,6 +1443,7 @@ __all__ = [
     "SimulatedCells",
     "cli_learned",
     "compare_images",
+    "current_contract_sha256",
     "declared_slot",
     "editor_slot",
     "editor_spec",

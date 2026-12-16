@@ -1202,16 +1202,46 @@ W09.6 is the orchestrator's own, on the ROM machine.
           numbers.
   - Tick E08.8 in the E08 doc with a pointer here.
 
-- [ ] **W09.7 — Later, named so they are not implied** *(timing-trim editing
+- [x] **W09.7 — Later, named so they are not implied** *(timing-trim editing
   is now E09.7, injector constants E09.9, the MAF curve E09.8, and the
-  per-lever "what blocks a number" preview E09.14)*: persisted runs under
-  `/data/canary/sim/<run>/` (declared in `tests/test_state_dir.py`) with a
-  run list. Drive designs from pre-change sessions (E08.2 `build_drive_design`)
-  as a second point source. Slots 2–5 with a stated active slot. ~~Timing-trim
-  editing~~ **Landed with E09.7, 2026-10-17** (editable trim grids, two required
-  state inputs, the Δ° grid and its reasons on the page; the torque and knock
-  claims stay `unsupported` until E07.5's plant is validated). The
-  E08.6 HTML report as a download.
+  per-lever "what blocks a number" preview E09.14)*:
+  - **Persisted runs: done 2026-12-10** (operator: "save only what makes sense
+    for rom simulations"). Every simulate that reached the simulator is saved
+    under `daemon.sim_runs_dir` (`<state_dir>/sim/runs/<vehicle>/<run_id>/`,
+    declared in `tests/test_state_dir.py`) with a run list. Evidence:
+    - **Store:** `src/control/sim_runs.py` (`SimRunStore`; layer `control`):
+      `run.json` (header + the whole request + `revision_match`, commit, UTC
+      time, contract sha), `response.json` (the body as returned),
+      `annotation.json` (the only mutable part: optional label and note).
+      Atomic (hidden `.tmp-*` dir renamed into place), immutable (an existing
+      id is refused, files read-only), `refused` and `failed` runs saved with
+      their reason, nothing invented (a refused run has no contract sha).
+      `tests/test_sim_runs.py`.
+    - **Routes:** `POST .../simulate` saves and returns `run_id` (optional
+      `?run_label=` / `?run_note=`), `GET /control/rom/sim/runs[?sha=]` (newest
+      first by parsed time, with `current_contract_sha256`),
+      `GET /control/rom/sim/runs/{run_id}`, `POST .../{run_id}/annotation`.
+      `tests/test_rom_editor_api.py` (saved-runs section).
+    - **MCP:** `list_sim_runs`, `get_sim_run`, `set_sim_run_annotation`, and
+      `run_label` / `run_note` on `simulate_rom_edit`; snapshot fixture updated.
+      `tests/test_mcp_rom_editor.py`.
+    - **Dashboard:** a "Saved runs" panel on the Simulate view (time, label,
+      edit summary, status); Open shows the stored result in the existing
+      result view, read-only, no recompute; a run made under another contract
+      carries a plain note; label and note editable. `SavedRuns.test.tsx`,
+      `romSavedRuns.test.ts`, `useSimRun.test.ts`.
+    - **Docs:** headless-api.md "Saved simulation runs (W09.7)" (layout,
+      statuses, what scoring a run against a drive would need), mcp-server.md.
+    - **Retention: none, by choice** (small JSON, kept forever).
+  - **Not built, operator decision 2026-12-10: not wanted until a workflow
+    needs it:** drive designs from pre-change sessions (E08.2
+    `build_drive_design`) as a second point source; slots 2–5 with a stated
+    active slot; the E08.6 HTML report as a download; scoring a saved run
+    against a post-flash drive (the run carries what it would need).
+  - ~~Timing-trim editing~~ **Landed with E09.7, 2026-10-17** (editable trim
+    grids, two required state inputs, the Δ° grid and its reasons on the page;
+    the torque and knock claims stay `unsupported` until E07.5's plant is
+    validated).
   Found by the independent verifier on the real ZS44A-20261004 image
   (2026-10-15), to be done in the simulator, not the page:
   - ~~Name the working-assumption VE in the simulation caveats/assumptions.~~

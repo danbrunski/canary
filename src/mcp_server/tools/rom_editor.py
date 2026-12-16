@@ -390,12 +390,22 @@ async def simulate_rom_edit(
     request: dict[str, Any],
     detail: SimulateDetail = "headline",
     changed_only: bool = False,
+    run_label: str | None = None,
+    run_note: str | None = None,
 ) -> dict[str, Any]:
     """Simulate edits to a ROM library image: paired Monte Carlo over a stated grid.
 
     The base must be a recorded revision (``preview_rom_edit``'s
     ``sim_base.ok``). Runs in the workbench child (up to 900 s); the call waits
-    it out. Nothing is stored or written. The daemon's body is large (757 KB
+    it out. **The run is saved on the daemon** (W09.7, kept forever): its id is
+    the body's ``run_id`` (or ``run_save_error`` when the save failed; the
+    result is still returned), and a refusal's body carries ``run_id`` too.
+    ``GET``/``list_sim_runs`` and ``get_sim_run`` read saved runs back with no
+    recompute, so a prediction made before a flash can be read after it.
+    ``run_label`` and ``run_note`` (optional, at most 200 and 4,000
+    characters; 422 otherwise, before any work) are kept beside the run, e.g.
+    "candidate for flash 20261215"; ``set_sim_run_annotation`` changes them
+    later. They are not part of ``request``. The daemon's body is large (757 KB
     on the form's 224-point grid: every cell of the 16 x 16 table, six outputs
     each), so ``detail`` chooses how much of ``cells.cells`` comes back. Every
     level keeps every top-level key whole and in the daemon's order (read
@@ -508,15 +518,59 @@ async def simulate_rom_edit(
     """
     # Refused before the run: a bad ``detail`` must not cost up to 15 minutes.
     shape_simulate_result({}, detail, changed_only)
+    params = {
+        key: value
+        for key, value in (("run_label", run_label), ("run_note", run_note))
+        if value is not None
+    }
     result = await client.post_json(
-        _library_path(sha, "simulate"), request, timeout=_SIMULATE_TIMEOUT_SECONDS
+        _library_path(sha, "simulate"),
+        request,
+        params=params or None,
+        timeout=_SIMULATE_TIMEOUT_SECONDS,
     )
     return shape_simulate_result(result, detail, changed_only)
+
+
+async def list_sim_runs(client: DaemonClient, *, sha: str | None = None) -> dict[str, Any]:
+    """The saved ROM Editor simulation runs, newest first by created time.
+
+    Mirrors ``GET /control/rom/sim/runs``. Every ``simulate_rom_edit`` that
+    reached the simulator is saved (W09.7): ``ok``, ``refused`` (the simulator
+    said no; ``reason`` says why) or ``failed`` (the child did not finish).
+    ``sha`` keeps one base ROM's runs (a library entry's sha256). Each row is
+    the run's header without the request and the response: ``run_id``,
+    ``created_utc``, ``canary_commit``, ``contract_sha256`` (null on a refused
+    run: the refusal does not carry one), ``status``, ``reason``,
+    ``result_digest``, ``base_sha256``, ``annotation`` (``label``, ``note``,
+    ``updated_utc``) and ``edit_summary``. ``current_contract_sha256`` is the
+    vehicle's simulator contract now: a run whose ``contract_sha256`` differs
+    was made under another contract and its numbers are not comparable without
+    that in mind. ``unreadable`` names any run directory that could not be
+    read; they are never dropped silently. ``get_sim_run`` returns one whole.
+    """
+    return await client.get_json(
+        "/control/rom/sim/runs", params={"sha": sha} if sha is not None else None
+    )
+
+
+async def get_sim_run(client: DaemonClient, *, run_id: str) -> dict[str, Any]:
+    """One saved simulation run, whole: its header, ``request`` (everything
+    ``simulate_rom_edit`` was given, enough to re-run it), ``revision_match``
+    (the recorded revision the base was), ``annotation`` and ``response`` (the
+    daemon's body for that run, exactly as it was returned, without the
+    ``run_id`` the route adds). No recompute: this is what the simulator said
+    then. Mirrors ``GET /control/rom/sim/runs/{run_id}`` (404 for an unknown
+    id). The response is as large as a simulate's (~0.75 MB on a dense grid).
+    """
+    return await client.get_json(f"/control/rom/sim/runs/{quote(run_id, safe='')}")
 
 
 __all__ = [
     "SIMULATE_DETAILS",
     "SimulateDetail",
+    "get_sim_run",
+    "list_sim_runs",
     "preview_rom_edit",
     "shape_simulate_result",
     "simulate_rom_edit",

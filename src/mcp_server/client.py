@@ -104,11 +104,14 @@ class DaemonClient:
         path: str,
         body: dict[str, Any] | None = None,
         *,
+        params: dict[str, Any] | None = None,
         timeout: float | None = None,
     ) -> dict[str, Any]:
-        """``POST path`` with a JSON body → parsed JSON or :class:`DaemonError`."""
+        """``POST path`` with a JSON body (and optional query ``params``) → parsed
+        JSON or :class:`DaemonError`."""
         return cast(
-            dict[str, Any], await self._request("POST", path, json_body=body, timeout=timeout)
+            dict[str, Any],
+            await self._request("POST", path, params=params, json_body=body, timeout=timeout),
         )
 
     async def get_bytes(self, path: str, params: dict[str, Any] | None = None) -> bytes:

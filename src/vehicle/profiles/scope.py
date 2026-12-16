@@ -25,7 +25,13 @@ from src.vehicle.profiles.model import VehicleProfile
 #: cannot be scoped and then missed by the delete's "data stays here" report.
 #: ``calibration_dir`` (:func:`_calibration_base`) and ``collection.storage_path``
 #: are scoped on their own beside these.
-SCOPED_DAEMON_DIRS: tuple[str, ...] = ("models_dir", "anomalies_dir", "jobs_dir", "rom_library_dir")
+SCOPED_DAEMON_DIRS: tuple[str, ...] = (
+    "models_dir",
+    "anomalies_dir",
+    "jobs_dir",
+    "rom_library_dir",
+    "sim_runs_dir",
+)
 SCOPED_DAEMON_FILES: tuple[str, ...] = (
     "audit_log",
     "feedback_log",

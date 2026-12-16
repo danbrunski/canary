@@ -143,3 +143,20 @@ def test_retention_footer_ledger_is_per_vehicle_state(tmp_path: Path) -> None:
     assert config.daemon.retention_footer_ledger == (
         tmp_path / "control/truck/retention_footers.json"
     )
+
+
+def test_saved_simulation_runs_are_per_vehicle_state(tmp_path: Path) -> None:
+    """W09.7: the ROM Editor's saved runs are written at runtime, so they live
+    under ``state_dir`` (``<state_dir>/sim/runs/<vehicle>/<run_id>/``), never in
+    the checkout."""
+    assert DAEMON_STATE_LAYOUT["sim_runs_dir"] == Path("sim/runs")
+    assert "sim_runs_dir" not in DAEMON_TRACKED_PATHS
+    config = scope_config(
+        state_dir_config(state_dir=str(tmp_path)),
+        VehicleProfile(slug="truck", vin="", name="Truck"),
+    )
+    assert config.daemon.sim_runs_dir == tmp_path / "sim/runs/truck"
+    # Without a state dir the laptop's default is the gitignored data/control/.
+    laptop = state_dir_config()
+    assert laptop.daemon.sim_runs_dir == REPO_ROOT / "data/control/sim/runs"
+    assert not laptop.daemon.sim_runs_dir.is_relative_to(REPO_ROOT / "data/sim")

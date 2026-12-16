@@ -703,6 +703,11 @@ export interface RomSimResult {
   /** As the preview's: why `spec_yaml` is null. */
   export?: RomSpecExport | null;
   spec_sha256?: string;
+  /** The saved run this result is (W09.7): read it back through `getRomSimRun`. */
+  run_id?: string;
+  /** Present instead of `run_id` when the daemon could not save the run; the
+   *  result is still the answer. */
+  run_save_error?: string;
 }
 
 /** Why a simulate did not return a result, by the route's own error name. */
@@ -738,9 +743,80 @@ export interface SimRunContext {
   /** An edit wrote the last Fuel Targets column (the one the pedal flag's
    *  bit 0 forces); with that bit clear the run cannot show its effect. */
   wotColumnEdited: boolean;
-  /** Wall-clock seconds the request took, as the page measured them. */
-  elapsedS: number;
+  /** Wall-clock seconds the request took, as the page measured them. Null for
+   *  a saved run (W09.7): the daemon never stored it. */
+  elapsedS: number | null;
   /** The Fine preset's size for this base (W09.9): what a coarse run is
    *  judged against. Absent: only the draw count is judged. */
   fineReference?: { points: number | null; draws: number };
+}
+
+// -- saved runs (W09.7) ------------------------------------------------------------------
+
+export type RomSimRunStatus = "ok" | "refused" | "failed";
+
+/** The one mutable part of a saved run. */
+export interface RomSimRunAnnotation {
+  label: string | null;
+  note: string | null;
+  updated_utc: string | null;
+}
+
+/** A saved run's header: `GET /control/rom/sim/runs` rows, and the head of
+ *  `GET .../runs/{run_id}`. */
+export interface RomSimRunHeader {
+  schema_version: number;
+  run_id: string;
+  created_utc: string;
+  /** The checkout's HEAD when the run was saved; null when git could not say. */
+  canary_commit: string | null;
+  /** From the stored response; null for a refused or failed run (its body does
+   *  not carry one). */
+  contract_sha256: string | null;
+  status: RomSimRunStatus;
+  /** The refusal's or failure's reason; null for `ok`. */
+  reason: string | null;
+  result_digest: string | null;
+  base_sha256: string;
+  annotation: RomSimRunAnnotation;
+}
+
+export interface RomSimRunRow extends RomSimRunHeader {
+  /** The spec's label, the edit count and the tables the edits name. */
+  edit_summary: string;
+}
+
+export interface RomSimRunList {
+  runs: RomSimRunRow[];
+  count: number;
+  /** Run directories the store could not read: named, never dropped. */
+  unreadable: { run_id: string; error: string }[];
+  base_sha256: string | null;
+  /** The vehicle's simulator contract now, to compare each run's with. */
+  current_contract_sha256: string | null;
+  current_contract_unavailable: string | null;
+}
+
+/** The body a refused (`sim_refused`) or failed (`analysis_unavailable`) run stored. */
+export interface RomSimRunRefusal {
+  error: string;
+  kind?: string;
+  reason?: string;
+  message?: string;
+}
+
+export type RomSimRun = RomSimRunHeader & {
+  /** Everything the simulate was given: enough to re-run it. */
+  request: RomSimRequest;
+  /** The flash-history match the base had when the run was made. */
+  revision_match: { status?: string; revision?: string | null; [key: string]: unknown };
+} & (
+    | { status: "ok"; response: RomSimResult }
+    | { status: "refused" | "failed"; response: RomSimRunRefusal }
+  );
+
+/** A label and a note kept beside a run (`run_label` / `run_note`). */
+export interface RomSimRunNaming {
+  label: string;
+  note: string;
 }

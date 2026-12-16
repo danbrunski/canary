@@ -462,7 +462,11 @@ def test_simulate_runs_the_child_and_returns_the_cells(
     assert in_process.submitted == 1
     body = response.json()
     assert "refused" not in body
-    # The route adds nothing: the child's own output, through JSON.
+    # The route adds the saved run's id and nothing else (W09.7): the rest is the
+    # child's own output, through JSON, and it is what the saved run holds.
+    run_id = body.pop("run_id")
+    stored = client.get(f"/control/rom/sim/runs/{run_id}", headers=AUTH).json()
+    assert stored["response"] == body and stored["status"] == "ok"
     params = {
         "image_path": str(client.app.state.rom_library.root / f"{sha}.bin"),  # type: ignore[attr-defined]
         "sha256": sha,
@@ -581,7 +585,11 @@ def test_a_refusal_in_the_child_is_a_400_with_its_reason_not_a_503(
     assert body["error"] == "sim_refused"
     assert (body["kind"], body["reason"]) == (kind, reason)
     assert body["message"] and not body["message"].startswith(f"{reason}:")
+    # The refusal is saved too (W09.7): "the simulator refused" is itself a record.
+    run_id = body.pop("run_id")
     assert set(body) == {"error", "kind", "reason", "message"}
+    stored = client.get(f"/control/rom/sim/runs/{run_id}", headers=AUTH).json()
+    assert (stored["status"], stored["reason"], stored["response"]) == ("refused", reason, body)
 
 
 def test_a_revision_recorded_from_the_dashboard_is_simulated_as_the_library_sees_it(
@@ -648,7 +656,10 @@ def test_an_unrecorded_base_is_refused_before_anything_is_deferred_or_spawned(
             "base_not_a_recorded_revision",
         )
         assert "'unrecognised'" in body["message"] and "previews" in body["message"]
+        run_id = body.pop("run_id")
         assert set(body) == {"error", "kind", "reason", "message"}
+        stored = client.get(f"/control/rom/sim/runs/{run_id}", headers=AUTH).json()
+        assert stored["status"] == "refused" and stored["base_sha256"] == unrecorded
     assert in_process.submitted == 0
 
 
@@ -853,9 +864,15 @@ def test_nothing_is_persisted_and_the_candidate_is_never_offered(
     before_repo = repo_guard.snapshot()
     before = tree()
     preview = client.post(preview_url(sha), json=preview_body(FC_EDIT), headers=AUTH)
-    simulated = client.post(simulate_url(sha), json=sim_request(), headers=AUTH)
-    assert preview.status_code == 200 and simulated.status_code == 200
+    assert preview.status_code == 200
     assert tree() == before
+    simulated = client.post(simulate_url(sha), json=sim_request(), headers=AUTH)
+    assert simulated.status_code == 200
+    # The simulate writes one thing, its saved run (W09.7), under ``sim_runs_dir``.
+    saved = {k for k in tree() if k not in before}
+    runs = config.daemon.sim_runs_dir.relative_to(tmp_path)
+    assert saved and all(Path(k).is_relative_to(runs) for k in saved), saved
+    assert tree().keys() - saved == before.keys()
     assert repo_guard.diff_snapshots(before_repo, repo_guard.snapshot()) == []
     # The library holds the one base image, unchanged; the candidate is not in it.
     entries = client.get("/control/rom/library", headers=AUTH).json()["entries"]
@@ -1004,3 +1021,268 @@ def test_an_export_is_refused_when_an_edited_table_is_only_inferred(
         assert "fuel_compensation" in refused["message"]
         listed = test_client.get("/control/rom/library", headers=AUTH).json()["entries"]
         assert [e["sha256"] for e in listed] == [sha]
+
+
+# -- saved runs (W09.7) -------------------------------------------------------------------------
+
+RUNS = "/control/rom/sim/runs"
+
+
+def run_url(run_id: str, suffix: str = "") -> str:
+    return f"{RUNS}/{run_id}{suffix}"
+
+
+def simulate_ok(client: TestClient, sha: str, **params: str) -> dict[str, Any]:
+    response = client.post(simulate_url(sha), json=sim_request(), params=params, headers=AUTH)
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def test_the_run_routes_require_the_token(client: TestClient) -> None:
+    rid = "20261210T120000Z-abcdef01"
+    assert client.get(RUNS).status_code == 401
+    assert client.get(run_url(rid)).status_code == 401
+    assert (
+        client.post(run_url(rid, "/annotation"), json={"label": None, "note": None}).status_code
+        == 401
+    )
+
+
+def test_a_simulate_is_saved_with_what_produced_it_and_read_back_without_recompute(
+    client: TestClient, sha: str, in_process: CountingExecutor, profile: Path
+) -> None:
+    body = simulate_ok(client, sha)
+    assert in_process.submitted == 1
+    run = client.get(run_url(body["run_id"]), headers=AUTH).json()
+    assert in_process.submitted == 1  # reading a run recomputes nothing
+    assert run["run_id"] == body["run_id"] and run["status"] == "ok"
+    assert run["base_sha256"] == sha
+    assert run["revision_match"]["status"] == "matched"
+    assert run["revision_match"]["revision"] == REVISION
+    assert run["request"] == sim_request()  # enough to re-run it
+    assert run["contract_sha256"] == body["provenance"]["contract_sha256"]
+    assert run["result_digest"] == body["cells"]["result_digest"]
+    assert run["response"] == {k: v for k, v in body.items() if k != "run_id"}
+    assert run["created_utc"].endswith("Z")
+    assert run["canary_commit"] is None or len(run["canary_commit"]) == 40
+    assert run["annotation"] == {"label": None, "note": None, "updated_utc": None}
+
+
+def test_the_run_is_stored_under_sim_runs_dir_per_vehicle(
+    client: TestClient, sha: str, in_process: CountingExecutor, config: CanaryConfig
+) -> None:
+    run_id = simulate_ok(client, sha)["run_id"]
+    assert sorted(p.name for p in (config.daemon.sim_runs_dir / run_id).iterdir()) == [
+        "response.json",
+        "run.json",
+    ]
+
+
+def test_label_and_note_given_at_simulate_time_are_kept_beside_the_run(
+    client: TestClient, sha: str, in_process: CountingExecutor
+) -> None:
+    body = simulate_ok(
+        client, sha, run_label="candidate for flash 20261215", run_note="after the KS1 repair"
+    )
+    run = client.get(run_url(body["run_id"]), headers=AUTH).json()
+    assert run["annotation"]["label"] == "candidate for flash 20261215"
+    assert run["annotation"]["note"] == "after the KS1 repair"
+    # Not part of the request: the 23-field contract is untouched.
+    assert run["request"] == sim_request()
+
+
+def test_a_label_too_long_is_a_422_before_any_work(
+    client: TestClient, sha: str, in_process: CountingExecutor
+) -> None:
+    response = client.post(
+        simulate_url(sha), json=sim_request(), params={"run_label": "x" * 201}, headers=AUTH
+    )
+    assert response.status_code == 422, response.text
+    assert detail(response)["error"] == "label_too_long"
+    assert in_process.submitted == 0
+    assert client.get(RUNS, headers=AUTH).json()["runs"] == []
+
+
+def test_the_list_is_newest_first_by_created_time_and_filters_by_base(
+    client: TestClient,
+    sha: str,
+    unrecorded: str,
+    in_process: CountingExecutor,
+    config: CanaryConfig,
+) -> None:
+    first = simulate_ok(client, sha, run_label="first")["run_id"]
+    refused = client.post(simulate_url(unrecorded), json=sim_request(), headers=AUTH)
+    assert refused.status_code == 400
+    second = simulate_ok(client, sha, run_label="second")["run_id"]
+    everything = client.get(RUNS, headers=AUTH).json()
+    ids = [r["run_id"] for r in everything["runs"]]
+    assert ids[0] == second and ids[-1] == first and len(ids) == everything["count"] == 3
+    mine = client.get(RUNS, params={"sha": sha}, headers=AUTH).json()
+    assert [r["run_id"] for r in mine["runs"]] == [second, first]
+    assert mine["base_sha256"] == sha and mine["unreadable"] == []
+    row = mine["runs"][0]
+    assert "request" not in row and "response" not in row
+    assert row["annotation"]["label"] == "second" and row["status"] == "ok"
+    assert row["edit_summary"].startswith(sim_request()["label"])
+    other = client.get(RUNS, params={"sha": unrecorded}, headers=AUTH).json()
+    assert [r["status"] for r in other["runs"]] == ["refused"]
+
+
+def test_the_list_names_the_current_contract_to_compare_each_run_with(
+    client: TestClient, sha: str, in_process: CountingExecutor, profile: Path
+) -> None:
+    from src.analysis.sim_contract import load_contract
+
+    simulate_ok(client, sha)
+    listed = client.get(RUNS, params={"sha": sha}, headers=AUTH).json()
+    current = load_contract(profile)[1]
+    assert listed["current_contract_sha256"] == current
+    assert listed["current_contract_unavailable"] is None
+    assert listed["runs"][0]["contract_sha256"] == current
+
+
+def test_a_run_under_another_contract_is_listed_and_differs_from_the_current_one(
+    client: TestClient, sha: str, config: CanaryConfig, profile: Path
+) -> None:
+    from src.control.sim_runs import SimRunStore
+
+    other = "e" * 64
+    SimRunStore(config.daemon.sim_runs_dir).save(
+        base_sha256=sha,
+        revision_match={"status": "matched"},
+        request=sim_request(),
+        status="ok",
+        response={"provenance": {"contract_sha256": other}, "cells": {"result_digest": "d" * 64}},
+    )
+    listed = client.get(RUNS, params={"sha": sha}, headers=AUTH).json()
+    (row,) = listed["runs"]
+    assert row["contract_sha256"] == other != listed["current_contract_sha256"]
+
+
+def test_runs_of_an_image_no_longer_in_the_library_are_listed_with_the_contract_unknown(
+    client: TestClient, config: CanaryConfig
+) -> None:
+    from src.control.sim_runs import SimRunStore
+
+    gone = "9" * 64
+    SimRunStore(config.daemon.sim_runs_dir).save(
+        base_sha256=gone,
+        revision_match={},
+        request=sim_request(),
+        status="refused",
+        response={"error": "sim_refused", "reason": "x"},
+    )
+    listed = client.get(RUNS, params={"sha": gone}, headers=AUTH).json()
+    assert listed["count"] == 1
+    assert listed["current_contract_sha256"] is None
+    assert "not readable here" in listed["current_contract_unavailable"]
+
+
+def test_a_child_refusal_is_saved_with_its_reason(
+    client: TestClient, sha: str, in_process: CountingExecutor
+) -> None:
+    response = client.post(
+        simulate_url(sha), json=sim_request(draws=rom_editor.MAX_DRAWS + 1), headers=AUTH
+    )
+    body = detail(response)
+    run = client.get(run_url(body["run_id"]), headers=AUTH).json()
+    assert (run["status"], run["reason"]) == ("refused", "draws_too_many")
+    assert run["contract_sha256"] is None  # the refusal does not carry one
+    assert run["request"]["draws"] == rom_editor.MAX_DRAWS + 1
+
+
+def test_a_child_that_fails_is_saved_as_failed(
+    client: TestClient, sha: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(workbench_jobs, "limit_address_space", lambda nbytes: (nbytes, nbytes))
+    pool = CountingExecutor()
+    real = workbench_jobs.run_off_loop
+    monkeypatch.setattr(
+        rom_editor_routes, "run_off_loop", functools.partial(real, executor=pool, timeout=1e-9)
+    )
+    response = client.post(simulate_url(sha), json=sim_request(), headers=AUTH)
+    assert response.status_code == 503
+    body = detail(response)
+    run = client.get(run_url(body.pop("run_id")), headers=AUTH).json()
+    assert (run["status"], run["reason"]) == ("failed", "child_timed_out")
+    assert run["response"] == body
+    pool.shutdown(wait=True)
+
+
+def test_a_request_that_never_ran_is_not_a_run(
+    client: TestClient, sha: str, in_process: CountingExecutor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(workbench_jobs._IN_FLIGHT, "other", object())
+    assert client.post(simulate_url(sha), json=sim_request(), headers=AUTH).status_code == 409
+    monkeypatch.setattr(tuning_profile, "is_active", lambda: True)
+    monkeypatch.setattr(
+        tuning_profile, "active_profile", lambda: type("P", (), {"name": "tuning"})()
+    )
+    assert client.post(simulate_url(sha), json=sim_request(), headers=AUTH).status_code == 409
+    assert client.post(simulate_url("0" * 64), json=sim_request(), headers=AUTH).status_code == 404
+    bad = sim_request()
+    del bad["seed"]
+    assert client.post(simulate_url(sha), json=bad, headers=AUTH).status_code == 422
+    assert client.get(RUNS, headers=AUTH).json()["runs"] == []
+
+
+def test_a_save_that_fails_does_not_cost_the_caller_the_result(
+    client: TestClient, sha: str, in_process: CountingExecutor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.control.sim_runs import SimRunStore
+
+    def boom(self: SimRunStore, **kwargs: Any) -> str:
+        raise OSError("read-only file system")
+
+    monkeypatch.setattr(SimRunStore, "save", boom)
+    body = simulate_ok(client, sha)
+    assert "run_id" not in body and "read-only file system" in body["run_save_error"]
+    assert body["cells"]["result_digest"]
+
+
+def test_the_annotation_is_the_only_thing_that_changes(
+    client: TestClient, sha: str, in_process: CountingExecutor, config: CanaryConfig
+) -> None:
+    run_id = simulate_ok(client, sha, run_label="first")["run_id"]
+    directory = config.daemon.sim_runs_dir / run_id
+    before = {p.name: p.read_bytes() for p in directory.iterdir() if p.name != "annotation.json"}
+    response = client.post(
+        run_url(run_id, "/annotation"),
+        json={"label": "candidate for flash 20261215", "note": "x"},
+        headers=AUTH,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["annotation"]["label"] == "candidate for flash 20261215"
+    after = {p.name: p.read_bytes() for p in directory.iterdir() if p.name != "annotation.json"}
+    assert after == before
+    run = client.get(run_url(run_id), headers=AUTH).json()
+    assert (run["annotation"]["label"], run["annotation"]["note"]) == (
+        "candidate for flash 20261215",
+        "x",
+    )
+    cleared = client.post(
+        run_url(run_id, "/annotation"), json={"label": None, "note": ""}, headers=AUTH
+    )
+    assert cleared.json()["annotation"]["label"] is None
+
+
+def test_the_annotation_body_is_complete_and_bounded(
+    client: TestClient, sha: str, in_process: CountingExecutor
+) -> None:
+    run_id = simulate_ok(client, sha)["run_id"]
+    url = run_url(run_id, "/annotation")
+    assert client.post(url, json={"label": "x"}, headers=AUTH).status_code == 422
+    assert (
+        client.post(url, json={"label": "x", "note": None, "extra": 1}, headers=AUTH).status_code
+        == 422
+    )
+    long = client.post(url, json={"label": "x" * 201, "note": None}, headers=AUTH)
+    assert long.status_code == 422 and detail(long)["error"] == "label_too_long"
+    ghost = run_url("20261210T120000Z-00000000", "/annotation")
+    assert client.post(ghost, json={"label": None, "note": None}, headers=AUTH).status_code == 404
+
+
+@pytest.mark.parametrize("run_id", ["20261210T120000Z-00000000", "nope", "..%2Fx"])
+def test_an_unknown_run_is_a_404(client: TestClient, run_id: str) -> None:
+    assert client.get(run_url(run_id), headers=AUTH).status_code == 404

@@ -1027,7 +1027,10 @@ def test_the_route_simulates_the_uploaded_osiris_file(
     expected = rom_editor.simulate_edits(
         real.image, real.revision_match, req, PROFILE, sha256=real.sha256, registry=real.registry
     )
-    assert response.json() == json.loads(json.dumps(expected))
+    body = response.json()
+    # The route saves each run and names it (W09.7); the rest is the analysis.
+    assert isinstance(body.pop("run_id"), str)
+    assert body == json.loads(json.dumps(expected))
     assert response.json()["design"]["points"] == FORM_POINTS
 
 

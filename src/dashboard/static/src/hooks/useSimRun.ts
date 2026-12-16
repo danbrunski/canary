@@ -8,6 +8,7 @@ import type {
   RomEdit,
   RomSimRequest,
   RomSimResult,
+  RomSimRunNaming,
   SimFailure,
   SimRunContext,
 } from "../types/romEditor";
@@ -49,6 +50,9 @@ export function useSimRun({
   edits: RomEdit[];
 }) {
   const [sim, setSim] = useState<SimState>({ kind: "idle" });
+  // How many requests have come back with an answer (a result or a refusal):
+  // the Saved runs list reads again when it grows, since each is a saved run.
+  const [settled, setSettled] = useState(0);
   // This server's earlier runs, kept by the browser: the cost estimate's basis.
   const [timings, setTimings] = useState(loadTimings);
   // A run this page stopped waiting for, so a later `analysis_busy` can be
@@ -56,19 +60,20 @@ export function useSimRun({
   const [abandoned, setAbandoned] = useState<{ startedAt: number; expectedS: number } | null>(null);
   const request = useLatestRequest();
 
-  async function run(simRequest: RomSimRequest) {
+  async function run(simRequest: RomSimRequest, naming?: Partial<RomSimRunNaming>) {
     const { token: mine, signal } = request.start();
     const startedAt = Date.now();
     const points = gridPoints(simRequest.rpm_edges, simRequest.load_edges);
     const expected = expectedRun(points, simRequest.draws, timings);
     setSim({ kind: "running", startedAt, expected });
     try {
-      const result = await simulateRomEdits(token, sha, simRequest, signal);
+      const result = await simulateRomEdits(token, sha, simRequest, signal, naming);
       if (!request.isCurrent(mine)) return;
       // This server's own wall time for this size: the next estimate's basis.
       recordTiming({ points, draws: simRequest.draws, seconds: (Date.now() - startedAt) / 1000 });
       setTimings(loadTimings());
       setAbandoned(null);
+      setSettled((count) => count + 1);
       setSim({
         kind: "ok",
         result,
@@ -91,6 +96,7 @@ export function useSimRun({
       });
     } catch (err) {
       if (!request.isCurrent(mine)) return;
+      setSettled((count) => count + 1);
       setSim({ kind: "failed", failure: simFailure(err) });
     }
   }
@@ -115,5 +121,5 @@ export function useSimRun({
     [sim, edits],
   );
 
-  return { sim, timings, abandoned, stale, run, cancel };
+  return { sim, timings, abandoned, stale, settled, run, cancel };
 }

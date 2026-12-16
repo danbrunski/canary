@@ -45,14 +45,29 @@ Order of checks on simulate: 404 / 409-no-map, then the base (an unrecorded one
 is a 400 before anything is deferred or spawned: it is a fact about the request,
 not about the load), then the capture deferral, then the child.
 
-Preview and simulate persist nothing and their candidate never leaves the
-simulator: what a caller keeps is the edit spec YAML. Export is the one route
-that stores an edited image, and only into the library. Nothing here reaches
-the ECU.
+Preview persists nothing and a candidate never leaves the simulator: what a
+caller keeps is the edit spec YAML. Export is the one route that stores an
+edited image, and only into the library. Nothing here reaches the ECU.
+
+Saved runs (W09.7, operator decision 2026-12-10). A simulate that reached the
+simulator is saved under ``daemon.sim_runs_dir`` (:mod:`src.control.sim_runs`):
+``ok``, ``refused`` (400 ``sim_refused``, the child's or the base check's) and
+``failed`` (503 ``analysis_unavailable``). A request that never ran (404, 409
+deferral or busy, 422) is not a run. The response carries ``run_id``; a refusal's
+detail does too. A save that fails does not fail the simulate: the body says
+``run_save_error`` instead.
+
+* ``GET /control/rom/sim/runs`` -- newest first by created time, ``?sha=`` to
+  one base ROM, with ``current_contract_sha256`` to compare each run's against.
+* ``GET /control/rom/sim/runs/{run_id}`` -- one run: header, request, ``response``.
+* ``POST /control/rom/sim/runs/{run_id}/annotation`` -- the run's label and note,
+  the only part of a run that changes.
 """
 
 from __future__ import annotations
 
+import functools
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -64,10 +79,19 @@ from src.analysis.rom_editor import SimRequest
 from src.analysis.rom_map import ROM_MAP_FILE
 from src.analysis.sim_contract import SimulationRefusalError
 from src.control.rom_library import RomLibrary, RomMapLookupError, RomNotFoundError, valid_sha
+from src.control.sim_runs import (
+    RunStatus,
+    SimRunInvalidError,
+    SimRunList,
+    SimRunNotFoundError,
+    SimRunStore,
+)
 from src.control.workbench_jobs import WorkbenchRefusedError, capture_deferral, run_off_loop
 from src.dashboard.app_context import AppContext
 from src.dashboard.status_errors import register_status_error_handler
 from src.strict_model import FrozenStrictModel
+
+log = logging.getLogger("src.dashboard.routes.rom_editor")
 
 #: The job kind the simulate route runs in the workbench child.
 JOB_KIND = "rom_sim"
@@ -81,6 +105,15 @@ class PreviewRequest(FrozenStrictModel):
 
     label: str
     edits: list[dict[str, Any]]
+
+
+class AnnotationRequest(FrozenStrictModel):
+    """``POST .../annotation``: the run's label and note, replaced as a pair.
+    Both are required (``null`` or blank clears one): a partial update would
+    leave a caller guessing what became of the other."""
+
+    label: str | None
+    note: str | None
 
 
 def _not_found(sha: str) -> HTTPException:
@@ -106,6 +139,11 @@ def _unrecorded_message(revision_match: dict[str, Any]) -> str:
         + ": only a flashed revision in tune_revisions.yaml can be simulated "
         "(the page still previews the edits)"
     )
+
+
+def _with_run(body: dict[str, Any], run_id: str | None, why: str | None) -> dict[str, Any]:
+    """``body`` with the saved run's id, or why it could not be saved."""
+    return {**body, "run_id": run_id} if why is None else {**body, "run_save_error": why}
 
 
 def _laptop_path(sha: str) -> str:
@@ -205,6 +243,8 @@ def register_rom_editor_routes(app: FastAPI, ctx: AppContext) -> None:
         )
         return {"entry": entry, "created": created, "provenance": exported.provenance}
 
+    store = SimRunStore(config.daemon.sim_runs_dir)
+
     def simulate_params(sha: str, body: SimRequest) -> dict[str, Any]:
         """Blocking: the entry checks, the base check, the child's params."""
         state = entry_state(sha)
@@ -221,6 +261,58 @@ def register_rom_editor_routes(app: FastAPI, ctx: AppContext) -> None:
                 },
             )
         return job_params(sha, state, request=body.model_dump(mode="json"))
+
+    def revision_match_of(sha: str) -> dict[str, Any]:
+        """The flash-history match the run was made against, for a run saved
+        before the child was given params (the base check's refusal). Blocking."""
+        return entry_state(sha)[1]
+
+    def save_run(
+        sha: str,
+        revision_match: dict[str, Any],
+        body: SimRequest,
+        status: RunStatus,
+        response: dict[str, Any],
+        label: str | None,
+        note: str | None,
+    ) -> tuple[str | None, str | None]:
+        """``(run_id, None)``, or ``(None, why)``: a run that cannot be saved
+        never turns an answer the caller waited for into an error. Blocking."""
+        try:
+            run_id = store.save(
+                base_sha256=sha,
+                revision_match=revision_match,
+                request=body.model_dump(mode="json"),
+                status=status,
+                response=response,
+                label=label,
+                note=note,
+            )
+        except Exception as exc:  # noqa: BLE001 - reported in the body, never raised
+            log.exception("could not save simulation run")
+            return None, f"{type(exc).__name__}: {exc}"
+        return run_id, None
+
+    def run_list(sha: str | None) -> dict[str, Any]:
+        """Blocking: the saved runs and the contract they are compared with."""
+        listed: SimRunList = store.list_runs(sha)
+        contract: str | None
+        why: str | None
+        try:
+            profile = library.profile_dir if sha is None else image_profile(sha)
+            contract, why = rom_editor.current_contract_sha256(profile)
+        except HTTPException as exc:
+            # The image is no longer in the library (or has no map): its runs
+            # are still listed, and the contract is stated as unknown.
+            contract, why = None, f"the base image is not readable here ({exc.status_code})"
+        return {
+            "runs": listed.runs,
+            "count": len(listed.runs),
+            "unreadable": listed.unreadable,
+            "base_sha256": sha,
+            "current_contract_sha256": contract,
+            "current_contract_unavailable": why,
+        }
 
     @router.get("/control/rom/editor/typical-values")
     async def get_rom_typical_values(sha: str | None = None) -> dict[str, Any]:
@@ -250,10 +342,35 @@ def register_rom_editor_routes(app: FastAPI, ctx: AppContext) -> None:
         return await run_in_threadpool(export, sha, body)
 
     @router.post("/control/rom/library/{sha}/simulate")
-    async def post_rom_simulate(sha: str, body: SimRequest) -> dict[str, Any]:
+    async def post_rom_simulate(
+        sha: str, body: SimRequest, run_label: str | None = None, run_note: str | None = None
+    ) -> dict[str, Any]:
         """The edits on a recorded base, over a stated grid. Every field of the
-        body is required: nothing is defaulted (422 names what is missing)."""
-        params = await run_in_threadpool(simulate_params, sha, body)
+        body is required: nothing is defaulted (422 names what is missing).
+
+        The run is saved (module docstring). ``run_label`` and ``run_note`` are
+        optional query parameters, kept with the run, not part of the request."""
+        try:
+            # Before any work: a label too long must not cost a 15-minute run.
+            SimRunStore.check_annotation(run_label, run_note)
+        except SimRunInvalidError as exc:
+            raise HTTPException(422, {"error": exc.reason, "message": exc.message}) from exc
+        try:
+            params = await run_in_threadpool(simulate_params, sha, body)
+        except HTTPException as exc:
+            detail = exc.detail
+            if (
+                exc.status_code == 400
+                and isinstance(detail, dict)
+                and detail.get("error") == "sim_refused"
+            ):
+                match = await run_in_threadpool(revision_match_of, sha)
+                run_id, why = await run_in_threadpool(
+                    save_run, sha, match, body, "refused", dict(detail), run_label, run_note
+                )
+                raise HTTPException(400, _with_run(detail, run_id, why)) from exc
+            raise
+        match = dict(params["revision_match"])
         try:
             try:
                 capture_deferral(config)
@@ -264,12 +381,56 @@ def register_rom_editor_routes(app: FastAPI, ctx: AppContext) -> None:
             result = await run_off_loop(JOB_KIND, params, config)
         except FileNotFoundError as exc:
             raise _definition_unavailable(exc) from exc
+        except WorkbenchRefusedError as exc:
+            if exc.status == 503 and exc.detail.get("error") == "analysis_unavailable":
+                run_id, why = await run_in_threadpool(
+                    save_run, sha, match, body, "failed", dict(exc.detail), run_label, run_note
+                )
+                raise WorkbenchRefusedError(503, _with_run(exc.detail, run_id, why)) from exc
+            raise
         refused = result.get("refused")
         if refused is not None:
-            raise HTTPException(400, {"error": "sim_refused", **refused})
-        return result
+            refusal = {"error": "sim_refused", **refused}
+            run_id, why = await run_in_threadpool(
+                save_run, sha, match, body, "refused", refusal, run_label, run_note
+            )
+            raise HTTPException(400, _with_run(refusal, run_id, why))
+        run_id, why = await run_in_threadpool(
+            save_run, sha, match, body, "ok", result, run_label, run_note
+        )
+        return _with_run(result, run_id, why)
+
+    @router.get("/control/rom/sim/runs")
+    async def get_rom_sim_runs(sha: str | None = None) -> dict[str, Any]:
+        """The saved simulation runs, newest first by created time. ``sha``
+        keeps one base ROM's runs. Each row is the run's header (status, reason,
+        label, edit summary, contract and commit) without the request or the
+        response: ``GET .../runs/{run_id}`` has those."""
+        return await run_in_threadpool(run_list, sha)
+
+    @router.get("/control/rom/sim/runs/{run_id}")
+    async def get_rom_sim_run(run_id: str) -> dict[str, Any]:
+        """One saved run: header, annotation, the request and the stored response."""
+        try:
+            return await run_in_threadpool(store.get, run_id)
+        except SimRunNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @router.post("/control/rom/sim/runs/{run_id}/annotation")
+    async def post_rom_sim_run_annotation(run_id: str, body: AnnotationRequest) -> dict[str, Any]:
+        """Set the run's label and note (``null`` or blank clears). The run
+        itself is immutable; this is the one file that changes."""
+        try:
+            annotation = await run_in_threadpool(
+                functools.partial(store.annotate, run_id, label=body.label, note=body.note)
+            )
+        except SimRunNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except SimRunInvalidError as exc:
+            raise HTTPException(422, {"error": exc.reason, "message": exc.message}) from exc
+        return {"run_id": run_id, "annotation": annotation}
 
     app.include_router(router)
 
 
-__all__ = ["JOB_KIND", "PreviewRequest", "register_rom_editor_routes"]
+__all__ = ["JOB_KIND", "AnnotationRequest", "PreviewRequest", "register_rom_editor_routes"]

@@ -270,7 +270,8 @@ Control endpoints:
 | `GET /control/rom/library/{sha}/trace` | the ROM Editor's live-overlay inputs for one library image (ROM Maps merged into the editor, 2026-10-26), read-only: `{sha256, map_slot, afr_scale, recorded_revision, matches_recorded_revision, live, warnings, tables[]}`. `afr_scale` is the AFR the ECM states at λ = 1 (its tables' numerator / 128), not the fuel's stoich (M01.3); the same number is still sent as the deprecated `afr_stoich`. `map_slot` is the slot the trace definitions are written for (the overlay places nothing in another slot); `matches_recorded_revision` is true only when the flash history's running revision names this image's plain sha256; `live` is the vehicle's verified RPM / BFS / commanded-AFR providers; each `tables[]` entry is a `rom_viewer.yaml` kind with its `trace` (X/Y channels, `axis_mapping`, `axis_units`, `stored_decode`, `request_channel`, `out_of_range`) or `null`. The image's own cells and axes stay on `/tables`; the editor joins the two by `kind` and slot. 404 for an image not in the library, 409 when the vehicle has no `rom_viewer.yaml`, 422 `map_slot_mismatch` when its `rom_targets.yaml` and `fuel_comp_fit.yaml` name different map slots |
 | `GET /control/rom/compare?a=<sha>&b=<sha>` | changed byte ranges a -> b merged with a 16-byte gap, each labelled with the regions and tables it overlaps; table ranges carry per-cell old/new values, decoded where declared (W08.5) |
 | `POST /control/rom/library/{sha}/edits/preview` | ROM Editor preview (W09.2): body `{label, edits}`, `edits` being E08.1 edit dicts on the tables `rom_map.yaml` marks `editable` (the 2008: the fuel chain and timing trims), a slotted copy only in the slot the profile's `fuel_comp_fit.yaml` declares (slot 1 when none). A vehicle without a simulator previews from its map alone; `spec_yaml` is null unless every edited table is verified (`export` says why). Returns the edit spec (JSON, YAML, sha256), the candidate's sha256, its E08.1 provenance (cells old -> new, changed ranges, reach), the edited tables' after values and `levers` (which lever the edit pulls and what blocks a number per output, E09.14b). Runs in the thread pool, never deferred; nothing is stored. 404 unknown sha, 409 no map, 400 `edit_refused`, 422 body. See [ROM Editor](#rom-editor-preview-and-simulate-w09). |
-| `POST /control/rom/library/{sha}/simulate` | ROM Editor simulate (W09.2): body is one `SimRequest`, every field required (nothing is defaulted). Runs the edits on a recorded base over a stated rpm x load grid, base vs candidate, paired Monte Carlo draws, aggregated per cell. In the workbench child (job `rom_sim`): `409 analysis_deferred` while a capture records, `409 analysis_busy` while another child runs, `503 analysis_unavailable`; a refusal is `400 sim_refused`; 404 unknown sha, 409 no map, 422 body. Nothing is stored; the candidate never leaves the simulator. See [ROM Editor](#rom-editor-preview-and-simulate-w09). |
+| `POST /control/rom/library/{sha}/simulate` | ROM Editor simulate (W09.2): body is one `SimRequest`, every field required (nothing is defaulted). Runs the edits on a recorded base over a stated rpm x load grid, base vs candidate, paired Monte Carlo draws, aggregated per cell. In the workbench child (job `rom_sim`): `409 analysis_deferred` while a capture records, `409 analysis_busy` while another child runs, `503 analysis_unavailable`; a refusal is `400 sim_refused`; 404 unknown sha, 409 no map, 422 body. The run is saved (W09.7, below; optional `?run_label=` / `?run_note=`), the candidate never leaves the simulator. See [ROM Editor](#rom-editor-preview-and-simulate-w09) and [Saved simulation runs](#saved-simulation-runs-w097). |
+| `GET /control/rom/sim/runs` / `GET /control/rom/sim/runs/{run_id}` / `POST /control/rom/sim/runs/{run_id}/annotation` | Saved ROM Editor simulation runs (W09.7): the list (newest first, `?sha=` for one base), one whole run, and its label and note. See [Saved simulation runs](#saved-simulation-runs-w097). |
 | `GET /control/rom/editor/typical-values?sha=<image>` | ROM Editor typical values (W09.11): the declared typical values of the vehicle whose map reads `sha` (the active vehicle without it) for the Simulate form's stated environment and learned state (`data/<vehicle>/sim_typical_values.yaml`), each with its `kind` (`typical`, or `placeholder` for a number the simulator reads nowhere) and its `source`, plus any fillable field it leaves empty with a `reason`. Nothing stored, and it changes no request field: the page only fills its form with these, visibly, when the operator presses *Fill typical values*. 409 `typical_values_undeclared` when the vehicle has no file, 409 `typical_values_invalid` when it fails its schema. See [ROM Editor](#rom-editor-preview-and-simulate-w09). |
 | `GET /control/rom/backup` / `POST /control/rom/backup` / `POST /control/rom/backup/cancel` | ECU flash backup job (W08.7), read-only: state + live preconditions / start (202, or 409 naming every refusing precondition) / cancel a running read (409 when none runs) |
 
@@ -645,9 +646,11 @@ into the library as `source: ecu_read` with `read_meta`:
 
 Three routes (two under the ROM library, and the vehicle's typical values), all behind the control token (a request
 without one is 401, ahead of field validation; but FastAPI parses the body before it runs
-dependencies, so a body that is not JSON at all is a 422 even without a token). They edit
-nothing the daemon keeps: no candidate image is stored, added to the library or
-offered for download, and nothing is written (a candidate is `flashable: false`
+dependencies, so a body that is not JSON at all is a 422 even without a token). Preview and export
+keep no candidate image beyond the library's export entry, and a simulate keeps one
+thing only: its saved run (see "Saved simulation runs (W09.7)" below); no
+candidate image is stored, added to the library or
+offered for download (a candidate is `flashable: false`
 with stale checksums on purpose). What a caller keeps is the **edit spec YAML**
 in the preview's `spec_yaml`: reviewable, hashable, and the same input the
 simulator takes on the laptop. A flash stays the Flash page's own, explicit,
@@ -1094,6 +1097,95 @@ did not show.
 | `401` | | no or wrong control token |
 | `409` | `{"error": "typical_values_undeclared", "message": "..."}` | the vehicle's profile has no `sim_typical_values.yaml`: it declares no typical values, and none are assumed |
 | `409` | `{"error": "typical_values_invalid", "message": "..."}` | the file fails its schema (the message lists each problem by field) |
+
+### Saved simulation runs (W09.7)
+
+Operator decision 2026-12-10: "save only what makes sense for rom simulations".
+Before a flash the operator simulates the edit; a prediction that vanishes with
+the page cannot be scored against the drive after the flash. So **every
+simulate that reached the simulator is saved**, tied to exactly what produced
+it, under `daemon.sim_runs_dir` (`<state_dir>/sim/runs/<vehicle>/<run_id>/`;
+gitignored `data/control/sim/runs/<vehicle>/` on a laptop with no `state_dir`,
+declared in `tests/test_state_dir.py`).
+
+```
+<run_id>/run.json         immutable: header + the request (what the list reads)
+<run_id>/response.json    immutable: the response body exactly as returned
+<run_id>/annotation.json  the only mutable part: {label, note, updated_utc}; optional
+```
+
+`run_id` is `<UTC YYYYMMDDTHHMMSSZ>-<8 hex>`: unique and stable. The list
+orders by the **parsed** `created_utc`, never by the name. A run is written
+into a hidden `.tmp-*` directory and renamed into place (atomic: it appears
+whole or not at all), and `run.json` / `response.json` are never rewritten (a
+save of an existing id is refused, and the files are read-only).
+
+`run.json` holds: `schema_version`, `run_id`, `created_utc`, `canary_commit`
+(the checkout's `HEAD` when saved; null when git cannot say),
+`contract_sha256` (read from the response's `provenance`; **null for a refused
+or failed run**, whose body does not carry one: nothing is invented),
+`status` (`ok`, `refused` or `failed`), `reason` (the refusal's or failure's;
+null for `ok`), `result_digest` (the response's `cells.result_digest`),
+`base_sha256`, `revision_match` (the recorded revision the base was) and
+`request` (the whole `SimRequest`, everything needed to re-run it).
+
+- **`ok`**: the response is the simulate's `200` body.
+- **`refused`**: the simulator said no (`400 sim_refused`: the child's own
+  refusal, or the base-not-a-recorded-revision check). The response is the
+  `sim_refused` detail: "the simulator refused" is itself a record.
+- **`failed`**: the child did not finish (`503 analysis_unavailable`:
+  `child_timed_out`, `child_out_of_memory`, `child_failed`).
+- **Not a run:** a request that never reached the simulator: `404` unknown
+  image, `409` no map, `409 analysis_deferred` / `analysis_busy`, `422` body.
+  Two identical clicks share one job (the single-flight rule above) and each
+  saves its own run.
+
+**On `POST .../simulate`** the `200` body gains `run_id`, and a saved
+refusal's or failure's `detail` gains it too. A save that fails (disk full,
+read-only) never turns the answer into an error: the body carries
+`run_save_error` instead of `run_id`. The stored response is the body **without**
+`run_id`. Optional query parameters `run_label` (at most 200 characters) and
+`run_note` (at most 4,000) are kept in `annotation.json`; too long is `422
+label_too_long` / `note_too_long` before any work. They are not part of the
+23-field request, which still has no defaults.
+
+`GET /control/rom/sim/runs[?sha=<base sha>]` -> `{"runs": [row, ...],
+"count", "unreadable": [{run_id, error}], "base_sha256", "current_contract_sha256",
+"current_contract_unavailable"}`. A row is the header without `request` and
+`revision_match`, plus `annotation` and `edit_summary` (the spec label, the
+edit count and the tables). `current_contract_sha256` is the vehicle's
+simulator contract file now (null, with the reason in
+`current_contract_unavailable`, when the base is no longer in the library or
+the vehicle declares none): a run whose `contract_sha256` differs was made
+under another contract. It is listed, never hidden, and the dashboard says so
+in a plain note. A run directory that cannot be read is named in `unreadable`.
+
+`GET /control/rom/sim/runs/{run_id}` -> the header, `annotation`, `request`,
+`revision_match` and `response`. `404` for an unknown or malformed id. Nothing
+is recomputed.
+
+`POST /control/rom/sim/runs/{run_id}/annotation` with `{"label": str | null,
+"note": str | null}` (both required; null or blank clears; the pair replaces)
+-> `{"run_id", "annotation"}`. `404` unknown run, `422` too long or a missing
+or extra field. This is the only write to a saved run.
+
+**Retention: none, by choice.** Runs are small JSON (a few hundred KB to about
+1 MB each) and nothing deletes them: the prediction before a flash is worth
+keeping for as long as the drive after it may be compared with it.
+
+**What scoring a run against a post-flash drive would need** (not built; the
+run already carries it): the base (`base_sha256`, `revision_match`), the
+candidate (`response.candidate`, `response.spec_sha256`), the stated
+environment and learned state (`request`), the per-cell predictions
+(`response.cells`, identified by `response.cells.result_digest`), and the model
+that made them (`response.provenance`: contract, plant version, seed, draws;
+`canary_commit`). A scorer would join a post-flash session to the cells by the
+grid's axes and compare each cell's stated quantiles with what the truck did
+there.
+
+**Not built (operator decision 2026-12-10):** Pi-side simulation jobs (E07.7 /
+E08.8's Pi part), ROM slots 2-5, drive designs as a second point source, the
+HTML report download, and scoring a run against a drive.
 
 ## WebSockets
 

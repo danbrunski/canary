@@ -129,7 +129,7 @@ function Provenance({
         <dt className="text-fg-dim">inert parameters</dt>
         <dd className="text-xs">{result.inert_parameters.join(", ") || "none"}</dd>
         <dt className="text-fg-dim">took</dt>
-        <dd>{run.elapsedS} s</dd>
+        <dd>{run.elapsedS === null ? "not recorded for a saved run" : `${run.elapsedS} s`}</dd>
       </dl>
 
       <div className="space-y-1">

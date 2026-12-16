@@ -21,7 +21,17 @@ import {
 
 export const TYPICAL = `/control/rom/editor/typical-values?sha=${SHA_TUNED}`;
 export const SIMULATE = (sha: string) => `/control/rom/library/${sha}/simulate`;
+export const SAVED_RUNS = (sha: string) => `/control/rom/sim/runs?sha=${sha}`;
 export const PREVIEW = (sha: string) => `/control/rom/library/${sha}/edits/preview`;
+
+const EMPTY_RUNS = {
+  runs: [],
+  count: 0,
+  unreadable: [],
+  base_sha256: null,
+  current_contract_sha256: null,
+  current_contract_unavailable: null,
+};
 
 /** What the page reads, and what each of its writes answers; an unset answer
  *  that the page asks for rejects the test with a named message. */
@@ -38,6 +48,9 @@ export function route(
       (() => {
         throw new Error("no typical values expected");
       }),
+    // The Saved runs panel's list: none saved (W09.7).
+    [`GET ${SAVED_RUNS(SHA_TUNED)}`]: EMPTY_RUNS,
+    [`GET ${SAVED_RUNS(SHA_K106)}`]: EMPTY_RUNS,
     [`POST ${SIMULATE(SHA_TUNED)}`]: options.simulate ?? (() => buildSimResult()),
     [`POST ${PREVIEW(SHA_TUNED)}`]:
       options.preview ??
