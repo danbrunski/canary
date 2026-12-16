@@ -46,6 +46,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from numpy.typing import ArrayLike
 
 from src.analysis.channels import read_channels
 from src.analysis.engine_dynamics import breathing_samples
@@ -71,16 +72,21 @@ from src.analysis.fuel_plant import (
     sensitivity_cases,
 )
 from src.analysis.injector_pulse import (
+    INJECTOR_TABLES,
     PHI_Q14,
     PULSE_COUNT_MS,
+    SHORT_PULSE_TABLES,
     PulseChainCalibration,
     ShortPulseCalibration,
     dead_time_counts,
     predict_pulse,
+    rom_word,
+    short_pulse_from_image,
     short_pulse_linearize,
     trim_word,
     vb_counts_from_volts,
 )
+from src.analysis.rom_map import DTYPE_BYTES, RomMap
 from src.preprocessing.drives import physical_drives
 from src.session import is_synthetic_session
 from src.signals.bins import cell_codes, cell_names
@@ -254,12 +260,8 @@ def build_samples(
 
     # The ECM's dead time: from PID 0x42 where logged, else from this
     # session's own fuel-cut pulse reads (in cut the word *is* Ts).
-    base, slope = chain.dead_time_base.value, chain.dead_time_slope.value
-    ts_vb = dead_time_counts(
-        vb_counts_from_volts(np.nan_to_num(frame["vb_v"].to_numpy(), nan=0.0)),
-        base=base,
-        slope=slope,
-        vref=chain.dead_time_vref,
+    ts_vb = hardware_dead_time_counts(
+        chain, vb_counts_from_volts(np.nan_to_num(frame["vb_v"].to_numpy(), nan=0.0))
     ).astype(float)
     cut_reads = counts[cut_ref == 0]
     ts_cut = float(np.median(cut_reads)) if len(cut_reads) else math.nan
@@ -1230,8 +1232,22 @@ def compare_versions(
 # -- the ECM's pulse chain: ground truth -------------------------------------------
 
 
-def calibration_from_image(image: bytes, chain: PulseChain) -> PulseChainCalibration:
-    """Read the chain's calibration from a whole image; refuse a declared mismatch."""
+def calibration_from_image(
+    image: bytes, chain: PulseChain, rom_map: RomMap | None = None
+) -> PulseChainCalibration:
+    """Read the chain's calibration from a whole image.
+
+    Without ``rom_map`` (a recorded drive scored against the plant that
+    declares these words): every declared word must read its declared value,
+    or ``calibration_mismatch`` (another program, or an image the plant's own
+    dead time does not describe); the final pulse is then not read.
+
+    With ``rom_map`` (the ROM-edit simulator and the twin, E09.9): the injector
+    words and the short-pulse words are read by their rom_map ids
+    (``injector_pulse.INJECTOR_TABLES``, ``SHORT_PULSE_TABLES``) and taken as
+    they are, because an edited word is a ROM lever, not a different program.
+    The map must place each declared word where the plant declares it
+    (``calibration_unmapped`` otherwise), so the two cannot drift apart."""
 
     def word(cw: Any) -> int:
         raw = int.from_bytes(image[cw.address : cw.address + cw.width], "big")
@@ -1242,17 +1258,62 @@ def calibration_from_image(image: bytes, chain: PulseChain) -> PulseChainCalibra
             )
         return raw
 
-    for short_word in chain.short_pulse or ():
-        word(short_word)  # declared short-pulse words: refused on another program
+    load_curve = tuple(image[chain.vacuum_load_curve : chain.vacuum_load_curve + 16])
+    rpm_curve = tuple(image[chain.vacuum_rpm_curve : chain.vacuum_rpm_curve + 16])
+    if rom_map is None:
+        for short_word in chain.short_pulse or ():
+            word(short_word)  # declared short-pulse words: refused on another program
+        return PulseChainCalibration(
+            dead_time_base=word(chain.dead_time_base),
+            dead_time_slope=word(chain.dead_time_slope),
+            dead_time_vref=chain.dead_time_vref,
+            rail_reference=word(chain.rail_reference),
+            flow_scaler=word(chain.flow_scaler),
+            vacuum_load_curve=load_curve,
+            vacuum_rpm_curve=rpm_curve,
+            minimum_g=chain.minimum_g,
+        )
+    declared = {field: getattr(chain, field) for field in INJECTOR_TABLES}
+    if chain.short_pulse is not None:
+        declared |= dict(zip(SHORT_PULSE_TABLES, chain.short_pulse, strict=True))
+    for name, cw in declared.items():
+        table = rom_map.table(INJECTOR_TABLES.get(name, name))
+        if (table.offset, DTYPE_BYTES[table.dtype], table.rows * table.cols) != (
+            cw.address,
+            cw.width,
+            1,
+        ):
+            raise FuelPlantRefusalError(
+                "calibration_unmapped",
+                f"the plant declares {name} at 0x{cw.address:X} ({cw.width} bytes); the rom "
+                f"map's {table.id} is not that one cell",
+            )
+    words = {field: rom_word(image, rom_map, tid) for field, tid in INJECTOR_TABLES.items()}
     return PulseChainCalibration(
-        dead_time_base=word(chain.dead_time_base),
-        dead_time_slope=word(chain.dead_time_slope),
+        dead_time_base=words["dead_time_base"],
+        dead_time_slope=words["dead_time_slope"],
         dead_time_vref=chain.dead_time_vref,
-        rail_reference=word(chain.rail_reference),
-        flow_scaler=word(chain.flow_scaler),
-        vacuum_load_curve=tuple(image[chain.vacuum_load_curve : chain.vacuum_load_curve + 16]),
-        vacuum_rpm_curve=tuple(image[chain.vacuum_rpm_curve : chain.vacuum_rpm_curve + 16]),
+        rail_reference=words["rail_reference"],
+        flow_scaler=words["flow_scaler"],
+        vacuum_load_curve=load_curve,
+        vacuum_rpm_curve=rpm_curve,
         minimum_g=chain.minimum_g,
+        short_pulse=short_pulse_from_image(image, rom_map),
+    )
+
+
+def hardware_dead_time_counts(chain: PulseChain, vb_counts: ArrayLike) -> np.ndarray:
+    """The plant's injector-latency reference ``Ts`` at ``vb_counts``: the
+    ECM's dead-time formula on the words the plant *declares* (the program it
+    was identified on), never an image's. A plant's injector belongs to its
+    hardware configuration, so an edited dead-time word moves the ECU's pulse
+    and not the injector the plant meters it through (E09.9). The one formula
+    :func:`build_samples` and the simulator's plant stage share."""
+    return dead_time_counts(
+        vb_counts,
+        base=chain.dead_time_base.value,
+        slope=chain.dead_time_slope.value,
+        vref=chain.dead_time_vref,
     )
 
 

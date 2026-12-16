@@ -10,6 +10,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
+from src.analysis.injector_pulse import INJECTOR_TABLES, SHORT_PULSE_TABLES
 from src.analysis.rom_map import (
     TREE_LABEL_MAX,
     RomMap,
@@ -641,7 +642,8 @@ def test_the_shipped_map_marks_the_fuel_chain_and_trims_editable_in_map_1() -> N
     """The ROM Editor's editable tables are the map's ``editable: true``:
     each verified, so its edits export. Since 2026-11-11 that includes three
     main-calibration words outside the map slots, and since 2026-11-12 the MAF
-    transfer curve (F01.8)."""
+    transfer curve (F01.8). Since 2026-12-16 the pulse chain's injector
+    constants and short-pulse words (E09.9)."""
     rom_map = load_rom_map(PROFILE)
     editable = [t for t in rom_map.tables if t.editable]
     assert {t.id for t in editable} == {
@@ -652,6 +654,8 @@ def test_the_shipped_map_marks_the_fuel_chain_and_trims_editable_in_map_1() -> N
         "timing_trim_b",
         "maf_transfer_curve",
         *MAIN_CAL_WORDS,
+        *INJECTOR_TABLES.values(),
+        *SHORT_PULSE_TABLES,
     }
     assert all(t.confidence == "verified" for t in editable)
 

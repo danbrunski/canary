@@ -186,7 +186,9 @@ TARGET_PLUS_4_WOT: dict[str, Any] = {
 }
 #: Support reasons the editor's cells name (``paired_steady``, ``sim_montecarlo``,
 #: the target lookup's enrichment-gate hysteresis band).
-SHORT_PULSE = "short_pulse_undecoded"
+#: The short pulse is decoded (F01.4, E09.9); below the frozen plant's identified
+#: floor its outputs name the floor.
+SHORT_PULSE = "short_pulse_below_plant_floor"
 GATE_UNKNOWN = "target_lookup:enrichment_gate_state_unknown"
 K_PLUS_5: dict[str, Any] = {
     "table": "k_constant",
@@ -449,8 +451,9 @@ def test_the_negative_control_is_unchanged_in_every_visited_cell(negative: Run) 
     assert statuses["unchanged"] > 0 and statuses["unsupported"] > 0
     # What made an output unsupported, measured 2026-10-15 on this grid (fuel-mv-1's
     # counts; the set, not the counts, is asserted): the
-    # closed-loop trim authority (146 closed-loop cells), the undecoded short
-    # pulse (16 cells) and the one gate-ambiguous cell. Nothing else.
+    # closed-loop trim authority (146 closed-loop cells), the short pulse below
+    # the plant's floor (16 cells; short_pulse_undecoded before E09.9) and the
+    # one gate-ambiguous cell. Nothing else.
     assert reasons == {TRIM_AUTHORITY_UNDECODED, SHORT_PULSE, GATE_UNKNOWN, "not_computed"}
     assert out["cells"]["overlay"]["edited_cells"] == []
     # Every pair, from the run the cells came from: whatever was computed is

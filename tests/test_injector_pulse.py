@@ -10,11 +10,13 @@ name when the image is not on this machine (no ROM bytes are committed).
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from src.analysis.channels import read_channels
 from src.analysis.fuel_plant import FuelPlantRefusalError, load_b06, load_fuel_plant
 from src.analysis.fuel_plant_eval import (
     build_samples,
@@ -24,6 +26,8 @@ from src.analysis.fuel_plant_eval import (
     without_pressure_correction,
 )
 from src.analysis.injector_pulse import (
+    INJECTOR_TABLES,
+    PULSE_COUNT_MS,
     SHORT_PULSE_TABLES,
     TRIM_UNITY,
     PulseChainCalibration,
@@ -36,7 +40,9 @@ from src.analysis.injector_pulse import (
     trim_word,
     vb_counts_from_volts,
 )
-from src.analysis.rom_map import load_rom_map
+from src.analysis.osiris import Container
+from src.analysis.rom_map import DTYPE_BYTES, load_rom_map
+from src.signals.series import nearest_value, series_of
 from tests.rom_fixtures import operator_image
 
 PROFILE = Path("data/nissan-xterra-2008")
@@ -208,8 +214,24 @@ def test_short_pulse_never_shortens_and_caps_each_line_at_a_u16() -> None:
     assert lift.max() == 5
     assert not np.any(lift[178:])
     # A steeper gain would exceed 0xFFFF: the cap holds the line at the word.
+    steep = ShortPulseCalibration(gain_a=0x8000, gain_b=0, offset_a=0xFFFF, offset_b=0)
+    assert int(short_pulse_linearize([0x8000], steep)[0]) == 0xFFFF
+
+
+def test_short_pulse_wraps_at_32_bits_as_mul_l_does() -> None:
+    """E09.9 makes the words editable, so an edit can reach the wrap no ZS44A
+    word comes near: x * gain + 100 * offset is a 32-bit sum on the SH-2
+    (mul.l, add) before the logical shift, never a wider integer."""
     steep = ShortPulseCalibration(gain_a=0xFFFF, gain_b=0, offset_a=0xFFFF, offset_b=0)
-    assert int(short_pulse_linearize([0xFFFF], steep)[0]) == 0xFFFF
+    x = 0xFFFF
+    wrapped = ((x * 0xFFFF + 100 * 0xFFFF) & 0xFFFFFFFF) >> 14
+    assert wrapped < 0xFFFF  # a wider integer would have capped at 0xFFFF
+    assert int(short_pulse_linearize([x], steep)[0]) == max(x, wrapped)
+    # Below the wrap the 32-bit sum is the plain one.
+    low = 0x8000
+    plain = (low * 0xFFFF + 100 * 0xFFFF) >> 14
+    assert low * 0xFFFF + 100 * 0xFFFF < 1 << 32
+    assert int(short_pulse_linearize([low], steep)[0]) == min(0xFFFF, plain)
 
 
 def test_short_pulse_refuses_a_word_outside_u16() -> None:
@@ -231,3 +253,194 @@ def test_short_pulse_words_are_read_by_rom_map_id() -> None:
 
 def test_short_pulse_words_on_the_operator_image() -> None:
     assert short_pulse_from_image(_image(), load_rom_map(PROFILE)) == SHORT
+
+
+# -- E09.9: the injector constants as rom_map tables --------------------------------
+
+#: The pulse chain's words on every ZS44A image (docs/ecu-firmware-analysis.md):
+#: 0x8C41, 0x84F2, 0x8A89, 0x9254.
+ZS44A_WORDS = {
+    "dead_time_base": 47,
+    "dead_time_slope": 92,
+    "rail_reference": 175,
+    "flow_scaler": 10601,
+}
+#: Every ZS44A image on the laptop (plain sha256 prefixes in the firmware doc).
+TUNED = Path("/mnt/c/Users/thebo/Desktop/Uprev/Tuned ROMs")
+OPERATOR_IMAGES = (
+    Path("/mnt/c/Users/thebo/Desktop/Uprev/ROM Store/ZS44A.OsirisROM"),
+    TUNED / "ZS44A-Tuned.OsirisROM",
+    TUNED / "ZS44A-Tuned-20260920.OsirisROM",
+    TUNED / "ZS44A-Tuned-20261004.OsirisROM",
+    TUNED / "ZS44A-Tuned-20261110.OsirisROM",
+    TUNED / "ZS44A-Tuned-20261111.OsirisROM",
+    TUNED / "ZS44A-Tuned-20261111-2.OsirisROM",
+)
+
+
+def _mapped_image(**words: int) -> bytes:
+    """A blank image with the injector and short-pulse words at their map ids."""
+    rom_map = load_rom_map(PROFILE)
+    image = bytearray(rom_map.image_size)
+    values = {INJECTOR_TABLES[f]: v for f, v in (ZS44A_WORDS | words).items()}
+    values |= dict(zip(SHORT_PULSE_TABLES, (16358, 15846, 74, 959), strict=True))
+    for table_id, value in values.items():
+        table = rom_map.table(table_id)
+        assert table.offset is not None
+        width = DTYPE_BYTES[table.dtype]
+        image[table.offset : table.offset + width] = value.to_bytes(width, "big")
+    return bytes(image)
+
+
+def test_injector_constants_are_editable_verified_cells_where_the_plant_declares_them() -> None:
+    rom_map = load_rom_map(PROFILE)
+    profile, _ = load_fuel_plant(PROFILE)
+    chain = profile.pulse_chain
+    for field, table_id in INJECTOR_TABLES.items():
+        table = rom_map.table(table_id)
+        declared = getattr(chain, field)
+        assert (table.offset, DTYPE_BYTES[table.dtype]) == (declared.address, declared.width)
+        assert table.editable and table.confidence == "verified" and table.group == "fuel"
+    for table_id in SHORT_PULSE_TABLES:
+        assert rom_map.table(table_id).editable
+
+
+def test_the_map_reads_the_injector_words_and_takes_an_edit_as_a_lever() -> None:
+    profile, _ = load_fuel_plant(PROFILE)
+    rom_map = load_rom_map(PROFILE)
+    cal = calibration_from_image(_mapped_image(), profile.pulse_chain, rom_map)
+    assert {f: getattr(cal, f) for f in ZS44A_WORDS} == ZS44A_WORDS
+    assert cal.short_pulse == SHORT
+    edited = calibration_from_image(_mapped_image(flow_scaler=11661), profile.pulse_chain, rom_map)
+    assert edited.flow_scaler == 11661
+    # Without the map (a recorded drive against its plant) the same edit refuses.
+    with pytest.raises(FuelPlantRefusalError) as refused:
+        calibration_from_image(_mapped_image(flow_scaler=11661), profile.pulse_chain)
+    assert refused.value.reason == "calibration_mismatch"
+
+
+def test_a_map_that_moved_a_declared_word_refuses() -> None:
+    profile, _ = load_fuel_plant(PROFILE)
+    rom_map = load_rom_map(PROFILE)
+    moved = rom_map.model_copy(
+        update={
+            "tables": [
+                t.model_copy(update={"offset": 0x9256}) if t.id == "injector_flow_scaler" else t
+                for t in rom_map.tables
+            ]
+        }
+    )
+    with pytest.raises(FuelPlantRefusalError) as refused:
+        calibration_from_image(_mapped_image(), profile.pulse_chain, moved)
+    assert refused.value.reason == "calibration_unmapped"
+
+
+@pytest.mark.parametrize("path", OPERATOR_IMAGES, ids=lambda p: p.stem)
+def test_the_map_reproduces_the_hard_coded_constants_on_every_operator_image(path: Path) -> None:
+    """Known answer: read through the map, each image gives today's constants
+    bit for bit (the plant's declared words, and the F01.4 short-pulse words).
+    Negative control: the neighbouring bytes are not those numbers, so the
+    agreement is not a blank or a constant matching a constant."""
+    if not path.exists():
+        pytest.skip(f"{path.name} is not on this machine: the map known answer did not run")
+    image = Container.parse(path.read_bytes()).decoded()
+    profile, _ = load_fuel_plant(PROFILE)
+    rom_map = load_rom_map(PROFILE)
+    mapped = calibration_from_image(image, profile.pulse_chain, rom_map)
+    declared = calibration_from_image(image, profile.pulse_chain)
+    assert replace(mapped, short_pulse=None) == declared
+    assert {f: getattr(mapped, f) for f in ZS44A_WORDS} == ZS44A_WORDS
+    assert mapped.short_pulse == SHORT
+    for field, table_id in INJECTOR_TABLES.items():
+        table = rom_map.table(table_id)
+        assert table.offset is not None
+        width = DTYPE_BYTES[table.dtype]
+        for at in (table.offset - width, table.offset + width):
+            assert int.from_bytes(image[at : at + width], "big") != ZS44A_WORDS[field], field
+
+
+def test_a_flow_scaler_edit_moves_every_pulse_by_its_ratio() -> None:
+    """Accept (E09.9): x1.1 on 0x9254 moves every metered pulse x1.1, within
+    the integer chain's truncation; the dead time does not move. Control: an
+    edit to the byte after the scaler (not a mapped word) moves nothing."""
+    profile, _ = load_fuel_plant(PROFILE)
+    rom_map = load_rom_map(PROFILE)
+    base = calibration_from_image(_mapped_image(), profile.pulse_chain, rom_map)
+    scaled = calibration_from_image(
+        _mapped_image(flow_scaler=round(10601 * 1.1)), profile.pulse_chain, rom_map
+    )
+    neighbour = bytearray(_mapped_image())
+    neighbour[0x9256] = 0x40
+    control = calibration_from_image(bytes(neighbour), profile.pulse_chain, rom_map)
+    bfs, rpm = np.meshgrid(np.arange(4000, 44000, 2000), np.arange(800, 6000, 400))
+    kwargs = dict(
+        bfs=bfs.ravel(),
+        phi_q14=np.full(bfs.size, 16384),
+        stft_word=TRIM_UNITY,
+        ltft_word=TRIM_UNITY,
+        vb_counts=170,
+        rpm=rpm.ravel(),
+        baro_kpa=81,
+        iat_c=25,
+    )
+    one = predict_pulse(cal=base, **kwargs)  # type: ignore[arg-type]
+    up = predict_pulse(cal=scaled, **kwargs)  # type: ignore[arg-type]
+    same = predict_pulse(cal=control, **kwargs)  # type: ignore[arg-type]
+    assert np.array_equal(up.dead_time, one.dead_time)
+    ratio = up.effective / one.effective
+    # Two truncations (w1800 >> 8, G >> 14, then >> 16): within a count each.
+    assert np.all(np.abs(up.effective - 1.1 * one.effective) <= 3)
+    assert float(np.median(ratio)) == pytest.approx(1.1, abs=0.002)
+    assert np.array_equal(same.pulse, one.pulse)
+
+
+# -- E09.9 / E07.3: the dead-time formula on the 46 fuel-cut reads ------------------
+
+#: Every DID 0x1206 / 0x1207 and PID 0x42 read of the 2026-10-04 RAM study,
+#: copied unchanged (no ROM bytes): in fuel cut both DIDs read Ts.
+RAM_STUDY = Path("tests/fixtures/fuel_plant/_capture-ram-study-2026-10-04T204557")
+#: A pulse word below this is a fuel-cut read (the fuelled reads sit at 146+).
+CUT_BELOW = 60
+
+
+def _cut_reads() -> tuple[np.ndarray, np.ndarray]:
+    profile, _ = load_fuel_plant(PROFILE)
+    specs = [profile.specs.battery_voltage, profile.specs.pulse, "did:ECM_INJECTOR_PULSE_2"]
+    long = read_channels(RAM_STUDY, specs, acquired_time=True)
+    vb = series_of(long, profile.specs.battery_voltage)
+    words, volts = [], []
+    for spec in specs[1:]:
+        pulse = series_of(long, spec)
+        counts = np.rint(pulse.values / PULSE_COUNT_MS)
+        cut = counts < CUT_BELOW
+        words.append(counts[cut])
+        volts.append(nearest_value(vb, pulse.times[cut], profile.steady.battery_max_age_s))
+    return np.concatenate(words), np.concatenate(volts)
+
+
+def test_the_dead_time_formula_reproduces_the_fuel_cut_reads() -> None:
+    """Known answer (E07.3's fuel-cut check, re-run here): in cut the pulse
+    word *is* Ts, and Ts from the nearest PID 0x42 read with the mapped words
+    (47, 92) lands on it. 45 reads (23 bank 1, 22 bank 2; the firmware
+    session counted 46): median residual 0, mean -0.24, |residual| <= 4, 39
+    within +-2 counts (PID 0x42 is the nearest read, up to 10 s away, not the
+    ECM's own snapshot). Negative controls: no slope, twice it, half it, and
+    the base +-25 each miss by a median of 2 counts or more."""
+    words, volts = _cut_reads()
+    assert len(words) == 45 and np.isfinite(volts).all()
+    rom_map = load_rom_map(PROFILE)
+    profile, _ = load_fuel_plant(PROFILE)
+    cal = calibration_from_image(_mapped_image(), profile.pulse_chain, rom_map)
+    vb = vb_counts_from_volts(volts)
+
+    def residual(base: int, slope: int) -> np.ndarray:
+        ts = dead_time_counts(vb, base=base, slope=slope, vref=cal.dead_time_vref)
+        return words - ts
+
+    r = residual(cal.dead_time_base, cal.dead_time_slope)
+    assert float(np.median(r)) == 0.0
+    assert abs(float(np.mean(r))) < 0.5
+    assert int(np.abs(r).max()) <= 4
+    assert int((np.abs(r) <= 2).sum()) == 39
+    for base, slope in ((47, 0), (47, 184), (47, 46), (22, 92), (72, 92)):
+        assert abs(float(np.median(residual(base, slope)))) >= 2, (base, slope)

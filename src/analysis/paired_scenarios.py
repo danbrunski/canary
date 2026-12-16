@@ -88,7 +88,13 @@ from src.analysis.fuel_plant import (
     resolve_parameters,
     sensitivity_cases,
 )
-from src.analysis.injector_pulse import PULSE_COUNT_MS
+from src.analysis.injector_pulse import (
+    INJECTOR_TABLES,
+    PULSE_COUNT_MS,
+    SHORT_PULSE_TABLES,
+    PulseChainCalibration,
+    final_pulse,
+)
 from src.analysis.paired_run import (
     check_run_inputs,
     learned_state,
@@ -147,8 +153,12 @@ from src.session import SYNTHETIC_SESSION_PREFIX
 #: Bump when what a result means changes. 2: BFS is computed per ROM at its
 #: steady fixed point, and closed-loop points run at the trim's fixed point.
 #: 3: a reason reaches only the outputs downstream of the node it names, and a
-#: gate withholds the candidate per output (E08.10).
-TOOL_VERSION = "3"
+#: gate withholds the candidate per output (E08.10). 4: the plant meters the
+#: final pulse after the short-pulse linearisation through the hardware
+#: configuration's injector latency, the injector words are read from the
+#: image as levers, and ``short_pulse_undecoded`` is
+#: ``short_pulse_below_plant_floor`` (E09.9).
+TOOL_VERSION = "4"
 
 #: Outputs the slice computes per point, in order.
 OUTPUTS: tuple[str, ...] = (
@@ -245,6 +255,24 @@ BATTERY_UNMEASURED = "battery_voltage_unmeasured"
 #: not a number, whatever a later short-pulse decode makes of the
 #: dead-time-only pulse.
 FUEL_MULTIPLIER_ZERO = "fuel_multiplier_zero"
+#: The reason the plant's outputs carry where either side's metered open time
+#: (final pulse less the plant's injector latency) is below the plant's
+#: identified floor (``steady.min_effective_pulse_ms``): the short-pulse
+#: linearisation is decoded and applied (F01.4, E09.9), but the frozen plant
+#: was never identified on shorter pulses.
+SHORT_PULSE_BELOW_PLANT_FLOOR = "short_pulse_below_plant_floor"
+#: The same, on a side whose calibration carries no short-pulse words, so its
+#: final pulse is not known (a pulse chain read without the rom map).
+SHORT_PULSE_UNDECODED = "short_pulse_undecoded"
+#: The rom_map tables an edit to which is a lever on the ECU's pulse at the
+#: same injectors (E09.9).
+INJECTOR_LEVER_TABLES: frozenset[str] = frozenset({*INJECTOR_TABLES.values(), *SHORT_PULSE_TABLES})
+#: What a result states when the change reaches one of them.
+INJECTOR_EDIT_STATEMENT = (
+    "injector constants edited ({tables}): the ECU's pulse changes at the same injectors; "
+    "the plant's injector (flow, latency) stays the hardware configuration's. New "
+    "injectors are a new hardware configuration (engine_sim_contract.yaml), never an edit"
+)
 #: The reason a result run on drawn plant parameters carries in ranking.
 OVERRIDES_NOT_FROZEN = "plant_overrides_not_frozen"
 
@@ -501,7 +529,9 @@ def pair_side(
     (:func:`~src.analysis.twin_runner.resolve_image`); a refusal is named
     ``<label>_<calibration>:<reason>``, the paired result's name for it."""
     assert identity.slot is not None
-    ecu = resolve_image(kit, image, image_sha256=identity.image_sha256, slot=identity.slot)
+    ecu = resolve_image(
+        kit, image, image_sha256=identity.image_sha256, slot=identity.slot, rom_levers=True
+    )
     reasons = tuple(
         f"{label}_{cal}:{ecu.refusals[cal]}" for cal in _SIDE_CALIBRATIONS if cal in ecu.refusals
     )
@@ -589,26 +619,59 @@ def ecu_chain(
     return out
 
 
+#: A closed-loop hold: the base's ``(G, k, pulse word, final pulse)``.
+Hold = tuple[int, int, int, int]
+
+
+def _final_counts(counts: int, cal: PulseChainCalibration) -> int | None:
+    final = final_pulse([counts], cal)
+    return None if final is None else int(final[0])
+
+
+def _held_pulse_word(cal: PulseChainCalibration, word_base: int, final_base: int) -> int:
+    """The pulse word whose final pulse meters what the base's did: the base's
+    own word where this ROM's linearisation maps it to the same final pulse
+    (no short-pulse edit), else the smallest word reaching it (the
+    linearisation never shortens a pulse, so it is monotone)."""
+    if _final_counts(word_base, cal) in (None, final_base):
+        return word_base
+    words = np.arange(0x10000, dtype=np.int64)
+    final = final_pulse(words, cal)
+    assert final is not None
+    at = int(np.searchsorted(final, final_base, side="left"))
+    return min(at, 0xFFFF)
+
+
 def fuel_side(
     side: PairSide,
     ecu: dict[str, Any],
     pulses: StatedPulse | None,
     c: int,
     stft_pct: float,
-    hold: tuple[int, int] | None = None,
+    hold: Hold | None = None,
 ) -> dict[str, Any]:
     """The pulse and total trim for one ROM at sample ``c`` of ``pulses`` (a
     copy of ``ecu`` with them filled in), and what the plant reads
-    (``dead_ms``); the plant outputs are NaN until the plant runs.
+    (``plant_pulse_ms``, ``dead_ms``); the plant outputs are NaN until the
+    plant runs.
+
+    ``injector_pulse_ms`` is the pulse word (the DID 0x1206 word, Ts
+    included). The plant meters the final pulse after the short-pulse
+    linearisation (``plant_pulse_ms``, F01.4) through the hardware
+    configuration's injector latency (``dead_ms``,
+    :attr:`StatedPulse.hardware_dead`), never this ROM's dead-time words: an
+    edited dead time moves the commanded pulse, not the injector (E09.9).
 
     Open loop (``hold`` None): the stated trims. Closed loop: ``hold`` is the
-    base's ``(G, k)``; the trim settles where this ROM meters the same open
-    time, ``k = G_b x k_b / G`` (:func:`~src.analysis.paired_steady.closed_loop_k`),
-    so the pulse is the base's metered part plus this ROM's own dead time.
+    base's ``(G, k, word, final)``; the trim settles where this ROM delivers
+    the same fuel through the same injector, i.e. the same final pulse
+    (:func:`_held_pulse_word`), and ``k`` absorbs any change in the metered
+    part ``word - Ts`` (:func:`~src.analysis.paired_steady.closed_loop_k`).
     The paired run and the Monte Carlo fast path both call this."""
     out = dict(ecu)
     out["reasons"] = list(ecu["reasons"])
-    if ecu["target_phi_word"] is None or side.ecu.pulse is None or pulses is None:
+    cal = side.ecu.pulse
+    if ecu["target_phi_word"] is None or cal is None or pulses is None:
         return out
     g = int(pulses.g[c])
     dead = int(pulses.dead[c])
@@ -616,16 +679,22 @@ def fuel_side(
         k: float = trim_k(stft_pct, side.ltft_pct)
         counts = int(pulses.counts[c])
     else:
-        g_base, k_base = hold
-        k = closed_loop_k(g_base, k_base, g)
-        counts = ((g_base * k_base) >> 16) + dead
+        g_base, k_base, word_base, final_base = hold
+        counts = _held_pulse_word(cal, word_base, final_base)
+        shift = (counts - dead) - ((g_base * k_base) >> 16)
+        k = closed_loop_k(g_base, k_base, g, metered_shift=shift)
+    final = _final_counts(counts, cal)
     out["g_word"] = g
     out["k_word"] = k
     out["fuel_trim_total_pct"] = total_trim_pct(k)
+    out["pulse_counts"] = counts
+    out["final_counts"] = final
     pulse_ms = counts * PULSE_COUNT_MS
-    dead_ms = dead * PULSE_COUNT_MS
+    plant_pulse_ms = (counts if final is None else final) * PULSE_COUNT_MS
+    dead_ms = int(pulses.hardware_dead[c]) * PULSE_COUNT_MS
     out["injector_pulse_ms"] = pulse_ms
-    out["effective_ms"] = pulse_ms - dead_ms
+    out["plant_pulse_ms"] = plant_pulse_ms
+    out["effective_ms"] = plant_pulse_ms - dead_ms
     out["dead_ms"] = dead_ms
     out["delivered_lambda"] = math.nan
     out["fuel_per_event_g"] = math.nan
@@ -647,6 +716,7 @@ def _point_pulse(
         phi_q14=[ecu["target_phi_word"]],
         stft_pct=stft_pct,
         ltft_pct=side.ltft_pct,
+        hardware=kit.plant.pulse_chain,
     )
 
 
@@ -658,7 +728,7 @@ def _fuel_chain(
     *,
     stft_pct: float,
     overrides: Mapping[str, float],
-    hold: tuple[int, int] | None = None,
+    hold: Hold | None = None,
 ) -> dict[str, Any]:
     """Pulse, total trim, lambda and fuel for one ROM at one point (a copy of
     ``ecu`` with them filled in): the twin runner's pulse stage on the point
@@ -678,7 +748,7 @@ def _plant_inputs(point: OperatingPoint, out: dict[str, Any]) -> PlantInputs:
     parameter."""
     return plant_stage_inputs(
         stated_plant_samples(
-            pulse_ms=[out["injector_pulse_ms"]],
+            pulse_ms=[out["plant_pulse_ms"]],
             ecu_dead_time_ms=[out["dead_ms"]],
             rpm=[point.rpm],
             maf_gps=[point.maf_gps],
@@ -719,8 +789,8 @@ class _PairPoint:
 
 
 #: One side's fuel chain for :func:`pair_loop`: side 0 (base) or 1
-#: (candidate), its ECU values, and the base's ``(G, k)`` hold or None.
-FuelFn = Callable[[int, dict[str, Any], "tuple[int, int] | None"], dict[str, Any]]
+#: (candidate), its ECU values, and the base's :data:`Hold` or None.
+FuelFn = Callable[[int, dict[str, Any], "Hold | None"], dict[str, Any]]
 
 
 def pair_loop(
@@ -737,7 +807,11 @@ def pair_loop(
         return _PairPoint(b, fuel(1, c_ecu, None), None)
     if b_ecu["target_phi_word"] is None or b_ecu["target_phi_word"] != c_ecu["target_phi_word"]:
         return _PairPoint(b, c_ecu, SETPOINT_MOVED)
-    hold = (int(b["g_word"]), int(b["k_word"])) if b.get("g_word") is not None else None
+    hold: Hold | None = None
+    if b.get("g_word") is not None:
+        final = b["final_counts"]
+        word = int(b["pulse_counts"])
+        hold = (int(b["g_word"]), int(b["k_word"]), word, word if final is None else int(final))
     if hold is None:
         return _PairPoint(b, c_ecu, "closed_loop")
     return _PairPoint(b, fuel(1, c_ecu, hold), "closed_loop")
@@ -768,7 +842,7 @@ class _PointChain:
         self.c_ecu = ecu_chain(kit, stages, sides[1], point)
         self._pulses: dict[int, StatedPulse | None] = {}
         #: Plant inputs per (side, hold): a side's pulse is the same in every case.
-        self._inputs: dict[tuple[int, tuple[int, int] | None], PlantInputs] = {}
+        self._inputs: dict[tuple[int, Hold | None], PlantInputs] = {}
 
     def _pulse(self, s: int, ecu: dict[str, Any]) -> StatedPulse | None:
         if s not in self._pulses:
@@ -779,7 +853,7 @@ class _PointChain:
         """:func:`pair_loop` with the plant on ``params()`` (resolved only
         when a side's plant runs)."""
 
-        def fuel(s: int, ecu: dict[str, Any], hold: tuple[int, int] | None) -> dict[str, Any]:
+        def fuel(s: int, ecu: dict[str, Any], hold: Hold | None) -> dict[str, Any]:
             pulses = self._pulse(s, ecu)
             out = fuel_side(self.sides[s], ecu, pulses, 0, self.stfts[s], hold)
             if pulses is None:
@@ -1250,6 +1324,9 @@ def rom_gate(
         if node in reached
     ]
     assumptions: list[str] = []
+    injector = sorted({w for r in report.ranges for w in r.what if w in INJECTOR_LEVER_TABLES})
+    if injector:
+        assumptions.append(INJECTOR_EDIT_STATEMENT.format(tables=", ".join(injector)))
     gated.extend(twin_gate(report, coverage, assumptions, kit.model))
     if unknown_changed:
         gated.append(("rom:unknown_bytes_changed", None))
@@ -1292,9 +1369,13 @@ def output_reasons(
                 reasons.extend(f"regime_not_qualified:{r}" for r in unqualified_regimes)
                 if any(s.get("k_word") is not None and s["k_word"] <= 0 for s in (b, c)):
                     reasons.append(FUEL_MULTIPLIER_ZERO)
-            eff = [s["effective_ms"] for s in (b, c) if s.get("effective_ms") is not None]
-            if any(e < kit.plant.steady.min_effective_pulse_ms for e in eff):
-                reasons.append("short_pulse_undecoded")
+            floor = kit.plant.steady.min_effective_pulse_ms
+            for s in (b, c):
+                if s.get("effective_ms") is not None and s["effective_ms"] < floor:
+                    decoded = s.get("final_counts") is not None
+                    reasons.append(
+                        SHORT_PULSE_BELOW_PLANT_FLOOR if decoded else SHORT_PULSE_UNDECODED
+                    )
         if name == "injector_pulse_ms" and point.battery_v_source == "unmeasured":
             # The dead time reads the voltage; the metered part does not,
             # so lambda, fuel and their deltas stand without it.
@@ -1615,6 +1696,11 @@ __all__ = [
     "PLANT_ASSUMPTION_PREFIX",
     "PLANT_OUTPUTS",
     "FuelFn",
+    "Hold",
+    "INJECTOR_EDIT_STATEMENT",
+    "INJECTOR_LEVER_TABLES",
+    "SHORT_PULSE_BELOW_PLANT_FLOOR",
+    "SHORT_PULSE_UNDECODED",
     "GateReason",
     "LearnedState",
     "OperatingPoint",

@@ -587,6 +587,26 @@ ram:
      meaning: 'Bank 2 A/F, as 0xFFFF4722.'}
   - {address: 0xFFFF46B2, width: 16, signed: false, name: af_feedback_target, units: lambda_x7350, confidence: code,
      meaning: 'A/F feedback target the STFT controller regulates to; default 7350 (14.7).'}
+  # -- E09.9: the injector pulse chain's RAM (docs/ecu-firmware-analysis.md,
+  # "Injector pulse chain, dead time and the BFS ceiling").
+  - {address: 0xFFFF1115, width: 8, signed: false, name: battery_voltage_snapshot, units: raw_counts, confidence: code,
+     meaning: 'Battery voltage, 0.08 V per count: the cycle snapshot of 0xFFFF11A1 (PID 0x42 = 0xFFFF11A1 x 80 mV); the dead time reads it.'}
+  - {address: 0xFFFF280C, width: 16, signed: false, name: injector_dead_time_ts, units: raw_counts, confidence: code,
+     meaning: 'Dead time Ts, 10 us per count (inferred unit), added to every pulse; in fuel cut DIDs 0x1206/0x1207 read it.'}
+  - {address: 0xFFFF143D, width: 8, signed: false, name: vacuum_load_byte, units: raw_counts, confidence: code,
+     meaning: 'Load byte the vacuum estimate looks up (BFS x baro ratio x 1/T), the input of curve 0xD627.'}
+  - {address: 0xFFFF3954, width: 16, signed: false, name: vacuum_estimate_512, units: raw_counts, confidence: code,
+     meaning: 'Estimated manifold vacuum, 1/512 kPa.'}
+  - {address: 0xFFFF1A15, width: 8, signed: false, name: rail_ratio_byte, units: raw_counts, confidence: code,
+     meaning: '256 x 350 / (350 + vacuum), capped at 255 (cal 0x8A89 as the rail reference).'}
+  - {address: 0xFFFF1772, width: 8, signed: false, name: rail_ratio_sqrt_byte, units: raw_counts, confidence: code,
+     meaning: 'Linearised square root of 0xFFFF1A15 / 256, x 256, capped at 255.'}
+  - {address: 0xFFFF1800, width: 16, signed: false, name: fuel_pressure_correction_word, units: raw_counts, confidence: code,
+     meaning: 'w1800 = 0xFFFF1772 x cal 0x9254 >> 8, the factor every pulse after BFS multiplies (0x4000 = 1.0).'}
+  - {address: 0xFFFF279C, width: 16, signed: false, name: injector_pulse_word_c0, units: raw_counts, confidence: code,
+     meaning: 'Per-cylinder pulse word x, cylinder index 0 (six words from here); DID 0x1206 reads its cycle-start copy.'}
+  - {address: 0xFFFF27A8, width: 16, signed: false, name: injector_final_pulse_c0, units: raw_counts, confidence: code,
+     meaning: 'Per-cylinder pulse after the short-pulse linearisation, cylinder index 0 (six words from here).'}
   - {address: 0xFFFF26DC, width: 16, signed: false, name: wall_film_term, units: raw_counts, confidence: inferred,
      meaning: 'Wall-film (transient) term added to the bank pulse base before the fuel-pressure factor; name inferred, writer not recorded, signedness from the pulse formula''s u16 statement.'}
 
@@ -2255,6 +2275,84 @@ nodes:
     observed_as:
       - {spec: 'mem:ECM_IGNITION_TIMING_BYTE', address: 0xFFFF11FF, relation: identity, confidence: code}
     evidence: ['decompile text of 0x04E4AC (firmware session)', 'PID 0x0E and DID 0x110A read 0xFFFF11FF (Mode 01 handler 0x0D3AFC)', 'tests/test_ecu_state_models.py hand-worked vectors (E09.7); every unidentified word is a required argument']
+
+  # -- The injector pulse chain's injector constants (E09.9). They read only
+  # rom_map tables, so an edit to one is a traced ROM lever: the ECU's pulse at
+  # the same injectors. None reaches a declared output here (the pulse runs
+  # downstream of the final command word, twin_runner's injector_pulse_word
+  # stage); the paired run computes it per ROM from the image's words.
+  - id: injector_dead_time
+    function: 0x057144
+    span: [0x057144, 0x057176]
+    kind: computation
+    writes: [0xFFFF280C]
+    reads: [0xFFFF1115]
+    arithmetic: >-
+      Ts = w280C = clamp(cal 0x8C41 + ((175 - Vb) x cal 0x84F2) >> 7, 0,
+      0xFFFF), Vb the 0.08 V byte 0xFFFF1115 (PID 0x42's); both cal bytes
+      unsigned, the product signed and shifted arithmetically (0x022584).
+    rounding: 'arithmetic shift right 7 (floors a negative product)'
+    saturation: 'clamped at 0 and 0xFFFF'
+    rom:
+      - {rom_map: injector_dead_time_base, role: 'dead time at 14.0 V'}
+      - {rom_map: injector_dead_time_slope, role: 'slope per Vb count (x 1/128)'}
+    outside_schedule: 'Task table 0x0219D0 entry 41, after phi (entry 37).'
+    confidence: code
+    twin: implemented
+    implemented_by: src.analysis.injector_pulse.dead_time_counts
+    evidence:
+      - 'listing 0x057144-0x057176 (INJ_deadtime_Ts_280C_from_Vb)'
+      - 'tests/test_injector_pulse.py: the 2026-10-04 fuel-cut pulse words (DID 0x1206/0x1207 read Ts in cut) against Ts from PID 0x42'
+
+  - id: fuel_pressure_correction
+    function: 0x053B8C
+    span: [0x053D00, 0x053D6A]
+    kind: computation
+    writes: [0xFFFF3954, 0xFFFF1A15, 0xFFFF1772, 0xFFFF1800]
+    reads: [0xFFFF143D]
+    depends_on: [base_fuel_schedule, engine_speed_word]
+    arithmetic: >-
+      vac512 (0xFFFF3954) = baro512 x (256 - min(255, D627[load] + D637[rpm /
+      25])) >> 8; b1A15 = min(255, (cal 0x8A89 << 18) / ((cal 0x8A89 << 10) +
+      vac512)); b1772 = min(255, (b1A15 x 5259 + 0x128500) / 10000); w1800 =
+      (b1772 x cal 0x9254) >> 8, which every pulse after BFS multiplies.
+    rounding: 'truncating unsigned divides (0x021D6C); >> 8 truncates'
+    saturation: 'b1A15 and b1772 capped at 255; a zero divisor gives b1A15 = 0'
+    rom:
+      - {rom_map: injector_rail_reference, role: 'rail reference (350 kPa inferred)'}
+      - {rom_map: injector_flow_scaler, role: 'injector-flow scaler'}
+    outside_schedule: 'Task table 0x0219D0 entry 42, after Ts. The vacuum curves 0xD627/0xD637 are not mapped tables: an edit to them is an unknown byte.'
+    confidence: code
+    twin: implemented
+    implemented_by: src.analysis.injector_pulse.pressure_correction_word
+    evidence:
+      - 'listing 0x053D00-0x053D6A (0x8A89 at 0x053D0C, 0x9254 at 0x053D56)'
+      - 'tests/test_injector_pulse.py: (DID 0x1206 - Ts) / predicted, median 1.0084 on the committed 09-23 slice; without this term it falls below 0.96'
+
+  - id: injector_short_pulse
+    function: 0x05B8B0
+    kind: computation
+    writes: [0xFFFF27A8]
+    reads: [0xFFFF279C]
+    depends_on: [injector_dead_time, fuel_pressure_correction]
+    arithmetic: >-
+      y = max(x, min(0xFFFF, (x x cal 0x9120 + 100 x cal 0x9124) >> 14),
+      min(0xFFFF, (x x cal 0x9122 + 100 x cal 0x9126) >> 14)), x the
+      per-cylinder pulse word 0xFFFF279C[c] (DID 0x1206's), y 0xFFFF27A8[c].
+    rounding: 'mul.l and add wrap at 32 bits; logical shift right 14'
+    saturation: 'each term capped at 0xFFFF'
+    rom:
+      - {rom_map: short_pulse_gain_a, role: 'gain A (Q14)'}
+      - {rom_map: short_pulse_gain_b, role: 'gain B (Q14)'}
+      - {rom_map: short_pulse_offset_a, role: 'offset A (x 100)'}
+      - {rom_map: short_pulse_offset_b, role: 'offset B (x 100)'}
+    outside_schedule: 'Per-cylinder injection stage, after the per-cylinder terms; the min-pulse floor 0x2770 follows.'
+    confidence: code
+    twin: implemented
+    implemented_by: src.analysis.injector_pulse.short_pulse_linearize
+    evidence:
+      - 'listing 0x05B8B0-0x05B90A (INJ_short_pulse_linearize)'
+      - 'tests/test_injector_pulse.py hand-worked vectors (F01.4); the live x/y window at hot idle is still owed'
 
 outputs:
   - id: target_equiv_ratio

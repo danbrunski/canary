@@ -257,12 +257,15 @@ def closed_loop_trim_pending(model: ApplicationModel) -> list[str]:
     ]
 
 
-def closed_loop_k(g_base: int, k_base: int, g_candidate: int) -> float:
+def closed_loop_k(g_base: int, k_base: int, g_candidate: int, *, metered_shift: int = 0) -> float:
     """The candidate's ``k`` at the closed-loop fixed point: the same metered
-    open time as the base, ``G_c x k_c = G_b x k_b``."""
+    open time as the base, ``G_c x k_c = G_b x k_b``, plus ``metered_shift``
+    counts where the candidate's metered part must differ to deliver the same
+    fuel (an edited dead time or short-pulse word, E09.9):
+    ``G_c x k_c = G_b x k_b + shift x 2^16``."""
     if g_candidate <= 0:
         raise ValueError(f"G {g_candidate} meters nothing")
-    return g_base * k_base / g_candidate
+    return (g_base * k_base + (metered_shift << 16)) / g_candidate
 
 
 __all__ = [

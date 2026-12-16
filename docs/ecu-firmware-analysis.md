@@ -1003,8 +1003,9 @@ ratio of (DID − Ts) to the predicted pulse has median 1.006, p10–p90
     1.0 ms); term a reaches x only below about 2.84 ms, by under one count. So
     y − x is at most 50 µs and is zero above 1.78 ms.
   - Because DID 0x1206 is x, the pulse-chain known answer is unaffected by
-    this stage. Whether the plant fuels on y is the plant model's choice
-    (`short_pulse_undecoded` in the simulator still refuses short pulses).
+    this stage. Since E09.9 (2026-12-16) the paired simulator's plant meters
+    y; cells whose metered time falls below the frozen plant's floor carry
+    `short_pulse_below_plant_floor` (see "Injector constants as ROM tables").
   - Live check: one window reading `0xFFFF279C` and `0xFFFF27A8` (both six
     u16s) at hot idle, where x is shortest.
 - **PID `0x44` is not φ in general (verified).** `PID 0x44 = 0x26BE ×
@@ -2777,3 +2778,44 @@ The application's vector base is VBR = `0x20004` (vector v at
   run-time words, to give the real main-cycle period under load.
 - **Short-pulse stage (vehicle):** `0xFFFF279C` against `0xFFFF27A8` at hot
   idle.
+
+### Injector constants as ROM tables (E09.9, 2026-12-16)
+
+The pulse chain's injector words are `rom_map.yaml` tables, each one editable
+cell, read by id (`src.analysis.injector_pulse.INJECTOR_TABLES`,
+`SHORT_PULSE_TABLES`):
+
+| Table | Offset | Type | ZS44A | Code read |
+|---|---|---|---|---|
+| `injector_flow_scaler` | `0x9254` | be16 | 10,601 | `0x053D56` (mov.w @r5, extu.w) |
+| `injector_dead_time_base` | `0x8C41` | u8 | 47 | `0x057162` (mov.b, extu.b) |
+| `injector_dead_time_slope` | `0x84F2` | u8 | 92 | `0x05715A` (mov.b, extu.b) |
+| `injector_rail_reference` | `0x8A89` | u8 | 175 | `0x053D0C` (mov.b, extu.b) |
+| `short_pulse_gain_a/b`, `short_pulse_offset_a/b` | `0x9120`–`0x9126` | be16 | 16358, 15846, 74, 959 | `0x05B8BA`–`0x05B8FE` |
+
+- **Known answer.** Read through the map, all seven ZS44A images on the laptop
+  (UpRev base, ZS44A-Tuned, 20260920, 20261004, 20261110, 20261111,
+  20261111-2) give the constants above bit for bit, equal to the words the
+  fuel plants declare; the neighbouring bytes do not
+  (`tests/test_injector_pulse.py`). The other `0x9254` and `0x84F2` literals
+  in the listing are `mov.w` loads that sign-extend to RAM `0xFFFF9254` /
+  `0xFFFF84F2`, not these words.
+- **Dead time on fuel-cut reads.** On the 2026-10-04 RAM study, 45 fuel-cut
+  pulse words (23 bank 1, 22 bank 2; the earlier count was 46) against Ts from
+  the nearest PID 0x42 read: median residual 0, mean −0.24, |residual| ≤ 4,
+  39 within ±2 counts. No slope, twice it, half it, and base ±25 each miss by
+  a median of 2 counts or more. The slope is pinned in the mean only: the
+  reads span 13.2–13.8 V.
+- **Wrap.** `INJ_short_pulse_linearize` forms `x·gain + 100·offset` with
+  `mul.l` and `add`, 32 bits, then shifts logically. No ZS44A word comes near
+  the wrap; an edited gain can, and `short_pulse_linearize` wraps the same way.
+- **The ECU node graph.** `ecu_application_model.yaml` carries
+  `injector_dead_time` (`0x057144`), `fuel_pressure_correction` (`0x053B8C`)
+  and `injector_short_pulse` (`0x05B8B0`), so an edit to any of these words is
+  a traced, consumed change that reaches no load axis. The vacuum curves
+  `0xD627`/`0xD637` are still unmapped bytes.
+- **Edit versus injector.** An edited word changes the pulse the ECU commands
+  at the same injectors. The simulator meters it through the hardware
+  configuration's injector: its latency reference comes from the plant's
+  declared dead-time words, never from the image. New injectors are a hardware
+  configuration, never an edit.

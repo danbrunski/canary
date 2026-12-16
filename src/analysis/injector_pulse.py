@@ -28,8 +28,16 @@ read the per-cylinder word *including* Ts and *before* the short-pulse
 correction and min-pulse floor, so the known answer compares ``(DID - Ts)``
 with ``Ti - Ts``.
 
-Calibration bytes come from the image, at addresses the profile declares
+Calibration bytes come from the image, at the ``rom_map.yaml`` tables
+:data:`INJECTOR_TABLES` and :data:`SHORT_PULSE_TABLES` name (E09.9; each is an
+editable ROM lever), checked against the addresses the plant declares
 (``fuel_plant.yaml`` ``pulse_chain``); no ROM bytes are committed.
+
+**An edit is not an injector change.** An edited ``0x9254``, dead time or
+short-pulse word changes the pulse the ECU commands at the *same* injectors;
+the plant's injector (its flow and latency) stays the hardware
+configuration's. New injectors are a new hardware configuration
+(``engine_sim_contract.yaml``, E09.5), never an edit here.
 """
 
 from __future__ import annotations
@@ -53,9 +61,47 @@ PULSE_COUNT_MS = 0.01
 VB_COUNT_V = 0.08
 #: phi in Q14.
 PHI_Q14 = 16384
+#: SH-2 mul.l / add wrap at 32 bits.
+_U32 = 0xFFFFFFFF
 
 
 Int = NDArray[np.int64]
+
+
+#: The rom_map ids of the pulse chain's injector words (E09.9), by
+#: :class:`PulseChainCalibration` field.
+INJECTOR_TABLES: dict[str, str] = {
+    "dead_time_base": "injector_dead_time_base",
+    "dead_time_slope": "injector_dead_time_slope",
+    "rail_reference": "injector_rail_reference",
+    "flow_scaler": "injector_flow_scaler",
+}
+
+
+def rom_word(image: bytes, rom_map: RomMap, table_id: str) -> int:
+    """One single-cell table's raw value from ``image``, by its rom_map id
+    (never a copied offset). Refuses a mapping that is not one absolute cell,
+    so a map that moved or reshaped it cannot be read as a different number."""
+    table = rom_map.table(table_id)
+    if table.offset is None or (table.rows, table.cols) != (1, 1):
+        raise ValueError(f"{table_id} must be one absolute cell in the rom map")
+    width = DTYPE_BYTES[table.dtype]
+    return int.from_bytes(image[table.offset : table.offset + width], "big")
+
+
+@dataclass(frozen=True)
+class ShortPulseCalibration:
+    """The short-pulse linearisation words (cal ``0x9120``-``0x9126``)."""
+
+    gain_a: int
+    gain_b: int
+    offset_a: int
+    offset_b: int
+
+    def __post_init__(self) -> None:
+        for name in ("gain_a", "gain_b", "offset_a", "offset_b"):
+            if not 0 <= getattr(self, name) <= 0xFFFF:
+                raise ValueError(f"{name} must be a u16 word, got {getattr(self, name)!r}")
 
 
 @dataclass(frozen=True)
@@ -78,6 +124,9 @@ class PulseChainCalibration:
     vacuum_rpm_curve: tuple[int, ...]
     #: Minimum G (code immediate).
     minimum_g: int = 246
+    #: The short-pulse linearisation after the DID word (F01.4), or ``None``
+    #: where the words were not read: then the final pulse is not known.
+    short_pulse: ShortPulseCalibration | None = None
 
     def __post_init__(self) -> None:
         for name in ("vacuum_load_curve", "vacuum_rpm_curve"):
@@ -99,34 +148,15 @@ SHORT_PULSE_TABLES: tuple[str, ...] = (
 )
 
 
-@dataclass(frozen=True)
-class ShortPulseCalibration:
-    """The short-pulse linearisation words (cal ``0x9120``-``0x9126``)."""
-
-    gain_a: int
-    gain_b: int
-    offset_a: int
-    offset_b: int
-
-    def __post_init__(self) -> None:
-        for name in ("gain_a", "gain_b", "offset_a", "offset_b"):
-            if not 0 <= getattr(self, name) <= 0xFFFF:
-                raise ValueError(f"{name} must be a u16 word, got {getattr(self, name)!r}")
-
-
 def short_pulse_from_image(image: bytes, rom_map: RomMap) -> ShortPulseCalibration:
     """The four words from ``image``, each by its rom_map id (never a copied offset).
 
     Refuses a mapping that is not a single absolute word, so a map that moved
     or reshaped one cannot be read as a different number."""
-    words = []
     for table_id in SHORT_PULSE_TABLES:
-        table = rom_map.table(table_id)
-        if table.offset is None or (table.rows, table.cols) != (1, 1) or table.dtype != "be16":
+        if rom_map.table(table_id).dtype != "be16":
             raise ValueError(f"{table_id} must be one absolute be16 word in the rom map")
-        width = DTYPE_BYTES[table.dtype]
-        words.append(int.from_bytes(image[table.offset : table.offset + width], "big"))
-    return ShortPulseCalibration(*words)
+    return ShortPulseCalibration(*(rom_word(image, rom_map, t) for t in SHORT_PULSE_TABLES))
 
 
 def short_pulse_linearize(pulse_counts: ArrayLike, cal: ShortPulseCalibration) -> Int:
@@ -149,10 +179,22 @@ def short_pulse_linearize(pulse_counts: ArrayLike, cal: ShortPulseCalibration) -
     x = _ints(pulse_counts)
     if np.any((x < 0) | (x > 0xFFFF)):
         raise ValueError("pulse words are u16")
-    a = np.minimum(0xFFFF, (x * cal.gain_a + 100 * cal.offset_a) >> 14)
-    b = np.minimum(0xFFFF, (x * cal.gain_b + 100 * cal.offset_b) >> 14)
+    # mul.l and add are 32-bit and wrap; shlr is logical. No ZS44A word comes
+    # near the wrap (x * 16358 + 7400 < 2^30), but an edited gain can.
+    a = np.minimum(0xFFFF, ((x * cal.gain_a + 100 * cal.offset_a) & _U32) >> 14)
+    b = np.minimum(0xFFFF, ((x * cal.gain_b + 100 * cal.offset_b) & _U32) >> 14)
     out: Int = np.maximum(x, np.maximum(a, b))
     return out
+
+
+def final_pulse(pulse_counts: ArrayLike, cal: PulseChainCalibration) -> Int | None:
+    """The pulse the ECM commands after its short-pulse linearisation
+    (:func:`short_pulse_linearize` on ``cal.short_pulse``); ``None`` where the
+    calibration carries no short-pulse words, so an undecoded final pulse
+    cannot be mistaken for the DID word."""
+    if cal.short_pulse is None:
+        return None
+    return short_pulse_linearize(pulse_counts, cal.short_pulse)
 
 
 def dead_time_counts(vb_counts: ArrayLike, *, base: int, slope: int, vref: int) -> Int:

@@ -1193,6 +1193,7 @@ tables:
     name: Short-pulse linearisation gain A (cal 0x9120)
     group: fuel
     short_name: Short-pulse gain A
+    editable: true
     offset: 0x9120
     rows: 1
     cols: 1
@@ -1207,6 +1208,7 @@ tables:
     name: Short-pulse linearisation gain B (cal 0x9122)
     group: fuel
     short_name: Short-pulse gain B
+    editable: true
     offset: 0x9122
     rows: 1
     cols: 1
@@ -1219,6 +1221,7 @@ tables:
     name: Short-pulse linearisation offset A (cal 0x9124)
     group: fuel
     short_name: Short-pulse offset A
+    editable: true
     offset: 0x9124
     rows: 1
     cols: 1
@@ -1232,6 +1235,7 @@ tables:
     name: Short-pulse linearisation offset B (cal 0x9126)
     group: fuel
     short_name: Short-pulse offset B
+    editable: true
     offset: 0x9126
     rows: 1
     cols: 1
@@ -1241,6 +1245,98 @@ tables:
       0x05B8FE reads it (mov.w @(6,gbr)), times 100. 959 on every ZS44A image
       on the laptop: term B lengthens pulses shorter than 1.78 ms, by up to
       5 counts (58.5 us before truncation) at zero.
+  # -- The injector constants of the pulse chain (E09.9): docs/ecu-firmware-analysis.md,
+  # "Injector pulse chain, dead time and the BFS ceiling". src/analysis/injector_pulse.py
+  # reads them by id (INJECTOR_TABLES); fuel_plant*.yaml's pulse_chain words are the
+  # values these held on the program each plant was built on, checked equal to
+  # these offsets when an image is read. An edit is a ROM lever: the ECU's pulse
+  # at the same injectors. New injectors are a hardware configuration
+  # (engine_sim_contract.yaml), never an edit here.
+  - id: injector_flow_scaler
+    name: Injector-flow scaler (cal 0x9254, multiplies every pulse after BFS)
+    group: fuel
+    short_name: Injector flow scaler
+    editable: true
+    offset: 0x9254
+    rows: 1
+    cols: 1
+    dtype: be16
+    confidence: verified
+    evidence: >-
+      0x053D50-0x053D60 loads it unsigned (mov.w @r5, extu.w), multiplies it
+      into the linearised pressure byte 0xFFFF1772 and shifts right 8 into
+      w1800 (0xFFFF1800), which every pulse after BFS multiplies (main,
+      per-cylinder, async, start and min pulses) without moving BFS or any
+      load axis. 10,601 on all seven ZS44A images on the laptop (UpRev base,
+      ZS44A-Tuned, 20260920, 20261004, 20261110, 20261111, 20261111-2). The
+      other literal 0x9254 in the listing (0x06AFEA, mov.w) sign-extends to
+      RAM 0xFFFF9254, not this word.
+  - id: injector_dead_time_base
+    name: Injector dead time at 14.0 V (cal 0x8C41)
+    group: fuel
+    short_name: Dead time base
+    editable: true
+    offset: 0x8C41
+    rows: 1
+    cols: 1
+    dtype: u8
+    decode:
+      kind: linear
+      quantity: dead time at 14.0 V
+      unit: ms
+      scale: 0.01
+      confidence: inferred
+      evidence: >-
+        10 us per pulse count: the timer set-up and UpRev's x0.01 ms DID scale
+        agree, which is inference, not an independent measurement.
+    confidence: verified
+    evidence: >-
+      INJ_deadtime_Ts_280C_from_Vb 0x057144: 0x057162 loads it unsigned
+      (mov.b @r5, extu.b) and adds it to ((175 - Vb) x cal 0x84F2) >> 7, Vb
+      the 0.08 V byte 0xFFFF1115; the sum, clamped at 0, is Ts (w280C). 47 on
+      all seven ZS44A images. Ts reproduces the fuel-cut pulse words of the
+      2026-10-04 RAM study (tests/test_injector_pulse.py).
+  - id: injector_dead_time_slope
+    name: Injector dead-time slope per battery-voltage count (cal 0x84F2)
+    group: fuel
+    short_name: Dead time slope
+    editable: true
+    offset: 0x84F2
+    rows: 1
+    cols: 1
+    dtype: u8
+    decode:
+      kind: linear
+      quantity: dead time per volt below 14.0 V
+      unit: ms/V
+      scale: 0.0009765625
+      confidence: inferred
+      evidence: >-
+        raw / 128 counts per 0.08 V count at 10 us per count; the count unit
+        is inferred, as for the base.
+    confidence: verified
+    evidence: >-
+      0x05715A loads it unsigned (mov.b @r5, extu.b) in 0x057144 and
+      multiplies it by (175 - Vb) (mul.l); 0x022584 shifts the product right
+      7, arithmetically. 92 on all seven ZS44A images. The other 0x84F2
+      literals in the listing (0x02BAF2-0x02CD0A, mov.w) sign-extend to RAM
+      0xFFFF84F2.
+  - id: injector_rail_reference
+    name: Fuel-pressure correction rail reference (cal 0x8A89)
+    group: fuel
+    short_name: Rail reference
+    editable: true
+    offset: 0x8A89
+    rows: 1
+    cols: 1
+    dtype: u8
+    confidence: verified
+    evidence: >-
+      0x053D0C loads it unsigned (mov.b @r2, extu.b); b1A15 = min(255, (ref
+      << 18) / ((ref << 10) + vac512)) (0x021D6C divides; a zero divisor is
+      skipped to 0), the 256 x sqrt(350 / (350 + vacuum)) the pressure
+      correction linearises. 175 on all seven ZS44A images. Raw only: 175 as
+      350 kPa (2 kPa per count) is inferred.
   # -- The Fuel Comp load input 0xFFFF118A (N02.1). Everything the sole writer
   # FUN_0003c3a4 reads from the image, so the byte can be rebuilt from logged
   # throttle and rpm (src/decode/fuel_comp_load.py; docs/ecu-firmware-analysis.md,

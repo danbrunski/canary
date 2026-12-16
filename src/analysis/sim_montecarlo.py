@@ -73,6 +73,7 @@ from src.analysis.paired_scenarios import (
     BatterySource,
     FuelFn,
     GateReason,
+    Hold,
     MapSource,
     OperatingPoint,
     PairedResult,
@@ -715,6 +716,7 @@ def _pulses(
         phi_q14=[e["target_phi_word"] if e["target_phi_word"] is not None else 0 for e in ecus],
         stft_pct=stft_pct,
         ltft_pct=side.ltft_pct,
+        hardware=kit.plant.pulse_chain,
     )
 
 
@@ -776,7 +778,7 @@ def _build_cache(
     dead = np.full((2, n), np.nan)
 
     def fuel_at(c: int) -> FuelFn:
-        def fuel(s: int, ecu: dict[str, Any], hold: tuple[int, int] | None) -> dict[str, Any]:
+        def fuel(s: int, ecu: dict[str, Any], hold: Hold | None) -> dict[str, Any]:
             return fuel_side(sides[s], ecu, pulses[s], c, stfts[s], hold)
 
         return fuel
@@ -806,7 +808,7 @@ def _build_cache(
             if (s == 1 and plant_withheld) or fuel.get("dead_ms") is None:
                 continue
             computed[s, c] = True
-            pulse[s, c] = fuel["injector_pulse_ms"]
+            pulse[s, c] = fuel["plant_pulse_ms"]
             dead[s, c] = fuel["dead_ms"]
     cache = _Cache(
         point=np.asarray(at, dtype=np.int64),

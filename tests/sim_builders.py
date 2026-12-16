@@ -24,6 +24,7 @@ import yaml
 from src.analysis.ecu_application import ApplicationModel, program_sha256
 from src.analysis.ecu_state_models import BaseTimingCals, BaseTimingTables, Term279aTables
 from src.analysis.fuel_plant import PLANT_FILE, FuelPlantProfile
+from src.analysis.injector_pulse import SHORT_PULSE_TABLES
 from src.analysis.paired_scenarios import (
     LearnedState,
     OperatingPoint,
@@ -114,6 +115,11 @@ def mc_run(
     )
 
 
+#: The short-pulse words on every ZS44A image (gain A, gain B, offset A, offset
+#: B: docs/ecu-firmware-analysis.md, F01.4).
+ZS44A_SHORT_PULSE = (16358, 15846, 74, 959)
+
+
 def paired_image(model: ApplicationModel, kit_plant: Any) -> bytes:
     """A synthetic image every decode the slice uses describes: the twin's final-
     command constants and Load Point Scaler, the model's constants and
@@ -143,6 +149,14 @@ def paired_image(model: ApplicationModel, kit_plant: Any) -> bytes:
         chain.flow_scaler,
     ):
         image[word.address : word.address + word.width] = word.value.to_bytes(word.width, "big")
+    # The short-pulse words every ZS44A image holds (F01.4), by rom_map id: the
+    # paired run reads them from the image (E09.9), and random bytes there
+    # would model another injector compensation.
+    rom_map = load_rom_map(PROFILE)
+    for table_id, value in zip(SHORT_PULSE_TABLES, ZS44A_SHORT_PULSE, strict=True):
+        at = rom_map.table(table_id).offset
+        assert at is not None
+        image[at : at + 2] = value.to_bytes(2, "big")
     _air_charge_calibration(image)
     return bytes(image)
 

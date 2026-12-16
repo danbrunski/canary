@@ -1076,7 +1076,7 @@ Pi; E09.13 Light. Items marked **listing** need the firmware session
     are the +5 % and one-cell checks. Firmware doc: "The MAF curve and the
     MAF-fault fallback".
 
-- [ ] **E09.9 — Injector constants as editable tables.** **listing**
+- [x] **E09.9 — Injector constants as editable tables.** **listing**
   Map the injector-flow scaler `0x9254`, dead time `0x8C41`/`0x84F2`, the
   short-pulse constants `0x9120`–`0x9126` and the rail reference `0x8A89`
   as `rom_map.yaml` tables; `injector_pulse` reads them from the image
@@ -1087,6 +1087,74 @@ Pi; E09.13 Light. Items marked **listing** need the firmware session
   **Accept:** a scaler edit of ×1.1 moves every pulse ×1.1 and no load
   axis; the dead-time formula is pinned by the 46 fuel-cut reads
   (E07.3); the short-pulse decode lifts `short_pulse_undecoded`.
+  - **Done 2026-12-16** (desk; the live x/y read at hot idle stays F01.4's).
+    - **Map.** `rom_map.yaml`: `injector_flow_scaler` `0x9254` be16,
+      `injector_dead_time_base` `0x8C41` u8, `injector_dead_time_slope`
+      `0x84F2` u8, `injector_rail_reference` `0x8A89` u8, all `editable`,
+      `verified`, group fuel; the four `short_pulse_*` words now `editable`.
+      Each code read is cited (`0x053D56`, `0x057162`, `0x05715A`,
+      `0x053D0C`). The other `0x9254`/`0x84F2` literals in the listing are
+      `mov.w` loads of RAM `0xFFFF9254`/`0xFFFF84F2`. The fuel plants'
+      declared `pulse_chain` words stay, frozen: `calibration_from_image`
+      with the map refuses `calibration_unmapped` if the map places a word
+      anywhere but where the plant declares it.
+    - **Known answer.** Through the map, all seven ZS44A images on the laptop
+      (base, ZS44A-Tuned, 20260920, 20261004, 20261110, 20261111,
+      20261111-2) give 10601/47/92/175 and 16358/15846/74/959 bit for bit,
+      equal to the declared words; the bytes either side do not
+      (`test_the_map_reproduces_the_hard_coded_constants_on_every_operator_image`,
+      7 cases, all ran).
+    - **Scaler ×1.1.** `predict_pulse` over 260 BFS × rpm points: metered part
+      ×1.1 within 3 counts, median ratio 1.100 ± 0.002, dead time unchanged;
+      a byte edit at `0x9256` (control) moves nothing
+      (`test_a_flow_scaler_edit_moves_every_pulse_by_its_ratio`). Through
+      `run_paired`: changed node `fuel_pressure_correction` only, every
+      application-model output `unchanged`, BFS and target φ supported with
+      Δ 0, (pulse − Ts) ratio 1.100 at WOT and at a 1 ms pulse, λ richer; the
+      same edit one byte over is `rom:unknown_bytes_changed`
+      (`tests/test_injector_levers.py`).
+    - **Dead time on the fuel-cut reads.** A committed slice of the 10-04 RAM
+      study (`tests/fixtures/fuel_plant/_capture-ram-study-2026-10-04T204557`,
+      the DID 0x1206/0x1207 and PID 0x42 rows, copied unchanged): 45 cut
+      reads (23 + 22; the firmware note counted 46), median residual 0, mean
+      −0.24, max |4|, 39 within ±2 counts. No slope, ×2, ×½, base ±25 each
+      miss by a median ≥ 2 counts
+      (`test_the_dead_time_formula_reproduces_the_fuel_cut_reads`). The
+      slope is pinned in the mean only: the reads span 13.2–13.8 V.
+    - **E07.3 dependency.** E07.3 stays `[~]` for its plant work; the Ts
+      check it names is re-run here on committed data, so E09.9 does not
+      wait on it. The injector's *physical* latency is still unmeasured
+      (`injector_dead_time` is `requires_measurement` in every plant).
+    - **Short pulse.** `injector_pulse.final_pulse` applies F01.4's
+      linearisation (32-bit wrap as `mul.l`), and the paired plant meters
+      the final pulse. `short_pulse_undecoded` is lifted on the paired path;
+      below the frozen plant's identified floor (`min_effective_pulse_ms`)
+      the plant outputs read `short_pulse_below_plant_floor` instead
+      (`test_the_short_pulse_decode_lifts_short_pulse_undecoded`).
+    - **Edit versus hardware.** The application model gains
+      `injector_dead_time`, `fuel_pressure_correction` and
+      `injector_short_pulse` (twin `implemented`), so the edits are consumed
+      and traced. The plant's injector latency comes from the plant's
+      declared words (`fuel_plant_eval.hardware_dead_time_counts`), never the
+      image: a dead-time edit lengthens the open-loop pulse and enriches λ;
+      closed loop holds the final pulse and the trim absorbs it. Every result
+      whose change touches one of these tables states: "the ECU's pulse
+      changes at the same injectors … New injectors are a new hardware
+      configuration (engine_sim_contract.yaml), never an edit."
+    - **Result version and goldens.** `paired_scenarios.TOOL_VERSION` is now
+      4 because a result means something different. The three ROM Editor
+      digests in `tests/fixtures/sim_timing_golden.json` were re-pinned. On
+      HEAD plus this change alone, the full editor responses differ from
+      HEAD's in hashes only: the synthetic image (the short-pulse words now
+      written), the application model, the design and result digests, and
+      `paired_tool_version`. `moved_lookups` also lists the two new nodes,
+      both `on_this_grid: false`. No output value, quantile or status moved.
+    - **On the page.** The ROM Editor reads only the `editable` flag, so no
+      editor code changed (`rom_editor.py` belongs to another session).
+      `rom_editor.preview_edits` accepts a ×1.1 edit to each of the eight
+      words and names it as the lever
+      (`test_the_rom_editor_takes_an_edit_to_each_injector_constant`, 8
+      cases). Not checked in a browser.
 
 - [ ] **E09.10 — Closed-loop trim authority, decoded.** **listing**
   Decode the STFT enable (`uncovered: closed_loop_enable`), the clamp,

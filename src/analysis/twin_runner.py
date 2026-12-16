@@ -111,6 +111,7 @@ from src.analysis.fuel_plant import (
     FuelPlantRefusalError,
     PlantInputs,
     PlantOutput,
+    PulseChain,
     ResolvedParameters,
     load_b06,
     load_fuel_plant,
@@ -124,6 +125,7 @@ from src.analysis.fuel_plant_eval import (
     apply_manifold_refusals,
     build_samples,
     calibration_from_image,
+    hardware_dead_time_counts,
     identify,
     identify_ve,
     plant_inputs,
@@ -298,11 +300,19 @@ def resolve_ecu(kit: TwinKit, rom: LoadedRom) -> ResolvedEcu:
 CALIBRATIONS: tuple[str, ...] = ("target_table", "air_charge", "pulse_chain")
 
 
-def resolve_image(kit: TwinKit, image: bytes, *, image_sha256: str, slot: int) -> ResolvedEcu:
+def resolve_image(
+    kit: TwinKit, image: bytes, *, image_sha256: str, slot: int, rom_levers: bool = False
+) -> ResolvedEcu:
     """:func:`resolve_ecu` on an image's bytes, its sha256 and its slot: the
     one ECU constructor of the replay run and the paired comparison
     (``paired_scenarios``, whose scenario names the image and slot itself).
-    ``image_sha256`` is what the target table checks the bytes against."""
+    ``image_sha256`` is what the target table checks the bytes against.
+
+    ``rom_levers`` (the paired comparison, E09.9): the pulse chain's injector
+    and short-pulse words are read through the rom map as the image holds
+    them, an edit being a lever. Otherwise (replay of a recorded drive) a word
+    off the plant's declared value refuses (``calibration_mismatch``): the
+    plant's own dead time on that drive would not be the image's."""
     refusals: dict[str, str] = {}
     table: ResolvedTable | None = None
     air: AirChargeCalibration | None = None
@@ -330,7 +340,9 @@ def resolve_image(kit: TwinKit, image: bytes, *, image_sha256: str, slot: int) -
     except (AirChargeRefusalError, ApplicationModelRefusalError) as exc:
         refusals["air_charge"] = exc.reason
     try:
-        pulse = calibration_from_image(image, kit.plant.pulse_chain)
+        pulse = calibration_from_image(
+            image, kit.plant.pulse_chain, kit.rom_map if rom_levers else None
+        )
     except FuelPlantRefusalError as exc:
         refusals["pulse_chain"] = exc.reason
     return ResolvedEcu(table, air, pulse, refusals, image_sha256, slot)
@@ -1461,12 +1473,16 @@ def stated_ecu(
 
 @dataclass(frozen=True)
 class StatedPulse:
-    """The pulse stage over stated samples: the injector pulse chain's G, the
-    ECM's dead time and the pulse word, in counts, one per sample."""
+    """The pulse stage over stated samples, in counts, one per sample: the
+    injector pulse chain's G, the ECM's dead time, the pulse word (the DID
+    0x1206 word, before the short-pulse linearisation) and the plant's
+    injector-latency reference at the same voltage (the hardware
+    configuration's, never the image's: E09.9)."""
 
     g: np.ndarray
     dead: np.ndarray
     counts: np.ndarray
+    hardware_dead: np.ndarray
 
 
 def stated_pulse(
@@ -1477,27 +1493,34 @@ def stated_pulse(
     phi_q14: list[int],
     stft_pct: float,
     ltft_pct: float,
+    hardware: PulseChain,
 ) -> StatedPulse | None:
     """The pulse stage's kernel (``injector_pulse.predict_pulse``, the decoded
-    integer chain) over every stated sample at once, at one stated STFT/LTFT
-    pair; ``None`` without a pulse-chain calibration or samples. The chain is
-    element-wise integer arithmetic, so one sample or many give the same
-    words."""
+    integer chain) over every stated sample at once, at
+    one stated STFT/LTFT pair; ``None`` without a pulse-chain calibration or
+    samples. The chain is element-wise integer arithmetic, so one sample or
+    many give the same words. ``hardware`` is the plant's pulse chain: its
+    declared dead-time words give the injector-latency reference
+    (``fuel_plant_eval.hardware_dead_time_counts``)."""
     if ecu.pulse is None or not samples:
         return None
+    vb = vb_counts_from_volts([s.battery_v for s in samples])
     pulse = predict_pulse(
         bfs=bfs,
         phi_q14=phi_q14,
         stft_word=trim_word([stft_pct]),
         ltft_word=trim_word([ltft_pct]),
-        vb_counts=vb_counts_from_volts([s.battery_v for s in samples]),
+        vb_counts=vb,
         rpm=[s.rpm for s in samples],
         baro_kpa=[s.baro_kpa for s in samples],
         iat_c=[s.iat_c for s in samples],
         cal=ecu.pulse,
     )
     assert pulse.g is not None
-    return StatedPulse(pulse.g, pulse.dead_time, pulse.pulse)
+    hardware_dead = np.broadcast_to(
+        hardware_dead_time_counts(hardware, vb), pulse.pulse.shape
+    ).copy()
+    return StatedPulse(pulse.g, pulse.dead_time, pulse.pulse, hardware_dead)
 
 
 # -- the run --------------------------------------------------------------------------------

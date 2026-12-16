@@ -81,7 +81,7 @@ from tests.sim_builders import uncertainty as uncertainty  # noqa: F401 - fixtur
 #: above the plant's 1.0 ms floor, so supported.
 P_SHORT = mc_point(WOT, maf_gps=12.0, map_kpa=25.0, throttle_pct=8.0)
 #: Below it: the pulse sits at the chain's minimum G on both ROMs, and is
-#: unsupported as short_pulse_undecoded (computed all the same).
+#: unsupported as short_pulse_below_plant_floor (computed all the same).
 P_MIN_G = mc_point(WOT, maf_gps=10.5, map_kpa=25.0, throttle_pct=8.0)
 #: Cold: the plant's outputs are unsupported, the ECU side is not.
 P_COLD = mc_point(WOT, coolant_c=20.0)

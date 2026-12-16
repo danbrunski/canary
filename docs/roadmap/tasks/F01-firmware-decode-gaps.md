@@ -179,6 +179,15 @@ Same conventions as the other task files: task-level truth is the checkboxes,
     (Deep): the simulator still refuses short pulses as
     `short_pulse_undecoded` (`paired_scenarios.py`); applying y in the plant and
     renaming that reason is an E07 modelling change.
+  - [x] Follow-on (desk), 2026-12-16 with E09.9: the paired plant meters y
+    (`injector_pulse.final_pulse`, read through the rom map), and
+    `short_pulse_undecoded` is renamed `short_pulse_below_plant_floor`. It now
+    means a metered pulse below the frozen plant's identified floor, since the
+    correction itself is decoded. `short_pulse_undecoded` remains only for a
+    calibration read without the map. The words are editable levers;
+    `short_pulse_linearize` wraps at 32 bits as `mul.l` does. Tests:
+    `tests/test_injector_levers.py`, `tests/test_injector_pulse.py`. The truck
+    read above is still owed, so F01.4 stays open.
 
 - [ ] **F01.5 Fuel cut.** The rev limiter (`0x04F768`) and the stationary
   high-load cut (`0x04F6A4`) are traced. Open (`uncovered: fuel_cut_paths`):
