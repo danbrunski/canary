@@ -106,14 +106,51 @@ record: `docs/CANary-HAT-Revisions.md` §13.3. The decisions below were made
 
 ## Desk — Python against a simulated MCU (no hardware)
 
-- [ ] **H09.2 Link codec.** **Do:** encode and decode every H09.1 message,
+- [x] **H09.2 Link codec.** **Do:** encode and decode every H09.1 message,
   with typed frozen dataclasses, refusing bad CRCs and unknown types by name.
-  **Accept:** the golden vectors round-trip byte for byte.
-- [ ] **H09.3 Fake MCU.** **Do:** an in-process simulator speaking the spec. It
+  **Accept:** the golden vectors round-trip byte for byte. **Evidence
+  (2026-12-16):** `src/coprocessor_link/` (layer 0 in `tests/layers.py`:
+  `errors`, `messages`, `frames`, `bootgap`; imports only `src.refusal`).
+  `tests/test_coprocessor_link_codec.py`, 103 passed: every valid vector
+  (headers, 23 frame types, 2 transactions, the boot-gap block) decodes to its
+  stated fields and re-encodes to the same bytes, and each of the 4 invalid
+  vectors is refused with its `refuse:` string as `LinkError.reason`
+  (`HeaderError`, `NoCoprocessorError`, `FrameCrcError`, `VersionError`).
+  Beyond the vectors: unknown type with a good CRC (`UnknownTypeError`, keeps
+  `seq`), bad length, truncation, seq 0, wrong direction, and payload faults
+  that carry the CMD_RESULT code (`BadSectionError` 1, `PayloadLengthError` 2,
+  `FieldValueError` 3 with the payload offset); a single-bit flip anywhere in
+  any vector frame and every prefix of it is a named `LinkError`; 300 random
+  payloads per type either refuse by name or re-encode identically. **Spec
+  ambiguities found, not resolved** (the codec takes the strict reading in
+  each; listed in `tests/coprocessor_link_fake.py::ASSUMPTIONS` and the
+  hand-off report): header check order, reserved bytes, DATA_PENDING vs
+  DATA_RDY, `data[dlc & 0x0F]` for DLC 9-15, bytes after a PAD record, unknown
+  type reject vs CMD_RESULT 6, seq assignment vs queue drops. H09.1's operator
+  review is still open.
+- [x] **H09.3 Fake MCU.** **Do:** an in-process simulator speaking the spec. It
   has a clock that drifts and jumps on command, a scripted CAN bus fed from a
   real capture, a scripted K-line peer, and ADC/IMU sources. It is the twin of
-  `tests/ads8688a_fake.py`. **Accept:** H09.4–H09.8 run against it in the
-  default pytest tier.
+  `tests/ads8688a_fake.py`. **Accept:** H09.4-H09.8 run against it in the
+  default pytest tier. **Evidence (2026-12-16):** `tests/coprocessor_link_fake.py`
+  (`FakeMcu`, `FakePiLink`, `McuCounter`, `CanScript.from_capture`, `AdcSource`,
+  `ImuSource`, `KlinePeer`); `tests/test_coprocessor_link_fake.py`, 51 passed
+  in the default tier (about 7 s). It speaks the real codec at the SPI
+  transaction level (§3.4 sizing, `next_len` commitment, retire-by-clocked-length,
+  ack one transaction late, duplicate suppression, 5 retries, CRC/seq-gap
+  accounting). Drift and jump: PPS edges read +100 ppm and +7 ms steps exactly;
+  a least-squares fit over witnessed frames from a real 12 s drive slice
+  recovers a 120 ppm drift to 0.5 ppm. Boot gap: records from reset per §7
+  (delta-coded, head 32 kept, tail ring), reads back through BOOTGAP_READ and
+  matches the scripted frames exactly, a 300-byte-block overflow keeps the head
+  and overwrites the oldest tail with the counters to match; the real slice
+  codes at under 14 B/frame. K-line: wrong mode, transact with per-byte times,
+  echo mismatch (index, expected, got), timeout, too long, undervoltage, wake,
+  retained last result, sniffed break/byte/framing-error events, and the
+  command-mode fail-safe. Backpressure per §5.5 (replies never dropped; ADC
+  first). Not modelled: a full command queue, the electrical layer. **Not yet
+  done:** H09.4-H09.8 themselves; this item only provides what they run
+  against.
 - [ ] **H09.4 Witness fit.** **Do:** match witnesses to `can0` rows by ID,
   payload and order, fit MCU→Pi time over a sliding window, report the
   residual as `can0` stamp jitter, and refuse when too few pairs match (the

@@ -20,6 +20,7 @@ LAYERS: dict[str, int] = {
     "coerce": 0,
     "jsonable": 0,
     "columns": 0,
+    "coprocessor_link": 0,
     "config": 0,
     "dataframe_utils": 0,
     "file_memo": 0,
