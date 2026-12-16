@@ -1720,7 +1720,7 @@ that closed its task checklist.
   `/status.detectors.inference.worker_swaps` (`startup_seconds` is there from
   the first boot); the load was estimated at 2–7 s against the old 3 s
   timeout. No measurement is recorded in the docs (checked 2026-11-08).
-- [~] **D03.45 Fuel Comp fit: re-run on the corpus once the deciding band has
+- [x] **D03.45 Fuel Comp fit: re-run on the corpus once the deciding band has
   data.** *From `archive/N02-fuel-comp-fit.md` N02.7.* Run 2026-11-08 at the
   desk (record `data/analyses/2026-11-08-n02-7-fuel-comp-corpus.md`): 112
   sessions from 08-03, 13 drives, 564 samples. Held-out RMS 2.848 % current
@@ -1734,6 +1734,33 @@ that closed its task checklist.
   loop with purge commanded 0 on two drives; then re-run the record's
   `restore_eval.py`. **Accept:** the restore prediction passes (the proposal
   may inform an edit) or fails with the reason recorded (no proposal).
+  **Re-run 2026-12-10..16 at the desk** (record
+  `data/analyses/2026-12-10-d03-45-fuel-comp-deciding-band.md`; corpus to
+  2026-11-12, HEAD `4f6130c2`). With current code, restricted to the 11-08
+  sessions, it first reproduced the 11-08 deciding-band row exactly (10 / 3,
+  −7.93 [−12.29, −4.02]).
+  - **Band now filled on the post side:** 19 eligible 20261004 post-pump
+    samples from 2 drives: `_capture-tuning-2026-10-27T154559` 3, and
+    `_capture-tuning-2026-11-10T170119` 16, the morning before the 20261110
+    flash. The pre side is 14 samples from 3 20260920 drives. Pre-pump is still
+    0 and can never fill.
+  - **Restore prediction PASSES** under the frozen `restore_eval.py` rule:
+    - raw −8.06 [−11.08, −3.45];
+    - pump-corrected −6.81 [−9.86, −2.16];
+    - predicted −3.94; floor 2.33.
+
+    But it is about 2× the predicted size. It rests on the 11-10 drive, the
+    only post drive with rail pressure through the pull (49.7–50.4 psi).
+    Without that drive the band is n 3 again.
+  - **Closed loop stays unresolved.** The 64–144 purge-off comparison has 0
+    samples on the 20260920 side, which can no longer be driven.
+  - **The fit proposes nothing.** On 20261004 post-pump only: 30 usable from 4
+    drives, 0 proposed, 36 insufficient, held-out RMS current 7.44 % against
+    8.29 % global. The pooled corpus: 76 from 11 drives, 0 proposed.
+  - Samples on 20261110/1111/1111-2 (13 / 3 / 5 in the band, +0.6 to +2.3 %
+    lean of target) have a different Fuel Comp in the band and were not
+    pooled.
+  - No further 20261004 data can come, so the restore comparison is final.
 - [~] **D03.46 Cold start: the Pi trace of what recording still imports.**
   *From `archive/S01-cold-start.md` S01.3.* Desk half done 2026-09-22:
   `src.dashboard.api`, `src.daemon.inference`, `src.models.isolation_forest`,
