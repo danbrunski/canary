@@ -480,7 +480,9 @@ def case_change(root: Path) -> Built:
     report mints the policy freeze, per-drive records, alarms and the reference."""
     residuals, residuals_sha = load_change_residuals(DATA_DIR / XTERRA / CHANGE_RESIDUALS_FILE)
     definition = residuals.residual("stft_bank_balance")
-    drives, excluded = assemble_drives(_change_sessions(4.0), calibration=_CHANGE_CALIBRATION)
+    drives, excluded = assemble_drives(
+        _change_sessions(4.0), calibration=_CHANGE_CALIBRATION, contract=None
+    )
     prep = prepare(
         drives, definition, calibration=_CHANGE_CALIBRATION, excluded_sessions=excluded,
         residuals_sha256=residuals_sha,

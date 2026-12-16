@@ -28,6 +28,7 @@ import pytest
 from src.analysis.change_evaluation import (
     CHANGE_RESIDUALS_FILE,
     ChangeReport,
+    HardwareConfigurationMixedError,
     PolicyNotFrozenError,
     Preparation,
     ResidualDefinition,
@@ -36,6 +37,7 @@ from src.analysis.change_evaluation import (
     assemble_drives,
     evaluate,
     freeze_policy,
+    hardware_contract,
     invalidating_boundaries,
     load_change_residuals,
     mint_change_report,
@@ -184,6 +186,7 @@ def test_a_session_on_another_calibration_is_excluded_by_name():
             _synthetic_session("2026-10-05T120000", T0 + timedelta(days=10), "ZS44A-20261004"),
         ],
         calibration=CALIBRATION,
+        contract=None,
     )
     assert [d.sessions for d in drives] == [("2026-09-25T120000",)]
     assert "ZS44A-20261004" in excluded["2026-10-05T120000"]
@@ -197,9 +200,64 @@ def test_a_drive_is_named_by_its_first_eligible_piece():
             _synthetic_session("2026-09-25T120000", T0),
         ],
         calibration=CALIBRATION,
+        contract=None,
     )  # fmt: skip
     assert [d.drive_id for d in drives] == ["2026-09-25T120000"]
     assert "_capture-tuning-2026-09-25T115900" in excluded
+
+
+# The 2026-10-25 fuel-pump change sits inside ZS44A-20261004 (E03.3, 2026-12-10):
+# the last stock-pump recording is 2026-10-10T191803, the first on the new
+# module 2026-10-26T003159 (engine_sim_contract.yaml).
+_PRE_PUMP = ("2026-10-10T134622", datetime(2026, 10, 10, 13, 46, 22, tzinfo=UTC))
+_POST_PUMP = ("2026-10-27T171152", datetime(2026, 10, 27, 17, 11, 52, tzinfo=UTC))
+_PUMP_CALIBRATION = "ZS44A-20261004"
+
+
+def _straddling_sessions() -> list[SessionSamples]:
+    return [
+        _synthetic_session(name, start, _PUMP_CALIBRATION)
+        for name, start in (_PRE_PUMP, _POST_PUMP)
+    ]
+
+
+def test_a_reference_never_spans_a_hardware_change():
+    contract = hardware_contract(DATA_DIR / PROFILE)
+    assert contract is not None
+    with pytest.raises(HardwareConfigurationMixedError) as refused:
+        assemble_drives(_straddling_sessions(), calibration=_PUMP_CALIBRATION, contract=contract)
+    message = str(refused.value)
+    assert "na_stock_injectors_2026_10" in message
+    assert "na_stock_injectors_aeromotive_pump_2026_10" in message
+
+
+@pytest.mark.parametrize(
+    ("hardware", "kept", "dropped"),
+    [
+        ("na_stock_injectors_2026_10", _PRE_PUMP[0], _POST_PUMP[0]),
+        ("na_stock_injectors_aeromotive_pump_2026_10", _POST_PUMP[0], _PRE_PUMP[0]),
+    ],
+)
+def test_naming_a_hardware_configuration_excludes_the_other_side_by_name(hardware, kept, dropped):
+    drives, excluded = assemble_drives(
+        _straddling_sessions(),
+        calibration=_PUMP_CALIBRATION,
+        contract=hardware_contract(DATA_DIR / PROFILE),
+        hardware=hardware,
+    )
+    assert [d.sessions for d in drives] == [(kept,)]
+    assert excluded[dropped].startswith("hardware ") and hardware in excluded[dropped]
+
+
+def test_a_hardware_configuration_needs_a_declared_contract(tmp_path):
+    assert hardware_contract(tmp_path) is None
+    with pytest.raises(ValueError, match="declares no hardware periods"):
+        assemble_drives(
+            _straddling_sessions(),
+            calibration=_PUMP_CALIBRATION,
+            contract=None,
+            hardware="na_stock_injectors_2026_10",
+        )
 
 
 # -- real drives: the declared policy refuses them -------------------------------
@@ -209,7 +267,11 @@ def test_a_drive_is_named_by_its_first_eligible_piece():
 def real(definition, residuals_sha):
     frame = pd.read_csv(FIXTURE / "samples.csv")
     meta = json.loads((FIXTURE / "meta.json").read_text())
-    drives, excluded = assemble_drives(samples_from_frame(frame, meta), calibration=CALIBRATION)
+    drives, excluded = assemble_drives(
+        samples_from_frame(frame, meta),
+        calibration=CALIBRATION,
+        contract=hardware_contract(DATA_DIR / PROFILE),
+    )
     prep = prepare(
         drives, definition, calibration=CALIBRATION, excluded_sessions=excluded,
         residuals_sha256=residuals_sha,
@@ -330,7 +392,7 @@ def synthetic_sessions(n_drives: int = 9, seed: int = 0) -> list[SessionSamples]
 
 @pytest.fixture(scope="module")
 def synthetic(definition, residuals_sha):
-    drives, excluded = assemble_drives(synthetic_sessions(), calibration=CALIBRATION)
+    drives, excluded = assemble_drives(synthetic_sessions(), calibration=CALIBRATION, contract=None)
     prep = prepare(
         drives, definition, calibration=CALIBRATION, excluded_sessions=excluded,
         residuals_sha256=residuals_sha,

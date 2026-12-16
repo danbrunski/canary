@@ -16,7 +16,10 @@ reports what the kernels did on drives they never saw:
   shared rule (``src.analysis.splits.group_drives``), the default-profile
   exclusion (``src.storage.corpus_eligibility.default_profile_exclusion``: tuning
   captures never score detectors) and one calibration: a session recorded on
-  another calibration is excluded with its revision named, never pooled.
+  another calibration is excluded with its revision named, never pooled. The
+  same holds for the hardware configuration (the dated periods in
+  ``engine_sim_contract.yaml``): a reference never spans a hardware change,
+  so sessions from two configurations refuse unless one is named.
 * :func:`prepare` — chronological fixed holdout (newest drives test, the
   ones before calibrate, the rest train; at most three each). The policy is
   *selected before any test drive is seen*: each declared tuning candidate
@@ -62,6 +65,12 @@ import src.evidence.envelope as envelope_module
 import src.models.adaptive_candidate as candidate_module
 import src.models.change_detection as change_module
 from src.analysis.channels import read_channels
+from src.analysis.sim_contract import (
+    CONTRACT_FILE,
+    SimContract,
+    load_contract,
+    recording_hardware,
+)
 from src.analysis.splits import Drive, chronological_split, group_drives
 from src.evidence.envelope import EvidenceEnvelope
 from src.evidence.ledger import MemoryLedger, MemoryQuery
@@ -107,6 +116,7 @@ from src.signals.pairing import (
 )
 from src.storage.corpus_eligibility import default_profile_exclusion
 from src.storage.session_files import session_footer_span
+from src.storage.sessions import session_started_at
 from src.strict_model import FrozenStrictModel
 from src.timefmt import utc_datetime
 from src.vehicle.tune_revisions import TuneRevisionRegistry, resolve_session_revision
@@ -125,12 +135,14 @@ __all__ = [
     "Preparation",
     "DriveData",
     "DriveRampRun",
+    "HardwareConfigurationMixedError",
     "ResidualDefinition",
     "SessionSamples",
     "TuningRow",
     "assemble_drives",
     "evaluate",
     "freeze_policy",
+    "hardware_contract",
     "invalidating_boundaries",
     "load_change_residuals",
     "mint_change_report",
@@ -512,20 +524,51 @@ class DriveData:
         return float(self.t[0]) + shift.start_after_seconds if len(self.t) else math.nan
 
 
+class HardwareConfigurationMixedError(ValueError):
+    """Sessions recorded on two hardware configurations would share one
+    reference. A hardware change is a new "normal": the 2026-10-25 fuel-pump
+    change moved warm-idle STFT by ~13 points (vehicle ledger 845f72c1), inside
+    one calibration (ZS44A-20261004), so the calibration alone cannot keep a
+    reference on one side (E03.3, 2026-12-10)."""
+
+
+def hardware_contract(profile_dir: Path) -> SimContract | None:
+    """The profile's declared hardware periods (``engine_sim_contract.yaml``),
+    or ``None`` when the profile declares none."""
+    if not (Path(profile_dir) / CONTRACT_FILE).exists():
+        return None
+    return load_contract(Path(profile_dir))[0]
+
+
 def assemble_drives(
     sessions: Sequence[SessionSamples],
     *,
     calibration: str | None,
+    contract: SimContract | None,
+    hardware: str | None = None,
 ) -> tuple[list[DriveData], dict[str, str]]:
     """Group sessions into drives; keep samples from eligible sessions on
     ``calibration``. Returns the drives (oldest first) and ``{session:
     reason}`` for every excluded session. A drive is named by its first
-    *eligible* piece, never by an excluded capture that bridges it."""
+    *eligible* piece, never by an excluded capture that bridges it.
+
+    ``contract`` places each session on a hardware configuration by its start
+    (``None``: the profile declares none, pass :func:`hardware_contract`'s
+    answer). With ``hardware`` named, sessions on any other configuration are
+    excluded by name; without it, kept sessions from more than one
+    configuration raise :class:`HardwareConfigurationMixedError`."""
+    if hardware is not None:
+        if contract is None:
+            raise ValueError(
+                f"hardware {hardware!r} named, but the profile declares no hardware periods"
+            )
+        contract.hardware(hardware)  # an unknown id refuses
     ranges = {s.session: (s.first, s.last) for s in sessions if s.first is not None}
     excluded: dict[str, str] = {
         s.session: "no stored timestamps" for s in sessions if s.first is None
     }
     by_name = {s.session: s for s in sessions}
+    placed: dict[str | None, list[str]] = {}
     drives: list[DriveData] = []
     for drive in group_drives(ranges):
         names: list[str] = []
@@ -543,9 +586,14 @@ def assemble_drives(
                     f"calibration {s.calibration!r}, not the reference's {calibration!r}"
                 )
                 continue
+            config = None if contract is None else recording_hardware(contract, piece)
+            if hardware is not None and config != hardware:
+                excluded[piece] = f"hardware {config!r}, not the reference's {hardware!r}"
+                continue
             if s.unevaluable is not None:
                 excluded[piece] = s.unevaluable
                 continue
+            placed.setdefault(config, []).append(piece)
             names.append(piece)
             counts.update(s.counts)
             t_parts.append(s.t)
@@ -565,7 +613,22 @@ def assemble_drives(
                 counts=dict(counts),
             )
         )
+    if len(placed) > 1:
+        spans = {
+            str(config): f"{len(members)} session(s), {min(members, key=_started)} .. "
+            f"{max(members, key=_started)}"
+            for config, members in placed.items()
+        }
+        raise HardwareConfigurationMixedError(
+            f"sessions on calibration {calibration!r} were recorded on {len(placed)} hardware "
+            f"configurations {spans}; a reference never spans a hardware change: name one "
+            "(hardware=...)"
+        )
     return drives, excluded
+
+
+def _started(name: str) -> datetime:
+    return session_started_at(name) or datetime.min.replace(tzinfo=UTC)
 
 
 # ---------------------------------------------------------------------------

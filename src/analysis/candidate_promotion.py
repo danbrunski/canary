@@ -69,6 +69,7 @@ from src.analysis.change_evaluation import (
     read_session_samples,
 )
 from src.analysis.noise_floor import FloorRefusedError, floor_reference
+from src.analysis.sim_contract import SimContract
 from src.evidence.envelope import EvidenceEnvelope
 from src.evidence.ledger import MemoryLedger, MemoryQuery
 from src.evidence.provenance import code_version
@@ -897,19 +898,23 @@ def load_independent_drives(
     *,
     registry: TuneRevisionRegistry | None,
     calibration: str | None,
+    contract: SimContract | None,
     after: datetime,
 ) -> tuple[list[CandidateDrive], dict[str, str]]:
     """Recorded sessions starting after ``after``, as drives of blocks on
     ``calibration`` (``read_session_samples`` + ``assemble_drives``: the same
     gates, pairing and exclusions as E03.3); returns drives and the excluded
-    sessions with reasons. Whole-session reads: run in the brain child."""
+    sessions with reasons. Sessions from two hardware configurations
+    (``contract``) raise ``HardwareConfigurationMixedError``: drives across a
+    hardware change are not independent evidence on one reference. Whole-session
+    reads: run in the brain child."""
     sessions = [
         s
         for s in recorded_sessions([storage])
         if (started := session_started_at(s)) is not None and started > after
     ]
     samples = [read_session_samples(s, definition, registry=registry) for s in sessions]
-    drives, excluded = assemble_drives(samples, calibration=calibration)
+    drives, excluded = assemble_drives(samples, calibration=calibration, contract=contract)
     out: list[CandidateDrive] = []
     for drive in drives:
         blocks, _dropped = blocks_of(policy, drive.drive_id, drive.samples(definition))

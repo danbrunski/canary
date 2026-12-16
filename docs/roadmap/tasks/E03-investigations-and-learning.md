@@ -309,19 +309,67 @@ computed on the Pi and render without a language model.
     - `test_synthetic_pipeline_pins_detection_and_latency_per_drive`
     - `test_a_drive_is_named_by_its_first_eligible_piece`
 
-  **Remaining:** a real reference needs all three conditions on one
-  calibration (the ZS44A-20261004 epoch began with the 23:02Z flash).
-  1. The inner calibration fold's drives must each hold ≥ 8 blocks (for the
-     dependence estimate) and give ≥ 8 *effective* idle blocks.
-  2. Part-load blocks must come from both of those inner calibration drives
-     (≥ 2 drives per calibrated cell).
-  3. The outer calibration fold must pass the bias gate: mean residual per
-     cell ≤ 1.5 points.
+  **ZS44A-20261004 epoch (2026-12-10): refuses on drive count, on both sides
+  of the fuel pump.** Analysis:
+  `data/analyses/2026-12-10-e03-3-frozen-reference-zs44a-20261004.md`.
+  - **Pump boundary.** The pump module was replaced on 2026-10-25 (vehicle
+    ledger 845f72c1, `corpus_boundary`). That falls inside this calibration,
+    so the calibration alone could not keep a reference on one side.
+    `assemble_drives` now takes the profile's hardware periods
+    (`engine_sim_contract.yaml`) as a required `contract`, plus an optional
+    `hardware`:
+    - Sessions on another configuration are excluded by name.
+    - Without `hardware`, kept sessions from two configurations raise
+      `HardwareConfigurationMixedError`.
+    - The tool adds `--hardware` (default: the newest drive's) and exits 2 on
+      a mixed set.
+    - `load_independent_drives` (E03.6) passes the contract.
+    - Tests: `test_a_reference_never_spans_a_hardware_change`,
+      `test_naming_a_hardware_configuration_excludes_the_other_side_by_name`
+      (both sides), `test_a_hardware_configuration_needs_a_declared_contract`.
+    - Unrestricted, the tool's chronological split would have put train and
+      calibration pre-pump and all three test drives post-pump, so it would
+      have measured the pump change. Not run.
+  - **Drives per side** (usable = ≥ 1 block in a declared cell; ordered by
+    `session_started_at`):
+    - Pre-pump (`na_stock_injectors_2026_10`): **6** usable drives,
+      10-08..10-10.
+    - Post-pump (`na_stock_injectors_aeromotive_pump_2026_10`): **3** usable
+      drives, 10-26..10-27, plus 3 `uncovered` drives on 11-08 and 11-10,
+      which were captures, sessions without trims, or cold/open loop.
+    - The policy needs 8 (2 train + 3 calibration + 3 test).
+  - **Declared split, written before the run** (in the analysis note). It is
+    the policy's chronological split per side:
+    - Pre-pump: train none; calibration `2026-10-08T172943`,
+      `2026-10-08T182550`, `2026-10-10T022015`; test `2026-10-10T024445`,
+      `2026-10-10T134622`, `2026-10-10T165941`.
+    - Post-pump: train and calibration none; test `2026-10-26T003705`,
+      `2026-10-27T153418`, `2026-10-27T171152`.
+    - The tool's folds matched this drive for drive.
+  - **Result.** On both sides every tuning candidate (`merged_cells`,
+    `four_cells`, `long_blocks`) refused with `0 training drive(s) with
+    blocks; the policy needs 2`, exit 1.
+    - **The bias gate was not reached.** This is a data shortage, not the
+      drift finding.
+    - Nothing was frozen, and no test drive was monitored or spent.
+    - The epoch is closed by the pump change and by the 11-10 flash, so it
+      can never freeze under the declared policy.
+  - **LTFT.** Every usable drive ends before 2026-11-08T18:14Z, so the
+    `ltft_adapting` gate dropped 0 samples on each, and the watched balance is
+    the whole correction there.
+    - After that time the gate drops learning samples (7 on the 11-08 drive).
+    - On a learning ECU the gate keeps only cells still at zero (idle never
+      learns). A reference made at LTFT 0 would therefore see a change in
+      which cells it samples, not a change in the balance.
 
-  If the new epoch refuses on (3), that is itself the drift finding — the
-  balance moved by more than half the shift of interest between the
-  training and calibration drives. It is not a data shortage, and more
-  drives will not clear it. Then re-run the tool with `--config`.
+  **Remaining:**
+  - A first real reference. This needs an operator choice: (a) 8 usable
+    drives on one calibration and one hardware configuration before LTFT
+    learns; (b) the residual redefined as total trim per bank, so LTFT
+    learning neither gates samples away nor shifts composition; or (c)
+    changed declared drive counts, which re-opens the policy. Which ledger a
+    freeze goes to is also open: the Pi's `state_dir` ledger, since the laptop
+    has none.
   - The Pi run through E04.
 
 - [~] **E03.4 — Track hypotheses and select the next measurement.**
@@ -525,7 +573,10 @@ computed on the Pi and render without a language model.
   `tests/test_change_evaluation.py`.
 
   **Remaining:**
-  - A real-drive replay once E03.3 can freeze a reference.
+  - A real-drive replay once E03.3 can freeze a reference. ZS44A-20261004
+    could not (2026-12-10): 6 usable drives before the fuel pump and 3 after,
+    against 8 needed. A reference and its candidate now never span a hardware
+    configuration (E03.3).
   - The Pi run through E04: per-tick cost, and checkpoint persistence under
     `state_dir`.
 
@@ -642,6 +693,11 @@ computed on the Pi and render without a language model.
     `JobKind`/`JobState` literals differ from their tuples, or when
     `BrainJobState` differs from `JOB_STATES`. `pnpm typecheck` and
     `pnpm lint` clean.
+  - **Input change (E03.3, 2026-12-10):** `load_independent_drives` takes the
+    profile's hardware periods (`contract`). When the independent sessions
+    after a checkpoint straddle a hardware change (the 2026-10-25 fuel pump),
+    it raises `HardwareConfigurationMixedError` instead of pooling them; the
+    brain job passes `hardware_contract(profile_dir(config))`.
   - **Remaining:** (1) a real reference (E03.3) and a real candidate;
     nothing yet installs a frozen reference into the store or registers a
     prediction for a live checkpoint (the E03.3 tool and E04.1 streaming

@@ -4,16 +4,22 @@
 E03.3/E03.5: reads stored sessions under ``--sessions-dir`` (or a sample
 fixture written by ``--dump-fixture``), gates and pairs the residual declared
 in the vehicle's ``change_detection.yaml``, freezes a reference on the older
-drives of one calibration (train, then calibration fold), and reports on the
-newest drives it never saw: coverage, exceedances, events per detector, and
-detection latency for each declared *synthetic* shift. ``--candidate`` also
-replays every drive through the monitor and the Kalman candidate together.
-The policy freeze and the results go to the vehicle's *persistent* memory
-ledger — ``--config`` (``daemon.memory_ledger`` of the scoped vehicle) or an
-explicit ``--ledger`` path. There is no scratch default: a freeze on a
-throwaway ledger could be redone with another policy on the same test drives
-(``freeze_policy`` refuses that only on a ledger that remembers). Without
-either, the tool reports the preparation and refuses to monitor test drives.
+drives of one calibration and one hardware configuration (train, then
+calibration fold), and reports on the newest drives it never saw: coverage,
+exceedances, events per detector, and detection latency for each declared
+*synthetic* shift. ``--candidate`` also replays every drive through the
+monitor and the Kalman candidate together. The policy freeze and the results
+go to the vehicle's *persistent* memory ledger — ``--config``
+(``daemon.memory_ledger`` of the scoped vehicle) or an explicit ``--ledger``
+path. There is no scratch default: a freeze on a throwaway ledger could be
+redone with another policy on the same test drives (``freeze_policy`` refuses
+that only on a ledger that remembers). Without either, the tool reports the
+preparation and refuses to monitor test drives.
+
+``--hardware`` names the hardware configuration (``engine_sim_contract.yaml``)
+the reference is fitted on; by default the newest drive's. Sessions on any
+other configuration are excluded by name: a reference never spans a hardware
+change (the 2026-10-25 fuel-pump change falls inside ZS44A-20261004).
 
 Reads whole sessions: run it on the laptop, or on the Pi only while nothing
 is recording (AGENTS.md, "No analysis on the Pi while it collects").
@@ -44,9 +50,11 @@ except ImportError:  # loaded as `tools.change_detection_report`: repo root on p
 
 from src.analysis.change_evaluation import (
     CHANGE_RESIDUALS_FILE,
+    HardwareConfigurationMixedError,
     assemble_drives,
     evaluate,
     freeze_policy,
+    hardware_contract,
     load_change_residuals,
     mint_change_report,
     prepare,
@@ -55,6 +63,7 @@ from src.analysis.change_evaluation import (
     samples_from_frame,
     samples_to_frame,
 )
+from src.analysis.sim_contract import recording_hardware
 from src.evidence.ledger import MemoryLedger
 from src.evidence.records import VehicleIdentity
 from src.models.change_detection import blocks_of
@@ -78,6 +87,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--calibration",
         default=None,
         help="Tune revision the reference is fitted on (default: the newest drive's).",
+    )
+    parser.add_argument(
+        "--hardware",
+        default=None,
+        help="Hardware configuration the reference is fitted on (default: the newest drive's).",
     )
     parser.add_argument("--candidate", action="store_true")
     parser.add_argument("--ledger", type=Path, default=None, help="Persistent memory ledger.")
@@ -108,10 +122,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         print("--sessions-dir, --config or --from-fixture is required", file=sys.stderr)
         return 2
+    contract = hardware_contract(profile_dir)
+    dated = [s for s in sessions if s.exclusion is None and len(s.t) and s.first is not None]
     calibration = args.calibration
     if calibration is None:
-        dated = [s for s in sessions if s.exclusion is None and len(s.t) and s.first is not None]
         calibration = max(dated, key=lambda s: s.first).calibration if dated else None  # type: ignore[arg-type,return-value]
+    hardware = args.hardware
+    if hardware is None and contract is not None:
+        on_calibration = [s for s in dated if s.calibration == calibration]
+        if on_calibration:
+            newest = max(on_calibration, key=lambda s: s.first)  # type: ignore[arg-type,return-value]
+            hardware = recording_hardware(contract, newest.session)
     if args.dump_fixture is not None:
         args.dump_fixture.mkdir(parents=True, exist_ok=True)
         keep = [s for s in sessions if s.calibration == calibration or s.exclusion is not None]
@@ -124,7 +145,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         frame.to_csv(args.dump_fixture / "samples.csv", index=False)
         (args.dump_fixture / "meta.json").write_text(json.dumps(meta, indent=1, sort_keys=True))
-    drives, excluded = assemble_drives(sessions, calibration=calibration)
+    try:
+        drives, excluded = assemble_drives(
+            sessions, calibration=calibration, contract=contract, hardware=hardware
+        )
+    except HardwareConfigurationMixedError as mixed:
+        print(json.dumps({"refused": "hardware_configuration_mixed", "detail": str(mixed)}))
+        return 2
     prep = prepare(
         drives,
         definition,
@@ -133,7 +160,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         residuals_sha256=residuals_sha,
     )
     if prep.reference is None:
-        print(json.dumps({"refusal": prep.refusal, "tuning": [vars(r) for r in prep.tuning]}))
+        print(
+            json.dumps(
+                {
+                    "refusal": prep.refusal,
+                    "calibration": calibration,
+                    "hardware": hardware,
+                    "folds": prep.folds,
+                    "unevaluable_drives": prep.unevaluable_drives,
+                    "tuning": [vars(r) for r in prep.tuning],
+                }
+            )
+        )
         return 1
     vehicle = VehicleIdentity(profile=data.slug, vin=None, program_id=None, calibration=calibration)
     if args.ledger is not None:
@@ -151,6 +189,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "refused": "no persistent memory ledger (--config or --ledger): the policy "
                     "freeze must be on a ledger that remembers it",
                     "selected_policy": prep.selected,
+                    "calibration": calibration,
+                    "hardware": hardware,
                     "folds": prep.folds,
                 }
             )

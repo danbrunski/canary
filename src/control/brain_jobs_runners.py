@@ -24,7 +24,11 @@ from src.analysis.candidate_promotion import (
     load_independent_drives,
     promote,
 )
-from src.analysis.change_evaluation import CHANGE_RESIDUALS_FILE, load_change_residuals
+from src.analysis.change_evaluation import (
+    CHANGE_RESIDUALS_FILE,
+    hardware_contract,
+    load_change_residuals,
+)
 from src.analysis.digest import digest_row_budget
 from src.analysis.target_phi import (
     TWIN_FILE,
@@ -177,6 +181,7 @@ def _run_candidate_evaluation(
             store.policy(residual, reference.fingerprint),
             registry=active_registry(config),
             calibration=reference.calibration,
+            contract=hardware_contract(profile_dir(config)),
             after=checkpoint.valid_to,
         )
     decision = evaluate_candidate(
