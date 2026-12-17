@@ -873,3 +873,33 @@ def test_robust_recipe_calibrates_on_a_whole_held_out_session() -> None:
     assert result.model.fit.sessions == ["2026-08-01T100000", "2026-08-02T100000"]
     assert result.model.fit.calibration_sessions == ["2026-08-03T100000"]
     assert result.model.fit.validation_coverage == 1.0
+
+
+def test_run_time_continuity_ignores_rows_before_the_first_sample() -> None:
+    """D03.61 (2026-12-17): the medium poll tier (~15 s) leaves the first rows
+    of every session without RUN_TIME, gap-flagged. That is not a broken
+    clock; counting it vetoed all nine cold starts in the pooled refit. A gap
+    *between* samples still disqualifies the session."""
+    from src.analysis.refit import _select_contiguous_runtime
+
+    recipe = next(r for r in default_recipes("nissan-xterra-2008") if r.name == "coolant_warmup")
+    assert recipe.require_contiguous_runtime
+
+    def session(name: str, gaps: list[bool], runtime: list[float]) -> pd.DataFrame:
+        n = len(runtime)
+        return pd.DataFrame(
+            {
+                SESSION_COLUMN: [name] * n,
+                "timestamp": pd.date_range("2026-10-08T18:25:50Z", periods=n, freq="1s"),
+                "obd:RUN_TIME": runtime,
+                "obd:RUN_TIME__gap": gaps,
+            }
+        )
+
+    nan = float("nan")
+    lead_in = session("lead-in", [True, True, False, False, False], [nan, nan, 1.0, 2.0, 3.0])
+    broken = session("broken", [True, False, True, False, False], [nan, 1.0, nan, 3.0, 4.0])
+
+    kept = _select_contiguous_runtime(recipe, pd.concat([lead_in, broken], ignore_index=True))
+
+    assert set(kept[SESSION_COLUMN]) == {"lead-in"}

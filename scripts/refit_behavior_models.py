@@ -158,6 +158,21 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "into one corpus. No-op if no boundary event is recorded."
         ),
     )
+    parser.add_argument(
+        "--pool-revision",
+        dest="pool_revisions",
+        action="append",
+        default=None,
+        metavar="REVISION",
+        help=(
+            "Tune revision allowed into one pooled refit; repeatable. Without it a "
+            "refit refuses mixed revisions. With it, every session must resolve to "
+            "one of the named revisions (anything else is still refused), and the "
+            "fit is stamped with the revisions actually present, joined by '+' in "
+            "flash order. Detector retrain corpus decision (operator, 2026-12-10, "
+            "docs/roadmap/OVERNIGHT-QUEUE.md)."
+        ),
+    )
     add_common_args(parser, help="Path to canary.yaml (preprocessing config).")
     add_bindings_arg(parser)
     parser.add_argument(
@@ -254,15 +269,35 @@ def _consistent_tune_revision(
     sessions: list[Path],
     registry: TuneRevisionRegistry | None,
     document: BehaviorValidationDocument | None = None,
+    *,
+    pool: Sequence[str] | None = None,
 ) -> str | None:
     """Return the single calibration identity, refusing ambiguity when known.
 
     An unknown revision is refused unless ``behavior_validation.yaml`` names a
     resolution for that session (B02.4); excluded sessions must already have
     been removed by :func:`_apply_exclusions`.
+
+    ``pool`` (``--pool-revision``) names the revisions one refit may mix
+    (operator decision 2026-12-10, "Detector retrain corpus"). Every session
+    must still resolve to a known revision, and to one *in the pool*; the
+    identity returned is the revisions present, ``+``-joined in flash order,
+    so the artifact says which calibrations it was fitted across.
     """
     if registry is None:
+        if pool:
+            raise ValueError(
+                "--pool-revision needs the vehicle's tune revision registry; none is loaded"
+            )
         return None
+    if pool:
+        known = {revision.revision for revision in registry.revisions}
+        undeclared = sorted(set(pool) - known)
+        if undeclared:
+            raise ValueError(
+                "--pool-revision names revisions the registry does not hold: "
+                + ", ".join(undeclared)
+            )
     resolved: dict[str, list[str]] = {}
     unknown: list[str] = []
     conflicts: list[str] = []
@@ -285,6 +320,18 @@ def _consistent_tune_revision(
         )
     if unknown:
         raise ValueError("tune revision is unknown for sessions: " + ", ".join(sorted(unknown)))
+    if pool:
+        outside = {rev: names for rev, names in resolved.items() if rev not in set(pool)}
+        if outside:
+            details = "; ".join(
+                f"{revision}={','.join(names)}" for revision, names in sorted(outside.items())
+            )
+            raise ValueError(
+                "sessions resolve to revisions outside the declared pool "
+                f"({', '.join(pool)}): {details}"
+            )
+        order = [r.revision for r in registry.revisions if r.revision in resolved]
+        return "+".join(order)
     if len(resolved) != 1:
         details = "; ".join(
             f"{revision}={','.join(names)}" for revision, names in sorted(resolved.items())
@@ -470,7 +517,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     revision_registry = active_registry(scoped)
     try:
-        tune_revision = _consistent_tune_revision(sessions, revision_registry, validation_document)
+        tune_revision = _consistent_tune_revision(
+            sessions, revision_registry, validation_document, pool=args.pool_revisions
+        )
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

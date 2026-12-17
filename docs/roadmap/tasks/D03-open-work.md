@@ -2086,6 +2086,52 @@ that closed its task checklist.
   learning has resumed, `70c1999e`, so re-check). **Accept:** each refits and
   gets a B02 verdict on untouched held-out drives; a failed candidate never
   overwrites the baseline.
+  - **Pooled refit 2026-12-17** (operator corpus decision 2026-12-10;
+    `data/analyses/2026-12-17-behavior-refit-pooled.md`). Labels first:
+    `label_sessions.py` (classifier 0.3.1, the `canary.pi.example.yaml`
+    taxonomy) over the 84 training-eligible default-profile sessions on the
+    five pooled tunes, 26 stale + 58 unlabelled → 84 current (40 ready, 23
+    review, 21 quarantine); hand check `2026-10-04T194342` (631 s highway;
+    872 SPEED rows inside it, 874 at ≥ 80 km/h in the session). Refit with the new
+    `--pool-revision` over 82 sessions (two flash-crossing sessions with no
+    running-engine rows dropped) into
+    `data/nissan-xterra-2008/_candidates/2026-12-17-pooled/`; the published
+    artifact is untouched. **The running tune has no default-profile drive on
+    the laptop** (41 s of driving modes; its drives are tuning captures), so
+    no candidate can get the decision's running-tune false-alarm check; the
+    tool held out its newest qualifying drive instead.
+    - **TPS:** fitted, v1, 407 rows / 8 drives (ZS44A-20261004 6,
+      -20260920 2); held out `2026-10-27T171152`: 61 rows, MAE 0.051 V, bias
+      −0.024 V, p95 0.173 V, skill 0.79, 0 events. B02
+      `insufficient_evidence` (no declared criteria), so diagnostic-only.
+    - **Warmup:** the run-time continuity selection vetoed all nine pooled
+      cold starts on the gap-flagged rows *before* the first RUN_TIME read
+      (medium tier, ~15 s). Fixed at source in `_select_contiguous_runtime`
+      (`tests/test_refit.py::test_run_time_continuity_ignores_rows_before_the_first_sample`).
+      Rerun: `coolant_warmup` 103 training rows < 120 after 2 held-out drives;
+      `cat_warmup` 56 < 120; `cold_start_idle_rpm_vs_coolant` fitted but not
+      published (held out `2026-10-26T003705`: critical 5.9 % > 2 %, MAE
+      79 rpm, bias −72 rpm, skill −2.18; trained on two stock-pump
+      ZS44A-20260920 drives, so pump, tune and drive are confounded).
+    - **Cam:** still never polled (0 reads of DID 0x113A anywhere).
+      **Manifold VE:** still no MAP.
+    - **LTFT balance:** skipped, zero-width domain: 11 non-zero LTFT rows in
+      the pooled default corpus, none surviving the gates. The relation
+      check on the 11-08..12 captures (never training): LTFT 1 vs 2
+      per sample r² 0.72–0.81, slope 0.66–0.75 (`compare_channels`, ≤ 250 ms;
+      banks learn separately); the balance is quantised at one LSB (0.78 %),
+      per-mode MAD 0–1.56 %, city/highway median −0.78 %, and 32 % of idle
+      rows read both banks 0.0 (the unlearned idle cell). Every capture after
+      the 11-10 flash reads 0.0. **No recipe that reads LTFT
+      (`ltft_bank_balance_*`, `total_trim_vs_rpm_load_b1/b2`) consults the
+      LTFT-cleared intervals in `labelled_events.yaml`**: rows inside them
+      train as if 0.0 were the learned table. The deployed total-trim models
+      were fitted wholly inside the 09-21..11-08 interval.
+    - **Owed:** default-profile drives on the running tune (pull the Pi's
+      sessions since 2026-11-12, or record some outside a capture) for the
+      held-out check; declared criteria for TPS and cold-start idle; LTFT
+      balance after a relearned table, with the cleared intervals excluded
+      (operator decisions in the 2026-12-17 report).
 - [~] **D03.62 Behavior models: confirm the unscored-row fix on the Pi.** *From
   `archive/B03-behavior-lifecycle-and-refit.md` B03.9.* Operator decision
   2026-09-23: promote the candidate set as a **diagnostic-only refresh**, though

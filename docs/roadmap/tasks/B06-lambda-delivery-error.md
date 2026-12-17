@@ -264,6 +264,26 @@ a residual alone.
     PID 0x28 exists only on 10-04 captures that poll DID 0x1226 0.5–1.5 s
     away. Needs a tuning-profile capture (Mode 01 + A/F DIDs + PID 0x33 +
     PID 0x28) at ≤ 77 kPa. Plus the `afr_bank_balance_robust` refit.
+  - **Refit attempted 2026-12-17, not possible from default-profile drives**
+    (`data/analyses/2026-12-17-behavior-refit-pooled.md` §4, §7). Pooled corpus
+    per the 2026-12-10 decision: 82 training-eligible default-profile sessions
+    on ZS44A-20260920 / -20261004 / -20261110 / -20261111 / -20261111-2
+    (32 / 39 / 6 / 1 / 4 after dropping two flash-crossing sessions with no
+    running-engine rows), `--pool-revision` (new), into
+    `data/nissan-xterra-2008/_candidates/2026-12-17-pooled/`. The refit
+    skipped the recipe: **97 clean samples < `min_samples` 300**, before any
+    drive is held out. The default profile reads DID 0x1225/0x1226 about once
+    a minute: 428 reads in the whole pool, 261 of them warm, closed-loop,
+    running, with a baro within 60 s; 0 on the running tune, which has no
+    default-profile drive on the laptop at all (41 s of driving modes; its
+    drives were tuning captures, which never train). **No deployed fit
+    exists to compare or to carry `contract_changed:recipe`**: neither the
+    published artifact nor the Pi's at the 2026-11-12 backup (sha256
+    `816c150b…e565`) holds `afr_bank_balance_robust` (the 2026-09-23 fit was
+    not published), so the per-sample comparison has no sides. **Remaining:**
+    A/F voltage DIDs and PID 0x33 at a usable rate in the default profile, or
+    about 800 warm closed-loop default-profile minutes at the current rate,
+    with a running-tune drive to hold out (operator decision).
 
 **Done when:** analysis and live evaluation agree on eligible observations,
 normal target transitions are correctly handled, and held-out evidence shows

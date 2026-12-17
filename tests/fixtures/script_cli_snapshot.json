@@ -4430,6 +4430,18 @@
         "required": false,
         "type": "Path"
       },
+      "--pool-revision": {
+        "action": "_AppendAction",
+        "choices": null,
+        "default": null,
+        "dest": "pool_revisions",
+        "nargs": null,
+        "option_strings": [
+          "--pool-revision"
+        ],
+        "required": false,
+        "type": null
+      },
       "--profile": {
         "action": "_StoreAction",
         "choices": null,

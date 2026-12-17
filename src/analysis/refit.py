@@ -413,11 +413,20 @@ def _select_contiguous_runtime(recipe: Recipe, sub: pd.DataFrame) -> pd.DataFram
         ordered = rows.sort_values("timestamp") if "timestamp" in rows else rows
         if "obd:RUN_TIME" not in ordered:
             continue
+        sampled = pd.to_numeric(ordered["obd:RUN_TIME"], errors="coerce").notna().to_numpy()
         runtime = pd.to_numeric(ordered["obd:RUN_TIME"], errors="coerce").dropna()
         if len(runtime) < 2 or bool((runtime.diff().dropna() < 0).any()):
             continue
-        if "obd:RUN_TIME__gap" in ordered and bool(ordered["obd:RUN_TIME__gap"].astype(bool).any()):
-            continue
+        # A broken clock is a gap *between* run-time samples. Rows before the
+        # first one (the medium tier, ~15 s since 2026-10, has not come round
+        # yet) carry no RUN_TIME and are gap-flagged, and so are rows after the
+        # last; counting them vetoed every cold start in the 2026-12-17 pooled
+        # refit (D03.61), whatever the clock did.
+        if "obd:RUN_TIME__gap" in ordered:
+            positions = np.flatnonzero(sampled)
+            gaps = ordered["obd:RUN_TIME__gap"].astype(bool).to_numpy()
+            if bool(gaps[positions[0] : positions[-1] + 1].any()):
+                continue
         contiguous.append(str(session_id))
     sub = sub[sub[SESSION_COLUMN].astype(str).isin(contiguous)]
     if sub.empty:

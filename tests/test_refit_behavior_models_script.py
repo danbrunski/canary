@@ -17,6 +17,7 @@ from scripts import _cli
 from src.analysis.behavior_validation import ValidationContext
 from src.analysis.recipes.catalog import default_recipes
 from src.analysis.refit import refit_all
+from src.vehicle.tune_revisions import TuneRevision, TuneRevisionRegistry
 from src.yaml_load import load_yaml
 from tests.configs import EXAMPLE_YAML
 
@@ -204,6 +205,48 @@ def test_tune_revision_gate_accepts_one_revision_and_refuses_mixed(tmp_path: Pat
     assert refit_cli._consistent_tune_revision([old], registry) == "rom-a"
     with pytest.raises(ValueError, match="mixed tune revisions"):
         refit_cli._consistent_tune_revision([old, new], registry)
+
+
+def _three_revision_corpus(tmp_path: Path) -> tuple[list[Path], TuneRevisionRegistry]:
+
+    sessions = []
+    for name in ("2026-08-02T000000", "2026-08-08T000000", "2026-08-12T000000"):
+        (tmp_path / name).mkdir()
+        sessions.append(tmp_path / name)
+    registry = TuneRevisionRegistry(
+        revisions=[
+            TuneRevision(revision="rom-a", flashed_at=datetime(2026, 8, 1, tzinfo=UTC)),
+            TuneRevision(revision="rom-b", flashed_at=datetime(2026, 8, 7, tzinfo=UTC)),
+            TuneRevision(revision="rom-c", flashed_at=datetime(2026, 8, 10, tzinfo=UTC)),
+        ]
+    )
+    return sessions, registry
+
+
+def test_a_declared_pool_mixes_revisions_and_names_them_in_flash_order(tmp_path: Path) -> None:
+    """Operator decision 2026-12-10: a retrain pools tunes, declared by name."""
+    (a, b, c), registry = _three_revision_corpus(tmp_path)
+
+    pooled = refit_cli._consistent_tune_revision(
+        [c, a, b], registry, pool=["rom-c", "rom-a", "rom-b"]
+    )
+
+    assert pooled == "rom-a+rom-b+rom-c"
+    # Only the revisions actually present are named, not the whole pool.
+    assert refit_cli._consistent_tune_revision([b], registry, pool=["rom-a", "rom-b"]) == "rom-b"
+    args = refit_cli.parse_args(["--pool-revision", "rom-a", "--pool-revision", "rom-b"])
+    assert args.pool_revisions == ["rom-a", "rom-b"]
+
+
+def test_a_declared_pool_still_refuses_a_session_outside_it(tmp_path: Path) -> None:
+    (a, b, c), registry = _three_revision_corpus(tmp_path)
+
+    with pytest.raises(ValueError, match=r"outside the declared pool.*rom-c=2026-08-12T000000"):
+        refit_cli._consistent_tune_revision([a, b, c], registry, pool=["rom-a", "rom-b"])
+    with pytest.raises(ValueError, match="registry does not hold: rom-z"):
+        refit_cli._consistent_tune_revision([a], registry, pool=["rom-a", "rom-z"])
+    with pytest.raises(ValueError, match="needs the vehicle's tune revision registry"):
+        refit_cli._consistent_tune_revision([a], None, pool=["rom-a"])
 
 
 # ---------------------------------------------------------------------------
