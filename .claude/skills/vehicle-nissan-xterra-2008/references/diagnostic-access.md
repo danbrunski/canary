@@ -131,6 +131,26 @@ site.
 
 ## CAN: RAM reads (service 0x23) and the calibration id
 
+- **One-off read by hand (RAM or flash), key on, engine off:** open the session,
+  read, close it. The request is `23` + a **4-byte address** + a **2-byte
+  length**. The three calls to `POST /control/obd_request`, here reading 4 bytes
+  at `0x9598`:
+
+  ```json
+  {"service": 16, "data_hex": "c0", "header": 2016}
+  {"service": 35, "data_hex": "000095980004", "header": 2016}
+  {"service": 16, "data_hex": "81", "header": 2016}
+  ```
+
+  NRC `0x80` means the session isn't open. NRC `0x12` means the length is wrong,
+  usually written as one byte (this cost time on 2026-12-25 and 2026-12-26). Numbers in
+  the JSON are decimal integers. Mode 01 goes silent while the session is open,
+  so `vehicle_state` can read `engine_off` until a second or two after the
+  close. Never do this during a `tuning` capture.
+- **Which tune is running?** Read bytes that differ between the candidate
+  `.OsirisROM` files, twice each: the checksum words at `0x9598` and `0x95A0`
+  (4 bytes each) differ between all nine tunes from 20260920 on, plus the edited cells
+  themselves. Only needed when a flash has no capture or the log is ambiguous.
 - `ReadMemoryByAddress` returns up to **63 bytes** per read (64 → NRC `0x12`).
   A catalogued read *window* is the only same-instant multi-channel read on this
   ECM. The `memory:` catalog in `data/dids.yaml` holds the channels
