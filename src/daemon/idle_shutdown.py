@@ -80,7 +80,10 @@ shutdown is no longer the end of recording: but only from firmware 0.2 on, and
 with older firmware (``can_wake_pi`` false) this module refuses, because the Pi
 would stay off until somebody replugged it. A wake by the bus or the alternator
 is itself proof of a vehicle, so guard 2 is met without a key-on, and if none
-follows the Pi goes off again after ``unused_wake_seconds``. And the power-off is
+follows the Pi goes off again after ``unused_wake_seconds``. An engine start the
+board recorded since it switched the Pi on meets guard 2 as well: the board
+remembers it across a daemon restart, which this module does not (2026-12-26: a
+restart while parked left the Pi on for four hours). And the power-off is
 requested from the root watcher rather than run here.
 
 Ages come from the caller's monotonic clock. Any single non-idle observation
@@ -140,6 +143,20 @@ def woken_by_vehicle(block: dict[str, Any] | None) -> bool:
         supervisor.get("wake") in VEHICLE_WAKES
         and isinstance(age, int | float)
         and age < WAKE_FRESH_SECONDS
+    )
+
+
+def engine_started_since_on(block: dict[str, Any] | None) -> bool:
+    """Whether the board saw an engine start since it switched the Pi on."""
+    supervisor = (block or {}).get("supervisor")
+    if not isinstance(supervisor, dict):
+        return False
+    crank_age, on_for = supervisor.get("crank_age_s"), supervisor.get("state_s")
+    return (
+        supervisor.get("state") == "run"
+        and isinstance(crank_age, int | float)  # None: it has recorded no start
+        and isinstance(on_for, int | float)
+        and crank_age < on_for
     )
 
 
@@ -228,6 +245,10 @@ class IdleShutdownDecider:
         if self.vehicle_wake and not self._seen_vehicle:
             return min(self.unused_wake_seconds, self.idle_after_seconds)
         return self.idle_after_seconds
+
+    def note_vehicle(self) -> None:
+        """A vehicle was seen this uptime, on evidence other than ``state``."""
+        self._seen_vehicle = True
 
     def idle_seconds(self, now: float) -> float | None:
         """How long we have been continuously idle, or ``None``."""
@@ -330,6 +351,9 @@ class IdleShutdownMonitor:
         if self._pwr is not None and not self._wake_read:
             self._wake_read = True  # once: it is about this daemon's start
             self.decider.vehicle_wake = woken_by_vehicle(self._pwr)
+        if not self.decider.armed and engine_started_since_on(self._pwr):
+            log.info("idle shutdown: armed, the CANary-PWR recorded an engine start")
+            self.decider.note_vehicle()
         stranded = self._pwr is not None and not self._pwr.get("can_wake_pi")
         if stranded and not self._stranded:
             log.warning(

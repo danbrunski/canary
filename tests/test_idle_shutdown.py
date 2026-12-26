@@ -378,6 +378,38 @@ class TestCanaryPwr:
     def test_a_daemon_restarted_later_does_not_count_as_a_wake(self, tmp_path: Path) -> None:
         assert self._fires_at(self._monitor(tmp_path, self._pwr("can", state_s=5000))) is None
 
+    def _after_restart(self, tmp_path: Path, **supervisor: Any) -> IdleShutdownMonitor:
+        """A daemon started well after the board switched the Pi on."""
+        pwr = self._pwr("input", state_s=6900)
+        pwr["supervisor"] |= {"state": "run", **supervisor}
+        return self._monitor(tmp_path, pwr)
+
+    def test_an_engine_start_before_a_daemon_restart_still_counts(self, tmp_path: Path) -> None:
+        """2026-12-26: a restart while parked left the Pi on for four hours."""
+        monitor = self._after_restart(tmp_path, crank_age_s=5100)
+        assert self._fires_at(monitor) == 1800
+
+    @pytest.mark.parametrize(
+        "supervisor",
+        [
+            {"crank_age_s": None},  # the board has recorded no start
+            {"crank_age_s": 6900},  # before this power-on, or at it
+            {"crank_age_s": 90000},
+            {"crank_age_s": 5100, "state": "holdup"},
+            {},  # firmware or a reader without the field
+        ],
+    )
+    def test_no_engine_start_since_power_on_keeps_the_pi_up(
+        self, tmp_path: Path, supervisor: dict[str, Any]
+    ) -> None:
+        assert self._fires_at(self._after_restart(tmp_path, **supervisor)) is None
+
+    def test_a_recorded_start_does_not_override_lost_input_power(self, tmp_path: Path) -> None:
+        monitor = self._after_restart(tmp_path, crank_age_s=5100)
+        status = json.loads(monitor.status_path.read_text())
+        monitor.status_path.write_text(json.dumps(status | {"input_lost": True}))
+        assert self._fires_at(monitor) is None
+
     def test_a_board_that_cannot_switch_the_pi_on_again_is_refused(self, tmp_path: Path) -> None:
         monitor = self._monitor(tmp_path, self._pwr("can", can_wake=False))
         monitor.observe(state="engine_running", now=-1.0)
