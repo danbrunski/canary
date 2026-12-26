@@ -1,7 +1,7 @@
 # Roadmap — supercharger build (Xterra)
 
 Status: **installed** (operator, 2026-12-25; the date is when it was reported, the
-install date isn't recorded). Started and driven that evening. The truck runs `ZS44A-20261225-4`
+install date isn't recorded). Started and driven that evening. The truck runs `ZS44A-20261226-1`
 (flashed 2026-12-26). **Open until a fully warm idle holds temperature:** coolant climbed to
 106 °C at idle at the end of the second drive; the radiator was low and was topped off on 2026-12-26
 ([tunes, drives, predictions and limits](../../data/analyses/2026-12-25-supercharger-startup-tune.md)).
@@ -53,10 +53,10 @@ from Z1's CDN. Its facts are marked *D41* and may not carry over to the VQ40 kit
   pass the 65,280-count air ceiling here, not only at sea level
   ([working](../../data/analyses/2026-12-25-supercharger-startup-tune.md)).
   *Measured 2026-12-26:* that was too high. The blower moves about 2.0 L of inlet air per crank
-  revolution, about 30 % less than Eaton's map for this drive ratio, and peaks near 3–4 psi at 40 % throttle
-  ([working](../../data/analyses/2026-12-26-boost-fuel-and-throttle-cap.md)). The shortfall is
-  steady across rpm, so measure the blower pulley first (about 108 mm would explain it), then belt slip
-  and the bypass valve. Charge temperature also stays near 40 °C at
+  revolution and peaks near 3–5 psi ([working](../../data/analyses/2026-12-26-boost-fuel-and-throttle-cap.md)).
+  With the pulleys measured on the truck (152 mm over the belt at the crank, about 85 mm at the blower: ratio
+  about 1.70) that is about 16–20 % under Eaton's map, and no fault is established. The diverter hose is
+  routed as Z1 shows; its arm and belt slip are still to check. Charge temperature also stays near 40 °C at
   cruise with 7 °C intake air, so check that the intercooler water circulates.
   *Partly answered:* Z1's published results on 93 octane are Level 1
   309 whp / 307 wtq, Level 2 350 / 343, and Level 3 443 / 441, against about

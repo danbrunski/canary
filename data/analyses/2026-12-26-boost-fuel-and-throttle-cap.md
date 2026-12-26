@@ -33,6 +33,11 @@ Captures `_capture-tuning-2026-12-26T154650` and `T160758` (31 minutes, 5,860 ro
 `0x07248C`) predicts 34-46 % at 2,000-4,400 rpm. 93 steady reads held at the cap sat 0.66 points above
 it, sd 0.31.
 
+> **Corrected later on 2026-12-26.** The crank pulley is not 166 mm where the belt runs. The operator measured
+> 152 mm over the belt (4.5 mm thick) and about 85 mm at the blower pulley, so the drive ratio is about 1.70, not 1.95.
+> The shortfall below is then about 16 % (20 % on the few reads inside Eaton's map), not 30 %, and the 108 mm
+> pulley is ruled out. See "Results".
+
 **The blower moves about 2.0 L of inlet air per crank revolution, not the 2.8-3.6 assumed.** Two steps:
 
 1. The plate, from November's naturally aspirated drives: flow area is 0.0567 mm² per count of the ECM's
@@ -139,3 +144,56 @@ Warm, `tuning` capture, scored by `score_20261226_1.py`. Medians.
 
 **Before full pedal:** check that the intercooler pump runs and its water moves. **If the blower pulley,
 belt or bypass valve is changed, this tune is no longer good for full pedal**: log part throttle and build a new one.
+
+## Results: first drive, 2026-12-26 17:44Z-18:16Z
+
+Flashed about 17:44Z. Engine at temperature, 81 kPa, 9-14 °C at the MAF. Reads are few: the boosted stretches were short.
+
+| # | Prediction | Result | |
+|---|---|---|---|
+| 1 | lambda 0.73-0.80 at 3 s or more | 0.824 (6 reads) | **missed**, over the 0.82 failing line |
+| 1 | lambda 0.77-0.87 at 1-2 s | 0.846 (9) | held |
+| 1 | asked phi 1.20-1.29 | 1.258 (17) | held |
+| 2 | throttle -0.3 to +1.7 from the ceiling | +0.37 (5) | held |
+| 3 | BFS 41,000-45,500 over 50 % throttle | 42,909 (11), max 45,746 | held |
+| 4 | peak boost 0.42-0.55 V | 0.486 V | held |
+| 5 | knock retard 0 | 0 of 2,830 | held |
+| 6 | cruise trims within 3 points of `-4` | +0.8 / 0.0 % (57) | **missed**, 4-5 points up |
+
+**Fuel delivery is not the same from drive to drive.** At one and the same request (phi 1.24-1.30) lambda x phi was
+1.05 here (15 reads), 1.07 on `-3` (8) and 0.93 on `-4` (13). Cruise trims moved the same way: on one wider filter
+(286 reads) about -2 % on `-3` and here, -5 % on `-4`. `-4` is the odd one out, and the table did not cause it. Cause not established; rail
+pressure under load has still never been read.
+
+**The blower.** At 55-77 % throttle with almost no inlet vacuum (17 reads) it still moved 1.9-2.2 L per revolution, so the
+throttle was not the limit. With the measured pulleys that is about 16 % under Eaton's map (20 % on the 8 reads
+inside it; the rest extrapolate below 5,000 blower rpm). A MAF reading 5 % low in boost, which the lean mixture
+allows, and inlet air 10 °C warmer than at the MAF would leave 8-13 %. **No hardware fault is established.** The
+diverter hose is routed as Z1's manual shows (operator). Still open: whether its arm rests on the stop with the
+engine off, and belt slip; the blower's whine against rpm would measure the ratio directly.
+Scripts: `ratio_from_belt.py`, `audit.py`.
+
+**Charge temperature** was 44 °C at the median in boost, 49 °C at most, and fell to 37-40 °C in the last leg. The operator
+hears water gurgling in the intercooler pump, so there is air in its lines.
+
+## Next file: `ZS44A-Tuned-20261226-2`
+
+SHA-256 `c768641a…9c58`, image `3fc68c7f…45e4`, from `-1`. **One change:** enriched Fuel Targets cells from X 93 up are
+4 % richer. Every cell lies between `-1` and `-4`, both already driven. Cap, timing, rev cut and injector words
+are unchanged. Timing waits: with delivery moving 11 % between drives and rail pressure unread, it would add
+load to a fuel supply nobody has checked.
+
+On `-1`'s own reads it asks for phi 1.31 at BFS 38,000-42,000 (was 1.26) and 1.36 above. Expected lambda is 0.80 if fuel
+arrives as on `-1` and 0.71 if it arrives as on `-4`.
+
+### Predictions, frozen before the flash
+
+Warm, `tuning` capture. Medians, steady reads.
+
+1. BFS 36,000-42,000: asked phi 1.25-1.34. Lambda 0.76-0.82 at 2 s or more into a stretch. *Failing lean:* above 0.85.
+   *Below 0.74* means delivery is back to `-4`'s: look for the cause, don't edit the table again.
+2. Throttle, BFS, boost voltage and knock as predicted for `-1` above. None of them should move.
+3. Cruise trims between -6 and +3 %. The edit doesn't touch cruise, so a move here is delivery, not the tune.
+
+**Lift if** the engine pings, lambda goes above 0.88 after 2 s in boost, or BFS passes 62,000. The pulley, belt and
+diverter warning above still applies.

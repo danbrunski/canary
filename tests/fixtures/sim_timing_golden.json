@@ -8,15 +8,15 @@
  "coolant": "b2205ae49fa1b3b2",
  "editor": {
   "fuel_comp": {
-   "response": "a5a87fc5d01c328d",
+   "response": "9d9a96b31f602893",
    "timing": "ff58983772859b1f"
   },
   "k": {
-   "response": "37f7626d0eb0bc7a",
+   "response": "2aedd1f36ecc24b3",
    "timing": "4113b0411fbea5d3"
   },
   "k_hi_det_clear": {
-   "response": "45f2a9ef0fc56cfd",
+   "response": "5459cc0c3642658a",
    "timing": "d7bccec8cc2157ae"
   },
   "trim_b_block": {

@@ -595,6 +595,7 @@ def test_flash_precision_comes_from_the_revision_never_silently_instant(tmp_path
         "ZS44A-20261225-2": "approximate",
         "ZS44A-20261225-3": "approximate",
         "ZS44A-20261225-4": "approximate",
+        "ZS44A-20261226-1": "approximate",
     }
     k106 = next(i for i in intervention_history(registry, []) if i.source_ref == "ZS44A-k106")
     ledger = _ledger(tmp_path)
