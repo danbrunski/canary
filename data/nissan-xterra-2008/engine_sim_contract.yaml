@@ -53,8 +53,27 @@ clocks:
       entries 37, 41, 42 and 44 of the task table 0x0219D0 that 0x020EF2
       walks, 134 entries, full.asm 0x2129C-0x212A6). The 10.24 ms period is a
       stated figure no decode or measurement has confirmed: the application
-      model lists the 0x020EF2 cycle period as undecoded (uncovered:
-      enrichment_tick_rate). Results timed on this clock inherit that.
+      model lists the 0x020EF2 cycle period as unmeasured (uncovered:
+      enrichment_tick_rate), and the enrichment timers it should step run ten
+      times slower on the truck (ecu_enrichment_timer below). Results timed on this clock inherit that.
+  - id: ecu_enrichment_timer
+    kind: ecu_time_task
+    period_s: 0.1075
+    period_status: measured
+    period_range_s: [0.100, 0.138]
+    evidence: >-
+      The step of every enrichment timer and ramp (src.analysis.
+      enrichment_replay). Fitted on the first supercharged drive,
+      _capture-tuning-2026-12-25T235826, stock hold limit: 72 reads of the final
+      target in 16 rich stretches, least mean error at 107.5 ms (0.011 phi; 92 %
+      within 0.05), 95 % of 4,000 resamples of the stretches between 100 and
+      137.5 ms. At the decoded 10.24 ms 8 % are within 0.05. The program's own
+      102.4 ms event fits. Three November drives (2026-11-11T174602,
+      11-12T010305, 11-12T034249) agree but hold only six late reads: they fit
+      any step from about 60 to 120 ms. The code steps these timers on the
+      10.24 ms event bit, so why they run ten times slower is open (application
+      model uncovered: enrichment_tick_rate); do not carry this period to
+      another timer.
   - id: ecu_crank_segment
     kind: ecu_crank_event
     evidence: >-
@@ -160,6 +179,8 @@ hardware_configurations:
       time, so the period ends at the earliest instant of that date. The last
       recording on the stock pump is 2026-10-10T191803; none exists between it
       and the change.
+    plant_stand_ins: []
+    plant_stand_ins_evidence: 'fuel-mv-1 to fuel-mv-3 were identified on this build.'
     parameters:
       - {id: displacement, units: L, status: known,
          evidence: 'VQ40DE 3.954 L (vehicle profile fact)'}
@@ -176,7 +197,7 @@ hardware_configurations:
   - id: na_stock_injectors_aeromotive_pump_2026_10
     meaning: 'Naturally aspirated VQ40DE, stock injectors, Aeromotive 340 in-tank pump assembly (pump, regulator, filter, level sender and tank temperature sensor in one module), returnless layout kept; AEM rail pressure gauge as before.'
     in_service_from: '2026-10-26T00:31:59Z'
-    in_service_until: null
+    in_service_until: '2026-12-25T00:00:00Z'
     in_service_evidence: >-
       From the first recording after the pump module went in, session
       2026-10-26T003159 (vehicle ledger 845f72c15362401b86605244bb0c417e,
@@ -187,6 +208,11 @@ hardware_configurations:
       96.08 % on all 37 reads (00:37:49-00:48:29Z), 33-34 % from
       2026-10-26T011432 on. Warm-idle rail 53.78 psi against 50.79 on the stock
       pump, the same gauge (supercharger-build.md F0, fuel_system.yaml).
+    plant_stand_ins: [na_stock_injectors_2026_10]
+    plant_stand_ins_evidence: >-
+      The same engine, injectors, throttle and MAF housing; only the rail
+      pressure differs, and a simulated point states its rail pressure. For
+      simulation only: a plant is still never fitted or scored across the two.
     parameters:
       - {id: displacement, units: L, status: known,
          evidence: 'VQ40DE 3.954 L (vehicle profile fact)'}
@@ -200,6 +226,42 @@ hardware_configurations:
          evidence: 'No independent airflow reference; a MAF error and an injector-flow error are not separable from lambda alone.'}
       - {id: lambda_observation_delay, units: s, status: requires_measurement,
          evidence: 'B06.3: transport delay not estimated (status not_estimated); never fitted on a test pull.'}
+  - id: supercharged_2026_12
+    meaning: >-
+      Z1 / Harrop HTV1900 supercharger (1.9 L per blower turn) with intercooler,
+      85 mm blower pulley, 75 mm throttle body, Bosch 0 280 158 235 injectors,
+      Aeromotive pump, Z1 intake on the factory MAF sensor, returnless rail with
+      no boost reference; Bosch TMAP after the intercooler, read by CANary only.
+    in_service_from: '2026-12-25T00:00:00Z'
+    in_service_until: null
+    in_service_evidence: >-
+      labelled_events.yaml supercharger-build-2026-12-25 (corpus boundary),
+      dated by the operator's report; the install day was not given. Nothing was
+      recorded between 2026-11-12T064649 (naturally aspirated) and
+      2026-12-25T230639, so no recording sits near the boundary.
+    plant_stand_ins: []
+    plant_stand_ins_evidence: >-
+      No plant has been identified on this engine. The naturally aspirated ones
+      refuse manifold pressure above ambient, meter fuel through other
+      injectors, and take rail pressure less ambient where this engine's
+      injectors see rail pressure less boost (E09.5).
+    parameters:
+      - {id: displacement, units: L, status: known,
+         evidence: 'VQ40DE 3.954 L (vehicle profile fact); the blower does not change it'}
+      - {id: injector_static_flow, units: g_per_s, status: requires_measurement,
+         evidence: 'Catalog 500 g/min n-heptane at 3 bar, 694 cc/min on gasoline (data/analyses/2026-12-25-supercharger-startup-tune.md). Closed-loop trims within a few percent agree but carry MAF bias with it.'}
+      - {id: injector_dead_time, units: ms, status: requires_measurement,
+         evidence: 'Supplier table 0.917 / 1.042 / 1.268 ms at 14 / 13 / 12 V, one bench test 1.101 ms at 13.2 V; the behavior below about 1.8 ms is unknown.'}
+      - {id: rail_pressure_behaviour, units: kPa, status: requires_measurement,
+         evidence: 'The gauge does not fit the new rail (operator, 2026-12-25): no pressure read on this build.'}
+      - {id: maf_transfer_bias, units: percent, status: requires_measurement,
+         evidence: 'Bore 78.44 mm against 78.36 mm stock keeps the curve; the airflow profile through the new intake is not checked.'}
+      - {id: lambda_observation_delay, units: s, status: requires_measurement,
+         evidence: 'New exhaust-side temperatures and flow; not estimated.'}
+      - {id: blower_drive_ratio, units: percent, status: requires_measurement,
+         evidence: 'Crank pulley diameter over the 85 mm blower pulley: the crank pulley is not measured.'}
+      - {id: manifold_pressure_scale, units: kPa, status: requires_measurement,
+         evidence: 'TMAP pressure scale not pinned: two engine-off points 2 kPa apart fit neither published curve; engine-off reads at another altitude settle it.'}
 
 quantities:
   # -- environment and driver

@@ -466,7 +466,11 @@ ECU replica.
   - **Timing is a measured requirement, not fitted.** The `0xFFFF84C3`
     bit 7 tick rate and the `0x020EF2` period are not decoded. They are
     `uncovered: enrichment_tick_rate` and
-    `ecu_state_models.TIMING_REQUIREMENT`.
+    `ecu_state_models.TIMING_REQUIREMENT`. *2026-12-25:* the enrichment timers'
+    step is now measured (about 0.1 s, contract clock `ecu_enrichment_timer`);
+    `enrichment_multiplier` implements the ramp and
+    `src/analysis/enrichment_replay.py` steps the whole stage over a trace.
+    `0x8794` is read from the image, no longer pinned at 25.
   - **Remaining (vehicle):**
     - **(a) Pedal flag.** Capture one 0x23 window set holding `0xFFFF3CDC`,
       the flags window widened to `0xFFFF283F`–`0xFFFF2842`, `0xFFFF2D28`,

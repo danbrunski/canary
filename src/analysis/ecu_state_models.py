@@ -23,9 +23,8 @@ returns ``None`` with the reason, never a cold-boot or steady-state default:
 - the UpRev selector's debounce byte is last cycle's input, so a map switch
   can be predicted only from an unbroken per-cycle input sequence.
 
-The tick that steps every timer (``0xFFFF84C3`` bit 7) and the fuel task's
-cycle period are **not decoded**: transition timing is a measured requirement
-(:data:`TIMING_REQUIREMENT`), never fitted to a trace.
+The tick that steps every timer (``0xFFFF84C3`` bit 7) is measured, not decoded:
+see :data:`TIMING_REQUIREMENT`.
 
 Constants are this program's calibration bytes, identical on every image the
 manifest lists; the manifest's ``calibration_conditions`` refuse an image
@@ -56,10 +55,11 @@ MODEL_VERSION = 1
 
 #: What transition timing needs and how it will be measured; never fitted.
 TIMING_REQUIREMENT = (
-    "The rate of the 0xFFFF84C3 bit 7 tick (every enrichment timer step) and the "
-    "period of the 0x020EF2 cycle are not decoded. Measure them from same-window "
-    "reads of 0xFFFF1742..0xFFFF1749 and 0xFFFF14C4/0xFFFF14C5 while a request is "
-    "held: counts per second = 0x80 per tick up, 0x1A per tick down."
+    "The enrichment timers step about every 0.1 s on the truck (contract clock "
+    "ecu_enrichment_timer), ten times slower than the decoded 0xFFFF84C3 bit 7 event, "
+    "and why is not known. The period of the 0x020EF2 cycle is unmeasured. Read "
+    "0xFFFF84B0 twice, host-timestamped, and 0xFFFF1742..0xFFFF1749 while a request is "
+    "held: 0x80 per step up, 0x1A per step down."
 )
 
 
@@ -429,9 +429,15 @@ COMMIT_PRESSURE = 0xFD  # 0xFFFF10C5 >= cal 0x879D (0xFE) sets 0xFFFF2866 bit 0
 #: Timer steps (code immediates) and the calibration bytes they are compared to.
 TIMER_DOWN = 0x1A
 TIMER_UP = 0x80
-TIMER_1742_HOLD = 25  # cal 0x8794
 TIMER_1748_HOLD = 15  # cal 0x8781
 TIMER_1742_LEAN = 9  # cal 0x8796
+#: The multiplier's ramp steps (cal ``0x8496`` and ``0x8495``, x 8) and levels.
+RAMP_UP = 48 * 8
+RAMP_DOWN = 38 * 8
+RAMP_START = 0x82 << 7  # cal 0x8B39 / 0x8B3A: where a ramp up from 1.0 starts
+RAMP_RELEASE = 0x81 << 7  # cal 0x8B3D: a ramp down below this lands on 1.0
+RAMP_STATE6_DOWN_ABOVE = 0x4500  # cal 0x91E2
+MULTIPLIER_ONE = 0x4000
 
 
 @dataclass(frozen=True)
@@ -465,7 +471,7 @@ class EnrichmentInputs:
     gated_lookup: int  # 0xFFFF174B this cycle
     pedal_flag: bool | None  # 0xFFFF2841 bit 0 this cycle
     pressure_10c5: int | None  # 0xFFFF10C5 (unidentified)
-    tick: bool | None  # 0xFFFF84C3 bit 7 (rate not decoded)
+    tick: bool | None  # 0xFFFF84C3 bit 7 (rate: TIMING_REQUIREMENT)
 
 
 @dataclass(frozen=True)
@@ -544,10 +550,18 @@ def enrichment_request(
     return new, flag, 3 + 2 * band, None
 
 
-def enrichment_commit(state: EnrichmentState, request: int, tick: bool | None) -> EnrichmentCycle:
+def enrichment_commit(
+    state: EnrichmentState, request: int, tick: bool | None, *, hold_limit: int
+) -> EnrichmentCycle:
     """``0x056050``-``0x0566BC``, folded by the calibration conditions the
     manifest pins (cal ``0x877F``, ``0x8780``, ``0x8782``, ``0x8795`` = 0 make
-    the timer comparisons against them always pass)."""
+    the timer comparisons against them always pass).
+
+    ``hold_limit`` is cal ``0x8794`` of the image being modelled (rom map
+    ``enrichment_hold_limit``: 25 stock, 0 on ZS44A-20261225-3), required
+    because tunes differ in it. At 0 the comparison ``timer >= limit`` always
+    passes, so requests 2 and 4 commit state 3 whatever the timers hold."""
+    require_byte("enrichment hold limit", hold_limit)
     t42, t44, t46, t48 = state.timer_1742, state.timer_1744, state.timer_1746, state.timer_1748
     flag = state.commit_flag
     committed: int | None
@@ -557,11 +571,14 @@ def enrichment_commit(state: EnrichmentState, request: int, tick: bool | None) -
         committed = 1
     elif request == 2:
         h42, h48 = _hi(t42), _hi(t48)
-        if h42 is None or h48 is None:
+        if hold_limit == 0:
+            t46 = _down(t46, tick)
+            committed = 3
+        elif h42 is None or h48 is None:
             committed, reason = None, "timer_unknown"
             # Both branches step 0xFFFF1746; only one steps 0xFFFF1748.
             t46, t48 = _down(t46, tick), (t48 if tick is False else None)
-        elif h42 < TIMER_1742_HOLD and h48 < TIMER_1748_HOLD:
+        elif h42 < hold_limit and h48 < TIMER_1748_HOLD:
             t46, t48 = _down(t46, tick), _up(t48, tick)
             committed = 2
         else:
@@ -578,10 +595,13 @@ def enrichment_commit(state: EnrichmentState, request: int, tick: bool | None) -
         reason = "commit_flag_unknown" if flag is None else None
     elif request == 4:
         h42 = _hi(t42)
-        if h42 is None:
+        if hold_limit == 0:
+            t44, t46, t48 = _down(t44, tick), _down(t46, tick), _zero(t48, tick)
+            committed = 3
+        elif h42 is None:
             committed, reason = None, "timer_unknown"
             t42, t44, t46, t48 = None, _down(t44, tick), _down(t46, tick), _zero(t48, tick)
-        elif h42 < TIMER_1742_HOLD:
+        elif h42 < hold_limit:
             t42, t44, t46, t48 = (
                 _up(t42, tick),
                 _down(t44, tick),
@@ -614,16 +634,78 @@ def enrichment_commit(state: EnrichmentState, request: int, tick: bool | None) -
     return EnrichmentCycle(after_state, request, committed, reason)
 
 
-def enrichment_step(state: EnrichmentState, inputs: EnrichmentInputs) -> EnrichmentCycle:
+def enrichment_step(
+    state: EnrichmentState, inputs: EnrichmentInputs, *, hold_limit: int
+) -> EnrichmentCycle:
     """One cycle of the request and commit, in the firmware's order: latches,
-    request (with ``0xFFFF2866`` bit 0), then the commit through the timers."""
+    request (with ``0xFFFF2866`` bit 0), then the commit through the timers.
+    ``hold_limit``: see :func:`enrichment_commit`."""
     latches, flag, request, reason = enrichment_request(state.latches, state.commit_flag, inputs)
     state = replace(state, latches=latches, commit_flag=flag)
     if request is None:
         # The request byte keeps a value we do not know; the commit reads it.
         unknown = replace(state, timer_1742=None, timer_1744=None, timer_1746=None, timer_1748=None)
         return EnrichmentCycle(replace(unknown, committed=None), None, None, reason)
-    return enrichment_commit(state, request, inputs.tick)
+    return enrichment_commit(state, request, inputs.tick, hold_limit=hold_limit)
+
+
+@dataclass(frozen=True)
+class MultiplierState:
+    """What the multiplier carries between cycles."""
+
+    value: int  # 0xFFFF26C0 (Q14), last cycle's 0xFFFF26CE
+    at_lookup: bool  # 0xFFFF2867 bit 7
+
+
+def enrichment_multiplier(
+    previous: MultiplierState,
+    *,
+    committed: int,
+    gated_lookup: int,
+    latches: EnrichmentLatches,
+    tick: bool,
+) -> MultiplierState | None:
+    """``0x0566BE``-``0x0568B4``: the multiplier ``0xFFFF26C0`` from the
+    committed state and last cycle's value, ramped only on a tick. ``None``
+    where a latch it reads is unknown, or where the firmware uses a stack word
+    it never wrote (below 1.0 outside the ramps). The fuel-cut hold
+    (``0xFFFF2BA9``, ``0xFFFF2947``) is not applied: it forces 1.0 after a cut."""
+    cap = require_byte("gated lookup", gated_lookup) << 7
+    p = require_word("previous multiplier", previous.value)
+    down = max(MULTIPLIER_ONE, p - RAMP_DOWN) if tick else p
+    up = min(cap, p + RAMP_UP) if tick else p
+    in_band: bool | None = False
+    if committed in (2, 6):
+        high, above = latches.band_high_multiplier, latches.above_2000
+        in_band = False if high is True or above is False else None
+        if high is False and above is True:
+            in_band = True
+        if in_band is None:
+            return None
+    if committed == 1:
+        value = MULTIPLIER_ONE
+    elif committed in (4, 5):
+        value = cap
+    elif committed == 2 and in_band:
+        value = down if down >= RAMP_RELEASE else MULTIPLIER_ONE
+    elif committed == 6 and in_band:
+        if p == MULTIPLIER_ONE:
+            value = RAMP_START
+        else:
+            value = down if p > RAMP_STATE6_DOWN_ABOVE else up
+    elif committed in (2, 3, 6):
+        if previous.at_lookup:
+            value = cap
+        elif p == MULTIPLIER_ONE:
+            value = RAMP_START
+        elif p > MULTIPLIER_ONE:
+            value = up
+        else:
+            return None
+    else:
+        raise ValueError(f"committed state {committed} is not one 0x055DB2 writes (1..6)")
+    value = min(value, cap)
+    return MultiplierState(value, value == cap)
 
 
 # -- E05.4: the timing-trim lookup (an intermediate, never final timing) -----------------
@@ -1698,6 +1780,7 @@ __all__ = [
     "EnrichmentState",
     "FinalBranch",
     "FlagRead",
+    "MultiplierState",
     "PedalFlagModel",
     "RateTerm",
     "RetardCombine",
@@ -1719,6 +1802,7 @@ __all__ = [
     "byte_curve8",
     "coolant_rescaled",
     "enrichment_commit",
+    "enrichment_multiplier",
     "enrichment_request",
     "enrichment_step",
     "latch",

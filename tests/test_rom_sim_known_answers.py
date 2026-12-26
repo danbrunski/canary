@@ -122,20 +122,21 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     registry_path = profile / "tune_revisions.yaml"
     registry = _yaml(registry_path)
     images = {BASE: image, CEILING_BASE: low}
-    # Dated in 2099 so a synthetic revision sorts after every real flash: the
-    # registry refuses an out-of-order list, and a date just past the newest real
-    # flash broke these fixtures when ZS44A-20261110 was recorded.
+    # Dated while the plant's own engine was in service: a synthetic base on a
+    # later build would be refused the plant's outputs. The registry refuses an
+    # out-of-order list, so it is sorted, wherever the real flashes fall.
     for k, (revision, data) in enumerate(images.items()):
         registry["revisions"].append(
             {
                 "revision": revision,
                 "calibration_id": "1ZS44A00000",
-                "flashed_at": f"2099-10-1{k}T00:00:00Z",
+                "flashed_at": f"2026-10-0{8 + k}T00:00:00Z",
                 "flashed_at_precision": "exact",
                 "image_sha256": hashlib.sha256(data).hexdigest(),
                 "notes": "synthetic: E08.7's known-answer base",
             }
         )
+    registry["revisions"].sort(key=lambda r: str(r["flashed_at"]).replace(" ", "T"))
     registry_path.write_text(yaml.safe_dump(registry, sort_keys=False))
     files = {BASE: root / "base.bin", CEILING_BASE: root / "ceiling.bin"}
     for revision, path in files.items():

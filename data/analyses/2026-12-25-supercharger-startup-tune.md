@@ -286,3 +286,19 @@ boost and the rail above 45 psi under load: injector words from the trims first;
 TMAP logging, the torque cap
 (`0x9308` back to 32,767) with the rev limit still at 4,500; then the rev limit; then
 fuel and timing.
+
+## What the simulator says `-4` will ask for (desk, 2026-12-25)
+
+Run on 91 steady reads above 45 g/s from the three `-3` captures of 2026-12-26 (01:20, 01:28,
+01:46). The simulator computes the fuel target from airflow and rpm alone. Against the ECM's recorded
+target on `-3`, the 21 rich reads come out a median 0.023 phi richer than recorded (about 0.3 AFR; 90 %
+within 0.086 phi). The four richest are within 0.13 AFR. The other 70 are at 14.7 on both.
+
+| Base fuel schedule | Reads | `-3` recorded | `-3` simulated | `-4` simulated |
+|---|---|---|---|---|
+| under 30,000, below 3,500 rpm | 65 | 14.70 | 14.70 | 14.70 |
+| 34,000-38,000, 2,500-3,500 rpm | 4 | 12.85 | 12.30 | 11.51 |
+| 38,000-42,000, 1,500-3,500 rpm | 4 | 11.4-11.5 | 11.3-11.4 | 10.6-10.7 |
+
+These are the ECM's targets, not delivered AFR: no plant exists for this engine yet. The reads stop
+at a base fuel schedule of about 40,200 and 4,050 rpm, so nothing here speaks for the higher boost columns.

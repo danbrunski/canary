@@ -263,6 +263,11 @@ def _inputs(**overrides: Any) -> EnrichmentInputs:
     return EnrichmentInputs(**{**base, **overrides})
 
 
+def _step(state: EnrichmentState, inputs: EnrichmentInputs, hold_limit: int = 25):  # type: ignore[no-untyped-def]
+    """One cycle at cal ``0x8794``'s stock value."""
+    return enrichment_step(state, inputs, hold_limit=hold_limit)
+
+
 KNOWN = EnrichmentState(
     latches=EnrichmentLatches(True, False, False, False, True),
     commit_flag=False,
@@ -275,42 +280,42 @@ KNOWN = EnrichmentState(
 
 
 def test_the_request_follows_coolant_gate_band_and_pedal() -> None:
-    cycle = enrichment_step(KNOWN, _inputs(coolant=100))
+    cycle = _step(KNOWN, _inputs(coolant=100))
     assert (cycle.request, cycle.committed) == (8, 5)
-    cycle = enrichment_step(KNOWN, _inputs(gated_lookup=0x80))
+    cycle = _step(KNOWN, _inputs(gated_lookup=0x80))
     assert (cycle.request, cycle.committed) == (1, 1)
-    assert enrichment_step(KNOWN, _inputs()).request == 2  # below 3,100 rpm
-    assert enrichment_step(KNOWN, _inputs(rpm_coarse=64)).request == 4  # 3,200 rpm
-    assert enrichment_step(KNOWN, _inputs(rpm_coarse=70)).request == 6  # 3,500 rpm
-    assert enrichment_step(KNOWN, _inputs(rpm_coarse=70, pedal_flag=True)).request == 7
+    assert _step(KNOWN, _inputs()).request == 2  # below 3,100 rpm
+    assert _step(KNOWN, _inputs(rpm_coarse=64)).request == 4  # 3,200 rpm
+    assert _step(KNOWN, _inputs(rpm_coarse=70)).request == 6  # 3,500 rpm
+    assert _step(KNOWN, _inputs(rpm_coarse=70, pedal_flag=True)).request == 7
     # 0xFFFF2866 bit 0: set by 0xFFFF10C5 > 0xFD with the pedal flag, else kept.
-    cycle = enrichment_step(KNOWN, _inputs(pedal_flag=True, pressure_10c5=0xFE))
+    cycle = _step(KNOWN, _inputs(pedal_flag=True, pressure_10c5=0xFE))
     assert (cycle.request, cycle.committed, cycle.state.commit_flag) == (3, 4, True)
-    cycle = enrichment_step(cycle.state, _inputs(pedal_flag=True, pressure_10c5=0))
+    cycle = _step(cycle.state, _inputs(pedal_flag=True, pressure_10c5=0))
     assert (cycle.committed, cycle.state.commit_flag) == (4, True)
-    assert enrichment_step(cycle.state, _inputs()).state.commit_flag is False
+    assert _step(cycle.state, _inputs()).state.commit_flag is False
 
 
 def test_an_unknown_latch_inside_its_band_is_unevaluable_not_assumed_cold_or_warm() -> None:
     blank = EnrichmentState()
-    cycle = enrichment_step(blank, _inputs(coolant=113))  # 113 + 3 >= 115: band
+    cycle = _step(blank, _inputs(coolant=113))  # 113 + 3 >= 115: band
     assert (cycle.request, cycle.committed, cycle.reason) == (None, None, "warm_latch_unknown")
-    cycle = enrichment_step(blank, _inputs(coolant=140, rpm_coarse=59))  # 59 + 4 >= 62
+    cycle = _step(blank, _inputs(coolant=140, rpm_coarse=59))  # 59 + 4 >= 62
     assert cycle.reason == "rpm_band_latch_unknown"
-    cycle = enrichment_step(blank, _inputs(coolant=140, rpm_coarse=40))
+    cycle = _step(blank, _inputs(coolant=140, rpm_coarse=40))
     assert (cycle.request, cycle.reason) == (2, "timer_unknown")
 
 
 def _hold(state: EnrichmentState, inputs: EnrichmentInputs, cycles: int) -> list[int | None]:
     committed = []
     for _ in range(cycles):
-        cycle = enrichment_step(state, inputs)
+        cycle = _step(state, inputs)
         state = cycle.state
         committed.append(cycle.committed)
     return committed
 
 
-def test_transition_timing_is_counted_in_ticks_because_the_tick_rate_is_not_decoded() -> None:
+def test_transition_timing_is_counted_in_ticks() -> None:
     # Request 2 holds 2 for 30 ticks (0xFFFF1748 reaches 15 << 8 at +0x80), then 3.
     assert _hold(KNOWN, _inputs(), 32) == [2] * 30 + [3] * 2
     # Request 4: 2 while 0xFFFF1742 >> 8 < 9 after its step (17 ticks), 6 until
@@ -321,9 +326,9 @@ def test_transition_timing_is_counted_in_ticks_because_the_tick_rate_is_not_deco
     assert unknown_tick == [2, None]
     # Request 1 with a known tick zeroes 0xFFFF1748 again; a timer it only
     # decrements (0xFFFF1746) stays unknown.
-    lost = enrichment_step(KNOWN, _inputs(tick=None)).state
+    lost = _step(KNOWN, _inputs(tick=None)).state
     assert (lost.timer_1746, lost.timer_1748, lost.timer_1742) == (None, None, 0)
-    reset = enrichment_step(lost, _inputs(gated_lookup=0x80)).state
+    reset = _step(lost, _inputs(gated_lookup=0x80)).state
     assert (reset.timer_1748, reset.timer_1746) == (0, None)
 
 

@@ -133,7 +133,10 @@ class Clock(StrictModel):
     period_s: float | None = Field(default=None, gt=0)
     #: Whether ``period_s`` is established. ``unverified``: a stated figure no
     #: decode or measurement has confirmed; a result timed on it says so.
-    period_status: Literal["verified", "unverified", "chosen"] | None = None
+    #: ``measured``: read off a drive, not decoded; ``period_range_s`` is what
+    #: the measurement allows.
+    period_status: Literal["verified", "unverified", "measured", "chosen"] | None = None
+    period_range_s: tuple[float, float] | None = None
     evidence: str = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -150,6 +153,15 @@ class Clock(StrictModel):
             raise ValueError(
                 f"clock {self.id}: a solver step is chosen; an ECU period is verified or not"
             )
+        if (self.period_status == "measured") != (self.period_range_s is not None):
+            raise ValueError(
+                f"clock {self.id}: period_range_s goes with, and only with, a measured period"
+            )
+        if self.period_range_s is not None:
+            low, high = self.period_range_s
+            assert self.period_s is not None
+            if not 0 < low <= self.period_s <= high:
+                raise ValueError(f"clock {self.id}: {self.period_s} s is outside {low}..{high}")
         return self
 
 
@@ -337,6 +349,12 @@ class HardwareConfiguration(StrictModel):
     in_service_from: datetime | None
     in_service_until: datetime | None
     in_service_evidence: str = Field(min_length=1)
+    #: Other configurations whose plant may answer simulations of this build:
+    #: required, so a new build says ``[]`` until something shows an old plant
+    #: still describes it. It never lets a plant be fitted or scored across
+    #: builds (``fuel_plant.check_hardware_period``).
+    plant_stand_ins: list[str]
+    plant_stand_ins_evidence: str = Field(min_length=1)
     parameters: list[HardwareParameter] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -792,6 +810,11 @@ class SimContract(StrictModel):
         for q in self.quantities:
             _check_quantity(q, by_id, units, clocks)
         _check_hardware_periods(self.hardware_configurations)
+        builds = {h.id for h in self.hardware_configurations}
+        for h in self.hardware_configurations:
+            stray = sorted(set(h.plant_stand_ins) - (builds - {h.id}))
+            if stray:
+                raise ValueError(f"hardware {h.id}: plant_stand_ins {stray} are not other builds")
         for h in self.hardware_configurations:
             _unique(f"{h.id} parameter", [p.id for p in h.parameters])
             stray = [p.units for p in h.parameters if p.units not in units]

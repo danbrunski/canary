@@ -24,7 +24,7 @@
 # refuses a blocker that names a resolved node and an unresolved node that no
 # blocker names). target_phi consumes these blockers; it does not restate them.
 schema_version: 1
-model_version: 5
+model_version: 6
 name: ecm_application_model
 
 program:
@@ -88,6 +88,15 @@ program:
     # 0x8000-0x1FFFF, outside the hashed spans; no node here reads 0x9308).
     - sha256: 108bb32b0156e52c7c4ae6c2fe551bdc995a44302ce1a091a7a27ba8e4e2f1ba
       revision: ZS44A-20261111-2
+      role: program_checked
+    # Checked 2026-12-26 on the operator's .OsirisROM files: the program sha256
+    # above and check_image pass. 20261225-3 needed enrichment_hold_limit
+    # (0x8794 = 0) read from the image instead of pinned at 25.
+    - sha256: d97f46369966830e4beaadc4f86e14106d2636c72113b21893afb85e16c72b75
+      revision: ZS44A-20261225-2
+      role: program_checked
+    - sha256: 7c0288373b596631c240289871d7b925e034fa6bc1e7b3db326811a033f98a01
+      revision: ZS44A-20261225-3
       role: program_checked
     - sha256: e01cc0cb45d5beb879f82931be3054c79b7be3955220b3d93045deaabd23f18e
       revision: ZS44A-k106
@@ -601,6 +610,8 @@ ram:
      meaning: '256 x 350 / (350 + vacuum), capped at 255 (cal 0x8A89 as the rail reference).'}
   - {address: 0xFFFF1772, width: 8, signed: false, name: rail_ratio_sqrt_byte, units: raw_counts, confidence: code,
      meaning: 'Linearised square root of 0xFFFF1A15 / 256, x 256, capped at 255.'}
+  - {address: 0xFFFF287A, width: 8, signed: false, name: rev_limiter_flags, units: flags, confidence: code,
+     meaning: 'Bit 2: the rev limiter is cutting (held from the cut word down to the resume word); bit 1: its delay is armed.'}
   - {address: 0xFFFF1800, width: 16, signed: false, name: fuel_pressure_correction_word, units: raw_counts, confidence: code,
      meaning: 'w1800 = 0xFFFF1772 x cal 0x9254 >> 8, the factor every pulse after BFS multiplies (0x4000 = 1.0).'}
   - {address: 0xFFFF279C, width: 16, signed: false, name: injector_pulse_word_c0, units: raw_counts, confidence: code,
@@ -1409,7 +1420,8 @@ nodes:
       0xFFFF1748, stepped only while 0xFFFF84C3 bit 7 is set (down 0x1A,
       floor 0; up 0x80, cap 0xFFFF; "zero" is also tick-gated). 1 -> 1 (1742,
       1744, 1746 down; 1748 zero). 2 -> 2 while 0xFFFF1742 >> 8 < 25 and
-      0xFFFF1748 >> 8 < 15 (1746 down, 1748 up), else 3 (1746 down). 3 -> 4
+      0xFFFF1748 >> 8 < 15 (1746 down, 1748 up), else 3 (1746 down). The 25,
+      here and in 4, is cal 0x8794, read from the image: at 0 both go to 3 at once. 3 -> 4
       with 0xFFFF2866 bit 0, else 3 (1746 down). 4: while 0xFFFF1742 >> 8 <
       25, 1742 up, 1744 and 1746 down, 1748 zero, then 2 if the new
       0xFFFF1742 >> 8 < 9, else 6; otherwise 1744, 1746 down, 1748 zero, 3.
@@ -1421,11 +1433,16 @@ nodes:
     rounding: none
     saturation: 'timers clamp at 0 and 0xFFFF'
     rom:
-      - {offset: 0x8794, width: 8, value: 25, role: '0xFFFF1742 >> 8 hold limit (states 2, 4)'}
+      - rom_map: enrichment_hold_limit
+        role: '0xFFFF1742 >> 8 hold limit (states 2, 4)'
+        timing_only: >-
+          A held request ends in state 3 at any limit: request 2 steps 1748 to
+          its own limit of 15 and request 4 steps 1742 up to this one, and both
+          then commit 3, where the multiplier ramps to the lookup
+          (tests/test_enrichment_replay.py steps every limit 0-255).
       - {offset: 0x8781, width: 8, value: 15, role: '0xFFFF1748 >> 8 hold limit (state 2)'}
       - {offset: 0x8796, width: 8, value: 9, role: '0xFFFF1742 >> 8 below which state 4 commits 2'}
     calibration_conditions:
-      - {offset: 0x8794, mask: 0xFF, equals: 25, why: '0xFFFF1742 hold limit the reference model implements'}
       - {offset: 0x8781, mask: 0xFF, equals: 15, why: '0xFFFF1748 hold limit the reference model implements'}
       - {offset: 0x8796, mask: 0xFF, equals: 9, why: 'state-4 lean limit the reference model implements'}
       - {offset: 0x8795, mask: 0xFF, equals: 0,
@@ -1476,6 +1493,10 @@ nodes:
       - {offset: 0x91E2, width: 16, value: 0x4500, role: 'state 6 ramp-down threshold'}
       - {offset: 0x879E, width: 8, value: 2, role: 'hold counter preset'}
     calibration_conditions:
+      - {offset: 0x8495, mask: 0xFF, equals: 38, why: 'ramp-down step the reference model implements'}
+      - {offset: 0x8496, mask: 0xFF, equals: 48, why: 'ramp-up step the reference model implements'}
+      - {offset: 0x8B3A, mask: 0xFF, equals: 130, why: 'ramp start the reference model implements'}
+      - {offset: 0x879E, mask: 0xFF, equals: 2, why: 'fuel-cut hold preset the reference model leaves out'}
       - {offset: 0x896E, mask: 0x08, equals: 0,
          why: 'bit 3 clear: the extra cap at cal 0x93E2 (applied when 0xFFFF4858 bit 1 is set) is unreachable'}
     confidence: code
@@ -1493,6 +1514,8 @@ nodes:
           the corrections were neutral; 64 while PID 0x44 read 1.06 or 0.87).
           `code`, not `observed`: not yet checked against a same-read
           0xFFFF26C0 read.
+    reference_model: src.analysis.ecu_state_models.enrichment_multiplier
+    reference_validation: [synthetic]
     evidence: ['listing 0x0566BE-0x0568B4; stack slot r15+0xC is written only at 0x056822']
 
   - id: alternate_multiplier_writer
@@ -2329,12 +2352,34 @@ nodes:
       - 'listing 0x053D00-0x053D6A (0x8A89 at 0x053D0C, 0x9254 at 0x053D56)'
       - 'tests/test_injector_pulse.py: (DID 0x1206 - Ts) / predicted, median 1.0084 on the committed 09-23 slice; without this term it falls below 0.96'
 
+  - id: injector_pulse_floor
+    function: 0x04EE34
+    span: [0x04EF04, 0x04EF60]
+    kind: computation
+    writes: []
+    reads: [0xFFFF1800]
+    depends_on: [fuel_pressure_correction]
+    arithmetic: >-
+      Each bank's metering word G is raised to cal 0x93E0 after 0xFFFF1800 has
+      multiplied it and before the trims: G = max(cal 0x93E0, G).
+    rounding: none
+    saturation: 'the floor itself'
+    rom:
+      - {rom_map: injector_minimum_pulse, role: 'minimum G'}
+    outside_schedule: 'Pulse formation, after the fuel-pressure correction and before the trims.'
+    confidence: code
+    twin: implemented
+    implemented_by: src.analysis.injector_pulse.predict_pulse
+    evidence:
+      - 'listing 0x04EF04-0x04EF0E and 0x04EF50-0x04EF60 (rom_map.yaml injector_minimum_pulse)'
+      - '1st percentile of fuelled warm DID 0x1206 less dead time is 0.958 ms against the 0.961 ms the word gives (2026-11-11 and 11-12)'
+
   - id: injector_short_pulse
     function: 0x05B8B0
     kind: computation
     writes: [0xFFFF27A8]
     reads: [0xFFFF279C]
-    depends_on: [injector_dead_time, fuel_pressure_correction]
+    depends_on: [injector_dead_time, fuel_pressure_correction, injector_pulse_floor]
     arithmetic: >-
       y = max(x, min(0xFFFF, (x x cal 0x9120 + 100 x cal 0x9124) >> 14),
       min(0xFFFF, (x x cal 0x9122 + 100 x cal 0x9126) >> 14)), x the
@@ -2679,20 +2724,20 @@ uncovered:
       0xFFFF1A58, checking timing_term_27c6_chain against each read.
   - id: enrichment_tick_rate
     where: >-
-      Decoded at the desk by F01.1 (2026-11-12): 0xFFFF84C3 bit 7 is set when
-      a 10.24 ms boundary (every 10th tick of the 1.024 ms ISR) passed since
-      the previous main-cycle start, so every enrichment timer steps once per
-      main cycle, nominally 10.24 ms, and a step is lost when a cycle
-      overruns past the next boundary. Left: the tick itself rests on the
-      inferred Pclock 20 MHz, and how often cycles overrun under load.
-    blocks: 'predicting enrichment transition timing (E05.3) in seconds rather than cycles; a measured requirement, never fitted'
+      Every enrichment timer and ramp steps when 0xFFFF84C3 bit 7 is set
+      (listing 0x05605E, 0x0560FC, 0x0566C2). By the decoded time base (F01.1)
+      that is each 10.24 ms boundary, one step per main cycle. The truck steps
+      about every 0.10 s instead (contract clock ecu_enrichment_timer): the
+      decode and the drive disagree by a factor of ten, and why is open.
+    blocks: >-
+      Nothing in a steady comparison. Timing of any other 0xFFFF84C3 bit 7
+      timer: the measured rate is the enrichment stage's only.
     next_evidence: >-
       Vehicle: read the 32-bit tick counter 0xFFFF84B0 (+1 per tick,
       0x0204F0) twice, host-timestamped, a few seconds apart at KOEO and at
-      idle; ticks per second gives Pclock. The run-time word 0xFFFF2380 and
-      its peak-hold (docs/ecu-firmware-analysis.md "Scheduler and task
-      tables") give the cycle period under load. Also same-window reads of
-      0xFFFF1742..0xFFFF1749 and 0xFFFF14C4/0xFFFF14C5 while a request is held.
+      idle; with the run-time word 0xFFFF2380 that says whether the tick or the
+      main cycle is ten times slower than decoded. Then same-window reads of
+      0xFFFF1742..0xFFFF1749 while a request is held.
   - id: slot_0x260_map
     where: 'slot +0x260 (RAM 0xFFFFB2A0), >= 21 readers through 0x026B14'
     blocks: 'any output it feeds; not identified'
@@ -3077,25 +3122,33 @@ overrides:
   - id: rev_limiter_cut
     regime: fuel_cut
     routine: 0x04F768
+    span: [0x04F768, 0x04F806]
     condition: >-
-      Engine speed at or above 6,350 rpm, resuming below 6,150; 6,200 / 5,800
-      while 0xFFFF2841 bit 1 is set. The thresholds are map-slot words read
-      from the RAM slot copy 0xFFFFB040 (+0 to +6), equal in every slot and in
-      the base.
-    effect: 'fuel cut'
-    reads: [0xFFFFB040, 0xFFFF2841]
-    established_by: decompile_text
+      Engine speed 0xFFFF11D8 at or above the first map-slot word of
+      0xFFFFB040 (+0), resuming below the third (+4); the second and fourth
+      (+2, +6) while 0xFFFF2841 bit 1 is set. 0xFFFF287A bit 2 holds the cut
+      between the two. 6,350 / 6,150 and 6,200 / 5,800 rpm through
+      20261111-2, 4,500 / 4,300 and 4,400 / 4,200 on 20261225-2 and -3.
+    effect: 'fuel cut on every cylinder while 0xFFFF287A bit 2 is set'
+    reads: [0xFFFFB040, 0xFFFF2841, 0xFFFF11D8]
+    writes: [0xFFFF287A]
+    rom:
+      - {rom_map: rev_limiter, role: 'cut, alternate cut, resume, alternate resume'}
+    checked_by: src.analysis.paired_steady.rev_limiter_cut_rpm
+    established_by: listing
     confidence: code
     evidence:
-      - 'docs/ecu-firmware-analysis.md "Injector pulse chain" -> "Fuel cut" (decompiler pass 2026-10-05)'
+      - 'listing 0x04F768-0x04F806 (read 2026-12-26)'
+      - 'docs/ecu-firmware-analysis.md "Injector pulse chain" -> "Fuel cut"'
     qualification: traced
     consistent_with:
       - '0xFFFF2841 bit 1 was clear on all 191 flag reads of the 2026-10-04 slice, so the 6,350 / 6,150 pair was in force (tests/test_ecu_overrides.py::test_the_rev_limiter_alternate_flag_was_clear_all_october_4)'
+      - 'the operator felt a cut at 4,619 rpm on 2026-12-26 with the 4,500 rpm word (data/analyses/2026-12-25-supercharger-startup-tune.md)'
     gaps:
-      - 'the rpm word it compares and the RAM it writes are not recorded, so whether it cuts through the fuel-cut state and the command word or per injector is unknown'
-      - 'what sets 0xFFFF2841 bit 1 is unidentified'
-      - 'decompile text only'
-    verify_with: 'Desk first (fuel_cut_paths). Then read 0xFFFFB040-0xFFFFB047 once and compare with the resolved slot''s first words.'
+      - 'which routine turns the returned flag into the cut is not recorded, so whether it cuts through the command word or per injector is unknown; a run withholds both'
+      - 'what sets 0xFFFF2841 bit 1 is unidentified, so a run takes the lower pair'
+      - 'a third threshold pair at +8 / +0xA is read only when cal 0x8AD7 bit 7 is set; it is 0 on every ZS44A image'
+    verify_with: 'Read 0xFFFF287A with rpm across a cut; compare 0xFFFFB040-0xFFFFB047 with the resolved slot once.'
 
   - id: stationary_cut
     regime: fuel_cut

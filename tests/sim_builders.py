@@ -24,7 +24,7 @@ import yaml
 from src.analysis.ecu_application import ApplicationModel, program_sha256
 from src.analysis.ecu_state_models import BaseTimingCals, BaseTimingTables, Term279aTables
 from src.analysis.fuel_plant import PLANT_FILE, FuelPlantProfile
-from src.analysis.injector_pulse import SHORT_PULSE_TABLES
+from src.analysis.injector_pulse import MINIMUM_PULSE_TABLE, SHORT_PULSE_TABLES
 from src.analysis.paired_scenarios import (
     LearnedState,
     OperatingPoint,
@@ -32,6 +32,7 @@ from src.analysis.paired_scenarios import (
     SimKit,
     load_kit,
 )
+from src.analysis.paired_steady import REV_LIMITER_TABLE
 from src.analysis.plant_validation import InterventionVerdict
 from src.analysis.rom_effects import CellEdit, EffectReport, compare_roms, make_candidate
 from src.analysis.rom_image import revision_match, sha256_hex
@@ -157,6 +158,16 @@ def paired_image(model: ApplicationModel, kit_plant: Any) -> bytes:
         at = rom_map.table(table_id).offset
         assert at is not None
         image[at : at + 2] = value.to_bytes(2, "big")
+    # The minimum pulse and the rev limiter at every naturally aspirated tune's
+    # values: random words would floor every pulse, or cut fuel at any speed.
+    floor = rom_map.table(MINIMUM_PULSE_TABLE).offset
+    assert floor is not None
+    image[floor : floor + 2] = (246).to_bytes(2, "big")
+    limiter = rom_map.table(REV_LIMITER_TABLE)
+    for slot in rom_map.table_slots(limiter):
+        at = rom_map.table_address(limiter, slot)
+        for k, rpm in enumerate((6350, 6200, 6150, 5800)):
+            image[at + 2 * k : at + 2 * k + 2] = int(rpm / 12.5).to_bytes(2, "big")
     _air_charge_calibration(image)
     return bytes(image)
 
@@ -791,20 +802,21 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     model_path.write_text(yaml.safe_dump(model, sort_keys=False))
     sha = hashlib.sha256(image).hexdigest()
     registry_path = profile / "tune_revisions.yaml"
-    # Dated in 2099 so a synthetic revision sorts after every real flash: the
-    # registry refuses an out-of-order list, and a date just past the newest real
-    # flash broke these fixtures when ZS44A-20261110 was recorded.
+    # Dated while the plant's own engine was in service: a synthetic base on a
+    # later build would be refused the plant's outputs. The registry refuses an
+    # out-of-order list, so it is sorted, wherever the real flashes fall.
     registry = _yaml(registry_path)
     registry["revisions"].append(
         {
             "revision": CLI_BASE,
             "calibration_id": "1ZS44A00000",
-            "flashed_at": "2099-10-10T00:00:00Z",
+            "flashed_at": "2026-10-09T00:00:00Z",
             "flashed_at_precision": "exact",
             "image_sha256": sha,
             "notes": "synthetic: the CLI test's base image",
         }
     )
+    registry["revisions"].sort(key=lambda r: str(r["flashed_at"]).replace(" ", "T"))
     registry_path.write_text(yaml.safe_dump(registry, sort_keys=False))
     (root / "base.bin").write_bytes(image)
     # (4, 4) +20 counts: 128 -> 148, hand-worked +15.625 %.

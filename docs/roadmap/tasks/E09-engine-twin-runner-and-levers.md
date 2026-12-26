@@ -686,7 +686,7 @@ Pi; E09.13 Light. Items marked **listing** need the firmware session
   residuals with coverage and event counts; a residual with no floor
   cannot be published (schema).
 
-- [ ] **E09.5 — External sensors as twin inputs; the boosted plant.**
+- [~] **E09.5 — External sensors as twin inputs; the boosted plant.**
   The contract already declares `sensor:MANIFOLD_PRESSURE` and the plant
   takes measured rail where logged. Add: measured MAP as a plant input
   that replaces the manifold model when present (ΔP = rail − (MAP − baro));
@@ -700,6 +700,15 @@ Pi; E09.13 Light. Items marked **listing** need the firmware session
   hardware configuration refuses it by name; identification on the boosted
   engine follows E07.3's rules (declared split, frozen baseline, bounds
   before scoring). Needs the build (**hardware**).
+  *Partial 2026-12-25 (desk):* the build is hardware configuration
+  `supercharged_2026_12`, with `plant_stand_ins: []`, so every plant output on
+  a tune flashed on it refuses `plant_hardware_mismatch:supercharged_2026_12`
+  while the ECU's own outputs (BFS, target phi, pulse) still answer. The
+  supercharger tunes now load: `0x8794` and the minimum pulse are read from the
+  image, and each point is checked against the rev cut (`fuel_cut:rev_limiter`).
+  Tests: `test_boosted_build.py`, `test_enrichment_replay.py`,
+  `test_hardware_periods.py`. **Remaining:** measured MAP as a plant input, the
+  speed-density committee, and the boosted plant itself; all need drives.
 
 - [ ] **E09.6 — Pi residency.**
   Run E09.2 as a bounded job after collection stops (E04.4) over the latest

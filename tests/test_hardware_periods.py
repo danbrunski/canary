@@ -48,6 +48,24 @@ def _contract_raw() -> dict[str, Any]:
     return raw
 
 
+def test_the_supercharged_build_shares_no_plant_with_the_engine_before_it() -> None:
+    """Operator, 2026-12-25: supercharger, injectors, pump and throttle body
+    fitted. Its first recording is 2026-12-25T230639; the last naturally
+    aspirated one is 2026-11-12T064649."""
+    contract, _ = load_contract(PROFILE)
+    blown = contract.hardware_at(datetime(2026, 12, 25, 23, 6, 39, tzinfo=UTC))
+    before = contract.hardware_at(datetime(2026, 11, 12, 6, 46, 49, tzinfo=UTC))
+    assert blown is not None and before is not None
+    assert (blown.id, before.id) == ("supercharged_2026_12", AEROMOTIVE)
+    assert blown.plant_stand_ins == [] and blown.in_service_until is None
+    # Only the pump differs between the two older builds, and a point states rail.
+    assert before.plant_stand_ins == [STOCK]
+    raw = _contract_raw()
+    raw["hardware_configurations"][-1]["plant_stand_ins"] = ["no_such_build"]
+    with pytest.raises(ValidationError, match="plant_stand_ins"):
+        SimContract.model_validate(raw)
+
+
 def test_the_pump_change_splits_the_builds_by_the_ledger_date() -> None:
     """Vehicle ledger 845f72c1: pump module replaced, occurred_at 2026-10-25
     (a date). The stock build ends at that date's first instant; the
@@ -58,7 +76,8 @@ def test_the_pump_change_splits_the_builds_by_the_ledger_date() -> None:
     stock, aero = contract.hardware(STOCK), contract.hardware(AEROMOTIVE)
     assert stock.in_service_until == datetime(2026, 10, 25, tzinfo=UTC)
     assert aero.in_service_from == datetime(2026, 10, 26, 0, 31, 59, tzinfo=UTC)
-    assert stock.in_service_from is None and aero.in_service_until is None
+    assert stock.in_service_from is None
+    assert aero.in_service_until == datetime(2026, 12, 25, tzinfo=UTC)
     assert "845f72c15362401b86605244bb0c417e" in stock.in_service_evidence
     assert "845f72c15362401b86605244bb0c417e" in aero.in_service_evidence
     placed = {

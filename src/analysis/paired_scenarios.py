@@ -90,6 +90,7 @@ from src.analysis.fuel_plant import (
 )
 from src.analysis.injector_pulse import (
     INJECTOR_TABLES,
+    MINIMUM_PULSE_TABLE,
     PULSE_COUNT_MS,
     SHORT_PULSE_TABLES,
     PulseChainCalibration,
@@ -105,6 +106,7 @@ from src.analysis.paired_steady import (
     COMPUTED_HERE,
     ECU_RUNNER_OUTPUTS,
     FILL_BYTE,
+    REV_LIMITER_CUTS,
     SETPOINT_MOVED,
     TRIM_AUTHORITY_UNDECODED,
     TWIN_OUTPUT,
@@ -113,6 +115,7 @@ from src.analysis.paired_steady import (
     closed_loop_trim_pending,
     conditionable_node,
     ecu_output_gate,
+    rev_limiter_cut_rpm,
     steady_coverage,
     total_trim_pct,
     trim_k,
@@ -149,6 +152,7 @@ from src.analysis.twin_runner import (
 )
 from src.artifact_hash import sha256_json
 from src.session import SYNTHETIC_SESSION_PREFIX
+from src.vehicle.tune_revisions import load_tune_revisions
 
 #: Bump when what a result means changes. 2: BFS is computed per ROM at its
 #: steady fixed point, and closed-loop points run at the trim's fixed point.
@@ -157,8 +161,11 @@ from src.session import SYNTHETIC_SESSION_PREFIX
 #: final pulse after the short-pulse linearisation through the hardware
 #: configuration's injector latency, the injector words are read from the
 #: image as levers, and ``short_pulse_undecoded`` is
-#: ``short_pulse_below_plant_floor`` (E09.9).
-TOOL_VERSION = "4"
+#: ``short_pulse_below_plant_floor`` (E09.9). 5: a point at or above either
+#: ROM's rev cut carries ``fuel_cut:rev_limiter``, the plant's outputs name an
+#: engine the plant was not identified on, the minimum pulse is read from the
+#: image, and a timing-only change leaves the steady answer supported (E09.5).
+TOOL_VERSION = "5"
 
 #: Outputs the slice computes per point, in order.
 OUTPUTS: tuple[str, ...] = (
@@ -189,6 +196,9 @@ class SimKit(TwinKit):
     #: The plant declaration's file, ``<profile>/<file>``: where each working
     #: assumption a result names comes from (E08.10).
     plant_file: str = PLANT_FILE
+    #: Each flashed image's sha256 -> the hardware configuration it was flashed
+    #: on (``None`` in a gap between two); an image absent here never was flashed.
+    build_of_image: Mapping[str, str | None] = field(default_factory=dict)
 
 
 def _plant_declaration(
@@ -226,7 +236,18 @@ def load_kit(profile_dir: Path, *, plant_version: str | None = None) -> SimKit:
         contract=contract,
         contract_sha256=contract_sha,
         plant_file=plant_file,
+        build_of_image=_builds(profile_dir, contract),
     )
+
+
+def _builds(profile_dir: Path, contract: SimContract) -> dict[str, str | None]:
+    registry = load_tune_revisions(profile_dir / "tune_revisions.yaml")
+    out: dict[str, str | None] = {}
+    for rev in registry.revisions if registry is not None else ():
+        if rev.image_sha256 is not None:
+            build = contract.hardware_at(rev.flashed_at)
+            out[rev.image_sha256] = None if build is None else build.id
+    return out
 
 
 def kit_for_plant(kit: SimKit, profile_dir: Path, plant_version: str | None) -> SimKit:
@@ -266,13 +287,23 @@ SHORT_PULSE_BELOW_PLANT_FLOOR = "short_pulse_below_plant_floor"
 SHORT_PULSE_UNDECODED = "short_pulse_undecoded"
 #: The rom_map tables an edit to which is a lever on the ECU's pulse at the
 #: same injectors (E09.9).
-INJECTOR_LEVER_TABLES: frozenset[str] = frozenset({*INJECTOR_TABLES.values(), *SHORT_PULSE_TABLES})
+INJECTOR_LEVER_TABLES: frozenset[str] = frozenset(
+    {*INJECTOR_TABLES.values(), *SHORT_PULSE_TABLES, MINIMUM_PULSE_TABLE}
+)
 #: What a result states when the change reaches one of them.
 INJECTOR_EDIT_STATEMENT = (
     "injector constants edited ({tables}): the ECU's pulse changes at the same injectors; "
     "the plant's injector (flow, latency) stays the hardware configuration's. New "
     "injectors are a new hardware configuration (engine_sim_contract.yaml), never an edit"
 )
+#: What a result states when the change moves an output's timing only.
+TIMING_ONLY_STATEMENT = (
+    "steady: the change alters when {output} settles, never where; how late the ECM delivers "
+    "a rich request is src.analysis.enrichment_replay's question"
+)
+#: The reason the plant's outputs carry where a ROM ran on an engine the plant
+#: was not identified on (suffixed with that engine's hardware configuration).
+PLANT_HARDWARE_MISMATCH = "plant_hardware_mismatch"
 #: The reason a result run on drawn plant parameters carries in ranking.
 OVERRIDES_NOT_FROZEN = "plant_overrides_not_frozen"
 
@@ -516,6 +547,10 @@ class PairSide:
     ecu: ResolvedEcu
     reasons: tuple[str, ...]
     ltft_pct: float
+    #: Where this ROM's rev limiter can start cutting (``rev_limiter_cut_rpm``).
+    rev_cut_rpm: float | None = None
+    #: Why the plant cannot answer for this ROM's engine (:func:`plant_build_reason`).
+    plant_reasons: tuple[str, ...] = ()
 
 
 #: The order a side names its calibration refusals in (sorted on the way out).
@@ -535,7 +570,29 @@ def pair_side(
     reasons = tuple(
         f"{label}_{cal}:{ecu.refusals[cal]}" for cal in _SIDE_CALIBRATIONS if cal in ecu.refusals
     )
-    return PairSide(ecu, reasons, ltft_pct)
+    build = plant_build_reason(kit, identity.image_sha256)
+    return PairSide(
+        ecu,
+        reasons,
+        ltft_pct,
+        rev_cut_rpm=rev_limiter_cut_rpm(image, kit.rom_map, kit.model, identity.slot),
+        plant_reasons=() if build is None else (f"{label}_{build}",),
+    )
+
+
+def plant_build_reason(kit: SimKit, image_sha256: str) -> str | None:
+    """Why the kit's plant does not describe the engine a flashed ROM ran on, or
+    ``None``. The build is the contract's hardware configuration in service when
+    the image was flashed (``tune_revisions.yaml``); it must be the plant's own
+    or one that names the plant's as a stand-in. An image never flashed has no
+    build of its own: the comparison's other side carries it."""
+    build = kit.build_of_image.get(image_sha256)
+    if build is None:
+        return None
+    own = kit.plant.hardware_configuration
+    if build == own or own in kit.contract.hardware(build).plant_stand_ins:
+        return None
+    return f"{PLANT_HARDWARE_MISMATCH}:{build}"
 
 
 def _rpm_quantum(contract: SimContract) -> float:
@@ -596,6 +653,9 @@ def ecu_chain(
     the phi word, or why not."""
     out: dict[str, Any] = {name: None for name in OUTPUTS}
     out["reasons"] = list(side.reasons)
+    out["plant_reasons"] = side.plant_reasons
+    if side.rev_cut_rpm is not None and point.rpm >= side.rev_cut_rpm:
+        out["reasons"].append(REV_LIMITER_CUTS)
     out["target_phi_word"] = None
     load = point.conditioned.get(FILL_BYTE)
     if load is None:
@@ -990,6 +1050,8 @@ def twin_gate(
     bfs = next((o for o in report.outputs if o.output == _BFS_OUTPUT), None)
     if bfs is None:
         gate.append((f"rom:{_BFS_OUTPUT}_not_traced", bfs_node))
+    elif bfs.timing_only:
+        assumptions.append(TIMING_ONLY_STATEMENT.format(output=_BFS_OUTPUT))
     elif bfs.status != "unchanged":
         rest, _ = verdicts[_BFS_OUTPUT]
         if rest:
@@ -1003,6 +1065,8 @@ def twin_gate(
     twin = next((o for o in report.outputs if o.output == _TWIN_OUTPUT), None)
     if twin is None:
         gate.append((f"rom:{_TWIN_OUTPUT}_not_traced", twin_node))
+    elif twin.timing_only:
+        assumptions.append(TIMING_ONLY_STATEMENT.format(output=_TWIN_OUTPUT))
     elif twin.status != "unchanged":
         held, evaluable = verdicts[_TWIN_OUTPUT]
         if not evaluable:
@@ -1029,6 +1093,7 @@ def twin_gate(
 _REASON_OUTPUT_BY_PREFIX: dict[str, str] = {
     "target_lookup": _TWIN_OUTPUT,
     "steady_bfs": _BFS_OUTPUT,
+    REV_LIMITER_CUTS.split(":", 1)[0]: _TWIN_OUTPUT,
 }
 
 
@@ -1367,6 +1432,7 @@ def output_reasons(
                 reasons.append(TRIM_AUTHORITY_UNDECODED)
             if name in PLANT_OUTPUTS:
                 reasons.extend(f"regime_not_qualified:{r}" for r in unqualified_regimes)
+                reasons.extend(r for s in (b, c) for r in s["plant_reasons"])
                 if any(s.get("k_word") is not None and s["k_word"] <= 0 for s in (b, c)):
                     reasons.append(FUEL_MULTIPLIER_ZERO)
             floor = kit.plant.steady.min_effective_pulse_ms

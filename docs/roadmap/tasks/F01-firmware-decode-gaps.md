@@ -82,6 +82,10 @@ Same conventions as the other task files: task-level truth is the checkboxes,
     overrun. Owed on the truck: two host-timestamped reads of the tick counter
     `0xFFFF84B0` (the acceptance's paced counter) and of `0xFFFFF430` (the
     run-time words' clock, not decoded), plus the run-time words.
+    *2026-12-25:* the enrichment timers were timed on the truck and step about
+    every 0.1 s (107.5 ms, 95 % range 100-138 ms, one drive), not 10.24 ms:
+    contract clock `ecu_enrichment_timer`. The code does test bit 7, so the
+    decoded time base above is in doubt until `0xFFFF84B0` is read.
     Side finding: `~/ecu-re` SeedCode.java's prologue mask `0xF0FF` can never
     match `mov.l Rn,@-r15` (needs `0xFF0F`), and it skipped GBR-saving
     prologues.

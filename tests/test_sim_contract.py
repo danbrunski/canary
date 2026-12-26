@@ -564,6 +564,14 @@ def test_the_ecu_tick_is_indexed_in_the_main_loop_table_and_its_period_unverifie
     clocks = {c.id: c for c in contract.clocks}
     assert clocks[schedule.clock].period_status == "unverified"
     assert clocks[contract.solver.clock].period_status == "chosen"
+    timer = clocks["ecu_enrichment_timer"]
+    assert timer.period_status == "measured" and timer.period_range_s == (0.100, 0.138)
+    raw = _raw()
+    next(c for c in raw["clocks"] if c["id"] == "ecu_enrichment_timer")["period_s"] = 0.01024
+    _refused(raw, "is outside")
+    raw = _raw()
+    del next(c for c in raw["clocks"] if c["id"] == "ecu_enrichment_timer")["period_range_s"]
+    _refused(raw, "period_range_s goes with")
     raw = _raw()
     del next(c for c in raw["clocks"] if c["kind"] == "ecu_time_task")["period_status"]
     _refused(raw, "period_status goes with")

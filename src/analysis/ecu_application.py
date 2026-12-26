@@ -151,6 +151,10 @@ class RomRef(StrictModel):
     width: Literal[8, 16] | None = None
     value: int | None = None
     role: str = Field(min_length=1)
+    #: Set when the bytes only decide *when* the node settles, never the value
+    #: it settles to: the evidence for that. A steady comparison then does not
+    #: treat a change to them as moving its answer; anything timed still does.
+    timing_only: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def _one_kind(self) -> RomRef:
@@ -366,6 +370,10 @@ class Override(StrictModel):
     reads: list[int] = Field(default_factory=list)
     writes: list[int] = Field(default_factory=list)
     rom: list[RomRef] = Field(default_factory=list)
+    #: The function that decides, per operating point, whether the condition can
+    #: hold there. Only with one are the override's tables traced instead of
+    #: unknown (``rom_effects``): the simulator checks them point by point.
+    checked_by: str | None = None
     established_by: TraceSource
     #: Of the condition-to-effect reading itself; ``observed`` only once it
     #: has qualified.
@@ -405,6 +413,8 @@ class Override(StrictModel):
             raise ValueError(f"override {self.id}: nodes need the routine they share")
         if self.span is not None and (self.routine is None or self.span[0] > self.span[1]):
             raise ValueError(f"override {self.id}: span needs a routine and start <= end")
+        if self.checked_by is not None and not any(r.rom_map for r in self.rom):
+            raise ValueError(f"override {self.id}: checked_by needs the rom_map table it reads")
         if not (self.acts_on or self.acts_on_ram or self.gaps):
             raise ValueError(f"override {self.id}: name what it acts on, or the gap that hides it")
         return self

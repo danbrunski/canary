@@ -73,6 +73,7 @@ from src.analysis.fuel_plant import (
 )
 from src.analysis.injector_pulse import (
     INJECTOR_TABLES,
+    MINIMUM_PULSE_TABLE,
     PHI_Q14,
     PULSE_COUNT_MS,
     SHORT_PULSE_TABLES,
@@ -1244,8 +1245,9 @@ def calibration_from_image(
 
     With ``rom_map`` (the ROM-edit simulator and the twin, E09.9): the injector
     words and the short-pulse words are read by their rom_map ids
-    (``injector_pulse.INJECTOR_TABLES``, ``SHORT_PULSE_TABLES``) and taken as
-    they are, because an edited word is a ROM lever, not a different program.
+    (``injector_pulse.INJECTOR_TABLES``, ``SHORT_PULSE_TABLES``,
+    ``MINIMUM_PULSE_TABLE``) and taken as they are, because an edited word is a
+    ROM lever, not a different program.
     The map must place each declared word where the plant declares it
     (``calibration_unmapped`` otherwise), so the two cannot drift apart."""
 
@@ -1297,7 +1299,7 @@ def calibration_from_image(
         flow_scaler=words["flow_scaler"],
         vacuum_load_curve=load_curve,
         vacuum_rpm_curve=rpm_curve,
-        minimum_g=chain.minimum_g,
+        minimum_g=rom_word(image, rom_map, MINIMUM_PULSE_TABLE),
         short_pulse=short_pulse_from_image(image, rom_map),
     )
 

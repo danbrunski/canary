@@ -76,6 +76,8 @@ INJECTOR_TABLES: dict[str, str] = {
     "rail_reference": "injector_rail_reference",
     "flow_scaler": "injector_flow_scaler",
 }
+#: The rom_map id of the minimum ``G`` (cal ``0x93E0``).
+MINIMUM_PULSE_TABLE = "injector_minimum_pulse"
 
 
 def rom_word(image: bytes, rom_map: RomMap, table_id: str) -> int:
@@ -122,9 +124,9 @@ class PulseChainCalibration:
     vacuum_load_curve: tuple[int, ...]
     #: ``0xD637``: 16-point vacuum-estimate curve on rpm / 25.
     vacuum_rpm_curve: tuple[int, ...]
-    #: Minimum G: cal ``0x93E0`` (rom_map ``injector_minimum_pulse``), 246 on
-    #: every ZS44A image through 20261111-2. Taken from the plant file, not the
-    #: image, so an image that moves the word is not followed.
+    #: Minimum G: cal ``0x93E0`` (:data:`MINIMUM_PULSE_TABLE`), 246 on every
+    #: ZS44A image through 20261111-2 and 105 from 20261225-2. Read from the
+    #: image where the rom map is given, else the plant file's declared value.
     minimum_g: int = 246
     #: The short-pulse linearisation after the DID word (F01.4), or ``None``
     #: where the words were not read: then the final pulse is not known.

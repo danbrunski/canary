@@ -1299,10 +1299,9 @@ tables:
       comparisons. Those four are its only literal references. 246 on every
       ZS44A image on the laptop. It is an absolute time, so 0x9254 does not
       scale it: larger injectors need it cut by the same flow ratio, or idle
-      and light load sit on the floor and run rich. src/analysis/injector_pulse.py
-      still takes 246 from the plant file (minimum_g), so the simulator does
-      not follow an edit here, and the entry is not marked editable for that
-      reason.
+      and light load sit on the floor and run rich. 105 from 20261225-2. The
+      simulator reads it from the image. Not marked editable: it only belongs
+      with an injector change.
   - id: enrichment_hold_limit
     name: Enrichment hold limit without the full-throttle switch (cal 0x8794)
     group: fuel
@@ -1319,8 +1318,11 @@ tables:
       multiplier takes the Fuel Targets lookup; at the stock 25 state 2 holds phi
       1.0 between 2,000 and 3,400 rpm for 30 steps, then ramps. Measured
       2026-12-26 (_capture-tuning-2026-12-25T235826): 3.0 s hold and about 0.12
-      phi per 0.5 s, so a step is 102.4 ms. 25 on every ZS44A image through
-      20261225-2. Not marked editable: no simulator node models it.
+      phi per 0.5 s, so a step is about 0.1 s (contract clock
+      ecu_enrichment_timer). 25 on every ZS44A image through
+      20261225-2, 0 on
+      20261225-3. The simulator reads it from the image; it moves when a rich
+      request arrives, never the target it settles on. Not marked editable.
   - id: injector_dead_time_base
     name: Injector dead time at 14.0 V (cal 0x8C41)
     group: fuel
@@ -1661,8 +1663,9 @@ tables:
       the RAM copy of the active map, 0xFFFFB040-46, and nothing else in the
       listing does. 508, 496, 492, 464 (6,350 / 6,200 / 6,150 / 5,800 rpm) in
       all five slots of every ZS44A image through 20261111-2. The delay cal
-      0x8C0E is 0, so the cut is immediate. Not marked editable: no simulator
-      node reads it.
+      0x8C0E is 0, so the cut is immediate. 360, 352, 344, 336 (4,500 / 4,400 /
+      4,300 / 4,200 rpm) on 20261225-2 and -3. The simulator gives no fuel answer
+      at or above the lower cut. Not marked editable.
   - id: first_gear_torque_cap
     name: First-gear torque cap (cal 0x8EBC)
     group: airflow

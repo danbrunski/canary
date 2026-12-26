@@ -391,6 +391,10 @@ def test_every_constant_a_reference_model_implements_is_checked_on_the_image() -
             if rom.offset is not None and rom.width == 8:
                 assert (rom.offset, rom.value) in pinned, (node.id, hex(rom.offset))
     image, same = application_synthetic(model)
+    # The hold limit is read from the image (rom_map enrichment_hold_limit).
+    read = bytearray(image)
+    read[0x8794] ^= 0x01
+    check_image(bytes(read), same)
     for offset, node_id in [
         (0x8C98, "enrichment_state_request"),
         (0x879C, "enrichment_state_request"),
@@ -398,7 +402,6 @@ def test_every_constant_a_reference_model_implements_is_checked_on_the_image() -
         (0x87A0, "enrichment_state_request"),
         (0x879F, "enrichment_state_request"),
         (0x879D, "enrichment_state_request"),
-        (0x8794, "enrichment_state"),
         (0x8781, "enrichment_state"),
         (0x8796, "enrichment_state"),
         (0xCEDB + 7, "pedal_enrichment_flag"),

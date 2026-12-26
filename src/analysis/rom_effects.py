@@ -15,8 +15,9 @@ What it makes impossible rather than documented:
 
 - **Unknown bytes are never no-effect.** Every changed byte is classed:
   ``consumed`` by a node on the active slot, ``inactive_for_scenario`` (a slot
-  copy the ECU is not running), ``checksum`` bookkeeping, ``mapped_unmodelled``
-  (a mapped table no node reads) or ``unknown``. The last two make every
+  copy the ECU is not running), ``checksum`` bookkeeping, ``regime_limit`` (a
+  threshold the run checks at every operating point, such as the rev limiter),
+  ``mapped_unmodelled`` (a mapped table no node reads) or ``unknown``. The last two make every
   output whose change is not otherwise established ``unknown``, never
   ``unchanged``; the image bytes themselves are kept whole.
 - **A change is traced, not assumed confined.** A Fuel Comp edit lands in BFS
@@ -51,6 +52,7 @@ from src.analysis.ecu_application import (
     ApplicationModel,
     ApplicationModelRefusalError,
     Node,
+    Override,
     check_image,
 )
 from src.analysis.rom_image import map_applies, read_calibration_id, sha256_hex
@@ -62,10 +64,17 @@ from src.paths import REPO_ROOT
 from src.refusal import ReasonedRefusal
 
 #: Bump when the classification or the trace changes meaning.
-TOOL_VERSION = "1"
+TOOL_VERSION = "2"
 TOOL = "rom_effects"
 
-ByteClass = Literal["consumed", "inactive_for_scenario", "checksum", "mapped_unmodelled", "unknown"]
+ByteClass = Literal[
+    "consumed",
+    "inactive_for_scenario",
+    "checksum",
+    "regime_limit",
+    "mapped_unmodelled",
+    "unknown",
+]
 OutputStatus = Literal["unchanged", "changed", "unevaluable", "unknown"]
 Outcome = Literal["identical", "evaluable", "partial", "unevaluable"]
 
@@ -92,6 +101,8 @@ class Span:
     #: The bits of each byte the reader uses: a calibration condition tests
     #: only its mask, so a change to the other bits is not a change it reads.
     mask: int = 0xFF
+    #: The bytes decide only when the reader settles (``RomRef.timing_only``).
+    timing_only: bool = False
 
     def contains(self, offset: int) -> bool:
         return self.start <= offset <= self.end
@@ -115,15 +126,33 @@ def _slot_group(rom_map: RomMap, table: Table) -> list[tuple[Table, int]]:
     ]
 
 
+def _limit_spans(override: Override, rom_map: RomMap, slot: int) -> list[Span]:
+    """The tables of an override the run checks at every point
+    (``Override.checked_by``): on the active slot ``regime_limit``, never unknown."""
+    by_id = {t.id: t for t in rom_map.tables}
+    spans: list[Span] = []
+    for ref in override.rom if override.checked_by is not None else ():
+        if ref.rom_map is None:
+            continue
+        table = by_id[ref.rom_map]
+        for placed_slot in rom_map.table_slots(table):
+            start, end = _placement(rom_map, table, placed_slot)
+            active = placed_slot is None or placed_slot == slot
+            byte_class: ByteClass = "regime_limit" if active else "inactive_for_scenario"
+            spans.append(Span(start, end, byte_class, None, table.id, placed_slot))
+    return spans
+
+
 def _node_spans(node: Node, rom_map: RomMap, slot: int) -> list[Span]:
     by_id = {t.id: t for t in rom_map.tables}
     spans: list[Span] = []
     for ref in node.rom:
+        timing = ref.timing_only is not None
         if ref.rom_map is not None:
             table = by_id[ref.rom_map]
             if table.slot_offset is None:
                 start, end = _placement(rom_map, table, None)
-                spans.append(Span(start, end, "consumed", node.id, table.id))
+                spans.append(Span(start, end, "consumed", node.id, table.id, timing_only=timing))
             else:
                 for placed, placed_slot in _slot_group(rom_map, table):
                     start, end = _placement(rom_map, placed, placed_slot)
@@ -145,7 +174,7 @@ def _node_spans(node: Node, rom_map: RomMap, slot: int) -> list[Span]:
         else:
             assert ref.offset is not None and ref.width is not None
             end = ref.offset + ref.width // 8 - 1
-            spans.append(Span(ref.offset, end, "consumed", node.id, "constant"))
+            spans.append(Span(ref.offset, end, "consumed", node.id, "constant", timing_only=timing))
     for condition in node.calibration_conditions:
         end = condition.offset + condition.count - 1
         spans.append(
@@ -159,6 +188,7 @@ def coverage_spans(model: ApplicationModel, rom_map: RomMap, slot: int) -> list[
     slots' copies, inactive), the checksum words, and the mapped tables no
     node reads. Bytes in none of these are unknown."""
     spans = [s for node in model.nodes for s in _node_spans(node, rom_map, slot)]
+    spans += [s for o in model.overrides for s in _limit_spans(o, rom_map, slot)]
     checks = rom_map.checksums
     for word in (checks.sum_offset, checks.xor_offset):
         spans.append(Span(word, word + 3, "checksum", None, "checksum"))
@@ -177,6 +207,7 @@ def coverage_spans(model: ApplicationModel, rom_map: RomMap, slot: int) -> list[
 _PRECEDENCE: tuple[ByteClass, ...] = (
     "consumed",
     "checksum",
+    "regime_limit",
     "inactive_for_scenario",
     "mapped_unmodelled",
 )
@@ -364,6 +395,9 @@ class OutputEffect:
     #: The twin's predicted node, when the output has one: reached by the
     #: change, and computed at equal inputs by implemented nodes only.
     twin_node: dict[str, Any] | None = None
+    #: Reached only by bytes that decide when a node settles, never what it
+    #: settles to (``RomRef.timing_only``): a steady value does not move.
+    timing_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -539,6 +573,7 @@ def compare_roms(
     unknown_changed = any(r.byte_class in ("unknown", "mapped_unmodelled") for r in ranges)
     children = _children(model)
     reach = _closure(changed_nodes, children)
+    value_reach = _closure(_value_changed_nodes(diff, spans, a, b), children)
     outputs = []
     for output in model.outputs:
         on_path = reach & _ancestors(model, output.written_by)
@@ -568,7 +603,17 @@ def compare_roms(
         if unknown_changed:
             reasons.append("unknown_bytes_changed")
         outputs.append(
-            OutputEffect(output.id, status, path, tuple(reasons), output.status, twin_node)
+            OutputEffect(
+                output.id,
+                status,
+                path,
+                tuple(reasons),
+                output.status,
+                twin_node,
+                timing_only=bool(path)
+                and not unknown_changed
+                and not any(n in value_reach for n in path),
+            )
         )
     moved = tuple(
         {
@@ -600,6 +645,18 @@ def compare_roms(
         slot=base.slot,
         mode=mode,
     )
+
+
+def _value_changed_nodes(
+    diff: Sequence[int], spans: Sequence[Span], a: np.ndarray, b: np.ndarray
+) -> set[str]:
+    """Nodes reading a changed byte that can move the value they settle to."""
+    out: set[str] = set()
+    for offset in diff:
+        byte_class, hits = classify(offset, spans, int(a[offset]) ^ int(b[offset]))
+        if byte_class == "consumed":
+            out |= {s.node for s in hits if s.node is not None and not s.timing_only}
+    return out
 
 
 def _ranges(

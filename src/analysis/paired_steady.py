@@ -39,6 +39,7 @@ from src.analysis.air_charge_twin import AirChargeCalibration, predict_steady_bf
 from src.analysis.ecu_application import ApplicationModel
 from src.analysis.injector_pulse import TRIM_BIAS, TRIM_UNITY, trim_word
 from src.analysis.rom_effects import EffectReport
+from src.analysis.rom_map import RomMap
 from src.analysis.sim_contract import SimContract
 
 #: SAE J1979 PID 0x10: the reported MAF word is ``(256 A + B)``, 0.01 g/s per
@@ -204,16 +205,20 @@ def ecu_output_gate(
       it is not evaluable, its reasons are the output's own (all of them: the
       run withholds the word, it does not partly cover it).
 
+    Either is evaluable, with no reasons, when the change reaches it only
+    through bytes that decide when a node settles (``OutputEffect.timing_only``).
+
     An output the report does not trace is absent from the result."""
     gate: dict[str, tuple[tuple[str, ...], bool]] = {}
     bfs = next((o for o in report.outputs if o.output == BFS_OUTPUT), None)
     if bfs is not None:
-        rest = tuple(coverage.uncovered(bfs.reasons)) if bfs.status != "unchanged" else ()
+        moved = bfs.status != "unchanged" and not bfs.timing_only
+        rest = tuple(coverage.uncovered(bfs.reasons)) if moved else ()
         gate[BFS_OUTPUT] = (rest, not rest)
     twin = next((o for o in report.outputs if o.output == TWIN_OUTPUT), None)
     if twin is not None:
         node = twin.twin_node
-        evaluable = bool(
+        evaluable = twin.timing_only or bool(
             node
             and (
                 node.get("evaluable_at_equal_inputs")
@@ -223,6 +228,34 @@ def ecu_output_gate(
         held = twin.status != "unchanged" and not evaluable
         gate[TWIN_OUTPUT] = (tuple(twin.reasons) if held else (), evaluable)
     return gate
+
+
+# -- the rev limiter --------------------------------------------------------------------
+
+#: The rom map table and the application model's override that reads it.
+REV_LIMITER_TABLE: Final = "rev_limiter"
+#: The reason a point carries where a ROM's limiter can cut fuel. It withholds
+#: the command word and every fuel output (which of them the cut goes through
+#: is not decoded); airflow and BFS are still computed there.
+REV_LIMITER_CUTS: Final = "fuel_cut:rev_limiter"
+
+
+def rev_limiter_cut_rpm(
+    image: bytes, rom_map: RomMap, model: ApplicationModel, slot: int
+) -> float | None:
+    """The lowest engine speed at which this ROM's limiter can start cutting
+    fuel: the lower of its two cut words (which pair is in force depends on
+    ``0xFFFF2841`` bit 1, whose writer is not identified). Between resume and
+    cut a point is taken as approached from below. ``None`` where the model
+    names no limiter checked here."""
+    mine = f"{__name__}.{rev_limiter_cut_rpm.__name__}"
+    if not any(o.checked_by == mine for o in model.overrides):
+        return None
+    table = rom_map.table(REV_LIMITER_TABLE)
+    assert table.decode is not None and table.decode.scale is not None
+    at = rom_map.table_address(table, slot)
+    cuts = [int.from_bytes(image[at + 2 * i : at + 2 * i + 2], "big") for i in (0, 1)]
+    return min(cuts) * table.decode.scale
 
 
 # -- the closed-loop trim fixed point ---------------------------------------------------
@@ -274,6 +307,7 @@ __all__ = [
     "ECU_RUNNER_OUTPUTS",
     "FILL_BYTE",
     "FIXED_POINT_QUANTITY",
+    "REV_LIMITER_CUTS",
     "PID_MAF_COUNTS_PER_GPS",
     "SETPOINT_MOVED",
     "TRIM_AUTHORITY_UNDECODED",
@@ -287,6 +321,7 @@ __all__ = [
     "conditionable_quantities",
     "ecu_output_gate",
     "reported_maf_word",
+    "rev_limiter_cut_rpm",
     "steady_bfs",
     "steady_coverage",
     "total_trim_pct",

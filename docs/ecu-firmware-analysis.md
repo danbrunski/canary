@@ -2731,14 +2731,17 @@ The application's vector base is VBR = `0x20004` (vector v at
   (`0x20F26`–`0x20F36`).
   - **So `84C3` holds the events since the previous main-cycle start.** Its
     readers test bit 7 (77 sites), bit 6 (48), bit 5 (13) and bit 4 (1).
-  - **Every enrichment timer steps on bit 7**, and on the truck that is every
-    **102.4 ms**, not the 10.24 ms first written here. On the 2026-12-26 drive
+  - **Every enrichment timer steps on bit 7**, and on the truck that is about
+    every **0.1 s** (best 107.5 ms, 95 % range 100-138 ms), not the 10.24 ms the
+    table above gives. The code does test bit 7 (`0x05605E`, `0x0560FC`,
+    `0x0566C2`), so the decoded time base and the drive disagree and the cause is
+    open. On the 2026-12-26 drive
     the state-2 hold (30 steps) lasted 3.0 s and the ramp rose about 0.12 phi per
     0.5 s; the state machine stepped at 102.4 ms puts 93 % of 72 reads within 0.05
     phi, and at 10.24 ms 8 %. So without the full-throttle switch, enrichment
     between 2,000 and 3,400 rpm arrives about 3 s late (cal `0x8794` = 0 removes
-    the hold; `rom_map.yaml` `enrichment_hold_limit`). Other bit-7 timers
-    should be re-read at that rate. When a cycle overruns past the next boundary, two events
+    the hold; `rom_map.yaml` `enrichment_hold_limit`). `src/analysis/enrichment_replay.py`
+    steps the stage. Other bit-7 timers have not been timed. When a cycle overruns past the next boundary, two events
     coalesce into one step, so the timers run slow under load rather than
     catching up. The VTC start delay is 30 steps, about 0.31 s.
   - **Byte timers.** The same ISR also decrements arrays of byte and word

@@ -62,7 +62,7 @@ from src.analysis.paired_scenarios import (
     run_paired,
 )
 from src.analysis.paired_scenarios import rpm_word as sim_rpm_word
-from src.analysis.paired_steady import TRIM_AUTHORITY_UNDECODED
+from src.analysis.paired_steady import REV_LIMITER_CUTS, TRIM_AUTHORITY_UNDECODED
 from src.analysis.rom_edit_spec import load_edit_spec
 from src.analysis.rom_image import revision_match, sha256_hex, table_values
 from src.analysis.sim_cells import CLAIM_OUTPUTS
@@ -451,16 +451,26 @@ def test_the_negative_control_is_unchanged_in_every_visited_cell(negative: Run) 
         assert cell["outputs"]["base_fuel_schedule"]["status"] == "unchanged"
         o = cell["outputs"]["target_phi"]
         if o["status"] == "unsupported":
-            assert {r for e in o["support"] for r in e["reasons"]} >= {GATE_UNKNOWN}
+            why = {r for e in o["support"] for r in e["reasons"]}
+            # The top row is 6,400 rpm: at or above the tune's cut, no fuel answer.
+            above_cut = FORM_RPM_EDGES[cell["row"] + 1] > 6400
+            assert (REV_LIMITER_CUTS if above_cut else GATE_UNKNOWN) in why
         else:
             assert o["status"] == "unchanged"
     assert statuses["unchanged"] > 0 and statuses["unsupported"] > 0
     # What made an output unsupported, measured 2026-10-15 on this grid (fuel-mv-1's
     # counts; the set, not the counts, is asserted): the
     # closed-loop trim authority (146 closed-loop cells), the short pulse below
-    # the plant's floor (16 cells; short_pulse_undecoded before E09.9) and the
-    # one gate-ambiguous cell. Nothing else.
-    assert reasons == {TRIM_AUTHORITY_UNDECODED, SHORT_PULSE, GATE_UNKNOWN, "not_computed"}
+    # the plant's floor (16 cells; short_pulse_undecoded before E09.9), the
+    # one gate-ambiguous cell, and since E09.5 the row above the rev cut.
+    # Nothing else.
+    assert reasons == {
+        TRIM_AUTHORITY_UNDECODED,
+        SHORT_PULSE,
+        GATE_UNKNOWN,
+        REV_LIMITER_CUTS,
+        "not_computed",
+    }
     assert out["cells"]["overlay"]["edited_cells"] == []
     # Every pair, from the run the cells came from: whatever was computed is
     # identical on both sides, and BFS was computed everywhere.
