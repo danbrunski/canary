@@ -217,8 +217,10 @@ def test_the_k106_era_maps_declare_two_edges_and_the_base_map_none() -> None:
     """The edges are ECM program behaviour logged on k106; the 2026-09-20
     flash changed one calibration cell and inherits them through the YAML
     anchor, as do 2026-10-04 and 2026-11-10 (Fuel Comp only; same targets and
-    axes), 2026-11-11 (two target cells; same axes) and 2026-11-11-2 (one
-    main-calibration word; same targets and axes). The
+    axes), 2026-11-11 (two target cells; same axes), 2026-11-11-2 (one
+    main-calibration word; same targets and axes), 2026-12-25-2 (the
+    supercharger startup tune; new targets, same axes) and 2026-12-25-3 (one
+    main-calibration byte; same targets and axes). The
     UpRev base map (the first two flashes) declares none: no log from that
     era was matched, so it stays NaN off the axes."""
     revisions = [m.revision for m in CALIBRATION.target_maps]
@@ -229,13 +231,15 @@ def test_the_k106_era_maps_declare_two_edges_and_the_base_map_none() -> None:
         "ZS44A-20261110",
         "ZS44A-20261111",
         "ZS44A-20261111-2",
+        "ZS44A-20261225-2",
+        "ZS44A-20261225-3",
         "ZS44A-osiris-initial",
         "ZS44A-k105",
     ]
-    for target in CALIBRATION.target_maps[:6]:
+    for target in CALIBRATION.target_maps[:8]:
         assert target.clamps_below_first_load and target.clamps_above_last_rpm
         assert not target.clamps_above_last_load and not target.clamps_below_first_rpm
-    for target in CALIBRATION.target_maps[6:]:
+    for target in CALIBRATION.target_maps[8:]:
         assert target.load_axis_out_of_range is None and target.rpm_axis_out_of_range is None
 
 

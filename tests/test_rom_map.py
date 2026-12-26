@@ -250,6 +250,7 @@ def test_slot_tables_pack_the_slot_as_the_firmware_reads_it() -> None:
         if t.slot_offset is not None and (t.slots is None or 1 in t.slots)
     }
     assert spans == {
+        "rev_limiter": (0x000, 0x007),  # RAM 0xFFFFB040-46, four BE16 words
         "timing_trim_a": (0x020, 0x11F),  # RAM 0xFFFFB060, 16 x 16 bytes
         "timing_trim_b": (0x120, 0x21F),  # RAM 0xFFFFB160
         "fuel_targets": (0x220, 0x25F),  # RAM 0xFFFFB260, 8 x 8
@@ -691,6 +692,30 @@ def test_a_raw_range_must_be_ordered_and_fit_the_cell(raw_range: list[int], matc
     data = _shipped()
     _by_id(data, "first_gear_torque_cap")["raw_range"] = raw_range
     _refuse(data, match)
+
+
+def test_the_minimum_pulse_and_rev_limiter_are_mapped_but_not_editable() -> None:
+    """Both are verified from the code, and no simulator node follows an edit to
+    either, so the ROM Editor must not offer them: its preview would show the
+    base's pulse floor for an image that moved it. A new injector needs the
+    floor cut with ``0x9254`` (it is an absolute time)."""
+    rom_map = load_rom_map(PROFILE)
+    floor, limiter = rom_map.table("injector_minimum_pulse"), rom_map.table("rev_limiter")
+    assert floor.offset == 0x93E0 and floor.decode is not None
+    assert floor.decode.apply(246) == pytest.approx(0.961, abs=5e-4)
+    assert limiter.decode is not None
+    assert [limiter.decode.apply(w) for w in (508, 496, 492, 464)] == [6350, 6200, 6150, 5800]
+    for table in (floor, limiter):
+        assert table.confidence == "verified" and not table.editable
+    assert rom_map.table_slots(limiter) == [1, 2, 3, 4, 5]
+
+
+def test_the_enrichment_hold_limit_is_mapped_and_not_editable() -> None:
+    """Cal 0x8794: at the stock 25 the ECM holds phi 1.0 for about 3 s at part
+    throttle between 2,000 and 3,400 rpm (2026-12-26 drive); 0 removes the hold."""
+    hold = load_rom_map(PROFILE).table("enrichment_hold_limit")
+    assert (hold.offset, hold.dtype, hold.rows * hold.cols) == (0x8794, "u8", 1)
+    assert hold.confidence == "verified" and not hold.editable
 
 
 def test_an_axis_cannot_be_editable() -> None:

@@ -122,7 +122,9 @@ class PulseChainCalibration:
     vacuum_load_curve: tuple[int, ...]
     #: ``0xD637``: 16-point vacuum-estimate curve on rpm / 25.
     vacuum_rpm_curve: tuple[int, ...]
-    #: Minimum G (code immediate).
+    #: Minimum G: cal ``0x93E0`` (rom_map ``injector_minimum_pulse``), 246 on
+    #: every ZS44A image through 20261111-2. Taken from the plant file, not the
+    #: image, so an image that moves the word is not followed.
     minimum_g: int = 246
     #: The short-pulse linearisation after the DID word (F01.4), or ``None``
     #: where the words were not read: then the final pulse is not known.

@@ -32,7 +32,7 @@ def _events() -> LabelledEventRegistry:
 def test_every_flash_since_the_2026_09_20_one_is_inside_a_cleared_ltft_interval() -> None:
     events = _events().events
     ltft = [e for e in events if e.kind == "novelty" and e.id.startswith("ltft-cleared-flash")]
-    flashes = [e for e in events if e.kind == "intervention" and e.start >= FIRST_LTFT_WINDOW]
+    flashes = [e for e in events if e.id.startswith("flash-") and e.start >= FIRST_LTFT_WINDOW]
 
     assert len(flashes) >= 5
     outside = [f.id for f in flashes if not any(e.start <= f.start <= e.end for e in ltft)]
@@ -47,9 +47,12 @@ def test_the_open_ltft_interval_says_it_is_open() -> None:
     assert ltft["ltft-cleared-flash-2026-11-10"].end_basis == "last_observation"
 
 
-def test_the_label_file_sets_no_corpus_boundary() -> None:
-    """Only the derived flashes are boundaries; the hand-written labels leave it to the operator."""
+def test_the_supercharger_build_is_the_only_hand_written_corpus_boundary() -> None:
+    """Every other boundary is a derived flash; the hand-written labels leave it to the operator.
+
+    The supercharger build is the one the label file was told to mark (its header, before the
+    install): an engine with a blower shares no "normal" with the one before it."""
     labelled = [
         e.id for e in _events().events if e.corpus_boundary and not e.id.startswith("flash-")
     ]
-    assert labelled == []
+    assert labelled == ["supercharger-build-2026-12-25"]

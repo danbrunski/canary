@@ -7,7 +7,7 @@ description: >-
   telemetry, logs, or tune: which PID is λ and which is φ, what a Mode 22 DID
   or RAM channel really measures, how the diagnostic session and K-line
   behave, what an UpRev flash resets, factory reference values and relearn
-  procedures, the upcoming supercharger build, and the physical facts
+  procedures, the supercharger build, and the physical facts
   (MAF-only with no MAP sensor, 63–82 kPa ambient, no TCM, an IAT that reads
   engine-bay air at idle) that change how its data must be read. Load it
   alongside `ecu-reverse-engineering` (generic decode method) or
@@ -46,8 +46,10 @@ general, put it there instead.
 2. **Hardware.** The build arrives in parts. **Fitted:** the Aeromotive 340
    pump assembly, between 2026-10-10 and 2026-10-26 (a window; nothing records
    hardware): warm-idle rail pressure 50.79 → 53.78 psi on the same instrument,
-   about +2.5–3 % injector flow. **Still to come:** Z1 Level 2 (Harrop
-   HTV1900), Bosch 700 cc injectors, 75 mm throttle body, cone intake. Those
+   about +2.5–3 % injector flow. **Fitted by 2026-12-25** (reported
+   that day, install date not recorded): the Z1 supercharger (Harrop HTV1900), Bosch 62416
+   (0 280 158 235, 694 cc/min gasoline) injectors, 75 mm throttle body, Z1 intake tube, **new knock sensors and
+   harness**, a 170 °F (77 °C) thermostat; the VIAS solenoid is removed (P1800, no MIL). Those
    invalidate every NA-learned quantity: the MAF transfer function, K and dead
    time, idle and throttle learning, behavior surfaces, the trained detectors.
    Place a session against the pump as well as the flash. `labelled_events.yaml`

@@ -1,6 +1,11 @@
 # Roadmap — supercharger build (Xterra)
 
-Status: **planned** (operator, 2026-09-21). Install starts in the next few weeks.
+Status: **installed** (operator, 2026-12-25; the date is when it was reported, the
+install date isn't recorded). Started and driven that evening. The truck runs `ZS44A-20261225-3`;
+`-4` is built and not flashed. **Driving is on hold:** coolant climbed to 106 °C at idle at the end of
+the second drive
+([tunes, drives, predictions and limits](../../data/analyses/2026-12-25-supercharger-startup-tune.md)).
+Planned 2026-09-21.
 Straight to `main`, no feature branches. Vehicle-specific: this is the Xterra's
 build, and everything it learns about the Xterra belongs in the vehicle's data
 files and skill, not shared code.
@@ -15,6 +20,22 @@ files and skill, not shared code.
 | 75 mm throttle body | stock throttle body | Throttle-to-airflow relation, idle air, and the throttle-map axes all change. |
 | Cone intake | stock airbox | The MAF housing and inlet flow change, so the MAF transfer function changes. |
 
+**As fitted (operator, 2026-12-25):** the supercharger, the 75 mm throttle body, the
+larger Bosch injectors, the new fuel pump (in since 2026-10-25, vehicle ledger), and
+**new knock sensors and harness**. The **VIAS solenoid is removed** and its connector is
+loose. The kit's
+TMAP is wired to the HAT since 2026-12-26T01:28Z and records port volts and ohms. Its pressure
+scale isn't pinned yet, so P2 stays open and P5's delivery residual still refuses. The fuel-pressure
+gauge is off until an adapter for the new rail arrives. The injectors are **Bosch 62416
+= 0 280 158 235**: 500 g/min in n-heptane at 3 bar against 213 for stock, so 694 against 296 cc/min
+on gasoline (the advertised 731 is n-heptane). The kit is
+**Level 2 with the 85 mm blower pulley**, breathing through Z1's Xterra cold air intake. The
+intake's bore at the MAF sensor is about 78.44 mm against 78.36 mm stock (operator), so the MAF
+curve needs no scaling. The spark plugs
+are the kit's, one step colder, gapped to about 0.033 in (0.84 mm; stock is 1.1 mm). The **thermostat is a cooler 170 °F
+(77 °C)** one. The FSM's P0128 (thermostat) check passes once coolant is above 71 °C (EC-139), so it
+should not set that code. Still unrecorded: the crank pulley diameter.
+
 Sources: [Z1 Xterra kit](https://www.z1offroad.com/supercharger-kits/z1-off-road/05-15-nissan-xterra-supercharger-kit-by-z1-off-road-p-68066.html),
 [Z1 Frontier kit](https://www.z1offroad.com/supercharger-kits/z1-off-road/05-19-nissan-frontier-supercharger-kit-by-z1-off-road-p-76800.html),
 [Harrop HTV1900](https://www.harrop.com.au/htv1900-supercharger). Z1's pages refuse
@@ -28,6 +49,9 @@ manual for the **2022+ D41 Frontier kit** (VQ38, same HTV1900 blower) did downlo
 from Z1's CDN. Its facts are marked *D41* and may not carry over to the VQ40 kit.
 
 - [~] Boost at Level 2 (psi), pulley size, and what separates Level 1/2/3/4.
+  *2026-12-25:* the truck has the 85 mm pulley. Estimated 7–12 psi at home, and open throttle may
+  pass the 65,280-count air ceiling here, not only at sea level
+  ([working](../../data/analyses/2026-12-25-supercharger-startup-tune.md)).
   *Partly answered:* Z1's published results on 93 octane are Level 1
   309 whp / 307 wtq, Level 2 350 / 343, and Level 3 443 / 441, against about
   220 / 220 stock. One unsourced snippet says Level 1 is the tune only, Level 2
@@ -35,6 +59,18 @@ from Z1's CDN. Its facts are marked *D41* and may not carry over to the VQ40 kit
   Z1's Frontier upgrade page lists an 85 mm "Level 2" pulley, but its power
   figures match the VQ38 kit. Level 2 boost in psi is not published anywhere
   found. Z1 says a retune is mandatory before driving on a changed pulley.
+- [x] **What the VQ40 manuals say** (2026-12-25, fetched from Z1's CDN:
+  [supercharger](https://cdn.z1motorsports.com/upload/Install_Z1OR_VQ40_Supercharger_Kit.pdf),
+  [fuel system](https://cdn.z1motorsports.com/upload/Install_Z1OR_VQ40_Fuel_System.pdf),
+  [throttle body](https://cdn.z1motorsports.com/upload/Install_Z1OR_VQ40_Throttle_Body_Upgrade.pdf)).
+  - The kit's MAP/IAT sensor "will remain unplugged and is not used", unlike the D41 kit.
+    So the ECM's IAT is still inlet air at the MAF, and `INTAKE_TEMP` keeps its meaning.
+  - The factory MAF sensor moves into Z1's intake tube. The diameter isn't given.
+  - The VIAS solenoid and vacuum tank come off and never go back on.
+  - The fuel system stays returnless. The pump drops into the factory basket.
+  - The throttle body needs all three relearns: closed position, idle air volume, pedal
+    released position.
+  - Injector size depends on the power level. No part number, boost or pulley figure is given.
 - [ ] Crank and blower pulley diameters. Blower rpm = engine rpm × crank ÷ blower
   diameter, and it must stay under the rotor pack's rating at the rev limit (Eaton
   R1900: about 18,000 rpm, per a snippet of Eaton's page).
@@ -130,6 +166,9 @@ From the injector-chain, λ and Fuel Comp passes; the detail is in
 - **Injector rescale:** use the injector-flow scaler `0x9254` (pulse width
   only, no load axis moves) in preference to K. K also moves the Target AFR
   and timing load axes, the ECM's pressure model and every BFS threshold.
+  - **The minimum pulse `0x93E0` must be cut by the same ratio** (found 2026-12-25). It is
+    an absolute 0.96 ms that `0x9254` doesn't scale. Left at 246, warm idle would run
+    about 32 % rich. This is probably UpRev's "Injector Minimum" (inferred).
   - The 700 cc injectors also need their own dead-time constants
     (`0x8C41`/`0x84F2`; dead time is linear in battery voltage, not a table)
     and short-pulse constants (`0x9120`–`0x9126`).
@@ -145,7 +184,8 @@ From the injector-chain, λ and Fuel Comp passes; the detail is in
   44,019 (the Load Point Scaler), 17 % above today's WOT peak. Boosted
   operation runs in the last column unless `0x9416` is rescaled.
 - **The BFS ceiling** (`D8B3`, 65,280 counts) does not clip at home altitude
-  even at +50 % air. It would at sea level with today's K.
+  even at +50 % air. It would at sea level with today's K. The 85 mm pulley may move more than
+  +50 % (2026-12-25 estimate: +49 to +94 %), so check it before full throttle at home too.
 - **λ reference:** PID 0x24/0x28 are the ECM's altitude-corrected λ. UpRev's
   AFR and CANary's voltage curve skip the altitude gain, reading lean at
   altitude. An external wideband is the only independent check.
@@ -371,6 +411,11 @@ before it is written:
   Z1's base tune or the tuner, not from this document.
 - **A rev/load ceiling for the first drives**, lifted in steps.
 
+All four are covered by `ZS44A-Tuned-20261225-2`; MAF scaling needed no edit (bores match). Still owed on the desk: re-declare `fuel_system.yaml`
+(forced induction) and add the build's hardware configuration to
+`engine_sim_contract.yaml`; let the simulator read
+`0x93E0` from the image instead of the plant file.
+
 First-start monitoring, in order, each step gated on the one before:
 
 - [ ] **F0 — While the fuel system is open for the Aeromotive swap.** Vent the
@@ -390,7 +435,13 @@ First-start monitoring, in order, each step gated on the one before:
   until a pull confirms it. That's +2.5–3 % injector flow, not the +7–8 % a
   48 → 56 psi face reading implies (`data/analyses/2026-10-27-drive-log.md`).
   The vent check is still owed.
-- [ ] **F1 — KOEO.** Fuel pump primes; no DTCs; `ignition_only`. Re-verify the
+- [ ] **F1a — Knock circuit, first idle** (operator, 2026-12-25: sensors and harness are
+  new). `ECM_KS1_LEVEL` was pegged at 255 and should read about 127 like KS2,
+  `ECM_KS_FAULT_FLAGS` bit 7 clear, `ECM_KNOCK_RETARD_TARGET` not a constant −5.0, HI DET
+  clear. No boosted pull until it does. The `tuning` profile already polls all of them.
+  The check only runs with the engine running, so key-on zeros prove nothing.
+- [ ] **F1 — KOEO.** Fuel pump primes; no DTCs except P1800 (VIAS solenoid removed; no MIL,
+  `docs/ecu-firmware-analysis.md`, "VIAS"); `ignition_only`. Re-verify the
   RAM memory channels (`tools.verify_memory_channels`).
 - [ ] **F2 — Idle.** λ at stoich, STFT near 0 on both banks (a large STFT at idle
   says K or dead time is off — stop and correct before driving), stable idle,

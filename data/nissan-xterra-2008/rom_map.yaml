@@ -1271,6 +1271,56 @@ tables:
       ZS44A-Tuned, 20260920, 20261004, 20261110, 20261111, 20261111-2). The
       other literal 0x9254 in the listing (0x06AFEA, mov.w) sign-extends to
       RAM 0xFFFF9254, not this word.
+  - id: injector_minimum_pulse
+    name: Minimum injector pulse before dead time (cal 0x93E0)
+    group: fuel
+    short_name: Minimum injector pulse
+    offset: 0x93E0
+    rows: 1
+    cols: 1
+    dtype: be16
+    decode:
+      kind: linear
+      quantity: minimum pulse at zero trim, dead time excluded
+      unit: ms
+      scale: 0.00390625
+      confidence: verified
+      evidence: >-
+        The floor is on G, and Ti - Ts = (G x k) >> 16 with k = 0x6400 at zero
+        trim, in 0.01 ms counts: G x 25600 / 65536 x 0.01 ms. 246 is 0.961 ms.
+        Fuelled warm reads of DID 0x1206 less the dead time bottom out there
+        (1st percentile 0.958 ms, 2026-11-11 and 11-12 captures).
+    confidence: verified
+    evidence: >-
+      0x04EF04-0x04EF0E and 0x04EF50-0x04EF60 load it (mov.w, extu.w) and take
+      the larger of it and G for each bank, after w1800 (0xFFFF1800, which
+      0x9254 scales) and before the trims. 0x055274 and 0x056AC2 multiply it by
+      100, shift right 8 and add the dead time for the start and minimum-pulse
+      comparisons. Those four are its only literal references. 246 on every
+      ZS44A image on the laptop. It is an absolute time, so 0x9254 does not
+      scale it: larger injectors need it cut by the same flow ratio, or idle
+      and light load sit on the floor and run rich. src/analysis/injector_pulse.py
+      still takes 246 from the plant file (minimum_g), so the simulator does
+      not follow an edit here, and the entry is not marked editable for that
+      reason.
+  - id: enrichment_hold_limit
+    name: Enrichment hold limit without the full-throttle switch (cal 0x8794)
+    group: fuel
+    short_name: Enrichment hold limit
+    offset: 0x8794
+    rows: 1
+    cols: 1
+    dtype: u8
+    confidence: verified
+    evidence: >-
+      0x055DB2 compares 0xFFFF1742 >> 8 with it (cmp/ge on zero-extended bytes, six
+      reads, 0x0560E6-0x0565C2, its only resolved reads). At 0 the compare
+      always passes, so requests 2 and 4 commit state 3 at once and the
+      multiplier takes the Fuel Targets lookup; at the stock 25 state 2 holds phi
+      1.0 between 2,000 and 3,400 rpm for 30 steps, then ramps. Measured
+      2026-12-26 (_capture-tuning-2026-12-25T235826): 3.0 s hold and about 0.12
+      phi per 0.5 s, so a step is 102.4 ms. 25 on every ZS44A image through
+      20261225-2. Not marked editable: no simulator node models it.
   - id: injector_dead_time_base
     name: Injector dead time at 14.0 V (cal 0x8C41)
     group: fuel
@@ -1586,6 +1636,33 @@ tables:
   # docs/ecu-firmware-analysis.md, "What limits first gear"). Main-calibration
   # words in sector 8, outside the map slots: no map switch falls back from
   # them, and each is its own category of edit.
+  - id: rev_limiter
+    name: Rev limiter (cut, alternate cut, resume, alternate resume)
+    group: airflow
+    short_name: Rev limiter
+    slot_offset: 0x0
+    rows: 1
+    cols: 4
+    dtype: be16
+    decode:
+      kind: linear
+      quantity: engine speed
+      unit: rpm
+      scale: 12.5
+      confidence: verified
+      evidence: >-
+        Compared with the engine-speed word 0xFFFF11D8, 12.5 rpm per count.
+        508 is 6,350 rpm.
+    confidence: verified
+    evidence: >-
+      0x04F768 cuts fuel to all six cylinders at or above the first word and
+      restores it below the third; while 0xFFFF2841 bit 1 is set (what sets it
+      is unidentified) it uses the second and fourth instead. It reads them from
+      the RAM copy of the active map, 0xFFFFB040-46, and nothing else in the
+      listing does. 508, 496, 492, 464 (6,350 / 6,200 / 6,150 / 5,800 rpm) in
+      all five slots of every ZS44A image through 20261111-2. The delay cal
+      0x8C0E is 0, so the cut is immediate. Not marked editable: no simulator
+      node reads it.
   - id: first_gear_torque_cap
     name: First-gear torque cap (cal 0x8EBC)
     group: airflow

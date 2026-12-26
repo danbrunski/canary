@@ -743,8 +743,9 @@ class PulseChain(StrictModel):
     flow_scaler: CalibrationWord
     vacuum_load_curve: int = Field(ge=0)
     vacuum_rpm_curve: int = Field(ge=0)
-    #: Code immediates, not calibration bytes.
+    #: A code immediate, not a calibration byte.
     dead_time_vref: int
+    #: Cal ``0x93E0`` as declared (rom_map ``injector_minimum_pulse``).
     minimum_g: int
     #: The known-answer check's own steadiness: BFS now against BFS this long
     #: ago (the firmware session's rule: within 3 % over 0.5 s).

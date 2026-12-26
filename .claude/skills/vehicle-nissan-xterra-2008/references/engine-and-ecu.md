@@ -32,7 +32,7 @@ one. Figures measured on this truck override the manual's typical values for
 | Upstream sensor | **A/F sensor 1**: planar, limiting-current, wide-range, heated ~800 °C, ahead of each manifold catalyst. Reported as λ on PIDs `0x24`/`0x28` (λ + voltage); `0x34`–`0x3B` are not supported. **One sensor per bank behind every λ number:** PID `0x24`/`0x28` λ is the ECM's own computation from the A/F voltage DIDs `0x1225`/`0x1226`. It applies a **barometric gain** (k table `0xD00F`: 112 at 80 kPa, 94 at 63 kPa) before the AFR table `0xE644`. UpRev's AFR skips the gain and reads ~1.5–4.5 % lean on the rich side at this truck's altitudes (firmware, 2026-10-05). CANary's voltage route skipped it too until `e023c740` (B06.7, 2026-10-07), which applies the gain through the ECM's own AFR table (`tests/test_af_baro_gain.py`); the bias remains in UpRev's AFR and in CANary analyses made before that commit. Two consequences: short-term trim controls on this same word, so closed-loop agreement between λ and target says nothing about the sensor; and an independent λ needs an external wideband, which this truck does not have (the AEM gauge is fuel pressure) | EC-141, EC-32, `pid-probe-2026-07-22.md` |
 | Downstream sensor | narrowband heated O2 sensor 2, swings 0–0.3 ↔ 0.6–1.0 V | EC-431 |
 | Fuel system | **returnless** ("N50 models do not have fuel return system"). Stock: ≈ 350 kPa (51 psi), regulator in the in-tank module, fixed against atmosphere, not manifold (inferred from the in-tank location). **That module is no longer fitted:** the Aeromotive 340 pump assembly replaced it between 2026-10-10 and 2026-10-26 (see "Fuel pressure" below). The ECM still assumes 350 kPa (`0x8A89`) | EC-494, EC-499; `supercharger-build.md` |
-| Injectors | Bosch EV14 `0280158007` (Nissan 16600-7S000), ~296 cc/min at 3 bar (≈ 320 cc/min at 350 kPa), 11.1–14.5 Ω | EC-500; vendor data |
+| Injectors | Bosch EV14 `0280158007` (Nissan 16600-7S000), ~296 cc/min at 3 bar (≈ 320 cc/min at 350 kPa), 11.1–14.5 Ω. **Replaced by 2026-12-25** with Bosch 62416 = `0280158235`: 500 g/min n-heptane against 213 for stock, i.e. 694 against 296 cc/min on gasoline (its advertised 731 is n-heptane; compare like with like) | EC-500; vendor data |
 | Cam timing | continuously variable, oil-pressure driven, **intake cams only**. Base intake opening is 4° ATDC with the phaser off. Maximum phaser travel is not in the FSM | EC-43, EM-134 |
 | Variable intake (VIAS) | one solenoid and one power-valve actuator. The solenoid is **ON (valve closed, long path) at 2,200–3,300 rpm**, OFF (open) below and above. The firmware adds hysteresis: closes at 2,200 and opens near 3,550 rpm going up, closes near 3,350 and opens at 2,000 coming down. It has no real warm or load gate, and nothing at idle (`docs/ecu-firmware-analysis.md`, F01.16). Expect VE/torque steps at those four speeds; they are changeovers, not sensor faults | EC-44, EC-432; firmware `0x059818` |
 | Knock sensors | two (bank 1, bank 2), on the block in the V. Knock DTCs (P0327/28, P0332/33) do not light the MIL | EC-211/213 |
@@ -111,7 +111,7 @@ Ti = (Tp + transient corr.) × target φ × (α + αm − 1) + Ts
 - **An EVAP purge factor `α_purge`** (`0xFFFF4698`/`469A`, "EVAP purge factor α" in the firmware doc; not the feedback α of the patent form above) cuts the pulse while purge flows: `G_b = BFS·φ·α_purge + wall film`, reset to 1.0 when purge is inactive, clamped to [0.5, 1.0]. The pulse-chain known answer (median 1.006) **holds only with purge off**: on the four post-pump tuning captures of 2026-10-26/27 the same chain reads 1.006 with purge off (n 1,659) and **0.90–0.95 while purging** (settled 0.904–0.944 by drive; D03 measured 0.898 at idle and 0.950 off idle), returning within 2 s of purge ending (E07.3, E09.11). Score the chain on purge-off reads (DID `0x1110` = 0) until α is read live (it never has been), and never run a plant evaluation on a purging read without it.
 - **A fuel-pressure factor** `≈ √(350/(350 + vacuum))` multiplies the pulse. The vacuum is *estimated* from load and rpm, never below about 0.2·baro, so the factor cannot see boost.
 - **Fuel Comp is applied inside BFS**, before the manifold filter, so a Fuel Comp edit also moves the Target AFR and timing load axes.
-- **An injector-flow scaler `0x9254`** multiplies every pulse after BFS without moving any load axis. K moves BFS and every load axis. The project's plan for the 700 cc injectors is `0x9254` plus new dead-time and short-pulse constants, with K left alone (`docs/roadmap/supercharger-build.md`, "Injector rescale"); UpRev's own K-first procedure is under "ROM tables" below.
+- **An injector-flow scaler `0x9254`** multiplies every pulse after BFS without moving any load axis. K moves BFS and every load axis. For the 700 cc injectors the project uses `0x9254` plus new dead-time constants **and the minimum pulse `0x93E0`, an absolute 0.96 ms that `0x9254` does not scale**, with K left alone (`docs/roadmap/supercharger-build.md`, "Injector rescale"); UpRev's own K-first procedure is under "ROM tables" below.
 - **DIDs `0x1206`/`0x1207` include `Ts`.** That plus the pressure factor is why they are convex in air charge.
 - **PID `0x44` equals φ only while the A/F feedback target is 14.7:** `PID 0x44 = 0x26BE × 0x46AC / 3675`. This is why it dithers in closed loop and reads 0.871 at idle with φ = 1.0. Use `mem:ECM_TARGET_EQUIV_RATIO` for φ.
 - **Load axes saturate before the BFS ceiling:** Target AFR and timing top out at BFS 44,019 (`0x9416`). The ceiling `D8B3` is 65,280.
@@ -355,11 +355,14 @@ here. Generic mechanics are in `engine-management` → `air-load-and-boost.md`.
   table can't see baro or charge temperature. The ROM's commanded φ will also
   read richer than what is delivered, by design. See
   `supercharger-build.md` → "Boosted fuelling without a pressure input" and P5.
-- Z1's other kit (2022+ Frontier, VQ38, same blower) moves the MAF into a new
-  tube and routes the ECU's IAT signal to a post-intercooler sensor through
-  the MAF connector. If this kit does the same, `INTAKE_TEMP` stops being
-  engine-bay air and becomes charge temperature. Check before reusing any IAT
-  trap from this file.
+- **The ECM's IAT is still inlet air.** Z1's VQ40 manual leaves the kit's MAP/IAT sensor
+  unplugged (the 2022+ Frontier kit doesn't), so `INTAKE_TEMP` is not charge temperature.
+- **The knock circuit was replaced with the build.** Logs before it carry a fixed −5° at
+  load from the KS1 fault, so timing before and after differs by 5° with no map edit.
+- **The VIAS solenoid is gone.** P1800 sets with no MIL and hides P0328 on DID `0x120B`
+  (`docs/ecu-firmware-analysis.md`, "VIAS"). The 2,000–3,550 rpm changeover steps no
+  longer apply.
+- **Startup tune:** `data/analyses/2026-12-25-supercharger-startup-tune.md`.
 - Z1's figures on 93 octane: Level 1 309 whp / 307 wtq, Level 2 350 / 343,
   Level 3 443 / 441 (snippets of Z1's own pages; the Level 2 boost and pulley
   are still unpublished). This truck will run 91 octane, so those figures

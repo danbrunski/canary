@@ -925,6 +925,11 @@ ratio of (DID − Ts) to the predicted pulse has median 1.006, p10–p90
       x_c    = (Ti_b + 0x141A[c] − 0x152E[c]) × D605[c] >> 7 # D605 = 128 for all six
       P_c    = max(short-pulse(x_c), min pulse 0x2770)       # short-pulse cal 0x9120–0x9126
 
+  - The 246 is the calibration word `0x93E0`, not a code constant (2026-12-25: read at
+    `0x04EF04` and `0x04EF50`, and for the start pulses at `0x055274` and `0x056AC2`). It
+    is 0.96 ms at zero trim, and `0x9254` doesn't scale it, so an injector change must.
+    Logged fuelled pulses bottom out on it (1st percentile 0.958 ms).
+  - `0x2770` is 5 counts once running, so it doesn't bind.
   - α is the EVAP purge factor (`0x4698`/`469A`). `w2E8C` is a
     diagnostic perturbation, neutral in normal driving.
 - **EVAP purge factor α (structure verified 2026-10-27, `EVAP_purge_control`
@@ -2432,6 +2437,24 @@ valve closes at 2,200 rpm and opens near 3,550 rpm going up, and closes near
 3,350 rpm and opens at 2,000 rpm coming down. Expect the VE and torque steps
 at those four speeds, not at 2,200 and 3,300 both ways.
 
+**P1800, the VIAS solenoid circuit (2026-12-25, verified in the listing).**
+`0x0AA39E` runs a table-driven output check, `0x0AA174`, on records of 0x38 bytes at
+`0x23B00`. Record 0 is the VIAS solenoid: output `0xFFFFF754` mask `0x0800`, feedback
+`0xFFFFF76C` mask `0x0080`, filter counter `0xFFFF4A50`, item `0x33` (P1800).
+
+- **When it sets.** While the output is off and the battery byte `1115` is at least 0x89
+  (about 11 V), the feedback pin should read high through the solenoid coil. With the
+  solenoid unplugged it reads low, the counter runs down from 50, and the item is reported.
+- **Who sees it.** The config word at `0xF4BC` is `0x0020`, without bit 0x80, like the
+  knock items: no MIL, and it is never listed by Mode 03/07 or counted in PID 01. The FSM
+  agrees (EC-354). It shows over service 0x17, K-line `0xA3` and DID `0x120B`.
+- **Nothing else follows from it.** No direct call reads item `0x33`'s status, so no
+  fail-safe or monitor inhibit was found.
+- **Side effect:** DID `0x120B` gives the lowest active item, so P1800 now hides P0328
+  (`0xAB`). Read knock-sensor health from RAM.
+- The table is in the program area, which no UpRev flash here has rewritten, so it isn't
+  a place to switch the code off. What UpRev's own DTC toggle writes hasn't been checked.
+
 ### The 1-D curve sweep (F01.17, 2026-11-12)
 
 `~/ecu-re/out/tables_1d.yaml` lists the 153 byte curves read through
@@ -2562,9 +2585,9 @@ from `0xFFFF1A58` to `0xFFFF232E` only adds, and `0xFFFF11FF` =
 - **Data.** The only read of `11CB` (2026-10-04 RAM study, 180 reads) was 0
   throughout, with IAT 27–42 °C, below the enable. That is consistent but
   proves nothing, since the value never changed.
-- **After the supercharger build.** If the kit moves the ECM's IAT input
-  post-intercooler, this is the only path from charge temperature to spark:
-  at most 7° for a charge above 94 °C, and none below 46 °C.
+- **After the supercharger build.** Z1's VQ40 kit leaves the ECM's IAT input
+  at the MAF (its charge-air sensor stays unplugged), so the ECM has no path
+  from charge temperature to spark: a heat-soaked intercooler pulls no timing.
 
 **Constant on this calibration:**
 
@@ -2708,8 +2731,14 @@ The application's vector base is VBR = `0x20004` (vector v at
   (`0x20F26`–`0x20F36`).
   - **So `84C3` holds the events since the previous main-cycle start.** Its
     readers test bit 7 (77 sites), bit 6 (48), bit 5 (13) and bit 4 (1).
-  - **Every enrichment timer steps on bit 7**: once per main cycle, nominally
-    10.24 ms. When a cycle overruns past the next boundary, two events
+  - **Every enrichment timer steps on bit 7**, and on the truck that is every
+    **102.4 ms**, not the 10.24 ms first written here. On the 2026-12-26 drive
+    the state-2 hold (30 steps) lasted 3.0 s and the ramp rose about 0.12 phi per
+    0.5 s; the state machine stepped at 102.4 ms puts 93 % of 72 reads within 0.05
+    phi, and at 10.24 ms 8 %. So without the full-throttle switch, enrichment
+    between 2,000 and 3,400 rpm arrives about 3 s late (cal `0x8794` = 0 removes
+    the hold; `rom_map.yaml` `enrichment_hold_limit`). Other bit-7 timers
+    should be re-read at that rate. When a cycle overruns past the next boundary, two events
     coalesce into one step, so the timers run slow under load rather than
     catching up. The VTC start delay is 30 steps, about 0.31 s.
   - **Byte timers.** The same ISR also decrements arrays of byte and word

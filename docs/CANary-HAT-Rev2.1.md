@@ -128,7 +128,7 @@ not the `0 261 230 416` itself. Treat the family values as design guidance and
 | Output load | pull-up ≥ 5 kΩ, pull-down ≥ 10 kΩ | 25 kΩ divider to GND is inside the limit |
 | NTC | **2.5 kΩ ±5 % @ 20 °C**, −40…+130 °C, τ63 ≤ 10 s | Pull-up sized for ≤ ~1 mA measuring current |
 | Bosch's example ECU input | NTC pull-up 2.61 kΩ to 5 V, 1.5 nF / 33 nF filters | Reference point, not copied — see IAT below |
-| Pinout | 4-pin; commonly 1 GND, 2 NTC, 3 +5 V, 4 pressure | **Unverified for this part** — meter it: the NTC pin reads ~2.5 kΩ to GND at room temp |
+| Pinout | 1 GND, 2 NTC, 3 +5 V, 4 pressure | **Confirmed on the truck 2026-12-26** by behavior: steady with the engine off, vacuum within 2 s of cranking (`data/analyses/2026-12-25-supercharger-startup-tune.md`). A wrong landing order can still read plausible values with the engine off, so always check against an engine start |
 
 Mating connector: a 4-way VW-style housing — part number to confirm against the
 sensor in hand.
