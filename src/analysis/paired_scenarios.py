@@ -193,12 +193,12 @@ class SimKit(TwinKit):
 
     contract: SimContract
     contract_sha256: str
+    #: Each flashed image's sha256 -> the hardware configuration it was flashed
+    #: on (``None`` in a gap between two); an image absent here never was flashed.
+    build_of_image: Mapping[str, str | None]
     #: The plant declaration's file, ``<profile>/<file>``: where each working
     #: assumption a result names comes from (E08.10).
     plant_file: str = PLANT_FILE
-    #: Each flashed image's sha256 -> the hardware configuration it was flashed
-    #: on (``None`` in a gap between two); an image absent here never was flashed.
-    build_of_image: Mapping[str, str | None] = field(default_factory=dict)
 
 
 def _plant_declaration(

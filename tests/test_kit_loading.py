@@ -44,7 +44,7 @@ def _cold_cache() -> None:
 def test_the_simulators_kit_is_the_runners_kit_and_a_contract() -> None:
     assert issubclass(SimKit, TwinKit)
     own = [f.name for f in dataclasses.fields(SimKit) if f.name not in _names(TwinKit)]
-    assert own == ["contract", "contract_sha256", "plant_file"]
+    assert own == ["contract", "contract_sha256", "build_of_image", "plant_file"]
     # Nothing re-declares a TwinKit field, and the bridging protocol is gone.
     assert not hasattr(twin_runner, "RunnerKit")
     assert not hasattr(paired_scenarios, "RunnerKit")
