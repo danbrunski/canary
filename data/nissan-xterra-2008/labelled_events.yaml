@@ -106,6 +106,21 @@ events:
       recorded between the 2026-11-12 sessions and the flash.
     affected_channels: [obd:LONG_FUEL_TRIM_1, obd:LONG_FUEL_TRIM_2]
 
+  - id: ltft-cleared-flash-2026-12-26
+    kind: novelty
+    title: Learned LTFT at zero across the ZS44A-20261225-4 flash (2026-12-26 15:31Z); relearn not seen yet
+    start: 2026-12-26T15:31:00Z
+    end: 2026-12-26T15:43:56Z
+    end_basis: last_observation
+    provenance: >-
+      Flash time from tune_revisions.yaml (ZS44A-20261225-4; the time is
+      approximate there). PIDs 0x07 and 0x09 each read raw 0x80 (0.0 %) once at
+      2026-12-26T15:43:56Z, key on and engine off, before the first start after
+      the flash. LTFT was already 0.0 in the last rows before it
+      (ltft-cleared-flash-2026-12-25), so there was nothing to clear. The
+      relearn has not been seen: the true end is later than this read.
+    affected_channels: [obd:LONG_FUEL_TRIM_1, obd:LONG_FUEL_TRIM_2]
+
   - id: coolant-climb-at-idle-2026-12-26
     kind: novelty
     title: Coolant climbed from 82 to 106 degC at idle, then fell to 84 when the engine was revved
@@ -119,8 +134,9 @@ events:
       rpm. It was 81-91 for the rest of the drive, boosted pulls included, and
       the November maximum was 95. First drives after the engine cooling
       system was opened for the supercharger and the 170 degF thermostat.
-      Cause not established (trapped air, low coolant or a sticking
-      thermostat).
+      The operator found the radiator low and topped it off on 2026-12-26
+      (reported 15:33Z), which fits trapped air or low coolant. Not
+      confirmed until a warm idle holds temperature.
     affected_channels: [obd:COOLANT_TEMP]
 
   - id: altitude-2026-08-06

@@ -170,7 +170,13 @@ scratch directory; the measures are restated here.
   sticking thermostat. The kit manual (pages 71 and 74) requires bleeding the engine circuit after the
   first run. **No more driving until that is resolved** (`labelled_events.yaml`).
 
-## `ZS44A-Tuned-20261225-4` (built, not flashed)
+## `ZS44A-Tuned-20261225-4` (flashed 2026-12-26 15:31Z)
+
+Flashed by the operator at 08:31 MST, Pi unplugged, so there is no flash capture. Before it the
+operator found the radiator low and topped it off; more air may still come out over the next few
+heat cycles. The idle temperature has not been re-checked yet.
+Read back at 15:45Z, engine off: checksums, rev-cut words and all 64 target cells match the file, two
+reads each. No stored codes; learned trims 0.0 %.
 
 SHA-256 `8601ba60...1a4c`, image `7dd8ab29...9940`; `build_rom_boost_fuel.py`, `review.json` in
 `~/canary-data/rom-candidates/20261225-4/`. From `-3`, in all five map slots, plus checksums:

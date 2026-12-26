@@ -1,9 +1,9 @@
 # Roadmap — supercharger build (Xterra)
 
 Status: **installed** (operator, 2026-12-25; the date is when it was reported, the
-install date isn't recorded). Started and driven that evening. The truck runs `ZS44A-20261225-3`;
-`-4` is built and not flashed. **Driving is on hold:** coolant climbed to 106 °C at idle at the end of
-the second drive
+install date isn't recorded). Started and driven that evening. The truck runs `ZS44A-20261225-4`
+(flashed 2026-12-26). **Open until a fully warm idle holds temperature:** coolant climbed to
+106 °C at idle at the end of the second drive; the radiator was low and was topped off on 2026-12-26
 ([tunes, drives, predictions and limits](../../data/analyses/2026-12-25-supercharger-startup-tune.md)).
 Planned 2026-09-21.
 Straight to `main`, no feature branches. Vehicle-specific: this is the Xterra's
