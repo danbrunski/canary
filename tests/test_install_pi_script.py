@@ -103,6 +103,7 @@ _INSTALLED_UNIT_FILES = (
     "canary-update.path",
     "canary-update.service",
     "canary-firstboot.service",
+    "canary-pwr-shutdown.py",
 )
 
 

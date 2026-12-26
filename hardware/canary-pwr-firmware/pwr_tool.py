@@ -407,6 +407,65 @@ def check_firmware_image(image: bytes) -> None:
         )
 
 
+#: The supervisor block (0x80 on) exists from this firmware on; 0.1 returns 0xFF there.
+SUPERVISOR_SINCE = (0, 2)
+CRANK_FIELDS = 4
+
+
+def _names(regmap: RegisterMap, prefix: str) -> dict[int, str]:
+    return {
+        value: name.removeprefix(prefix).lower()
+        for name, value in regmap.consts.items()
+        if name.startswith(prefix) and isinstance(value, int)
+    }
+
+
+def supervisor_summary(values: dict[str, Any], regmap: RegisterMap) -> dict[str, Any] | None:
+    """What the supervisor decided and saw, or ``None`` on firmware without one."""
+    if (values["fw_major"], values["fw_minor"]) < SUPERVISOR_SINCE:
+        return None
+
+    def named(prefix: str, value: int) -> str:
+        return _names(regmap, prefix).get(value, f"0x{value:02X}")
+
+    slots = regmap.consts["PWR_CRANK_COUNT"]
+    count = values["crank_count"]
+    cranks = []
+    for number in range(count, max(0, count - slots), -1):  # newest first
+        at = (number - 1) % slots * CRANK_FIELDS
+        rest, low, ms, recover = values["cranks"][at : at + CRANK_FIELDS]
+        cranks.append(
+            {
+                "rest_volts": rest / 1000,
+                "min_volts": low / 1000,
+                "seconds": ms / 1000,
+                "recovery_s": None if recover == 0xFFFF else recover / 1000,
+            }
+        )
+    lowest = values["vin_parked_min"]
+    return {
+        "state": named("PWR_STATE_", values["state"]),
+        "state_s": values["state_s"],
+        "wake": named("PWR_WAKE_", values["wake"]),
+        "off_cause": named("PWR_OFF_", values["off_cause"]),
+        "flags": regmap.bits("PWR_FLAG_", values["flags"]),
+        "on_count": values["on_count"],
+        "watchdog_cuts": values["watchdog_cuts"],
+        "watchdog_s": values["watchdog_s"],
+        "watchdog_left": values["watchdog_left"],
+        "dip_count": values["dip_count"],
+        "refused_wakes": values["refused_wakes"],
+        "can_quiet_s": values["can_quiet_s"],
+        "parked_s": values["parked_s"],
+        "parked_min_volts": None if lowest == 0xFFFF else lowest / 1000,
+        "parked_history_s": values["history_s"],
+        "parked_history_volts": [mv / 1000 for mv in values["history"][: values["history_count"]]],
+        "crank_count": count,
+        "crank_age_s": values["crank_age_s"] if count else None,
+        "cranks": cranks,
+    }
+
+
 def _set_bits(value: int, names: dict[int, str]) -> list[str]:
     return [name for bit, name in names.items() if value >> bit & 1]
 
@@ -467,6 +526,7 @@ def summarize(values: dict[str, Any], regmap: RegisterMap) -> dict[str, Any]:
             "pi_3v3": adc_volts(values["adc_pi3v3"]),
         },
         "ltc3350": ltc,
+        "supervisor": supervisor_summary(values, regmap),
         "raw": values,
     }
 
@@ -507,6 +567,28 @@ def render(summary: dict[str, Any]) -> str:
         f"alarms 0x{ltc['alarm_reg']:04X}; vshunt {ltc['vshunt']:.3f} V",
         f"inputs: {inputs}; button presses {summary['button_presses']}",
     ]
+    sup = summary["supervisor"]
+    if sup is None:
+        lines.append("supervisor: none in this firmware; it reports and switches nothing")
+        return "\n".join(lines)
+    flags = " ".join(name for name, on in sup["flags"].items() if on) or "-"
+    watchdog = f"{sup['watchdog_left']} of {sup['watchdog_s']} s" if sup["watchdog_s"] else "off"
+    lines += [
+        f"supervisor: {sup['state']} for {sup['state_s']} s, woken by {sup['wake']}, "
+        f"last off: {sup['off_cause']}; flags: {flags}; watchdog {watchdog}",
+        f"            on {sup['on_count']}x, watchdog cuts {sup['watchdog_cuts']}, "
+        f"dips {sup['dip_count']}, refused wakes {sup['refused_wakes']}, "
+        f"CAN quiet {sup['can_quiet_s']} s",
+        f"last off for {sup['parked_s']} s, lowest {_fmt(sup['parked_min_volts'], 'V', 2)}; "
+        f"every {sup['parked_history_s']} s: "
+        + (" ".join(f"{v:.2f}" for v in sup["parked_history_volts"]) or "-"),
+    ]
+    for crank in sup["cranks"]:
+        recovered = _fmt(crank["recovery_s"], "s", 2)
+        lines.append(
+            f"crank: {crank['rest_volts']:.2f} -> {crank['min_volts']:.2f} V for "
+            f"{crank['seconds']:.2f} s, 13 V after {recovered}"
+        )
     return "\n".join(lines)
 
 
@@ -718,6 +800,23 @@ def cmd_clear(board: Board, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_watchdog(board: Board, args: argparse.Namespace) -> int:
+    values = board.app_registers()
+    if values is None or (values["fw_major"], values["fw_minor"]) < SUPERVISOR_SINCE:
+        raise ToolError("no CANary-PWR firmware with a watchdog answers at 0x2E")
+    if not 0 <= args.seconds <= 0xFFFF:
+        raise ToolError("seconds must be 0 (off) to 65535")
+    consts = board.regmap.consts
+    data = struct.pack("<BBH", consts["PWR_REG_COMMAND"], consts["PWR_CMD_HEARTBEAT"], args.seconds)
+    if not board.app_write(data):
+        raise ToolError("the board did not take the command")
+    if args.seconds:
+        print(f"armed: the Pi's 5 V is cut in {args.seconds} s unless this is sent again (0 = off)")
+    else:
+        print("watchdog off")
+    return 0
+
+
 def cmd_info(board: Board, args: argparse.Namespace) -> int:
     info = enter_bootloader_pins(board)
     for line in info.splitlines():
@@ -921,6 +1020,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     status = sub.add_parser("status", help="read and decode the running firmware's registers")
     status.add_argument("--json", action="store_true")
     sub.add_parser("clear", help="clear the min/max trackers and the button count")
+    watchdog = sub.add_parser(
+        "watchdog", help="arm the Pi watchdog once, to test it: power is cut when it expires"
+    )
+    watchdog.add_argument("seconds", type=int, help="0 turns it off")
     info = sub.add_parser("info", help="bootloader identity, option bytes, flash state")
     info.add_argument("--stay", action="store_true", help="stay in the bootloader afterwards")
     probe = sub.add_parser("probe-pins", help="RAM helper: prove the BOOT0 and NRST lines")
@@ -949,6 +1052,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands: dict[str, Callable[[Board, argparse.Namespace], int]] = {
         "status": cmd_status,
         "clear": cmd_clear,
+        "watchdog": cmd_watchdog,
         "info": cmd_info,
         "probe-pins": cmd_probe_pins,
         "boot-sel": cmd_boot_sel,

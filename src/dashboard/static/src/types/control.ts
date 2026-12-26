@@ -751,7 +751,11 @@ export type PowerCountdownReason =
   | "input_lost_discharging"
   | "input_lost_soc_critical"
   | "input_lost_unconfirmed"
-  | "input_lost_hard_floor_over_keepalive";
+  | "input_lost_hard_floor_over_keepalive"
+  /** CANary-PWR (`scripts/pwr_supervisor.py`). */
+  | "power_fail"
+  | "battery_low"
+  | "requested";
 
 /** `GET /control/power` — UPS (X1202) watchdog state, read from the
  *  watchdog's own heartbeat file (see scripts/ups_shutdown_watch.py). All
@@ -764,6 +768,45 @@ export type PowerCountdownReason =
  *  watchdog older than D03.67 sends `null` for every field from `discharging`
  *  through `countdown_reason`, and one older than the hard floor sends `null`
  *  for `soc_hard_floor` and `hard_floor_soc_pct`. */
+/** One crank, measured by a CANary-PWR ahead of its hold-up bank. */
+export interface PwrCrank {
+  rest_volts: number;
+  min_volts: number;
+  seconds: number;
+  recovery_s: number | null;
+}
+
+/** `pwr_tool.supervisor_summary`: what the board's supervisor decided and saw. */
+export interface PwrSupervisor {
+  state: string;
+  state_s: number;
+  wake: string;
+  off_cause: string;
+  flags: Record<string, boolean>;
+  parked_s: number;
+  parked_min_volts: number | null;
+  refused_wakes: number;
+  watchdog_s: number;
+  crank_count: number;
+  crank_age_s: number | null;
+  cranks: PwrCrank[];
+}
+
+/** `scripts/pwr_supervisor.py`'s `pwr_block`. `supervisor` is `null` on
+ *  firmware 0.1, which reports and switches nothing. */
+export interface PwrBoard {
+  firmware: string;
+  build_id: string;
+  can_wake_pi: boolean;
+  battery_volts: number | null;
+  pi_volts: number | null;
+  pi_amps: number | null;
+  bank_volts: number | null;
+  battery_low: boolean;
+  input_gone: boolean;
+  supervisor: PwrSupervisor | null;
+}
+
 export interface PowerSnapshot {
   watchdog_running: boolean;
   watchdog_stale: boolean | null;
@@ -785,6 +828,9 @@ export interface PowerSnapshot {
   grace_s: number | null;
   keepalive_remaining_s: number;
   status_age_s: number | null;
+  /** The board behind the heartbeat; absent from an older daemon. */
+  source?: string | null;
+  pwr?: PwrBoard | null;
 }
 
 export interface PowerStatusResponse {

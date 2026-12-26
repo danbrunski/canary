@@ -52,6 +52,58 @@ describe("PowerPanel", () => {
     expect(screen.getByText("4.12 V")).toBeInTheDocument();
   });
 
+  it("shows the vehicle's battery and the last crank for a CANary-PWR", async () => {
+    const pwr = {
+      firmware: "0.2",
+      build_id: "0",
+      can_wake_pi: true,
+      battery_volts: 11.7,
+      pi_volts: 5.07,
+      pi_amps: 0.66,
+      bank_volts: 10.0,
+      battery_low: true,
+      input_gone: false,
+      supervisor: {
+        state: "run",
+        state_s: 10,
+        wake: "can",
+        off_cause: "shutdown",
+        flags: {},
+        parked_s: 3600,
+        parked_min_volts: 12.4,
+        refused_wakes: 0,
+        watchdog_s: 0,
+        crank_count: 1,
+        crank_age_s: 5,
+        cranks: [{ rest_volts: 12.5, min_volts: 7.4, seconds: 1.4, recovery_s: 0.3 }],
+      },
+    };
+    mocks.getPowerStatus.mockResolvedValue(snapshot({ soc: null, vcell: null, pwr }));
+    render(createElement(PowerPanel, { token: "secret" }));
+    expect(await screen.findByText("11.70 V — low")).toBeInTheDocument();
+    expect(screen.getByText("vehicle bus")).toBeInTheDocument();
+    expect(screen.getByText("12.50 → 7.40 V for 1.4 s")).toBeInTheDocument();
+    expect(screen.queryByText("Battery SoC")).not.toBeInTheDocument();
+  });
+
+  it("says when the board's firmware cannot bring the Pi back", async () => {
+    const pwr = {
+      firmware: "0.1",
+      build_id: "0",
+      can_wake_pi: false,
+      battery_volts: 12.6,
+      pi_volts: 5.07,
+      pi_amps: null,
+      bank_volts: null,
+      battery_low: false,
+      input_gone: false,
+      supervisor: null,
+    };
+    mocks.getPowerStatus.mockResolvedValue(snapshot({ pwr }));
+    render(createElement(PowerPanel, { token: "secret" }));
+    expect(await screen.findByText(/0\.1 — cannot switch/)).toBeInTheDocument();
+  });
+
   it("shows 'armed' when nothing is determined yet (no gauge data)", async () => {
     mocks.getPowerStatus.mockResolvedValue(
       snapshot({ on_battery: null, discharging: null, shutdown_state: null }),

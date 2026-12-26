@@ -58,9 +58,10 @@ def tool() -> Iterator[ModuleType]:
 
 def _pack(tool: ModuleType, regmap: Any, **values: Any) -> bytes:
     raw = bytearray(regmap.size)
-    defaults: dict[str, Any] = {"magic": b"CPWR", "ltc": [0] * regmap.consts["PWR_LTC_COUNT"]}
     for field in regmap.fields:
-        value = values.get(field.name, defaults.get(field.name, 0))
+        count = len(struct.unpack_from("<" + field.fmt, raw, field.offset))
+        empty: Any = b"CPWR" if field.name == "magic" else [0] * count if count > 1 else 0
+        value = values.get(field.name, empty)
         if isinstance(value, list):
             struct.pack_into("<" + field.fmt, raw, field.offset, *value)
         else:
@@ -70,7 +71,7 @@ def _pack(tool: ModuleType, regmap: Any, **values: Any) -> bytes:
 
 def test_the_register_map_is_the_firmwares(tool: ModuleType) -> None:
     regmap = tool.load_register_map()
-    assert regmap.size == 0x68
+    assert regmap.size == 0xF4
     assert regmap.consts["PWR_I2C_ADDR"] == 0x2E
     by_name = {field.name: field for field in regmap.fields}
     assert by_name["magic"].fmt == "4s"
@@ -86,8 +87,8 @@ def test_the_register_map_is_the_firmwares(tool: ModuleType) -> None:
         ("PWR_REG_UPTIME_MS      0x0C", "PWR_REG_UPTIME_MS      0x0E", "gap or overlap|aligned"),
         ("0x22 /* s16", "0x22 /* int16", "must start with a type"),
         (
-            "#define PWR_REG_SIZE           0x68",
-            "#define PWR_REG_SIZE           0x6A",
+            "#define PWR_REG_SIZE           0xF4",
+            "#define PWR_REG_SIZE           0xF6",
             "PWR_REG_SIZE",
         ),
         ("0x29, 0x2A }", "0x29, 0x2B }", "without a name"),

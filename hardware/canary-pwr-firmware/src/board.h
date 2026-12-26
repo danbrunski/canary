@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 #define PWR_FW_MAJOR    0
-#define PWR_FW_MINOR    1
+#define PWR_FW_MINOR    2
 #define PWR_BOARD_MAJOR 1
 #define PWR_BOARD_MINOR 0
 

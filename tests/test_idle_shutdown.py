@@ -7,12 +7,14 @@ power off the operator's bench rig.
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from src.config import IdleShutdownConfig
 from src.daemon.idle_shutdown import (
     DEFAULT_ACTIVE_STATES,
     DEFAULT_IDLE_STATES,
@@ -329,3 +331,66 @@ class TestIdleShutdownMonitor:
         mon, _, _ = self._monitor(tmp_path, enabled=False)
         # from_config still builds one; the daemon is what checks `enabled`.
         assert mon.config.enabled is False
+
+
+class TestCanaryPwr:
+    """With a CANary-PWR the board brings the Pi back, so parking is routine."""
+
+    def _monitor(self, tmp_path: Path, pwr: dict[str, Any], **config: Any) -> IdleShutdownMonitor:
+        status = tmp_path / "ups_status"
+        status.write_text(json.dumps({"input_lost": False, "pwr": pwr, "ts": 0.0}))
+        return IdleShutdownMonitor.from_config(
+            IdleShutdownConfig(
+                enabled=True,
+                status_file=str(status),
+                keepalive_file=str(tmp_path / "hold"),
+                request_file=str(tmp_path / "request"),
+                **config,
+            )
+        )
+
+    @staticmethod
+    def _pwr(wake: str, state_s: int = 20, can_wake: bool = True) -> dict[str, Any]:
+        return {
+            "firmware": "0.2",
+            "can_wake_pi": can_wake,
+            "supervisor": {"wake": wake, "state_s": state_s},
+        }
+
+    @staticmethod
+    def _fires_at(monitor: IdleShutdownMonitor, *, limit: int = 4000) -> int | None:
+        return next(
+            (t for t in range(limit) if monitor.observe(state="parked", now=float(t))), None
+        )
+
+    def test_a_wake_nobody_used_ends_after_five_minutes(self, tmp_path: Path) -> None:
+        assert self._fires_at(self._monitor(tmp_path, self._pwr("can"))) == 300
+
+    def test_a_drive_keeps_the_long_timeout(self, tmp_path: Path) -> None:
+        monitor = self._monitor(tmp_path, self._pwr("can"))
+        assert monitor.observe(state="engine_running", now=-1.0) is False
+        assert self._fires_at(monitor) == 1800
+
+    @pytest.mark.parametrize("wake", ["button", "reset", "external", "input", "cycle"])
+    def test_other_wakes_still_need_a_vehicle(self, tmp_path: Path, wake: str) -> None:
+        assert self._fires_at(self._monitor(tmp_path, self._pwr(wake))) is None
+
+    def test_a_daemon_restarted_later_does_not_count_as_a_wake(self, tmp_path: Path) -> None:
+        assert self._fires_at(self._monitor(tmp_path, self._pwr("can", state_s=5000))) is None
+
+    def test_a_board_that_cannot_switch_the_pi_on_again_is_refused(self, tmp_path: Path) -> None:
+        monitor = self._monitor(tmp_path, self._pwr("can", can_wake=False))
+        monitor.observe(state="engine_running", now=-1.0)
+        assert self._fires_at(monitor) is None
+
+    def test_the_power_off_is_asked_for_not_run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def refuse(*_a: Any, **_k: Any) -> None:
+            raise AssertionError("the daemon's user may not power the Pi off")
+
+        monkeypatch.setattr(subprocess, "run", refuse)
+        monitor = self._monitor(tmp_path, self._pwr("can"))
+        assert self._fires_at(monitor) == 300
+        assert monitor.trigger() is True
+        assert (tmp_path / "request").exists()

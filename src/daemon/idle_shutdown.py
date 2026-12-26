@@ -71,6 +71,18 @@ refusal rather than a heuristic:
   bench". A hold honoured by only one of two shutdown paths is worse than no
   hold.
 
+CANary-PWR
+----------
+
+With a CANary-PWR fitted the heartbeat carries a ``pwr`` block, and it changes
+three things. The board switches the Pi on again when the vehicle wakes, so a
+shutdown is no longer the end of recording: but only from firmware 0.2 on, and
+with older firmware (``can_wake_pi`` false) this module refuses, because the Pi
+would stay off until somebody replugged it. A wake by the bus or the alternator
+is itself proof of a vehicle, so guard 2 is met without a key-on, and if none
+follows the Pi goes off again after ``unused_wake_seconds``. And the power-off is
+requested from the root watcher rather than run here.
+
 Ages come from the caller's monotonic clock. Any single non-idle observation
 resets the countdown, so a momentary reclassification (a stale read, a brief
 bus dropout) cannot accumulate toward a shutdown.
@@ -84,6 +96,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from src.atomic_write import atomic_write_text
 from src.collection import tuning_profile, tx_gate
 from src.config import IdleShutdownConfig
 from src.daemon.ups import read_keepalive_remaining, read_watchdog_status
@@ -101,6 +114,33 @@ DEFAULT_IDLE_STATES: tuple[str, ...] = tuple(sorted(IDLE_STATES))
 #: States proving we are actually attached to a live vehicle. Observing one of
 #: these arms the countdown; until then the rig might be sitting on a bench.
 DEFAULT_ACTIVE_STATES: tuple[str, ...] = tuple(sorted(KEY_ON_STATES))
+
+
+#: What a CANary-PWR reports as its wake source when a vehicle did it.
+VEHICLE_WAKES = frozenset({"can", "alternator"})
+
+#: The daemon starts well within this of the Pi being switched on. Later, it
+#: was restarted, and how the Pi woke says nothing about now.
+WAKE_FRESH_SECONDS = 300.0
+
+
+def pwr_block(status: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The heartbeat's CANary-PWR block, or ``None`` on any other power board."""
+    block = (status or {}).get("pwr")
+    return block if isinstance(block, dict) else None
+
+
+def woken_by_vehicle(block: dict[str, Any] | None) -> bool:
+    """Whether the vehicle switched the Pi on, and only just."""
+    supervisor = (block or {}).get("supervisor")
+    if not isinstance(supervisor, dict):
+        return False
+    age = supervisor.get("state_s")
+    return (
+        supervisor.get("wake") in VEHICLE_WAKES
+        and isinstance(age, int | float)
+        and age < WAKE_FRESH_SECONDS
+    )
 
 
 def input_power_present(status: dict[str, Any] | None) -> bool | None:
@@ -134,6 +174,9 @@ class IdleShutdownDecider:
     idle_states: tuple[str, ...] = DEFAULT_IDLE_STATES
     active_states: tuple[str, ...] = DEFAULT_ACTIVE_STATES
     require_prior_vehicle: bool = True
+    unused_wake_seconds: float = 300.0
+    #: A CANary-PWR switched the Pi on because the vehicle woke.
+    vehicle_wake: bool = field(default=False, init=False)
     _idle_since: float | None = field(default=None, init=False)
     _seen_vehicle: bool = field(default=False, init=False)
     _fired: bool = field(default=False, init=False)
@@ -169,16 +212,22 @@ class IdleShutdownDecider:
 
         if self._fired or inhibited:
             return False
-        if self.require_prior_vehicle and not self._seen_vehicle:
+        if self.require_prior_vehicle and not (self._seen_vehicle or self.vehicle_wake):
             return False
         # Unknown power state blocks: bench-safety depends on this being
         # positively confirmed, not assumed.
         if input_present is not True:
             return False
-        if (now - self._idle_since) < self.idle_after_seconds:
+        if (now - self._idle_since) < self.required_idle_seconds:
             return False
         self._fired = True
         return True
+
+    @property
+    def required_idle_seconds(self) -> float:
+        if self.vehicle_wake and not self._seen_vehicle:
+            return min(self.unused_wake_seconds, self.idle_after_seconds)
+        return self.idle_after_seconds
 
     def idle_seconds(self, now: float) -> float | None:
         """How long we have been continuously idle, or ``None``."""
@@ -194,6 +243,7 @@ class IdleShutdownDecider:
     def reset(self) -> None:
         self._idle_since = None
         self._seen_vehicle = False
+        self.vehicle_wake = False
         self._fired = False
 
 
@@ -220,6 +270,19 @@ def run_shutdown(command: tuple[str, ...], *, dry_run: bool) -> bool:
     return True
 
 
+def request_poweroff(path: Path, *, dry_run: bool) -> bool:
+    """Ask the root watcher (``scripts/pwr_supervisor.py``) to power the Pi off."""
+    if dry_run:
+        log.warning("idle shutdown: DRY RUN, would have written %s", path)
+        return True
+    try:
+        atomic_write_text(path, "idle shutdown\n")
+    except OSError as exc:
+        log.error("idle shutdown: could not write %s: %s", path, exc)
+        return False
+    return True
+
+
 @dataclass
 class IdleShutdownMonitor:
     """Ties the pure decider to the daemon's tick: I/O, inhibits, execution.
@@ -240,6 +303,9 @@ class IdleShutdownMonitor:
     _last_poll: float | None = field(default=None, init=False)
     _input_present: bool | None = field(default=None, init=False)
     _held: bool = field(default=False, init=False)
+    _pwr: dict[str, Any] | None = field(default=None, init=False)
+    _wake_read: bool = field(default=False, init=False)
+    _stranded: bool = field(default=False, init=False)
 
     @classmethod
     def from_config(cls, config: IdleShutdownConfig) -> IdleShutdownMonitor:
@@ -248,6 +314,7 @@ class IdleShutdownMonitor:
             decider=IdleShutdownDecider(
                 idle_after_seconds=config.idle_after_seconds,
                 idle_states=config.idle_states,
+                unused_wake_seconds=config.unused_wake_seconds,
             ),
             status_path=Path(config.status_file),
             keepalive_path=Path(config.keepalive_file),
@@ -257,7 +324,19 @@ class IdleShutdownMonitor:
         if self._last_poll is not None and (now - self._last_poll) < self.poll_seconds:
             return
         self._last_poll = now
-        self._input_present = input_power_present(read_watchdog_status(self.status_path))
+        status = read_watchdog_status(self.status_path)
+        self._input_present = input_power_present(status)
+        self._pwr = pwr_block(status)
+        if self._pwr is not None and not self._wake_read:
+            self._wake_read = True  # once: it is about this daemon's start
+            self.decider.vehicle_wake = woken_by_vehicle(self._pwr)
+        stranded = self._pwr is not None and not self._pwr.get("can_wake_pi")
+        if stranded and not self._stranded:
+            log.warning(
+                "idle shutdown: held, CANary-PWR firmware %s cannot switch the Pi back on",
+                (self._pwr or {}).get("firmware"),
+            )
+        self._stranded = stranded
         self._held = (
             self.config.respect_keepalive and read_keepalive_remaining(self.keepalive_path) > 0.0
         )
@@ -268,7 +347,9 @@ class IdleShutdownMonitor:
         # tx_gate / tuning_profile are in-memory module state, so these are
         # free to read every tick — and they are exactly the conditions where
         # OBD goes stale by design and the parked inference is invalid.
-        inhibited = self._held or tx_gate.is_passive() or tuning_profile.is_active()
+        inhibited = (
+            self._held or self._stranded or tx_gate.is_passive() or tuning_profile.is_active()
+        )
         return self.decider.update(
             state=state,
             now=now,
@@ -281,6 +362,8 @@ class IdleShutdownMonitor:
         log.warning(
             "idle shutdown: %s for %.0fs with vehicle input power present — powering off",
             self.decider.idle_states,
-            self.config.idle_after_seconds,
+            self.decider.required_idle_seconds,
         )
+        if self._pwr is not None:
+            return request_poweroff(Path(self.config.request_file), dry_run=self.config.dry_run)
         return run_shutdown(self.config.poweroff_command, dry_run=self.config.dry_run)

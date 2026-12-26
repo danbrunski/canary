@@ -4,27 +4,35 @@ Firmware for the STM32G031K8 on CANary-PWR rev 1.0 (`docs/CANary-PWR-Spec.md`
 §P7), and the Pi-side tool that flashes and reads it. Built and run on the Pi;
 no SWD probe is needed at any step, including the one-time option-byte change.
 
-**This is bring-up firmware: it observes and reports, and switches nothing.**
-It reads the INA226 (Pi 5 V volts and amps), the LTC3350 (input, output, bank
-and per-cell voltages, currents, die temperature, charger and monitor status),
-the MCU's ADC (VIN_SENSE, Pi 3V3, VREFINT) and every status pin, and serves it
-to the Pi on I²C1 at **0x2E**. It never drives PB0 (`PI_5V_OFF`) or PA8
-(`~PWR_FAIL`), never writes the LTC3350, and starts no watchdog: those pins are
-plain inputs, so their pull resistors hold them exactly as when the MCU is in
-reset, the default-on rule of §P7. The state machine (PARKED/RUN/DIP/HOLDUP),
-`~PWR_FAIL`, the Pi watchdog, LTC3350 setup and the daemon's ingest are later
-work.
+**Firmware 0.2 decides when the Pi has power. It has not run on a board yet**:
+the board still has 0.1, which reports and switches nothing. Its first run is
+[BENCH-TEST-0.2.md](BENCH-TEST-0.2.md).
+
+- **Parks.** When the Pi has shut down it cuts the 5 V, waits for the CAN bus to
+  be quiet for a minute, and sleeps (Stop 1, awake a few ms every 2 s).
+- **Wakes** the Pi on 3 s of CAN traffic, on the battery rising to charging
+  voltage, on SW1, or on 12 V coming back after an unplug.
+- **Refuses a CAN wake below 11.8 V.** SW1 and the alternator still work.
+- **Tells a crank from an unplug.** A dip up to 5 s is carried and recorded; near
+  0 V, a longer dip, or a bank down to its reserve pulls `~PWR_FAIL` low.
+- **Restarts a hung Pi**, once the Pi has armed it with a heartbeat.
+- **Default-on.** PB0 is driven only to switch the 5 V off. A reset, a fault, a
+  hang (the independent watchdog, 8 s) or the bootloader all leave it on.
+
+It serves all of that, and the measurements 0.1 made, on I²C1 at **0x2E**. It
+never writes the LTC3350.
 
 LEDs: both on for the first second, then **green** blinks 100 ms a second
-(solid while SW1 is held) and **red** is on while the INA226 or the LTC3350
-does not answer.
+(solid while SW1 is held, a faint wink every 2 s while parked) and **red** is on
+while the input is low or the INA226 or LTC3350 does not answer.
 
 ## Files
 
 | Path | What it is |
 |---|---|
 | `src/regs.h` | The register map the Pi reads: the one copy of the contract. The C struct is checked against it at compile time and `pwr_tool.py` parses it at run time. |
-| `src/main.c`, `src/startup.c`, `src/board.h` | The firmware. HSI16, no PLL; I2C1 target (PB6/PB7) for the Pi, I2C2 controller (PA11/PA12) for the private bus. |
+| `src/supervisor.c`, `src/supervisor.h` | Every decision and every threshold, with no hardware in it. `tests/test_pwr_supervisor.py` compiles this same file for the laptop and plays the truck. |
+| `src/main.c`, `src/startup.c`, `src/board.h` | The hardware around it. HSI16, no PLL; I2C1 target (PB6/PB7) for the Pi, I2C2 controller (PA11/PA12) for the private bus. |
 | `stm32g031k8.ld` | Link map. `.fw_tag` ("CANary-PWR fw") sits at 0xC0, right after the vectors, and the tool refuses an image without it. |
 | `ram/helper.c`, `ram/helper.h`, `ram/helper.ld` | The RAM helper. The ST bootloader loads it at 0x20001000 and runs it with Go: one build clears nBOOT_SEL, the other samples BOOT0 and the button. It reports through status words at 0x20001E00, which the Pi reads back through the bootloader. |
 | `pwr_tool.py` | Pi-side tool, standard library only. It drives GPIO27 (`PI_BOOT0`) and GPIO24 (`PI_NRST`) around stm32flash, which speaks the AN4221 bootloader protocol. Anything that resets the MCU refuses while a capture is recording. |
@@ -32,7 +40,9 @@ does not answer.
 
 ## Build
 
-On the Pi, which has Debian's `gcc-arm-none-eabi` and `stm32flash`:
+With `gcc-arm-none-eabi`, on the Pi (Debian) or the laptop (Ubuntu
+15:13.2.rel1-2, GCC 13.2.1, built 0.2 without warnings). Flashing is the Pi's job
+and needs `stm32flash`:
 
 ```bash
 cd ~/canary/hardware/canary-pwr-firmware
@@ -40,7 +50,8 @@ make            # build/pwr.bin, build/ram-boot-sel.bin, build/ram-pins.bin
 ```
 
 `PWR_REG_BUILD_ID` carries the checkout's short commit hash, so `status` shows
-which commit is on the board.
+which commit is on the board. Commit first: it cannot tell a clean checkout from
+an edited one.
 
 ## Bringing up a new board
 
@@ -99,8 +110,12 @@ loop 1.85 kHz, about 940 INA226 bus readings a second.
 
 ## Not done yet
 
-- The spec's second option change, hardware IWDG (`IWDG_SW = 0`), waits for
-  firmware that refreshes a watchdog. `boot-sel` changes nBOOT_SEL only.
-- Everything in §P7 that switches: the state machine, `~PWR_FAIL`, the 5 V cut,
-  the Pi heartbeat watchdog, crank summaries and the parked history. Also
-  LTC3350 configuration (§P9) and the daemon's reader for these registers.
+- **0.2 on hardware**: all of BENCH-TEST-0.2.md.
+- The spec's second option change, hardware IWDG (`IWDG_SW = 0`). The firmware
+  starts the watchdog itself; the option would also cover a crash before that.
+- LTC3350 configuration (§P9), the bank-discharge command and the no-bank flag
+  (§P7).
+- `vehicle_state` still takes its supply voltage from the HAT, which sits behind
+  the hold-up bank, not from this board.
+- The parked battery history is shown (`status`, `GET /control/power`), not
+  stored on the Pi.

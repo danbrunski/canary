@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Independent UPS power-loss auto-shutdown watchdog (Geekworm X1202).
 
+With a CANary-PWR fitted instead, everything below is replaced by
+``scripts/pwr_supervisor.py``, which this script starts.
+
 Watches the X1202's power-loss-detect line and, once input power has been
 *continuously* lost for ``UPS_SHUTDOWN_DELAY`` seconds, cleanly powers the Pi
 off — **but only if the battery is actually being drained**. The X1202 then
@@ -107,6 +110,7 @@ Configuration is via environment variables (set in the systemd unit):
 from __future__ import annotations
 
 import fcntl
+import importlib
 import json
 import logging
 import os
@@ -635,8 +639,30 @@ def main() -> int:
         return 2
 
     if not ups_present(i2c_bus, i2c_addr):
+        # The other board that can hold the Pi up. Imported by name because this
+        # runs as a script, with scripts/ on the path and no package.
+        try:
+            pwr_supervisor = importlib.import_module("pwr_supervisor")
+            pwr_board = pwr_supervisor.find_board()
+        except ImportError as exc:
+            log.warning("CANary-PWR support not available: %s", exc)
+            pwr_board = None
+        if pwr_board is not None:
+            pwr_stop = {"stop": False}
+            _install_signal_handlers(pwr_stop)
+            exit_code: int = pwr_supervisor.main_from_watchdog(
+                pwr_board,
+                pin=pin,
+                chip=chip,
+                read_hold=lambda: keepalive_remaining(read_keepalive(keepalive_file), time.time()),
+                write_status=lambda record: write_status(status_file, record),
+                poweroff=lambda: _poweroff(dry_run),
+                stopping=lambda: pwr_stop["stop"],
+                dry_run=dry_run,
+            )
+            return exit_code
         log.warning(
-            "X1202 not detected at i2c-%s 0x%02x; watchdog disarmed (bench mode).",
+            "No X1202 at i2c-%s 0x%02x and no CANary-PWR; watchdog disarmed (bench mode).",
             i2c_bus,
             i2c_addr,
         )

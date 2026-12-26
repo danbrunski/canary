@@ -17,7 +17,7 @@ import {
   inputClass,
   placeholderClass,
 } from "../styles";
-import type { PowerCountdownReason, PowerSnapshot } from "../types";
+import type { PowerCountdownReason, PowerSnapshot, PwrBoard } from "../types";
 import { type Tone, formatVolts, toneClass } from "../util/format";
 import { formatDuration } from "../util/time";
 
@@ -33,6 +33,9 @@ const COUNTDOWN_REASON: Record<PowerCountdownReason, string> = {
   input_lost_unconfirmed: "input lost, battery state not confirmed",
   input_lost_hard_floor_over_keepalive:
     "input lost, SoC at or below the hard floor, keep-alive hold overridden",
+  power_fail: "the vehicle's 12 V is gone",
+  battery_low: "vehicle battery low",
+  requested: "parked",
 };
 
 /** The shutdown countdown is running (or would, under a keep-alive hold). A
@@ -102,6 +105,64 @@ function socLabel(p: PowerSnapshot): string {
   return `${base} — critical (at or below${floor})`;
 }
 
+const WAKE: Record<string, string> = {
+  reset: "12 V applied",
+  can: "vehicle bus",
+  alternator: "alternator",
+  button: "button",
+  input: "12 V returned",
+  external: "USB-C",
+  cycle: "power cycle",
+};
+
+function crankLabel(board: PwrBoard): string {
+  const crank = board.supervisor?.cranks[0];
+  if (!crank) return "none recorded";
+  return (
+    `${crank.rest_volts.toFixed(2)} → ${crank.min_volts.toFixed(2)} V ` +
+    `for ${crank.seconds.toFixed(1)} s`
+  );
+}
+
+/** A CANary-PWR has no battery of its own: it shows the vehicle's instead of
+ *  the X1202's state of charge. */
+function PwrRows({ board }: { board: PwrBoard }) {
+  const sup = board.supervisor;
+  const rows: [string, string, Tone?][] = [
+    [
+      "Vehicle battery",
+      `${formatVolts(board.battery_volts)}${board.battery_low ? " — low" : ""}`,
+      board.battery_low ? "warn" : undefined,
+    ],
+    ["Hold-up bank", formatVolts(board.bank_volts)],
+    [
+      "Pi supply",
+      board.pi_amps == null
+        ? formatVolts(board.pi_volts)
+        : `${formatVolts(board.pi_volts)}, ${board.pi_amps.toFixed(2)} A`,
+    ],
+  ];
+  if (sup) {
+    rows.push(["Switched on by", WAKE[sup.wake] ?? sup.wake]);
+    rows.push(["Last crank", crankLabel(board)]);
+  }
+  rows.push([
+    "Board firmware",
+    board.can_wake_pi ? board.firmware : `${board.firmware} — cannot switch the Pi off or on`,
+    board.can_wake_pi ? undefined : "warn",
+  ]);
+  return (
+    <>
+      {rows.map(([term, value, tone]) => (
+        <div className={definitionRowClass} key={term}>
+          <dt className={definitionTermClass}>{term}</dt>
+          <dd className={cn(definitionValueClass, tone && toneClass(tone))}>{value}</dd>
+        </div>
+      ))}
+    </>
+  );
+}
+
 /** Vehicle profiles is the reference panel for this shape: token-gated
  *  polling read + a single async write action, both via the shared hooks. */
 export function PowerPanel({ token }: PowerPanelProps) {
@@ -169,25 +230,31 @@ export function PowerPanel({ token }: PowerPanelProps) {
                   <dt className={definitionTermClass}>Input power</dt>
                   <dd className={definitionValueClass}>{inputLabel(power)}</dd>
                 </div>
-                <div className={definitionRowClass}>
-                  <dt className={definitionTermClass}>Battery</dt>
-                  <dd className={definitionValueClass}>{batteryLabel(power)}</dd>
-                </div>
-                <div className={definitionRowClass}>
-                  <dt className={definitionTermClass}>Battery SoC</dt>
-                  <dd
-                    className={cn(
-                      definitionValueClass,
-                      (power.soc_critical || power.soc_hard_floor) && toneClass("warn"),
-                    )}
-                  >
-                    {socLabel(power)}
-                  </dd>
-                </div>
-                <div className={definitionRowClass}>
-                  <dt className={definitionTermClass}>Cell voltage</dt>
-                  <dd className={definitionValueClass}>{formatVolts(power.vcell)}</dd>
-                </div>
+                {power.pwr ? (
+                  <PwrRows board={power.pwr} />
+                ) : (
+                  <>
+                    <div className={definitionRowClass}>
+                      <dt className={definitionTermClass}>Battery</dt>
+                      <dd className={definitionValueClass}>{batteryLabel(power)}</dd>
+                    </div>
+                    <div className={definitionRowClass}>
+                      <dt className={definitionTermClass}>Battery SoC</dt>
+                      <dd
+                        className={cn(
+                          definitionValueClass,
+                          (power.soc_critical || power.soc_hard_floor) && toneClass("warn"),
+                        )}
+                      >
+                        {socLabel(power)}
+                      </dd>
+                    </div>
+                    <div className={definitionRowClass}>
+                      <dt className={definitionTermClass}>Cell voltage</dt>
+                      <dd className={definitionValueClass}>{formatVolts(power.vcell)}</dd>
+                    </div>
+                  </>
+                )}
                 {countdownRunning(power) && (
                   <div className={definitionRowClass}>
                     <dt className={definitionTermClass}>Shutdown in</dt>
@@ -251,11 +318,18 @@ export function PowerPanel({ token }: PowerPanelProps) {
                   </button>
                 )}
               </div>
-              <p className={cn(placeholderClass, "mt-2 text-small")}>
-                Before a bench move longer than the watchdog's grace window (
-                {formatDuration(power.grace_s, { collapseZero: true })}
-                ), set a keep-alive hold so it doesn't power off mid-transition.
-              </p>
+              {power.pwr ? (
+                <p className={cn(placeholderClass, "mt-2 text-small")}>
+                  A hold keeps the Pi on while parked or on a low battery. It cannot outlast an
+                  unplug: the board carries the Pi for seconds, so plug in USB-C first.
+                </p>
+              ) : (
+                <p className={cn(placeholderClass, "mt-2 text-small")}>
+                  Before a bench move longer than the watchdog's grace window (
+                  {formatDuration(power.grace_s, { collapseZero: true })}
+                  ), set a keep-alive hold so it doesn't power off mid-transition.
+                </p>
+              )}
             </>
           );
         }}

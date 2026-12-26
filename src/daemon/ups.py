@@ -132,6 +132,8 @@ def build_power_snapshot(
             "grace_s": None,
             "keepalive_remaining_s": keepalive_remaining_s,
             "status_age_s": None,
+            "source": None,
+            "pwr": None,
         }
     ts = status.get("ts")
     age = max(0.0, now - ts) if isinstance(ts, int | float) else None
@@ -156,4 +158,8 @@ def build_power_snapshot(
         "grace_s": status.get("grace_s"),
         "keepalive_remaining_s": keepalive_remaining_s,
         "status_age_s": age,
+        # The board behind the heartbeat: "canary-pwr" (scripts/pwr_supervisor.py),
+        # else the X1202's watchdog, which does not name itself.
+        "source": status.get("source", "x1202" if status.get("armed") else None),
+        "pwr": status.get("pwr"),
     }

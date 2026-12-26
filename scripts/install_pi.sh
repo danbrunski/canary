@@ -180,6 +180,10 @@ install -m 0644 "${CANARY_HOME}/systemd/70-canable-can0.rules" \
 # (uses lgpio), not the venv.
 install -m 0644 "${CANARY_HOME}/systemd/ups-shutdown.service" \
   "$(dirname "${CANARY_SERVICE}")/ups-shutdown.service"
+# The last step of a shutdown, announced to a CANary-PWR so it can cut the 5 V.
+# Silent without one.
+install -D -m 0755 "${CANARY_HOME}/systemd/canary-pwr-shutdown.py" \
+  "${ROOT}/usr/lib/systemd/system-shutdown/canary-pwr"
 # Phone setup and updates (docs/roadmap/archive/phone-ui.md). canary-provision: WiFi
 # setup over Bluetooth (Improv), root, standalone from the daemon like the UPS
 # watchdog (docs/ble-provisioning.md). canary-update.path/.service: the root

@@ -30,8 +30,8 @@ all: $(BUILD)/pwr.bin $(BUILD)/ram-boot-sel.bin $(BUILD)/ram-pins.bin
 $(BUILD):
 	mkdir -p $@
 
-$(BUILD)/pwr.elf: src/startup.c src/main.c stm32g031k8.ld $(HEADERS) | $(BUILD)
-	$(CC) $(CFLAGS) -DBUILD_ID=0x$(BUILD_ID)u src/startup.c src/main.c \
+$(BUILD)/pwr.elf: src/startup.c src/main.c src/supervisor.c stm32g031k8.ld $(HEADERS) | $(BUILD)
+	$(CC) $(CFLAGS) -DBUILD_ID=0x$(BUILD_ID)u src/startup.c src/main.c src/supervisor.c \
 	    $(LDFLAGS) -T stm32g031k8.ld -Wl,-Map=$(BUILD)/pwr.map -lgcc -o $@
 
 $(BUILD)/ram-boot-sel.elf: ram/helper.c ram/helper.ld $(HEADERS) | $(BUILD)

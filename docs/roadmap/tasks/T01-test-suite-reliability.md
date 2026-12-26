@@ -1147,3 +1147,10 @@ measurement in hand.
     "…golden.py::test_the_run_matches_the_pinned_one[full]"` failed before
     the fix (1 failed, 48 passed) and passes after (49 passed). The
     non-slow tier passes with it: 12,196 passed, `-n 6`.
+- [ ] **T01.38 `tests/test_control_obd_request.py::test_data_hex_is_the_whole_argument_after_the_service_byte`
+  failed once under load (2026-12-25).** In a non-slow run with `-n 10`, the
+  fake ECU had recorded no request when the test looked (`IndexError` on
+  `seen[0]`). The file then passed 3 of 3 runs with `-n0`. Not caused by the work
+  in that tree (CANary-PWR firmware 0.2), which does not touch this path. Cause
+  not looked for: suspect the 2 s request timeout racing a starved responder
+  thread.

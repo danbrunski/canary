@@ -98,6 +98,13 @@ class IdleShutdownConfig(StrictModel):
     #: stay up). Read as a file — never GPIO6 directly, which the watchdog
     #: owns and a second ``lgpio`` claimant collides with.
     status_file: str = "/run/canary/ups_status"
+    #: With a CANary-PWR fitted: idle time that ends a wake in which no key-on
+    #: was ever seen (a door opened, a module talking in its sleep). Short,
+    #: because the board wakes the Pi again as soon as the bus is busy.
+    unused_wake_seconds: float = Field(default=300.0, ge=60.0)
+    #: Where a power-off is asked for with a CANary-PWR fitted. Its watcher runs
+    #: as root and acts on it; the daemon's own user may not power the Pi off.
+    request_file: str = "/run/canary/poweroff_request"
     #: Log the decision instead of acting on it. The way to try this on a
     #: live rig without risking a surprise poweroff.
     dry_run: bool = False

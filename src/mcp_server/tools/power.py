@@ -34,6 +34,11 @@ async def get_power_status(client: DaemonClient) -> dict[str, Any]:
     ``watchdog_running: false`` means the ``ups-shutdown`` service isn't up (or
     its status file is stale, check ``watchdog_stale``), not necessarily a
     power problem.
+
+    With a CANary-PWR board instead of an X1202, ``source`` is ``canary-pwr``,
+    every SoC field is null, and ``pwr`` holds its readings: ``battery_volts`` (the
+    vehicle's battery), ``bank_volts``, ``pi_amps`` and ``supervisor`` (state, what
+    woke the Pi, why it was last switched off, recent cranks).
     """
     return await client.get_json("/control/power")
 

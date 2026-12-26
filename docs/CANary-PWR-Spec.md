@@ -575,6 +575,24 @@ the 10k pull-down R29 was retired on 2026-10-20 to free the routing round it.
 A wired wake (an ignition line, say) would need that trace cut and a series
 resistor added.
 
+**Implemented in firmware 0.2** (`src/supervisor.c`, 2026-12-25), tested in
+simulation and not yet run on the board
+([bench test](../hardware/canary-pwr-firmware/BENCH-TEST-0.2.md)). It departs from the
+outline below in four ways:
+
+- **A Pi 3V3 drop is not the halt signal by itself.** A Pi 5 keeps its 3.3 V up
+  in halt unless `POWER_OFF_ON_HALT=1`. The Pi announces the last step of a
+  shutdown (`systemd/canary-pwr-shutdown.py`); the board then cuts the 5 V when the
+  3.3 V drops, the current falls below 350 mA for 3 s, or 30 s pass. A 3.3 V drop
+  nobody announced must last 5 s, longer than a reboot's gap.
+- **HOLDUP ends in HOLDOFF, not PARKED**, and a sixth state, CYCLE, holds the 5 V
+  off for at least 3 s when the Pi must restart.
+- **A CAN wake needs 3 s of traffic, and the bus must first be quiet for 60 s.**
+  From 193 recorded Xterra key-offs: modules come back in bursts of mostly 0–2 s
+  or 5–6 s, nearly all within a minute of the traffic before.
+- **The low-battery refusal covers CAN wakes only.** An alternator at 13.2 V and
+  SW1 still switch the Pi on.
+
 **States:**
 
 ```
@@ -658,6 +676,13 @@ Nothing on this board changes for rev 3.0.
 
 ## P9. Software implied
 
+- **Done in software 2026-12-25, not yet run against the board:** the next two
+  items and the ingest. `scripts/pwr_supervisor.py` (started by
+  `ups_shutdown_watch.py` when no X1202 answers) powers off on `~PWR_FAIL` or a low
+  battery, sends heartbeats and publishes the registers;
+  `src/collection/pwr_board_collector.py` records `sensor:PWR_*`; idle shutdown asks
+  the watcher for the power-off, since the daemon's user may not do it. Both idle
+  shutdown and the heartbeat watchdog ship off.
 - **Replace `scripts/ups_shutdown_watch.py`'s logic.** `~PWR_FAIL` (GPIO6, HIGH =
   OK) is now unambiguous — the supervisor already filtered out crank dips — so
   the watcher becomes: on LOW, shut down now. `src/daemon/ups.py`'s `input_lost`
@@ -690,8 +715,8 @@ Nothing on this board changes for rev 3.0.
 | 3 | Shutdown time and peak power on NVMe, `~PWR_FAIL` to Pi 3V3 down | The ≥ 15 s / ≤ 10 W budget |
 | 4 | Pi 5 V current through cranks on real drives (INA226) | Whether the LTC4041 would do (§P4) |
 | 5 | Pi 5 3V3 rise after 5 V is applied (§13.1 measurement 15) | 3V3 sense as the halt signal; the rev 3.0 split |
-| 6 | Bus-quiet time after key-off on the Xterra (from existing captures) | OFF_HOLDOFF window |
-| 7 | Crank-dip window: longest dip the bank should ride before `~PWR_FAIL` | DIP vs HOLDUP timing |
+| 6 | Bus-quiet time after key-off on the Xterra. **Measured 2026-12-25** from 193 sessions: 60 s, and a wake needs 3 s of traffic (§P7) | OFF_HOLDOFF window |
+| 7 | Crank-dip window: longest dip the bank should ride before `~PWR_FAIL`. Firmware 0.2 uses 5 s, chosen from the bank's budget (25 s, less 15 s to shut down), not measured | DIP vs HOLDUP timing |
 | 8 | Right-angle connector heights (Phoenix MC 1,5 G, Micro-Fit 43045 2 × 3 and 2 × 5, SWD) against the ~13 mm gap under the HAT. **Checked 2026-10-21** against HAT rev 2.1's board, which shares PWR's coordinates, with each part's 3D model: everything clears. The tightest is J3 (Micro-Fit 2 × 3, 9.4 mm in the estimated `gen_3dmodels.py` STEP) under the through-hole tails of the HAT's J2 terminal block (2.9 mm), at 0.7 mm; next is PWR J2, at 2.55 mm. J5's stand-in 1.27 mm header (3.4 mm) is under nothing on the HAT | Edge placement |
 | 9 | Side-view LED and side-actuated button orientation on the footprints. **Checked 2026-10-21:** D7's and D8's lenses and SW1's actuator face their board edges, about 0.25 mm inside them | They face the edge |
 | 10 | Part choices still open: the right-angle SWD header. The polyfuse is the Bourns MF-MSMF050/40X-2 on Bourns' land (2026-10-20, §P3). The 25 F cells are Eaton TVA1625-3R0256-R (2026-10-20, the cap bank's README); it and every cap-bank and lead part are in stock at DigiKey (operator, 2026-10-20), as is the HAT-out 43045-0600. So are MF-MSMF050/40X-2, RC0402FR-07100KL, EEE-FK1H470XP, SUD50P06-15-GE3, BZT52C15-7-F, 1N4148W-7-F, TPS7A1633QDGNRQ1 and the 744393465047 inductor (operator, 2026-10-20). On 2026-10-21 the operator found LM61460AASQRJRRQ1, RT0603BRD0710KL, LTC3350EUHF#PBF, STM32G031K8T6, the APA1606 LEDs and EVQ-P7A01P in stock, and six parts at zero. All six were replaced the same day by parts in stock on the same footprints ("Changes after routing"): BAT46WS-AQ for BAT46WJ,115 (D5, D6), INA226AIDGSR for INA226AQDGSRQ1 (U3), LM74700QDBVTQ1 for LM74700QDBVRQ1 (U4), TCAN1043HDQ1 for TCAN1043DRQ1 (U7), TCA9511ADGKR for TCA4307DGKR (U8) and onsemi NTTFS5C673NLTAG for CSD18543Q3A (Q2–Q5, Q7). For the FETs, CSD18543Q3AT and BSZ099N06LS5ATMA1 were also at zero; NTTFS5C673NLTAG and DMT6007LFG-7 were in stock. BSS138, NUP2105LT1G and SMBJ24A are in stock too (operator, 2026-10-21), which covers every BOM line but the passives. **The passives are assumed in stock, not checked** (operator, 2026-10-21): those not named above are Yageo, Samsung, Murata and Vishay high-volume lines | BOM |

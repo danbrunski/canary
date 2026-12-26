@@ -340,6 +340,22 @@ false` beside a falling or critical SoC is a normal reading, not a contradiction
 | `on_battery` | **legacy alias**, kept for old readers. True only when `input_lost` and the battery is draining or critical; false when input is present or the battery is confirmed flat; `null` when input is lost and the gauge has no verdict yet. It is never true beside `input_lost: false`. New code reads the fields above. |
 | `soc`, `vcell`, `seconds_lost`, `grace_s`, `keepalive_remaining_s` | gauge reading, cell volts, seconds of the running countdown, grace window, hold left. |
 
+**With a CANary-PWR** instead of the X1202, `scripts/pwr_supervisor.py` writes the
+same heartbeat. `source` is `canary-pwr` (`x1202` otherwise), every field about a
+state of charge is `null`, and three more values appear in `countdown_reason`:
+`power_fail` (the vehicle's 12 V is gone: off at once, a hold does not stop it),
+`battery_low` (off after `grace_s`, a hold stops it) and `requested` (idle
+shutdown). `held_external_power` means the board sees no current into the Pi, so
+the Pi is on its own USB-C. `pwr` carries the board's readings, `null` without one:
+
+| `pwr` field | Meaning |
+|---|---|
+| `firmware`, `build_id`, `can_wake_pi` | `can_wake_pi` is false on firmware 0.1, which switches nothing: idle shutdown then refuses, since the Pi would stay off. |
+| `battery_volts` | the vehicle's battery at the OBD port, ahead of the hold-up bank (`sensor:SUPPLY_VOLTAGE` is behind it). |
+| `pi_volts`, `pi_amps`, `bank_volts` | the Pi's 5 V supply and the hold-up bank; `null` when its chip does not answer. |
+| `battery_low`, `input_gone` | the board's own verdicts. |
+| `supervisor` | state, wake source, last off cause, crank records (newest first), the last park's battery history; `null` on firmware 0.1. |
+
 **Keep-alive vs the SoC floors** (operator, 2026-12-10). Above the hard floor
 **the keep-alive wins over the critical floor**: the watchdog's loop checks the
 hold before it counts, so while a hold is active it resets the countdown, and

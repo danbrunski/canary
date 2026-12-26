@@ -19,6 +19,7 @@ import asyncio
 import logging
 from collections.abc import Callable, Coroutine
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.collection import tuning_profile
@@ -39,6 +40,7 @@ from src.collection.obd_scheduler import (
     did_alias_table,
     profile_did_union,
 )
+from src.collection.pwr_board_collector import collect_pwr_board
 from src.collection.queueing import CollectorHandoffStats
 from src.collection.reconnect import ReconnectPolicy
 from src.collection.sensor_can_collector import collect_sensor_can_from_config
@@ -111,6 +113,7 @@ def default_collectors(
         *_imu_collectors(config, reconnect_policy, health=imu_health),
         *_supply_voltage_collectors(config, reconnect_policy),
         *_hat_adc_collectors(config, reconnect_policy),
+        *_pwr_board_collectors(config),
         *_usb_adc_collectors(config, reconnect_policy),
         *_kline_collectors(config),
     ]
@@ -329,6 +332,20 @@ def _supply_voltage_collectors(
         )
 
     return [supply_voltage_collector]
+
+
+def _pwr_board_collectors(config: CanaryConfig) -> list[CollectorStarter]:
+    """A CANary-PWR's readings, or empty without ``hardware.power_board``."""
+    if config.hardware.power_board == "none":
+        return []
+    status_file = Path(config.collection.idle_shutdown.status_file)
+
+    async def pwr_board_collector(
+        queue: asyncio.Queue[TelemetryRecord], stop: asyncio.Event
+    ) -> None:
+        await collect_pwr_board(status_file, queue, stop)
+
+    return [pwr_board_collector]
 
 
 def _hat_adc_collectors(

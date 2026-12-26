@@ -1,24 +1,24 @@
 /*
- * CANary-PWR rev 1.0 supervisor: bring-up firmware.
+ * CANary-PWR rev 1.0 supervisor firmware: the hardware around supervisor.c.
  *
- * Observes and reports; switches nothing. It reads the INA226 (Pi 5 V volts
- * and amps) and the LTC3350 (input, bank, cells, currents, temperature) on
- * the private I2C bus, the MCU's own ADC (VIN_SENSE, Pi 3V3) and the status
- * pins, and serves all of it to the Pi as the register map in regs.h. The
- * green LED is a heartbeat; the red LED means a private-bus device is not
- * answering.
+ * Reads the INA226 (Pi 5 V volts and amps) and the LTC3350 (input, bank, cells,
+ * currents, temperature) on the private I2C bus, the MCU's own ADC (VIN_SENSE,
+ * Pi 3V3) and the status pins, hands them to the supervisor, and drives what it
+ * decides: PB0 (PI_5V_OFF, high = the Pi's 5 V off), PA8 (~PWR_FAIL) and the CAN
+ * transceiver's mode. While the Pi is off the MCU spends its time in Stop 1.
+ * Everything is served to the Pi as the register map in regs.h.
  *
- * What it never does: drive PB0 (PI_5V_OFF, high = the Pi's 5 V off) or PA8
- * (~PWR_FAIL to the Pi), write the LTC3350, or start the watchdog. Those pins
- * are read as plain inputs, so their pull resistors set them exactly as when
- * the MCU is held in reset: the default-on rule of the PWR spec (§P7). The
- * supervisor's state machine is later work.
+ * Default-on (PWR spec §P7): PB0 is released, never driven low, to switch the
+ * Pi on, so a reset, a fault or the bootloader leaves the board's pull-down
+ * holding the buck enabled. The independent watchdog turns a hang into a reset.
+ * The LTC3350 is only read.
  */
 #include <stddef.h>
 #include <stdint.h>
 
 #include "board.h"
 #include "regs.h"
+#include "supervisor.h"
 #include "stm32g031xx.h"
 
 #ifndef BUILD_ID
@@ -32,6 +32,7 @@
 /* Continuous shunt and bus, 332 us each, no averaging: about 1.5 bus readings
  * per millisecond, fast enough for the minimum tracker to see a dip. */
 #define INA226_CONFIG  0x4097u
+#define INA226_OFF     0x4090u /* the same with the mode bits clear: power-down */
 
 /* I2CCLK = PCLK = 16 MHz. RM0444's 16 MHz examples: 100 kHz for the private
  * bus; the 400 kHz value's setup and hold delays for the target, which uses
@@ -71,6 +72,29 @@ struct pwr_regs {
     uint16_t loop_hz;
     uint16_t reserved;
     uint16_t ltc[PWR_LTC_COUNT];
+    uint8_t gap[PWR_GAP_COUNT];
+    uint8_t state;
+    uint8_t wake;
+    uint8_t off_cause;
+    uint8_t flags;
+    uint32_t state_s;
+    uint32_t parked_s;
+    uint16_t on_count;
+    uint16_t watchdog_cuts;
+    uint16_t dip_count;
+    uint16_t refused_wakes;
+    uint16_t watchdog_s;
+    uint16_t watchdog_left;
+    uint16_t vin_mv;
+    uint16_t vin_parked_min;
+    uint16_t pi3v3_mv;
+    uint16_t can_quiet_s;
+    uint16_t crank_count;
+    uint16_t history_count;
+    uint16_t cranks[PWR_CRANK_WORDS];
+    uint32_t history_s;
+    uint16_t history[PWR_HISTORY_COUNT];
+    uint32_t crank_age_s;
 };
 
 #define AT(field, reg) _Static_assert(offsetof(struct pwr_regs, field) == (reg), #field " offset")
@@ -103,7 +127,31 @@ AT(adc_vin_max, PWR_REG_ADC_VIN_MAX);
 AT(loop_hz, PWR_REG_LOOP_HZ);
 AT(reserved, PWR_REG_RESERVED);
 AT(ltc, PWR_REG_LTC);
+AT(gap, PWR_REG_GAP);
+AT(state, PWR_REG_STATE);
+AT(wake, PWR_REG_WAKE);
+AT(off_cause, PWR_REG_OFF_CAUSE);
+AT(flags, PWR_REG_FLAGS);
+AT(state_s, PWR_REG_STATE_S);
+AT(parked_s, PWR_REG_PARKED_S);
+AT(on_count, PWR_REG_ON_COUNT);
+AT(watchdog_cuts, PWR_REG_WATCHDOG_CUTS);
+AT(dip_count, PWR_REG_DIP_COUNT);
+AT(refused_wakes, PWR_REG_REFUSED_WAKES);
+AT(watchdog_s, PWR_REG_WATCHDOG_S);
+AT(watchdog_left, PWR_REG_WATCHDOG_LEFT);
+AT(vin_mv, PWR_REG_VIN_MV);
+AT(vin_parked_min, PWR_REG_VIN_PARKED_MIN);
+AT(pi3v3_mv, PWR_REG_PI3V3_MV);
+AT(can_quiet_s, PWR_REG_CAN_QUIET_S);
+AT(crank_count, PWR_REG_CRANK_COUNT);
+AT(history_count, PWR_REG_HISTORY_COUNT);
+AT(cranks, PWR_REG_CRANKS);
+AT(history_s, PWR_REG_HISTORY_S);
+AT(history, PWR_REG_HISTORY);
+AT(crank_age_s, PWR_REG_CRANK_AGE_S);
 _Static_assert(sizeof(struct pwr_regs) == PWR_REG_SIZE, "register map size");
+_Static_assert(PWR_CRANK_WORDS == PWR_CRANK_COUNT * 4, "four words per crank");
 
 static const uint8_t ltc_regs[PWR_LTC_COUNT] = PWR_LTC_REGS;
 
@@ -112,11 +160,12 @@ static volatile uint32_t ms;
 /* Written by the main loop, copied by the I2C interrupt when a read starts.
  * Every field is naturally aligned, so no single store can tear. */
 static struct pwr_regs live;
+static struct sup sup;
 
 /* I2C target state, owned by the interrupt. A write's bytes after the pointer
  * go to cmd_buf; on STOP the interrupt hands them to the main loop through
  * cmd_ready, and drops new writes until the main loop has taken them. */
-static uint8_t snapshot[PWR_REG_SIZE];
+static uint32_t snapshot[PWR_REG_SIZE / 4u];
 static volatile uint8_t reg_ptr;
 static volatile uint8_t rx_count;
 static volatile uint8_t write_reg;
@@ -183,23 +232,73 @@ static void gpio_init(void)
     pin_input(GPIOB, 5, PULL_UP);  /* CAN_FAULT_N, open drain */
     pin_input(GPIOB, 4, PULL_UP);  /* CAN_RXD */
 
-    /* Read, never driven: the pull resistors on the board decide these. */
-    pin_input(GPIOA, 15, PULL_NONE); /* CAN_EN */
-    pin_input(GPIOB, 3, PULL_NONE);  /* CAN_STB_N */
-    pin_input(GPIOB, 0, PULL_NONE);  /* PI_5V_OFF: 100k pull-down keeps the buck on */
-    pin_input(GPIOA, 8, PULL_NONE);  /* ~PWR_FAIL: 10k pull-up to the Pi's 3V3 */
+    /* The transceiver starts in standby, as its own pull-downs have it. */
+    GPIOA->BRR = 1u << 15;
+    GPIOB->BRR = 1u << 3;
+    pin_mode(GPIOA, 15, MODE_OUTPUT); /* CAN_EN */
+    pin_mode(GPIOB, 3, MODE_OUTPUT);  /* CAN_STB_N */
+
+    pin_input(GPIOB, 0, PULL_NONE);   /* PI_5V_OFF: 100k pull-down keeps the buck on */
+    GPIOA->OTYPER |= 1u << 8;         /* ~PWR_FAIL: open drain, 10k pull-up to the Pi's 3V3 */
+    GPIOA->BSRR = 1u << 8;
+    pin_mode(GPIOA, 8, MODE_OUTPUT);
 }
 
-/* The two pins whose output would act on the Pi stay inputs, whatever any
- * other code here does to MODER. */
-static void keep_power_pins_passive(void)
+/* On = released: the pull-down does it, as it does in reset. */
+static void pi_5v(int on)
 {
-    if ((GPIOB->MODER & (3u << 0)) != (MODE_INPUT << 0)) {
+    if (on) {
         pin_input(GPIOB, 0, PULL_NONE);
+        pin_pull(GPIOC, 14, PULL_UP);
+    } else {
+        pin_pull(GPIOC, 14, PULL_NONE); /* BUCK_PG sits low with the buck off */
+        GPIOB->BSRR = 1u << 0;
+        pin_mode(GPIOB, 0, MODE_OUTPUT);
     }
-    if ((GPIOA->MODER & (3u << 16)) != (MODE_INPUT << 16)) {
-        pin_input(GPIOA, 8, PULL_NONE);
-    }
+}
+
+static void power_fail(int failed)
+{
+    GPIOA->BSRR = failed ? (1u << 8) << 16 : 1u << 8;
+}
+
+/* ---- CAN transceiver (TCAN1043H, TXD tied high: it cannot transmit) ------ */
+
+/* Normal mode clears the wake request, and only it does while VCC is up; Silent
+ * then leaves RXD following the bus with the driver off. Needs the buck's 5 V. */
+static void can_listen(void)
+{
+    GPIOA->BSRR = 1u << 15;
+    GPIOB->BSRR = 1u << 3;
+    delay_us(300); /* tUV_RE-ENABLE 200 us, tMODE 20 us */
+    GPIOA->BRR = 1u << 15;
+}
+
+/* Call before the 5 V goes: Normal (clears the request), then EN high with
+ * nSTB low for tGo_To_Sleep (50 us max), then EN low against its pull-down. */
+static void can_to_sleep(void)
+{
+    can_listen();
+    GPIOA->BSRR = 1u << 15;
+    delay_us(50);
+    GPIOB->BRR = 1u << 3;
+    delay_us(100);
+    GPIOA->BRR = 1u << 15;
+}
+
+/* RXD and SW1 latch their falling edges in EXTI. The pending bits are only set
+ * for lines unmasked in IMR1 (RM0444 §13.3.1), so they stay unmasked; the NVIC
+ * line is opened only around Stop, and no handler ever runs: traffic would
+ * raise it thousands of times a second. */
+#define EDGE_RXD    (1u << 4)
+#define EDGE_BUTTON (1u << 5)
+
+static void edges_init(void)
+{
+    EXTI->EXTICR[1] = (EXTI->EXTICR[1] & ~0xFFFFu) | (1u << 0) | (0u << 8); /* PB4, PA5 */
+    EXTI->FTSR1 |= EDGE_RXD | EDGE_BUTTON;
+    EXTI->FPR1 = EDGE_RXD | EDGE_BUTTON;
+    EXTI->IMR1 |= EDGE_RXD | EDGE_BUTTON | EXTI_IMR1_IM29; /* 29: LPTIM1 */
 }
 
 static uint16_t read_inputs(uint8_t button_pressed)
@@ -240,8 +339,23 @@ static void clock_init(void)
 
 /* ---- I2C1: the Pi's target ------------------------------------------- */
 
+static uint8_t pi_bus_on;
+
+/* With the Pi's 3.3 V down the bus sits low, held by its own dead pull-ups. */
+static void pi_bus_stop(void)
+{
+    NVIC_DisableIRQ(I2C1_IRQn);
+    I2C1->CR1 = 0;
+    pin_mode(GPIOB, 6, MODE_ANALOG);
+    pin_mode(GPIOB, 7, MODE_ANALOG);
+    rx_count = 0;
+    cmd_ready = 0;
+    pi_bus_on = 0;
+}
+
 static void pi_bus_init(void)
 {
+    pi_bus_on = 1;
     RCC->APBRSTR1 |= RCC_APBRSTR1_I2C1RST;
     RCC->APBRSTR1 &= ~RCC_APBRSTR1_I2C1RST;
     RCC->APBENR1 |= RCC_APBENR1_I2C1EN;
@@ -262,9 +376,10 @@ void I2C1_IRQHandler(void)
 
     if (isr & I2C_ISR_ADDR) {
         if (isr & I2C_ISR_DIR) {
-            /* The Pi reads: freeze a copy, so a multi-byte read is coherent. */
-            const uint8_t *src = (const uint8_t *)&live;
-            for (unsigned i = 0; i < PWR_REG_SIZE; i++) {
+            /* The Pi reads: freeze a copy, so a multi-byte read is coherent.
+             * The clock is stretched meanwhile, so copy words. */
+            const uint32_t *src = (const uint32_t *)(const void *)&live;
+            for (unsigned i = 0; i < PWR_REG_SIZE / 4u; i++) {
                 snapshot[i] = src[i];
             }
             I2C1->ISR = I2C_ISR_TXE; /* drop a byte left over from the last read */
@@ -287,7 +402,7 @@ void I2C1_IRQHandler(void)
     }
     if (isr & I2C_ISR_TXIS) {
         uint8_t p = reg_ptr;
-        I2C1->TXDR = p < PWR_REG_SIZE ? snapshot[p] : 0xFFu;
+        I2C1->TXDR = p < PWR_REG_SIZE ? ((const uint8_t *)snapshot)[p] : 0xFFu;
         if (p < 255u) {
             reg_ptr = (uint8_t)(p + 1u);
         }
@@ -559,6 +674,17 @@ static void adc_init(void)
     live.vrefint_cal = *(const volatile uint16_t *)VREFINT_CAL_ADDR;
 }
 
+static void adc_stop(void)
+{
+    ADC1->CR |= ADC_CR_ADDIS;
+    for (uint32_t t0 = ms; (ADC1->CR & ADC_CR_ADEN) && (uint32_t)(ms - t0) <= 2u;) {
+    }
+    RCC->APBRSTR2 |= RCC_APBRSTR2_ADCRST; /* regulator and VREFINT buffer off too */
+    RCC->APBRSTR2 &= ~RCC_APBRSTR2_ADCRST;
+    ADC1_COMMON->CCR = 0;
+    RCC->APBENR2 &= ~RCC_APBENR2_ADCEN;
+}
+
 /* One sequence: PA0 (VIN_SENSE), PA4 (PI_3V3_SENSE), VREFINT. */
 static int adc_sample(uint16_t out[3])
 {
@@ -576,21 +702,55 @@ static int adc_sample(uint16_t out[3])
     return 1;
 }
 
+/* VREFINT against its factory reading gives VDDA; everything scales with it. */
+static uint16_t to_mv(uint32_t raw, uint32_t vref, uint32_t num, uint32_t den)
+{
+    if (vref == 0u) {
+        return SUP_UNKNOWN;
+    }
+    uint32_t vdda = 3000u * live.vrefint_cal / vref;
+    if (vdda < 2800u || vdda > 3700u) {
+        return SUP_UNKNOWN; /* the reference or the ADC is not to be trusted */
+    }
+    return (uint16_t)(raw * vdda / 4095u * num / den);
+}
+
+#define VIN_NUM 23u /* R3 1M over R4 150k: 1150 / 150 */
+#define VIN_DEN 3u
+
 static uint32_t adc_sum[3];
 static unsigned adc_count;
+static uint8_t adc_failures;
+static uint16_t vin_fast;
+
+static void adc_forget(void)
+{
+    adc_sum[0] = adc_sum[1] = adc_sum[2] = 0;
+    adc_count = 0;
+}
 
 static void adc_poll(void)
 {
     uint16_t s[3];
     if (!adc_sample(s)) {
+        if (adc_failures < 20u) {
+            adc_failures++;
+        } else {
+            vin_fast = SUP_UNKNOWN;
+            live.vin_mv = SUP_UNKNOWN;
+            live.pi3v3_mv = SUP_UNKNOWN;
+        }
         return;
     }
+    adc_failures = 0;
     if (s[0] < live.adc_vin_min) {
         live.adc_vin_min = s[0];
     }
     if (s[0] > live.adc_vin_max) {
         live.adc_vin_max = s[0];
     }
+    vin_fast = to_mv(s[0], s[2], VIN_NUM, VIN_DEN);
+    live.pi3v3_mv = to_mv(s[1], s[2], 1, 1);
     for (unsigned i = 0; i < 3u; i++) {
         adc_sum[i] += s[i];
     }
@@ -598,9 +758,100 @@ static void adc_poll(void)
         live.adc_vin = (uint16_t)(adc_sum[0] / PWR_ADC_MEAN);
         live.adc_pi3v3 = (uint16_t)(adc_sum[1] / PWR_ADC_MEAN);
         live.adc_vrefint = (uint16_t)(adc_sum[2] / PWR_ADC_MEAN);
-        adc_sum[0] = adc_sum[1] = adc_sum[2] = 0;
-        adc_count = 0;
+        live.vin_mv = to_mv(live.adc_vin, live.adc_vrefint, VIN_NUM, VIN_DEN);
+        adc_forget();
     }
+}
+
+/* A full mean at once: at start, and at each wake-up while parked. */
+static void adc_read_now(void)
+{
+    adc_forget();
+    for (unsigned i = 0; i < PWR_ADC_MEAN; i++) {
+        adc_poll();
+    }
+}
+
+/* ---- Stop 1 and the watchdog -------------------------------------------- */
+
+/* LSI / 64 is about 500 Hz, so 4000 counts are about 8 s: four parked naps.
+ * It keeps counting in Stop (OPTR IWDG_STOP is 1, the factory setting). */
+static void iwdg_start(void)
+{
+    IWDG->KR = 0xCCCCu;
+    IWDG->KR = 0x5555u;
+    IWDG->PR = 4u;
+    IWDG->RLR = 4000u;
+    for (uint32_t t0 = ms; IWDG->SR != 0u && (uint32_t)(ms - t0) < 100u;) {
+    }
+    IWDG->KR = 0xAAAAu;
+}
+
+static void iwdg_feed(void)
+{
+    IWDG->KR = 0xAAAAu;
+}
+
+#define NAP_MS 2000u
+
+static void nap_init(void)
+{
+    RCC->APBENR1 |= RCC_APBENR1_PWREN | RCC_APBENR1_LPTIM1EN;
+    RCC->CSR |= RCC_CSR_LSION;
+    while ((RCC->CSR & RCC_CSR_LSIRDY) == 0u) {
+    }
+    RCC->CCIPR = (RCC->CCIPR & ~RCC_CCIPR_LPTIM1SEL) | RCC_CCIPR_LPTIM1SEL_0; /* LSI */
+    PWR->CR1 = (PWR->CR1 & ~PWR_CR1_LPMS) | PWR_CR1_LPMS_0;                   /* Stop 1 */
+}
+
+/* Stop 1 until RXD or SW1 falls, or NAP_MS passes. SysTick stops with the
+ * clocks, so LPTIM1 (LSI / 32, about 1 kHz) says how long it was. */
+static void nap(void)
+{
+    adc_stop();
+    RCC->APBRSTR1 |= RCC_APBRSTR1_LPTIM1RST; /* start clean: a stale flag would end the nap */
+    RCC->APBRSTR1 &= ~RCC_APBRSTR1_LPTIM1RST;
+    LPTIM1->CFGR = LPTIM_CFGR_PRESC_2 | LPTIM_CFGR_PRESC_0;
+    LPTIM1->IER = LPTIM_IER_ARRMIE;
+    LPTIM1->CR = LPTIM_CR_ENABLE;
+    LPTIM1->ARR = NAP_MS - 1u;
+    for (uint32_t t0 = ms; (LPTIM1->ISR & LPTIM_ISR_ARROK) == 0u && (uint32_t)(ms - t0) < 5u;) {
+    }
+    LPTIM1->CR = LPTIM_CR_ENABLE | LPTIM_CR_SNGSTRT;
+
+    /* With PRIMASK set a pending interrupt still ends WFI, but no handler runs. */
+    __disable_irq();
+    SysTick->CTRL &= ~SysTick_CTRL_ENABLE_Msk;
+    SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk;
+    NVIC_ClearPendingIRQ(EXTI4_15_IRQn);
+    NVIC_ClearPendingIRQ(LPTIM1_IRQn);
+    NVIC_EnableIRQ(EXTI4_15_IRQn);
+    NVIC_EnableIRQ(LPTIM1_IRQn);
+    if ((EXTI->FPR1 & (EDGE_RXD | EDGE_BUTTON)) == 0u) {
+        SCB->SCR |= SCB_SCR_SLEEPDEEP_Msk;
+        __DSB();
+        __WFI();
+        __ISB();
+        SCB->SCR &= ~SCB_SCR_SLEEPDEEP_Msk;
+    }
+    uint32_t slept = NAP_MS;
+    if ((LPTIM1->ISR & LPTIM_ISR_ARRM) == 0u) {
+        uint32_t a, b = LPTIM1->CNT; /* another clock domain: read until two agree */
+        do {
+            a = b;
+            b = LPTIM1->CNT;
+        } while (a != b);
+        slept = a;
+    }
+    NVIC_DisableIRQ(EXTI4_15_IRQn);
+    NVIC_DisableIRQ(LPTIM1_IRQn);
+    RCC->APBRSTR1 |= RCC_APBRSTR1_LPTIM1RST;
+    RCC->APBRSTR1 &= ~RCC_APBRSTR1_LPTIM1RST;
+    NVIC_ClearPendingIRQ(LPTIM1_IRQn);
+    ms += slept;
+    SysTick->CTRL |= SysTick_CTRL_ENABLE_Msk;
+    __enable_irq();
+    adc_init();
 }
 
 /* ---- Commands from the Pi --------------------------------------------- */
@@ -650,10 +901,127 @@ static void handle_command(void)
         if (buf[1] == (uint8_t)key[0] && buf[2] == (uint8_t)key[1] && buf[3] == (uint8_t)key[2]) {
             enter_bootloader();
         }
+    } else if (buf[0] == PWR_CMD_HEARTBEAT && len == 3u) {
+        sup_heartbeat(&sup, ms, (uint16_t)(buf[1] | (buf[2] << 8)));
+    } else if (buf[0] == PWR_CMD_GOING_DOWN && len == 5u && buf[1] <= PWR_DOWN_REBOOT) {
+        static const char key[] = PWR_CMD_GOING_DOWN_KEY;
+        if (buf[2] == (uint8_t)key[0] && buf[3] == (uint8_t)key[1] && buf[4] == (uint8_t)key[2]) {
+            sup_going_down(&sup, ms, buf[1]);
+        }
     }
 }
 
 /* ---- Main ---------------------------------------------------------------- */
+
+static uint16_t ltc_mirror(uint8_t reg)
+{
+    for (unsigned i = 0; i < PWR_LTC_COUNT; i++) {
+        if (ltc_regs[i] == reg) {
+            return live.ltc[i];
+        }
+    }
+    return 0;
+}
+
+static void publish(uint32_t now)
+{
+    live.state = sup.state;
+    live.wake = sup.wake;
+    live.off_cause = sup.off_cause;
+    live.flags = sup.flags;
+    live.state_s = sup.state_s;
+    live.parked_s = sup.parked_s;
+    live.on_count = sup.on_count;
+    live.watchdog_cuts = sup.wd_cuts;
+    live.dip_count = sup.dips;
+    live.refused_wakes = sup.refusals;
+    live.watchdog_s = sup.wd_s;
+    live.watchdog_left = sup_watchdog_left(&sup, now);
+    live.vin_parked_min = sup.vin_min;
+    live.can_quiet_s = (uint16_t)(sup.quiet_ms / 1000u > 0xFFFFu ? 0xFFFFu : sup.quiet_ms / 1000u);
+    live.crank_count = sup.cranks;
+    live.crank_age_s = sup.crank_age_s;
+    live.history_count = sup.history_n;
+    live.history_s = sup.history_s;
+    for (unsigned i = 0; i < PWR_CRANK_WORDS; i++) {
+        live.cranks[i] = sup.crank[i / 4u][i % 4u];
+    }
+    for (unsigned i = 0; i < PWR_HISTORY_COUNT; i++) {
+        live.history[i] = sup.history[i];
+    }
+}
+
+/* The Pi's bus held low for this long, with the Pi running, is a wedged bus. */
+#define BUS_STUCK_MS 5000u
+
+static uint32_t bus_free_at;
+static uint8_t pi_is_off, can_listening;
+static uint32_t pi_on_at;
+
+/* One supervisor step: sample, decide, drive the pins. Returns may_sleep. */
+static int supervise(uint32_t now, uint8_t button)
+{
+    struct sup_in in;
+    struct sup_out out;
+    uint32_t edges = EXTI->FPR1 & (EDGE_RXD | EDGE_BUTTON);
+    EXTI->FPR1 = edges; /* clear first, then look: a later edge stays latched */
+
+    if (!pi_bus_on || (GPIOB->IDR & (3u << 6)) == (3u << 6)) {
+        bus_free_at = now;
+    }
+    in.now = now;
+    in.vin = live.vin_mv;
+    in.vin_fast = vin_fast;
+    in.pi3v3 = live.pi3v3_mv;
+    in.pi_ma = SUP_UNKNOWN;
+    if (live.devices & (1u << PWR_DEV_INA226)) { /* 2.5 uV over 5 mOhm: 0.5 mA per count */
+        in.pi_ma = live.ina_shunt < 0 ? 0u : (uint16_t)(live.ina_shunt / 2);
+    }
+    in.bank = SUP_UNKNOWN;
+    if (live.devices & (1u << PWR_DEV_LTC3350)) { /* meas_vcap, 1.476 mV per count */
+        uint32_t mv = (uint32_t)ltc_mirror(0x26) * 1476u / 1000u;
+        in.bank = (uint16_t)(mv > 60000u ? 0u : mv);
+    }
+    in.pfo_low = (GPIOB->IDR & (1u << 8)) == 0u;
+    in.can_edge = (edges & EDGE_RXD) != 0u;
+    in.can_low = (GPIOB->IDR & (1u << 4)) == 0u;
+    in.button = button;
+    in.bus_stuck = (uint32_t)(now - bus_free_at) >= BUS_STUCK_MS;
+
+    sup_step(&sup, &in, &out);
+
+    power_fail(out.power_fail);
+    if (out.pi_off && !pi_is_off) {
+        pi_bus_stop();
+        can_to_sleep();
+        (void)ina_write(0x00, INA226_OFF);
+        ina_ready = 0;
+        device_seen(PWR_DEV_INA226, 0);
+        pi_5v(0);
+    } else if (!out.pi_off && pi_is_off) {
+        pi_5v(1);
+        pi_on_at = now;
+        can_listening = 0;
+        ina_retry_at = now;
+        ina_read_shunt = 0;
+    }
+    pi_is_off = out.pi_off;
+
+    if (!pi_is_off) {
+        /* The transceiver runs from the buck: wake it once that is up. */
+        if (!can_listening && (GPIOC->IDR & (1u << 14)) && (uint32_t)(now - pi_on_at) >= 50u) {
+            can_listen();
+            can_listening = 1;
+        }
+        if (!pi_bus_on && live.pi3v3_mv != SUP_UNKNOWN && live.pi3v3_mv > SUP_PI_UP_MV) {
+            pi_bus_init();
+        } else if (pi_bus_on && live.pi3v3_mv < SUP_PI_DOWN_MV) {
+            pi_bus_stop();
+        }
+    }
+    publish(now);
+    return out.may_sleep;
+}
 
 int main(void)
 {
@@ -683,18 +1051,28 @@ int main(void)
     trackers_clear();
 
     gpio_init();
+    edges_init();
     adc_init();
+    adc_read_now();
     priv_bus_init();
     pi_bus_init();
+    nap_init();
+    iwdg_start();
+    sup_init(&sup, ms);
+    pi_on_at = ms;
+    bus_free_at = ms;
 
     uint32_t last_ltc = 0, last_10ms = 0, last_second = 0, passes = 0;
     uint8_t button_stable = 0, button_count = 0;
 
     for (;;) {
         uint32_t now = ms;
-        keep_power_pins_passive();
+        int may_sleep = 0;
+        iwdg_feed();
 
-        ina_poll(now);
+        if (!pi_is_off) {
+            ina_poll(now);
+        }
         if (now - last_ltc >= 5u) {
             last_ltc = now;
             ltc_poll_one();
@@ -714,6 +1092,7 @@ int main(void)
             } else {
                 button_count = 0;
             }
+            may_sleep = supervise(now, button_stable) && button_count == 0u;
         }
         live.inputs = read_inputs(button_stable);
 
@@ -727,14 +1106,23 @@ int main(void)
 
         /* LEDs: both on for the first second (lamp test); then green blinks
          * 100 ms a second, or stays on while the button is held, and red is
-         * on while the INA226 or the LTC3350 is not answering. */
+         * on while the input has failed or the INA226 or LTC3350 is not
+         * answering. With the Pi off, green is on only while the MCU is awake:
+         * a faint wink every nap. */
         uint32_t all = (1u << PWR_DEV_INA226) | (1u << PWR_DEV_LTC3350);
         int lamp_test = now < 1000u;
-        int green = lamp_test || button_stable || (now % 1000u) < 100u;
-        int red = lamp_test || (live.devices & all) != all;
+        int green = lamp_test || button_stable || pi_is_off || (now % 1000u) < 100u;
+        int red = lamp_test || sup.state == PWR_STATE_DIP || sup.state == PWR_STATE_HOLDUP ||
+                  (!pi_is_off && (live.devices & all) != all);
         GPIOA->BSRR = (green ? (1u << 6) : (1u << (6 + 16))) | (red ? (1u << 7) : (1u << (7 + 16)));
 
         barrier();
         handle_command();
+
+        if (may_sleep) {
+            GPIOA->BRR = (1u << 6) | (1u << 7);
+            nap();
+            adc_read_now();
+        }
     }
 }

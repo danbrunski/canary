@@ -415,8 +415,10 @@
       "systemctl",
       "poweroff"
      ],
+     "request_file": "/run/canary/poweroff_request",
      "respect_keepalive": true,
-     "status_file": "/run/canary/ups_status"
+     "status_file": "/run/canary/ups_status",
+     "unused_wake_seconds": 300.0
     },
     "obd_batch_max_pids": 6,
     "obd_did_batch_max_dids": 1,
@@ -502,8 +504,10 @@
       "systemctl",
       "poweroff"
      ],
+     "request_file": "/run/canary/poweroff_request",
      "respect_keepalive": true,
-     "status_file": "/run/canary/ups_status"
+     "status_file": "/run/canary/ups_status",
+     "unused_wake_seconds": 300.0
     },
     "obd_batch_max_pids": 6,
     "obd_did_batch_max_dids": 1,
@@ -589,8 +593,10 @@
       "systemctl",
       "poweroff"
      ],
+     "request_file": "/run/canary/poweroff_request",
      "respect_keepalive": true,
-     "status_file": "/run/canary/ups_status"
+     "status_file": "/run/canary/ups_status",
+     "unused_wake_seconds": 300.0
     },
     "obd_batch_max_pids": 6,
     "obd_did_batch_max_dids": 1,
@@ -676,8 +682,10 @@
       "systemctl",
       "poweroff"
      ],
+     "request_file": "/run/canary/poweroff_request",
      "respect_keepalive": true,
-     "status_file": "/run/canary/ups_status"
+     "status_file": "/run/canary/ups_status",
+     "unused_wake_seconds": 300.0
     },
     "obd_batch_max_pids": 6,
     "obd_did_batch_max_dids": 1,
@@ -763,8 +771,10 @@
       "systemctl",
       "poweroff"
      ],
+     "request_file": "/run/canary/poweroff_request",
      "respect_keepalive": true,
-     "status_file": "/run/canary/ups_status"
+     "status_file": "/run/canary/ups_status",
+     "unused_wake_seconds": 300.0
     },
     "obd_batch_max_pids": 6,
     "obd_did_batch_max_dids": 1,
@@ -3085,8 +3095,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "description": null,
      "exclude": null,
@@ -4699,8 +4711,10 @@
       "systemctl",
       "poweroff"
      ],
+     "request_file": "/run/canary/poweroff_request",
      "respect_keepalive": true,
-     "status_file": "/run/canary/ups_status"
+     "status_file": "/run/canary/ups_status",
+     "unused_wake_seconds": 300.0
     }
    },
    "doc": "Escalate a sustained parked state to a system shutdown.\n\nThe software half of ``docs/CANary-HAT-Circuits.md`` \u00a73.7.6: the rig has no\nignition sense, so the alternative to unplugging it between drives is to\ninfer engine-off from bus activity and power down. See\n``src.daemon.idle_shutdown`` for the inhibits and why each exists.\n\n**Ships disabled.** A box that powers itself off unattended is not\nsomething to enable by surprise, and the same hard default applies to\nevery other config-gated background feature in this file.\n\nNot to be confused with ``scripts/ups_shutdown_watch.py``, which is a\n*safety* watchdog for actual input-power loss and runs standalone so it\nsurvives a hung daemon. This is an idle timeout and lives in the daemon\nbecause that is where the vehicle-state classifier lives.",
@@ -4806,6 +4820,36 @@
      "frozen": null,
      "json_schema_extra": null,
      "name": "status_file",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    },
+    {
+     "alias": null,
+     "annotation": "float",
+     "constraints": [
+      "Ge(ge=60.0)"
+     ],
+     "default": 300.0,
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "unused_wake_seconds",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    },
+    {
+     "alias": null,
+     "annotation": "str",
+     "constraints": [],
+     "default": "/run/canary/poweroff_request",
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "request_file",
      "serialization_alias": null,
      "title": null,
      "validation_alias": null
@@ -8771,8 +8815,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -9277,8 +9323,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -9900,8 +9948,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -10290,8 +10340,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -10913,8 +10965,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -11317,8 +11371,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -11966,8 +12022,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -12851,8 +12909,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -13791,8 +13851,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -14682,8 +14744,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -15305,8 +15369,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -15709,8 +15775,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -16485,8 +16553,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -17042,8 +17112,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -17648,8 +17720,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -18035,8 +18109,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -18519,8 +18595,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -19318,8 +19396,10 @@
        "systemctl",
        "poweroff"
       ],
+      "request_file": "/run/canary/poweroff_request",
       "respect_keepalive": true,
-      "status_file": "/run/canary/ups_status"
+      "status_file": "/run/canary/ups_status",
+      "unused_wake_seconds": 300.0
      },
      "obd_batch_max_pids": 6,
      "obd_did_batch_max_dids": 1,
@@ -22343,8 +22423,8 @@
    "AlertsConfig": "40d2a25efded30311c3a2781c21f2d566f7c0c729af3e365be5c783a60281588",
    "AutoTagConfig": "854532402701043c94e3fbcbeabfcb4c55bf4dbe98e490628def8a6eddbf6879",
    "CanBusConfig": "bd87c3879adcff6ddc4a06b2ed1ae7f1a20625abca1fa40bf2b60e631c36053f",
-   "CanaryConfig": "7c5a3501ce4cb36a82a9f1490acb6fab059f13dbc9e20f5e0ae3c1b78b2d2a57",
-   "CollectionConfig": "98e6c84db424d868397ad5603fb9ae205cdc9d715bb6eca63d8fb498a1d38f80",
+   "CanaryConfig": "c0ed53bd22383d821ca9c41a740e28ae6d12494b02ac5cebeec69a8b120cdb47",
+   "CollectionConfig": "b2bd543eb6009f98e0bf11d36403812ae1ced0f7fc9688a4f130f6230baff227",
    "CommitteesConfig": "9eb7046514943dd0444615e211830127965478958085f3db5e1691964eab8cbc",
    "CompanionConfig": "8002ff2c0312e9cc9801f7b06f1928332bfec8e3df86d0e4cebded3ea1f5f9f9",
    "DaemonConfig": "7cea48b136badf46730f3eb33846a0d8689b0ecc16c5864911ac509d6cf6bc88",
@@ -22354,7 +22434,7 @@
    "GpsConfig": "f6fb1ecdfeda60fd1f9e36aa57d14068fa3ae74bc973b69fcad0815d2f19e0d7",
    "HardwareConfig": "c5fc5808913e9d7a47093b36653a7b9bc83e0974ee97ca038796367f9062fb82",
    "HatAdcConfig": "82b9b12e1a43f473bc0db97dde65ed369c7a633300fd964f735b811bc0e66f4d",
-   "IdleShutdownConfig": "c964ea9dc2e1a947bd3ff309bbcd097093db05dbbb075f5967414d1efd2b8b75",
+   "IdleShutdownConfig": "e1c2795d75ed44017f27a82342cc560957758fdf72ad1d4e4d812342e4635920",
    "ImuConfig": "63608cdc6cb108a5fec8255ce066c85c8eb29925e26bfa4433cbabf70d76a096",
    "IsolationForestConfig": "a0674698e4784a4b9a9f08205bf511701f875da582a7e1c129892c16404be62a",
    "KlineConfig": "d0ed19891944fbb7578f60b062e3d5a723c1b190518fcfa0ac07b31a2d02b4dc",
@@ -22535,8 +22615,10 @@
          "systemctl",
          "poweroff"
         ],
+        "request_file": "/run/canary/poweroff_request",
         "respect_keepalive": true,
-        "status_file": "/run/canary/ups_status"
+        "status_file": "/run/canary/ups_status",
+        "unused_wake_seconds": 300.0
        }
       },
       "obd_batch_max_pids": {
@@ -23505,6 +23587,11 @@
        "title": "Poweroff Command",
        "type": "array"
       },
+      "request_file": {
+       "default": "/run/canary/poweroff_request",
+       "title": "Request File",
+       "type": "string"
+      },
       "respect_keepalive": {
        "default": true,
        "title": "Respect Keepalive",
@@ -23514,6 +23601,12 @@
        "default": "/run/canary/ups_status",
        "title": "Status File",
        "type": "string"
+      },
+      "unused_wake_seconds": {
+       "default": 300.0,
+       "minimum": 60.0,
+       "title": "Unused Wake Seconds",
+       "type": "number"
       }
      },
      "title": "IdleShutdownConfig",
@@ -25298,8 +25391,10 @@
          "systemctl",
          "poweroff"
         ],
+        "request_file": "/run/canary/poweroff_request",
         "respect_keepalive": true,
-        "status_file": "/run/canary/ups_status"
+        "status_file": "/run/canary/ups_status",
+        "unused_wake_seconds": 300.0
        }
       },
       "obd_batch_max_pids": {
@@ -26268,6 +26363,11 @@
        "title": "Poweroff Command",
        "type": "array"
       },
+      "request_file": {
+       "default": "/run/canary/poweroff_request",
+       "title": "Request File",
+       "type": "string"
+      },
       "respect_keepalive": {
        "default": true,
        "title": "Respect Keepalive",
@@ -26277,6 +26377,12 @@
        "default": "/run/canary/ups_status",
        "title": "Status File",
        "type": "string"
+      },
+      "unused_wake_seconds": {
+       "default": 300.0,
+       "minimum": 60.0,
+       "title": "Unused Wake Seconds",
+       "type": "number"
       }
      },
      "title": "IdleShutdownConfig",

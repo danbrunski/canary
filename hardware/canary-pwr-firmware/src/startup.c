@@ -83,16 +83,26 @@ void Reset_Handler(void)
     }
 }
 
+/* PI_5V_OFF back to an input: the pull-down switches the Pi's 5 V on. The
+ * independent watchdog then resets the MCU, about 8 s later. */
+static void release_pi_power(void)
+{
+    RCC->IOPENR |= RCC_IOPENR_GPIOBEN;
+    GPIOB->MODER &= ~3u;
+}
+
 void Default_Handler(void)
 {
+    release_pi_power();
     for (;;) {
     }
 }
 
-/* A fault leaves every power pin as it was (inputs, so the pull-downs keep
- * the Pi's 5 V on) and blinks the red LED fast until a reset or a reflash. */
+/* A fault switches the Pi's 5 V on and blinks the red LED fast until the
+ * watchdog's reset. */
 void HardFault_Handler(void)
 {
+    release_pi_power();
     RCC->IOPENR |= RCC_IOPENR_GPIOAEN;
     GPIOA->MODER = (GPIOA->MODER & ~(3u << (7u * 2u))) | (1u << (7u * 2u));
     for (;;) {
