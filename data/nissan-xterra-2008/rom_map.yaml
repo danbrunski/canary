@@ -266,8 +266,9 @@ map_slots:
         of 3,138 against this map's last column predicts part throttle from
         1,705 rpm, and the truck leaves full throttle between 1,700 and 1,900
         rpm in first gear. The units are inferred (the last column peaks at
-        3,749 in the 4,000 rpm row, which fits N.m x 10), so it stays a span
-        and not an editable table until they are confirmed.
+        3,749 in the 4,000 rpm row, which fits N.m x 10), so the
+        engine_torque_map table that reads it is not editable until they are
+        confirmed.
     - name: Unidentified slot data (+0x460)
       start: 0x460
       end: 0x65F
@@ -1686,6 +1687,9 @@ tables:
       and also when the state byte 0xFFFF2208 is 1, 8 or 9 with bit 4 of
       0xFFFF2858 clear, a state nobody has identified: so this word is the cap
       for both, and the threshold is the narrower edit for first gear alone.
+      Since ZS44A-20261225-2 the threshold is 0 and the cap acts in every gear.
+      The simulator turns it into a throttle ceiling and checks each point
+      against it (src/analysis/torque_cap.py).
       Same units as the engine torque map's cells (slot +0x260), N.m x 10
       inferred. Compared signed (cmp/gt), so 0x8000 and up would be a negative
       torque limit: raw_range stops at 0x7FFF, which is no limit.
@@ -1718,6 +1722,93 @@ tables:
       and second 2.518 before the regear error. The only literal reference to
       0x9308 in the image is this function's. Both words are loaded
       sign-extended, so raw_range stops at 0x7FFF.
+  # -- From torque demand to throttle target (E09.5): the tables 0x075A16,
+  # 0x0756E0 and 0x07248C read (src/decode/throttle_target.py). They turn the
+  # torque cap into a throttle ceiling (src/analysis/torque_cap.py).
+  - id: engine_torque_map
+    name: Engine torque map
+    group: airflow
+    slot_offset: 0x260
+    rows: 16
+    cols: 16
+    dtype: be16
+    axes: {rows: engine_torque_rpm_axis, cols: engine_torque_air_axis}
+    confidence: verified
+    evidence: >-
+      The slot region of the same name: words biased by 0x8000, read backwards
+      by 0x075A16. Known answer for the inverse read: through this map and the
+      four curves below, the cap word 3,138 gives a throttle ceiling that 93
+      steady reads held at the cap on 2026-12-26 (2,150-3,140 rpm) sat 0.66
+      points above, sd 0.31. The unit is inferred (N.m x 10), so there is no
+      decode and it is not editable.
+  - id: engine_torque_rpm_axis
+    name: Engine torque map rpm axis
+    offset: 0xCAE9
+    rows: 16
+    cols: 1
+    dtype: u8
+    decode:
+      kind: linear
+      quantity: rpm
+      unit: rpm
+      scale: 50
+      confidence: verified
+      evidence: >-
+        0x075A16 compares each byte << 4 with the engine-speed word 0xFFFF1902,
+        3.125 rpm per count.
+    confidence: verified
+    evidence: 0x075A16 searches it for the row; 0, 800, 1,200 ... 6,400 rpm.
+  - id: engine_torque_air_axis
+    name: Engine torque map air-quantity axis
+    offset: 0xE25E
+    rows: 1
+    cols: 16
+    dtype: be16
+    confidence: verified
+    evidence: >-
+      0x075A16 passes it to 0x026D2C as the values, with the interpolated row
+      as the breakpoints. 0 to 65,535, a normalised quantity the code never
+      names a unit for.
+  - id: target_area_air_axis
+    name: Target-area curve axis (air quantity below 0xFC00)
+    offset: 0xEEDA
+    rows: 1
+    cols: 32
+    dtype: be16
+    confidence: verified
+    evidence: 0x0756E0 passes it as the breakpoints of 0xEDCA while the air quantity is below 0xFC00.
+  - id: target_area_curve
+    name: Target area per swept volume, air quantity below 0xFC00
+    group: airflow
+    short_name: Target area, below 0xFC00
+    offset: 0xEDCA
+    rows: 1
+    cols: 32
+    dtype: be16
+    axes: {cols: target_area_air_axis}
+    confidence: verified
+    evidence: >-
+      0x0756E0 -> 0x026D58; the result 0xFFFF1A54 times the speed word times cal
+      0x8D25 is the target area 0xFFFF1A64.
+  - id: target_area_fine_air_axis
+    name: Target-area curve axis (air quantity from 0xFC00)
+    offset: 0xEF1A
+    rows: 1
+    cols: 32
+    dtype: be16
+    confidence: verified
+    evidence: 0x0756E0 passes it as the breakpoints of 0xEE0A from an air quantity of 0xFC00.
+  - id: target_area_fine_curve
+    name: Target area per swept volume, air quantity from 0xFC00
+    group: airflow
+    short_name: Target area, from 0xFC00
+    offset: 0xEE0A
+    rows: 1
+    cols: 32
+    dtype: be16
+    axes: {cols: target_area_fine_air_axis}
+    confidence: verified
+    evidence: 0x0756E0 -> 0x026D58, the result shifted left 4 into 0xFFFF1A54.
   - id: output_shaft_speed_constant
     name: Vehicle speed per output-shaft revolution (cal 0x91F8)
     group: airflow

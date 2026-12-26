@@ -114,6 +114,7 @@ from src.analysis.sim_montecarlo import TOOL_VERSION as MONTECARLO_TOOL_VERSION
 from src.analysis.sim_report import TOOL_VERSION as REPORT_TOOL_VERSION
 from src.analysis.sim_report import render_report
 from src.analysis.sim_timing import TimingState, ignition_timing_block
+from src.analysis.torque_cap import cap_statement, ceiling_rows, torque_cap
 from src.paths import REPO_ROOT
 
 try:
@@ -474,6 +475,28 @@ def _timing_state(args: argparse.Namespace) -> TimingState | None:
     )
 
 
+#: The engine speeds the inspect report gives the throttle ceiling at.
+CEILING_RPMS = tuple(range(1600, 6001, 400))
+
+
+def _throttle_ceiling(world: _World) -> dict[str, Any] | None:
+    """The torque cap of each ROM as the highest throttle opening it allows, by
+    rpm (``None`` in a row: no limit there). ``None`` where the caps are equal."""
+    kit, slot = world.sim.kit, world.sim.slot
+    base, candidate = (
+        torque_cap(rom.image, kit.rom_map, kit.model, slot) for rom in (world.base, world.candidate)
+    )
+    statement = cap_statement(base, candidate)
+    if statement is None or base is None or candidate is None:
+        return None
+    return {
+        "units": "PID 0x11 percent; the real plate sits about 0.7 points above",
+        "acts_in": {"base": base.gears, "candidate": candidate.gears},
+        "rows": ceiling_rows(base, candidate, CEILING_RPMS),
+        "statement": statement,
+    }
+
+
 def cmd_inspect(args: argparse.Namespace) -> dict[str, Any]:
     world = _world(args)
     sim, base, candidate = world.sim, world.base, world.candidate
@@ -507,6 +530,7 @@ def cmd_inspect(args: argparse.Namespace) -> dict[str, Any]:
         "reached": sim.trace(base, candidate, in_mode=False),
         "in_run_mode": sim.trace(base, candidate, in_mode=True),
         "levers": levers.to_dict(),
+        "throttle_ceiling": _throttle_ceiling(world),
         "ignition_timing": ignition_timing_block(
             sim.kit,
             base.image,

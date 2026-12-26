@@ -48,6 +48,7 @@ from src.analysis.sim_montecarlo import (
     load_uncertainty,
     run_monte_carlo,
 )
+from src.analysis.torque_cap import THRESHOLD_TABLE
 from src.vehicle.tune_revisions import TuneRevision, TuneRevisionRegistry
 from src.yaml_load import load_yaml
 from tests.rom_fixtures import PROFILE, synthetic_image
@@ -168,6 +169,10 @@ def paired_image(model: ApplicationModel, kit_plant: Any) -> bytes:
         at = rom_map.table_address(limiter, slot)
         for k, rpm in enumerate((6350, 6200, 6150, 5800)):
             image[at + 2 * k : at + 2 * k + 2] = int(rpm / 12.5).to_bytes(2, "big")
+    # No torque cap (20261111-2's threshold): random words could cap the throttle.
+    threshold = rom_map.table(THRESHOLD_TABLE).offset
+    assert threshold is not None
+    image[threshold : threshold + 2] = (0x7FFF).to_bytes(2, "big")
     _air_charge_calibration(image)
     return bytes(image)
 

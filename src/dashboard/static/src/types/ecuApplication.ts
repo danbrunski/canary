@@ -60,7 +60,7 @@ export interface UncoveredLogic {
  *  capture; `vehicle` on a held-out drive. */
 export interface FirmwareOverride {
   id: string;
-  regime: "start" | "warm_up" | "closed_loop" | "transient" | "fuel_cut";
+  regime: "start" | "warm_up" | "closed_loop" | "transient" | "fuel_cut" | "torque_limit";
   acts_on: string[];
   acts_on_ram: string[];
   nodes: string[];

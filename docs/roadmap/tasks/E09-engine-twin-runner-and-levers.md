@@ -709,6 +709,13 @@ Pi; E09.13 Light. Items marked **listing** need the firmware session
   Tests: `test_boosted_build.py`, `test_enrichment_replay.py`,
   `test_hardware_periods.py`. **Remaining:** measured MAP as a plant input, the
   speed-density committee, and the boosted plant itself; all need drives.
+  *Partial 2026-12-26 (desk):* the torque cap is decoded to a throttle ceiling
+  (`src/decode/throttle_target.py`, `src/analysis/torque_cap.py`) and checked at every
+  point (`throttle:above_torque_cap`), so tunes with different caps now compare;
+  `rom_sim inspect` lists both ceilings by rpm. Known answer: 93 steady reads at the cap
+  sat 0.66 points above it, sd 0.31. Tests: `test_torque_cap.py`. A cap that acts in some
+  gears only is named, not checked. The two drives also give the boosted plant's first
+  airflow numbers (`data/analyses/2026-12-26-boost-fuel-and-throttle-cap.md`).
 
 - [ ] **E09.6 — Pi residency.**
   Run E09.2 as a bounded job after collection stops (E04.4) over the latest

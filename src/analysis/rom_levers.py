@@ -136,6 +136,11 @@ INACTIVE_SLOT = "inactive_slot"
 
 TEXT_NOT_MAPPED = "not mapped"
 TEXT_NO_TORQUE_PLANT = "no torque plant"
+#: The rev limiter and the torque cap (``rom_effects`` ``regime_limit``).
+TEXT_LIMIT = (
+    "a limit, checked at every operating point: it decides which points this ROM can reach "
+    "or fuel, not what it fuels at one"
+)
 #: The claim an edit's torque/power line is about (power rests on the same
 #: quantity, so its refusals are the same).
 EDIT_CLAIM = "power"
@@ -996,6 +1001,8 @@ def _messages(entries: Sequence[LeverEntry], outputs: Sequence[OutputBlockers]) 
             lines.append(f"{e.label} {span}: {TEXT_NOT_MAPPED} (outside rom_map.yaml)")
         elif e.lever == CHECKSUM:
             lines.append(f"{e.label} {span}: bookkeeping; no output reads them")
+        elif "regime_limit" in e.byte_class.split("+"):
+            lines.append(f"{e.label}: {TEXT_LIMIT}")
         for b in e.blockers:
             if b.code not in (NOT_MAPPED,):
                 lines.append(f"{e.label}: {b.text}" + (f" ({b.detail})" if b.detail else ""))

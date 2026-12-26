@@ -132,6 +132,7 @@ from src.analysis.sim_contract import (
     SuppliedValue,
     load_contract,
 )
+from src.analysis.torque_cap import ABOVE_TORQUE_CAP, TorqueCap, cap_statement, torque_cap
 from src.analysis.twin_runner import (
     SCALER_INVALID,
     SCALER_UNRESOLVED,
@@ -549,6 +550,8 @@ class PairSide:
     ltft_pct: float
     #: Where this ROM's rev limiter can start cutting (``rev_limiter_cut_rpm``).
     rev_cut_rpm: float | None = None
+    #: This ROM's torque cap, as a throttle ceiling (:mod:`src.analysis.torque_cap`).
+    cap: TorqueCap | None = None
     #: Why the plant cannot answer for this ROM's engine (:func:`plant_build_reason`).
     plant_reasons: tuple[str, ...] = ()
 
@@ -576,6 +579,7 @@ def pair_side(
         reasons,
         ltft_pct,
         rev_cut_rpm=rev_limiter_cut_rpm(image, kit.rom_map, kit.model, identity.slot),
+        cap=torque_cap(image, kit.rom_map, kit.model, identity.slot),
         plant_reasons=() if build is None else (f"{label}_{build}",),
     )
 
@@ -656,6 +660,8 @@ def ecu_chain(
     out["plant_reasons"] = side.plant_reasons
     if side.rev_cut_rpm is not None and point.rpm >= side.rev_cut_rpm:
         out["reasons"].append(REV_LIMITER_CUTS)
+    if side.cap is not None and side.cap.holds_out(point.rpm, point.throttle_pct):
+        out["reasons"].append(ABOVE_TORQUE_CAP)
     out["target_phi_word"] = None
     load = point.conditioned.get(FILL_BYTE)
     if load is None:
@@ -1648,6 +1654,9 @@ def run_paired(
             "carries the change; trim authority, the STFT/LTFT split and settling are not "
             "modelled"
         )
+    cap_moved = cap_statement(base_side.cap, cand_side.cap)
+    if cap_moved is not None:
+        assumptions.append(cap_moved)
     assumptions.extend(plant_assumption_lines(kit, scenario.points, drawn=overrides))
     n = max(len(scenario.points), 1)
     unresolved = set(gate)

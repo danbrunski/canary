@@ -334,8 +334,9 @@ class Uncovered(StrictModel):
     next_evidence: str = Field(min_length=1)
 
 
-#: The operating regimes whose command overrides E05.3 identifies one by one.
-OverrideRegime = Literal["start", "warm_up", "closed_loop", "transient", "fuel_cut"]
+#: The operating regimes whose command overrides E05.3 identifies one by one, and
+#: ``torque_limit``: a limit on the throttle, which bounds the points a ROM can reach.
+OverrideRegime = Literal["start", "warm_up", "closed_loop", "transient", "fuel_cut", "torque_limit"]
 #: How the override was read: ``listing`` (the instructions read through),
 #: ``decompile_text`` (the decompiler's output, not line-checked against the
 #: listing), ``inferred`` (from use or naming, not read through).

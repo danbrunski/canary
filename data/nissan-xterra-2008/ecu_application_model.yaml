@@ -615,6 +615,10 @@ ram:
      meaning: 'Linearised square root of 0xFFFF1A15 / 256, x 256, capped at 255.'}
   - {address: 0xFFFF287A, width: 8, signed: false, name: rev_limiter_flags, units: flags, confidence: code,
      meaning: 'Bit 2: the rev limiter is cutting (held from the cut word down to the resume word); bit 1: its delay is armed.'}
+  - {address: 0xFFFF27D2, width: 16, signed: false, name: gear_ratio_estimate, units: raw_counts, confidence: code,
+     meaning: 'Engine speed over output-shaft speed x 1,024, clamped 748 to 4,696 (0x0773D0); 4,696 when stopped.'}
+  - {address: 0xFFFF3C62, width: 16, signed: true, name: gear_torque_limit, units: raw_counts, confidence: code,
+     meaning: 'Torque limit written by 0x073474: cal 0x8EBC while the cap acts, else 0x7FFF. 0x0726DC takes the lowest of eight such words.'}
   - {address: 0xFFFF1800, width: 16, signed: false, name: fuel_pressure_correction_word, units: raw_counts, confidence: code,
      meaning: 'w1800 = 0xFFFF1772 x cal 0x9254 >> 8, the factor every pulse after BFS multiplies (0x4000 = 1.0).'}
   - {address: 0xFFFF279C, width: 16, signed: false, name: injector_pulse_word_c0, units: raw_counts, confidence: code,
@@ -3152,6 +3156,43 @@ overrides:
       - 'what sets 0xFFFF2841 bit 1 is unidentified, so a run takes the lower pair'
       - 'a third threshold pair at +8 / +0xA is read only when cal 0x8AD7 bit 7 is set; it is 0 on every ZS44A image'
     verify_with: 'Read 0xFFFF287A with rpm across a cut; compare 0xFFFFB040-0xFFFFB047 with the resolved slot once.'
+
+  - id: torque_cap
+    regime: torque_limit
+    routine: 0x073474
+    condition: >-
+      The estimated gear ratio 0xFFFF27D2 at or above cal 0x9308, or a state
+      nobody has identified (gaps). 3,584 (first gear only) through 20261111,
+      32,767 (never) on 20261111-2, 0 (every gear) from 20261225-2.
+    effect: >-
+      The torque limit 0xFFFF3C62 is cal 0x8EBC instead of 0x7FFF. Read back
+      through the torque map it caps the target throttle area 0xFFFF1A64, so it
+      moves which operating points can be reached, not the fuel at one.
+    reads: [0xFFFF27D2]
+    writes: [0xFFFF3C62, 0xFFFF1A64]
+    rom:
+      - {rom_map: first_gear_torque_cap, role: the limit}
+      - {rom_map: first_gear_ratio_threshold, role: the ratio it acts from}
+      - {rom_map: engine_torque_map, role: torque to air quantity}
+      - {rom_map: engine_torque_rpm_axis, role: its rpm rows}
+      - {rom_map: engine_torque_air_axis, role: its air columns}
+      - {rom_map: target_area_air_axis, role: air quantity to area}
+      - {rom_map: target_area_curve, role: air quantity to area}
+      - {rom_map: target_area_fine_air_axis, role: air quantity to area from 0xFC00}
+      - {rom_map: target_area_fine_curve, role: air quantity to area from 0xFC00}
+    checked_by: src.analysis.torque_cap.torque_cap
+    established_by: listing
+    confidence: code
+    evidence:
+      - 'docs/ecu-firmware-analysis.md "The enrichment switch tests target throttle"'
+    qualification: traced
+    consistent_with:
+      - '93 steady reads held at the cap on 2026-12-26 (20261225-4, 2,150-3,140 rpm): PID 0x11 0.66 points above the computed ceiling, sd 0.31'
+    gaps:
+      - 'the cap also acts while a state byte (0x2208 in on-chip RAM) is 1, 8 or 9 with a flag clear; the state is not identified'
+      - 'an operating point states no gear, so a threshold between the lowest and highest gear is named, not checked'
+      - 'the target excludes the idle-air area added after it (0x0752C0), hence the 2-point margin'
+    verify_with: 'Full pedal on a tune with a different cap word: PID 0x11 against the ceiling by rpm, reads held for at least two rounds.'
 
   - id: stationary_cut
     regime: fuel_cut

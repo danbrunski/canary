@@ -101,7 +101,14 @@ def test_every_regime_has_an_identified_override_and_only_one_is_checked() -> No
     at ``fixture``; nothing claims the vehicle."""
     model, _ = load_application_model(PROFILE)
     regimes = Counter(o.regime for o in model.overrides)
-    assert set(regimes) == {"start", "warm_up", "closed_loop", "transient", "fuel_cut"}
+    assert set(regimes) == {
+        "start",
+        "warm_up",
+        "closed_loop",
+        "transient",
+        "fuel_cut",
+        "torque_limit",
+    }
     qualified = {o.id: o.qualification for o in model.overrides if o.qualification != "traced"}
     assert qualified == {"fuel_cut_zero_command": "fixture"}
     for override in model.overrides:
