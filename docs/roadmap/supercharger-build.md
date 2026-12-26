@@ -34,7 +34,7 @@ intake's bore at the MAF sensor is about 78.44 mm against 78.36 mm stock (operat
 curve needs no scaling. The spark plugs
 are the kit's, one step colder, gapped to about 0.033 in (0.84 mm; stock is 1.1 mm). The **thermostat is a cooler 170 °F
 (77 °C)** one. The FSM's P0128 (thermostat) check passes once coolant is above 71 °C (EC-139), so it
-should not set that code. Still unrecorded: the crank pulley diameter.
+should not set that code. The crank pulley is the stock one, 166 mm (operator; Dorman and Dayco listings).
 
 Sources: [Z1 Xterra kit](https://www.z1offroad.com/supercharger-kits/z1-off-road/05-15-nissan-xterra-supercharger-kit-by-z1-off-road-p-68066.html),
 [Z1 Frontier kit](https://www.z1offroad.com/supercharger-kits/z1-off-road/05-19-nissan-frontier-supercharger-kit-by-z1-off-road-p-76800.html),
@@ -52,6 +52,12 @@ from Z1's CDN. Its facts are marked *D41* and may not carry over to the VQ40 kit
   *2026-12-25:* the truck has the 85 mm pulley. Estimated 7–12 psi at home, and open throttle may
   pass the 65,280-count air ceiling here, not only at sea level
   ([working](../../data/analyses/2026-12-25-supercharger-startup-tune.md)).
+  *Measured 2026-12-26:* that was too high. The blower moves about 2.0 L of inlet air per crank
+  revolution, about 30 % less than Eaton's map for this drive ratio, and peaks near 3–4 psi at 40 % throttle
+  ([working](../../data/analyses/2026-12-26-boost-fuel-and-throttle-cap.md)). The shortfall is
+  steady across rpm, so measure the blower pulley first (about 108 mm would explain it), then belt slip
+  and the bypass valve. Charge temperature also stays near 40 °C at
+  cruise with 7 °C intake air, so check that the intercooler water circulates.
   *Partly answered:* Z1's published results on 93 octane are Level 1
   309 whp / 307 wtq, Level 2 350 / 343, and Level 3 443 / 441, against about
   220 / 220 stock. One unsourced snippet says Level 1 is the tune only, Level 2
@@ -71,7 +77,7 @@ from Z1's CDN. Its facts are marked *D41* and may not carry over to the VQ40 kit
   - The throttle body needs all three relearns: closed position, idle air volume, pedal
     released position.
   - Injector size depends on the power level. No part number, boost or pulley figure is given.
-- [ ] Crank and blower pulley diameters. Blower rpm = engine rpm × crank ÷ blower
+- [~] Crank and blower pulley diameters. *2026-12-26:* crank 166 mm (stock); the 85 mm blower pulley is the kit's figure, to be measured on the truck. Blower rpm = engine rpm × crank ÷ blower
   diameter, and it must stay under the rotor pack's rating at the rev limit (Eaton
   R1900: about 18,000 rpm, per a snippet of Eaton's page).
 - [~] Does Z1 supply a base UpRev tune for this combination, or only a

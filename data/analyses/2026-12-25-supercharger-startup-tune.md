@@ -228,6 +228,10 @@ first logs have **no boost and no charge temperature**. What that changes:
 
 ## The 85 mm pulley (operator, 2026-12-25: kit Level 2)
 
+**Superseded 2026-12-26 by measurement:** the blower moves about 2.0 L per crank revolution, so open throttle
+is nearer BFS 43,000-46,000 than the range below
+([boost fuel and throttle cap](2026-12-26-boost-fuel-and-throttle-cap.md)). The crank pulley is 166 mm.
+
 Blower airflow is 1.9 L × crank ÷ 85 mm × efficiency per engine revolution. The crank pulley
 diameter isn't published anywhere found, so this is a range for 140–170 mm and 88–94 %
 efficiency, at 81 kPa and 20 °C. Counts come from this truck's logs (21,712 BFS counts per g/rev;
