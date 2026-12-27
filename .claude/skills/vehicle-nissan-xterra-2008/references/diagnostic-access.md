@@ -248,6 +248,13 @@ UpRev RPM, with scale stability 0.9985–1.0011 across 750–3700 rpm.
 - **One diagnostic session, two transports.** The ECM's session state is shared
   between CAN and K-line, so put CANary in passive mode (`POST
   /control/passive` with a TTL) while anything else owns the K-line.
+- **Never run a second reader on `7E0`/`7E8` beside CANary's polling.** A `63`
+  reply to service 0x23 carries no address, so neither side can tell whose it
+  is. On 2026-12-25 a script reading idle memory during a `tuning` capture had
+  about 3 of 4 requests refused (`7F 23 12`), and eight of its or CANary's own replies
+  were filed as knock retard, up to an impossible +93°. Arm passive first, or
+  send the reads through `POST /control/obd_request`. In a stored session, `0x7E0` rows
+  in the CAN data mean another device was asking.
 - **A local identifier's reply is capped at ~61 data bytes.** A definition that
   would exceed it is refused with `7F AC 12`. UpRev then drops the session and
   restarts, which looks like a flaky start. The fix is fewer measurands

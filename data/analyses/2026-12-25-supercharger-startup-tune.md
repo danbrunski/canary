@@ -122,7 +122,10 @@ Session `_capture-tuning-2026-12-25T235826`: neighborhood, hilly, several full-p
   36.8 of 40.9 s.
 - **The startup tune's own design exposed it:** the torque cap was meant as a first-drive ceiling,
   and it also keeps the fast path (full-throttle switch) from ever arming.
-- **No knock:** retard 0 throughout, KS1/KS2 126-127, no codes.
+- **No knock:** retard 0 throughout, KS1/KS2 126-127, no codes. *(2026-12-26: eight reads at 23:23:57-23:24:34Z, at idle, say
+  +0.5 to +93°. They are not knock: retard is never positive and timing held 17°. A second program was reading memory on
+  0x7E0 through that whole capture, `_capture-tuning-2026-12-25T232209`, 3,565 requests, and its replies crossed into
+  CANary's. No other tuning capture from 2026-11-10 on has such requests or such a value. Don't use that one's `mem:` channels.)*
 - **Injector settings hold.** Fuel the steady closed loop wants, bank 1: +0.4 % at idle (721 reads),
   -2.0 % at BFS 24-30,000 (16), +2.1 % at 36-42,000 (9). The one settled enriched stretch was
   3.3-3.5 % lean of the request. Left alone. Below BFS 5,500 (coasting) the trims hit +25 %: few

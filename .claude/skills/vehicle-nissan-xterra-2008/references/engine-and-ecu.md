@@ -115,7 +115,7 @@ Ti = (Tp + transient corr.) × target φ × (α + αm − 1) + Ts
 - **DIDs `0x1206`/`0x1207` include `Ts`.** That plus the pressure factor is why they are convex in air charge.
 - **PID `0x44` equals φ only while the A/F feedback target is 14.7:** `PID 0x44 = 0x26BE × 0x46AC / 3675`. This is why it dithers in closed loop and reads 0.871 at idle with φ = 1.0. Use `mem:ECM_TARGET_EQUIV_RATIO` for φ.
 - **Load axes saturate before the BFS ceiling:** Target AFR and timing top out at BFS 44,019 (`0x9416`). The ceiling `D8B3` is 65,280.
-- **Rev limiter:** 6,350 rpm cut, 6,150 resume. While RAM `0xFFFF2841` bit 1 is set it is 6,200 / 5,800, and what sets that bit is unidentified. It was clear on every 2026-10-04 read (`mem:ECM_PEDAL_ENRICH_FLAGS`, the same byte as the pedal-enrichment bit 0). The limiter reads its thresholds from the map-slot words `0xFFFFB040`–`46`, which are the same in every slot and in the base (`docs/ecu-firmware-analysis.md`, "Injector pulse chain" → "Fuel cut").
+- **Rev limiter:** 6,350 rpm cut, 6,150 resume. That is the NA tunes; `rom_map.yaml` `rev_limiter` read on the running image gives today's (5,500 / 5,300 on `ZS44A-20261225-4` and later). The second pair of words never applies here: its switch, RAM `0xFFFF2841` bit 1, is held clear by cals `0x8ADE` and `0x86DB` in every tune file. The limiter reads its thresholds from the map-slot words `0xFFFFB040`–`46`, which are the same in every slot and in the base (`docs/ecu-firmware-analysis.md`, "Injector pulse chain" → "Fuel cut").
 
 Sources: UpRev *Nissan Tuning Guide* (pp. 10–14, 26–27); Nissan patents
 US4967713 and US5615660; FSM EC "B/FUEL SCHDL", "A/F ALPHA". What that means on
@@ -362,7 +362,16 @@ here. Generic mechanics are in `engine-management` → `air-load-and-boost.md`.
 - **The VIAS solenoid is gone.** P1800 sets with no MIL and hides P0328 on DID `0x120B`
   (`docs/ecu-firmware-analysis.md`, "VIAS"). The 2,000–3,550 rpm changeover steps no
   longer apply.
-- **Startup tune:** `data/analyses/2026-12-25-supercharger-startup-tune.md`.
+- **Tunes and results:** `data/analyses/2026-12-25-supercharger-startup-tune.md`, then
+  `2026-12-26-boost-fuel-and-throttle-cap.md`, which also holds each tune's frozen predictions.
+- **What it measures so far** (tunes of 2026-12-26, about 80 kPa, inlet air 1–16 °C): BFS to 48,000,
+  past the tables' 44,019 end, and 183 g/s at 5,112 rpm. The blower moves 16–20 % less air than
+  Eaton's map gives for the measured pulleys (85 mm blower; ratio about 1.70), cause not
+  established. A torque cap (`0x8EBC`) in every gear, not the pedal, sets the throttle under boost.
+- **The TMAP's volts are not kPa yet.** Engine off it reads ratio 0.281 at 79 kPa and 0.287 at 81; the
+  published 3 bar curve sits 7 kPa high at both. Boost in the write-ups uses 54–66 kPa/V from
+  that point. Engine-off readings at a very different altitude would pin it. Readings before
+  2026-12-26T01:28:10Z are a miswired sensor.
 - Z1's figures on 93 octane: Level 1 309 whp / 307 wtq, Level 2 350 / 343,
   Level 3 443 / 441 (snippets of Z1's own pages; the Level 2 boost and pulley
   are still unpublished). This truck will run 91 octane, so those figures

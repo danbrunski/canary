@@ -19,7 +19,8 @@ description: >-
 # 2008 Nissan Xterra: vehicle-specific ECU facts
 
 Profile slug `nissan-xterra-2008`. Engine VQ40DE, 4.0 L V6, port injection,
-naturally aspirated (for now), drive-by-wire, mass-airflow metered.
+supercharged since 2026-12-25 (naturally aspirated before; boundary 2 below),
+drive-by-wire, mass-airflow metered.
 **Manual 6-speed, so there is no TCM on the bus**: skip TCM steps in any
 capture protocol.
 
@@ -234,9 +235,11 @@ copying them. Paths are under `data/nissan-xterra-2008/` unless shown.
   which `lambda_delivery.yaml` prefers as the commanded source.
 - Fuel pressure is `sensor:FUEL_PRESSURE`, the AEM 30-0301's *analog* output
   through a USB ADC (live since 2026-10-04), not the ECM; how to read it is in
-  `references/engine-and-ecu.md` → "Fuel pressure". Boost and post-intercooler
-  temperature will come from the kit's Bosch TMAP (`supercharger-build.md` →
-  P2). The fuel system is returnless, so injector ΔP = rail − (MAP − baro)
+  `references/engine-and-ecu.md` → "Fuel pressure". Nothing is
+  recorded on it since the supercharger went in: the new rail needs an adapter.
+  Boost and charge temperature come from the kit's Bosch TMAP, stored raw as
+  `sensor:PORT_V1_VOLTAGE` / `PORT_V1_RATIO` and `PORT_R1_RESISTANCE`; its
+  pressure scale is not pinned (`references/engine-and-ecu.md`). The fuel system is returnless, so injector ΔP = rail − (MAP − baro)
   falls under boost; that derived channel is why the two sensors matter
   together.
 
