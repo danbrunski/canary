@@ -245,6 +245,65 @@ revisions:
       (0.128 from 20261225-4's), and the throttle opened past the old cap.
       Predictions and results:
       data/analyses/2026-12-26-boost-fuel-and-throttle-cap.md.
+  - revision: ZS44A-20261226-2
+    calibration_id: 1ZS44A00000
+    flashed_at: 2026-12-26T23:12:06.956700Z
+    flashed_at_precision: exact
+    k: 1.06
+    rom_file: ZS44A-Tuned-20261226-2.OsirisROM
+    rom_sha256: c768641a753bdd5dacb120293fbe901178e1d358d797f10f1034f4dd09ef9c58
+    image_sha256: 3fc68c7ffb318e7a3f99ceea2a96082d4c3b5fac3d64b3908dbbc164f58145e4
+    notes: >
+      20261226-1 with the enriched fuel-target cells from load X 93 up 4 %
+      richer in all five map slots, plus checksums (228 bytes). Torque cap,
+      timing, the 5,500 rpm cut and injector words are unchanged. The flash
+      capture (/data/canary/flash-captures/flash-20261226T231106Z.candump.log,
+      sha256 ea712bb6156453584f04aed2826f34960ee892d79fddb050da9c27fb32d2f454)
+      shows 16/16 range CRCs before programming matching 20261226-1, only
+      sectors 15 and 8 erased, all 8 uploaded pages equal to this image, and
+      16/16 range CRCs after programming matching it. Boundary = the last
+      post-program range CRC response. Predictions frozen before the flash:
+      data/analyses/2026-12-26-boost-fuel-and-throttle-cap.md.
+  - revision: ZS44A-20261226-3
+    calibration_id: 1ZS44A00000
+    flashed_at: 2026-12-27T01:43:59.915140Z
+    flashed_at_precision: exact
+    k: 1.06
+    rom_file: ZS44A-Tuned-20261226-3.OsirisROM
+    rom_sha256: ba1b1ba46ea984c1f446121b303d76a0e719c3804af53052aecf0026e824a997
+    image_sha256: bf89ce65b6cbd726d8d3664fa19804aa3e0c4cc75e718c50a875c8e4bc5fa84f
+    notes: >
+      20261226-2 with more boost timing: Timing Trim A and B +2 degrees at load X
+      104-128 and +1 at X 96 from 2,400 rpm up, +1 at X 104-128 at 2,000 rpm, in
+      all five map slots, plus checksums (544 bytes). Fuel targets, torque cap,
+      the 5,500 rpm cut and injector words are unchanged. The flash capture
+      (/data/canary/flash-captures/flash-20261227T014059Z.candump.log, sha256
+      a4dfad2b42db7459897f979446bafa28c87474d22aa5c89804751c7950131448)
+      shows 16/16 range CRCs before programming matching 20261226-2, only
+      sectors 15 and 8 erased, all 8 uploaded pages equal to this image, and
+      16/16 range CRCs after programming matching it. Boundary = the last
+      post-program range CRC response. Predictions frozen before the flash:
+      data/analyses/2026-12-26-boost-fuel-and-throttle-cap.md.
+  - revision: ZS44A-20261226-4
+    calibration_id: 1ZS44A00000
+    flashed_at: 2026-12-27T02:14:10.780093Z
+    flashed_at_precision: exact
+    k: 1.06
+    rom_file: ZS44A-Tuned-20261226-4.OsirisROM
+    rom_sha256: c9fa8ed2edb099fc4b7836b9508122ac17b8e695060908b70501c0e80524c31d
+    image_sha256: a87edb3568c44fe9da90ba7c3370a57f72e8339bb8e70f08d2837f33761010da
+    notes: >
+      20261226-3 with the last two fuel-target columns (load X 127 and 128) up to
+      4 % leaner, never leaner than the X 110 column, in all five map slots, plus
+      checksums (85 bytes). Timing, torque cap, the 5,500 rpm cut and injector
+      words are unchanged. The flash capture
+      (/data/canary/flash-captures/flash-20261227T021222Z.candump.log, sha256
+      02f2f729b913c4652bef8c7a3841976c747d87709db2edef8f9089d11215de78)
+      shows 16/16 range CRCs before programming matching 20261226-3, only
+      sectors 15 and 8 erased, all 8 uploaded pages equal to this image, and
+      16/16 range CRCs after programming matching it. Boundary = the last
+      post-program range CRC response. Predictions frozen before the flash:
+      data/analyses/2026-12-26-boost-fuel-and-throttle-cap.md.
 # Known images that were never flashed as-is (W08.2). Not revisions: they have
 # no flash boundary, so sessions are never assigned to them.
 reference_images:

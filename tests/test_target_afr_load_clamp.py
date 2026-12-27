@@ -221,9 +221,12 @@ def test_the_k106_era_maps_declare_two_edges_and_the_base_map_none() -> None:
     main-calibration word; same targets and axes), 2026-12-25-2 (the
     supercharger startup tune; new targets, same axes), 2026-12-25-3 (one
     main-calibration byte; same targets and axes), 2026-12-25-4 (richer
-    boost targets; same axes) and 2026-12-26-1 (leaner ones; same axes). The
-    UpRev base map (the first two flashes) declares none: no log from that
-    era was matched, so it stays NaN off the axes."""
+    boost targets; same axes), 2026-12-26-1 (leaner ones; same axes),
+    2026-12-26-2 (4 % richer again; same axes), 2026-12-26-3 (boost timing
+    only; same targets and axes) and 2026-12-26-4 (leaner at full load; same
+    axes). The UpRev base map (the first
+    two flashes) declares none: no log from that era was matched, so it stays
+    NaN off the axes."""
     revisions = [m.revision for m in CALIBRATION.target_maps]
     assert revisions == [
         "ZS44A-k106",
@@ -236,13 +239,16 @@ def test_the_k106_era_maps_declare_two_edges_and_the_base_map_none() -> None:
         "ZS44A-20261225-3",
         "ZS44A-20261225-4",
         "ZS44A-20261226-1",
+        "ZS44A-20261226-2",
+        "ZS44A-20261226-3",
+        "ZS44A-20261226-4",
         "ZS44A-osiris-initial",
         "ZS44A-k105",
     ]
-    for target in CALIBRATION.target_maps[:10]:
+    for target in CALIBRATION.target_maps[:13]:
         assert target.clamps_below_first_load and target.clamps_above_last_rpm
         assert not target.clamps_above_last_load and not target.clamps_below_first_rpm
-    for target in CALIBRATION.target_maps[10:]:
+    for target in CALIBRATION.target_maps[13:]:
         assert target.load_axis_out_of_range is None and target.rpm_axis_out_of_range is None
 
 

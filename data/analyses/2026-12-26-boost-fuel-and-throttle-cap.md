@@ -169,8 +169,8 @@ pressure under load has still never been read.
 throttle was not the limit. With the measured pulleys that is about 16 % under Eaton's map (20 % on the 8 reads
 inside it; the rest extrapolate below 5,000 blower rpm). A MAF reading 5 % low in boost, which the lean mixture
 allows, and inlet air 10 °C warmer than at the MAF would leave 8-13 %. **No hardware fault is established.** The
-diverter hose is routed as Z1's manual shows (operator). Still open: whether its arm rests on the stop with the
-engine off, and belt slip; the blower's whine against rpm would measure the ratio directly.
+diverter hose is routed as Z1's manual shows (operator). Its arm rests on the stop with the
+engine off (operator, 2026-12-26 23:14Z). Still open: belt slip; the blower's whine against rpm would measure the ratio directly.
 Scripts: `ratio_from_belt.py`, `audit.py`.
 
 **Charge temperature** was 44 °C at the median in boost, 49 °C at most, and fell to 37-40 °C in the last leg. The operator
@@ -186,6 +186,8 @@ load to a fuel supply nobody has checked.
 On `-1`'s own reads it asks for phi 1.31 at BFS 38,000-42,000 (was 1.26) and 1.36 above. Expected lambda is 0.80 if fuel
 arrives as on `-1` and 0.71 if it arrives as on `-4`.
 
+Flashed 2026-12-26T23:12:06.96Z and verified from the CAN capture (16/16 range CRCs).
+
 ### Predictions, frozen before the flash
 
 Warm, `tuning` capture. Medians, steady reads.
@@ -197,3 +199,111 @@ Warm, `tuning` capture. Medians, steady reads.
 
 **Lift if** the engine pings, lambda goes above 0.88 after 2 s in boost, or BFS passes 62,000. The pulley, belt and
 diverter warning above still applies.
+
+## Results: `-2`'s first drives, 2026-12-26 23:59Z-00:22Z and from 01:32Z
+
+17 boosted stretches in the first drive, up to 5,112 rpm and 183 g/s at the MAF. 7 °C at the inlet.
+
+| # | Prediction | Result | |
+|---|---|---|---|
+| 1 | lambda 0.76-0.82 at 2 s or more | 0.754 (9 reads) | **missed**, 0.006 rich; not below the 0.74 line |
+| 1 | asked phi 1.25-1.34 | 1.320 (13) | held |
+| 2 | throttle, BFS, boost, knock as `-1` | -0.07 / 44,240 (max 48,026) / 0.51 V / 0 of 2,940 | held |
+| 3 | cruise trims -6 to +3 % | -3.1 / -3.9 % (34) | held |
+
+- **Delivery was 1.01 x asked** (67 reads, 1 s or more in), between `-1`'s 1.055 and `-4`'s 0.944.
+- **Fuel kept up at the top.** Lambda ended the longest pulls at 0.68-0.73 at 4,400-4,900 rpm and BFS 47,000-48,000,
+  richer than asked. A supply running out goes lean there. Rail pressure is still unread.
+- **A lead on the swings, not a finding:** drives with colder inlet air tend to read richer, at idle and cruise
+  too (medians, five drives, everything else uncontrolled). The NA engine's idle did the same in November.
+- **Lean for about a second when boost is asked for under 2,000 rpm:** 0.90 at 17:18 and 0.91 at 18:36 MST. Not new, and
+  no knock. The timing edit below leaves those rows alone.
+
+## Next file: `ZS44A-Tuned-20261226-3`
+
+SHA-256 `ba1b1ba4…a997`, image `bf89ce65…a84f`, from `-2`. **One change:** Timing Trim A and B, +2° at X 104-128 and +1° at X 96
+from 2,400 rpm up, +1° at X 104-128 at 2,000 rpm. Nothing at 1,600 rpm or below. Every changed cell stays at or under
+the naturally aspirated tune's. Fuel, torque cap, the 5,500 rpm cut and injector words are unchanged.
+
+Flashed 2026-12-27T01:43:59.92Z and verified from the CAN capture (16/16 range CRCs).
+
+`-2`'s own reads sit a median 1.4° above its table (37 reads, IQR 1.0-2.0; `timing_residual.py`).
+
+### Predictions, frozen before the flash
+
+Warm, `tuning` capture, steady reads.
+
+1. Timing at X 104 or more and 2,400 rpm or more: 0.4-2.4° above `-3`'s own table (so about 2° above `-2`'s logs).
+2. Knock retard 0 to -1°. *Failing:* any read at -3° or worse, or -2° in two separate pulls: go back to `-2`.
+3. Fuel as `-2`: asked phi 1.25-1.34, lambda 0.71-0.82 at 2 s or more. Throttle, BFS and boost unchanged.
+
+**Lift if** it pings or lambda passes 0.88 after 2 s in boost. Today's air was 7-11 °C; a hot day is a new test of this file.
+
+## Results: `-3`'s first drive, 2026-12-27 01:48Z-02:08Z
+
+19 boosted stretches to 4,738 rpm, air 1-16 °C at the inlet, charge air 26 °C at the median in boost.
+
+| # | Prediction | Result | |
+|---|---|---|---|
+| 1 | timing 0.4-2.4° above `-3`'s own table | 1.0° (42 reads, IQR 0.6-1.1) | held |
+| 2 | knock retard 0 to -1° | 0 on all 2,307 reads | held |
+| 3 | lambda 0.71-0.82 at 2 s or more | 0.729 (5) | held |
+| 3 | asked phi 1.25-1.34 | 1.297 (14) | held |
+| 3 | throttle, BFS, boost as before | +0.56 (2) / 45,110 (9), max 48,038 / 0.49 V | held |
+
+- Against `-2`'s table the logged timing moved from +1.4° to +3.0°, so the truck gained about 1.6° of the 2° asked for.
+- Delivery 0.99 x asked (50 reads). The heaviest stretches end at lambda 0.68-0.71, about 10.0-10.4:1.
+- The brief lean spell when boost is asked for from under 2,000 rpm is still there (0.91, 0.88 and 0.89).
+- **To watch, not a finding:** at light load off idle (BFS 4,000-8,000) bank 1's trim has read above bank 2's on every
+  supercharged tune so far (medians, 10-90 reads each). Cruise trims agree between banks.
+
+**What this drive does not show:** knock margin in warm air. Every boosted read so far had inlet air near or below 16 °C.
+
+## Next file: `ZS44A-Tuned-20261226-4`
+
+SHA-256 `c9fa8ed2…c31d`, image `a87edb35…10da`, from `-3`. **One change:** the last two Fuel Targets columns (X 127 and 128) are up to
+4 % leaner, never leaner than the X 110 column beside them, so 2 % at 5,200 rpm. Asked for at 3,600 rpm: 11.1:1, was 10.6:1.
+Every changed cell lies between `-1` and `-3`, both driven. Timing, torque cap, rev cut and injector words are unchanged.
+
+Flashed 2026-12-27T02:14:10.78Z and verified from the CAN capture (16/16 range CRCs).
+
+Why only there: at X 127 and up `-2` and `-3` ran 10.71 and 10.57:1 (69 reads, asked 10.63). At X 110-127 `-1` ran 12.1-12.3:1,
+so that part stays. The ECM's enrichment retard, which could add timing when a target gets leaner, read 0 on all 261
+reads with the target above phi 1.25.
+
+### Predictions, frozen before the flash
+
+Warm, `tuning` capture, steady reads 1.5 s or more into a stretch.
+
+1. X 127 and up: asked phi 1.31-1.36; lambda 0.72-0.79 (10.6-11.6:1). *Failing lean:* above 0.82 (12.05:1): go back to `-3`.
+2. X 110-119: asked as on `-3` (11.2-11.4:1).
+3. Knock retard 0 to -1°; timing 0.4-1.6° above the table. Throttle, BFS and boost unchanged.
+
+**Lift if** it pings or lambda passes 0.88 after 2 s in boost.
+
+### Where the mixture goes next (operator, 2026-12-26: 11.1:1 or leaner in boost)
+
+`-4` should deliver this at X 119 and up, taking `-2` and `-3`'s delivery ratio at each engine speed (82 reads):
+
+| rpm | asked, `-3` | asked, `-4` | delivered / asked | expected, `-4` |
+|---|---|---|---|---|
+| 2,000 | 10.8 | 11.3 | 0.98 (15) | 11.1 |
+| 2,800 | 10.8 | 11.2 | 1.03 (16) | 11.5 |
+| 3,600 | 10.6 | 11.1 | 1.00 (32) | 11.1 |
+| 4,400 | 10.5 | 10.9 | 1.00 (17) | 10.9 |
+| 5,200 | 10.4 | 10.6 | 1.00 (2) | 10.6 |
+
+So the step after `-4` is the 4,400 and 5,200 rpm rows, X 108 and up, to 11.1. It waits on `-4` holding its predictions and on more
+than the 2 heavy-load reads above 4,600 rpm we have. Injector duty was about 40 % there, so the injectors have room; rail
+pressure in boost is still unmeasured, and that is what the gauge adapter is for.
+
+### Room for more timing
+
+Probably, in cold air. On `-3` the heavy-load reads (X 104 and up) sat at 11° from 2,400 to 4,000 rpm, 12.5° to 4,600 and 15° above
+that, with no retard on 130 reads. Knock control was running on 125 of them (`ECM_KNOCK_CONTROL_FLAGS` bit 5), so the zeros mean
+something. Bit 7 of that byte is the A/C cut at full pedal, not knock.
+
+Next step if `-4` is clean: +1 to +2° from 2,400 rpm up at X 104 and up, as its own file, ahead of the high-rpm fuel step. Limits on
+the evidence: the sensors replaced on 2026-12-25 have never had a knock to react to, so nothing shows they would catch one over the
+blower, and every read so far had cool inlet air. Recheck knock before trusting any of this timing in warm weather. Below 2,400 rpm
+stays as it is: that is where the lean spells are.
