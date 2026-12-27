@@ -119,6 +119,9 @@ program:
     - sha256: 828464e148c6892900fcf2ee074092e44530288dfa08737a51f7dd94b027800c
       revision: ZS44A-20261227-2
       role: program_checked
+    - sha256: 52a51743056d496559836b0304b9656db8378c5e8f322758a1b7575cc7853ea6
+      revision: ZS44A-20261227-3
+      role: program_checked
     - sha256: e01cc0cb45d5beb879f82931be3054c79b7be3955220b3d93045deaabd23f18e
       revision: ZS44A-k106
       role: program_checked

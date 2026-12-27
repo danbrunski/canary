@@ -244,13 +244,14 @@ def test_the_k106_era_maps_declare_two_edges_and_the_base_map_none() -> None:
         "ZS44A-20261226-4",
         "ZS44A-20261227-1",
         "ZS44A-20261227-2",
+        "ZS44A-20261227-3",
         "ZS44A-osiris-initial",
         "ZS44A-k105",
     ]
-    for target in CALIBRATION.target_maps[:15]:
+    for target in CALIBRATION.target_maps[:16]:
         assert target.clamps_below_first_load and target.clamps_above_last_rpm
         assert not target.clamps_above_last_load and not target.clamps_below_first_rpm
-    for target in CALIBRATION.target_maps[15:]:
+    for target in CALIBRATION.target_maps[16:]:
         assert target.load_axis_out_of_range is None and target.rpm_axis_out_of_range is None
 
 

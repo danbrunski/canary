@@ -416,7 +416,7 @@ at 17:21Z knowing this. The rule should have asked for two reads in a row, as th
 
 Four steady reads above 4,000 rpm and inlet air at or below 16 degC: the timing is unproven in warm air. `score_27_1.py`.
 
-## Then: `ZS44A-Tuned-20261227-2` (flashed 2026-12-27T17:21:41Z, scored below) and `-3` (not flashed, revised below)
+## Then: `ZS44A-Tuned-20261227-2` (flashed 2026-12-27T17:21:41Z, scored below) and `-3` (first build, never flashed; revised below)
 
 | File | From | One change | SHA-256 |
 |---|---|---|---|
@@ -475,7 +475,7 @@ the rich direction and has been driven before. Cause not known: fuel film on the
 
 By rpm at full pedal: 1.00 at 3,200-4,000, 0.97 to 4,800, 0.94 above (6 reads). So the top is already 3-6 % richer than asked.
 
-## Revised `ZS44A-Tuned-20261227-3` (placed 2026-12-27, not flashed)
+## Revised `ZS44A-Tuned-20261227-3` (flashed 2026-12-27T18:05:14Z, not yet scored)
 
 SHA-256 `fbf07acc…7274`, image `52a51743…3ea6`, from `-2`, 46 bytes. Operator: "review and make updates to -3 as needed". Two changes that
 act in different places, so one drive can still tell them apart:

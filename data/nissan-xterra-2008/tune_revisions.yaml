@@ -345,6 +345,28 @@ revisions:
       scripts/decode_uprev_flash.py prints not_verified for the uploaded pages.
       Boundary = the last post-program range CRC response. Predictions frozen
       before the flash: data/analyses/2026-12-26-boost-fuel-and-throttle-cap.md.
+  - revision: ZS44A-20261227-3
+    calibration_id: 1ZS44A00000
+    flashed_at: 2026-12-27T18:05:14.223290Z
+    flashed_at_precision: exact
+    k: 1.06
+    rom_file: ZS44A-Tuned-20261227-3.OsirisROM
+    rom_sha256: fbf07acca4239a5ae65bd030d7110d20e4025831c204e35c1dd882f0bb957274
+    image_sha256: 52a51743056d496559836b0304b9656db8378c5e8f322758a1b7575cc7853ea6
+    notes: >
+      20261227-2 with two changes, plus checksums (46 bytes). Rev cut 5,500 to
+      6,000 rpm, resume 5,800, in all five map slots; and the last Fuel Targets
+      column (full pedal) 4 % richer at 1,200-2,800 rpm, 20261226-3's values.
+      Timing, throttle limit (off) and injector words are unchanged. This is the
+      second build under this file name: the first (sha256 236be2ba, rev cut
+      only) was replaced before it was flashed. No candump ran; the evidence is
+      the daemon's own recording (session 2026-12-27T180210). The ECM's 16/16
+      range CRCs before programming match 20261227-2 and its 16/16 after match
+      this image, and it accepted the whole-image CRC 1a69ccb8. The daemon stored
+      4,923 of the 8,192 upload frames, so scripts/decode_uprev_flash.py prints
+      not_verified for the uploaded pages. Boundary = the last post-program
+      range CRC response. Predictions frozen before the flash:
+      data/analyses/2026-12-26-boost-fuel-and-throttle-cap.md.
 # Known images that were never flashed as-is (W08.2). Not revisions: they have
 # no flash boundary, so sessions are never assigned to them.
 reference_images:
