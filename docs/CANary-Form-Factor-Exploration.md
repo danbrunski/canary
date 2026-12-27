@@ -38,6 +38,11 @@ PWR was placed at ~49 % courtyard fill on top and ~36 % across both sides, and
 routing it took several rounds, the last by hand (PWR spec, "Hand routing,
 2026-10-19"). That density is the yardstick for every size estimate below.
 
+**Update, 2026-12-26:** HAT rev 2.1 and PWR rev 1.0 are both built and have run
+together on the dev Pi since 2026-11-20, PWR on firmware 0.2 since 2026-12-26. Most
+of Option A would now copy circuits that work. What stays unproven is the rev 3.0
+coprocessor, plus what a carrier adds: the module connectors, PCIe and Ethernet.
+
 ## 2. Option A — one CM5 board
 
 ### 2.1 What the CM5 brings
@@ -152,6 +157,31 @@ regulator, the U575 and every HAT-side part on the CM5's own 3.3 V output
 **What would change the leaning:** if the boot-gap capture (the first frames
 after wake) turns out to matter more than expected, or the coprocessor
 firmware settles down enough that "reflashed most often" stops being true.
+
+### 2.5 A second CAN transceiver (raised 2026-12-26, undecided)
+
+[Adaptive ECU control](skunkworks/adaptive-ecu-control.md) would broadcast measurements
+to the ECM. If the coprocessor sends them, it needs its own transceiver, silent by
+default, beside the Pi's. The proposal is written once, for HAT rev 3.0, in
+[`CANary-HAT-Revisions.md`](CANary-HAT-Revisions.md) §13.3.15, and Option A would copy
+whatever is decided there. It adds roughly 60 mm² to §2.3's ~4,200 mm².
+
+It belongs to the U575, not the G031: the power supervisor should have no reason to
+transmit on the vehicle bus. For O3 (§3.2) the question is different, since the
+dongle's MCU already carries CAN.
+
+### 2.6 Why a CM5 rather than another processor
+
+Recorded from the 2026-12-26 discussion, as a leaning:
+
+- **A bare processor** would add memory routing, power sequencing and boot firmware to
+  the design. A module has all three done.
+- **Arduino VENTUNO Q** is a finished board, not a module: a Qualcomm Linux processor, an
+  AI accelerator and an STM32H5 with its own CAN transceiver, about $399 in October 2026
+  ([CNX Software](https://www.cnx-software.com/2026/08/25/299-arduino-ventuno-q-sbc-combines-qualcomm-dragonwing-iq8-soc-and-stm32h5-mcu/)).
+  Its header is Pi-compatible, but the operator doubts the HAT fits (not measured), and
+  our overlays are written for the Pi. It is rated −10 to +60 °C against the CM5's −20 to
+  +85 °C. It would matter if CANary ever needed to run large models in the truck.
 
 ## 3. Toward a module on the OBD port
 
@@ -272,6 +302,19 @@ sense if that boundary moves.
 7. **For O3:** whether candleLight-class gs_usb firmware runs on the chosen
    MCU's FDCAN, and how its timestamps and jitter compare with the
    MCP2518FD on SPI.
+
+### 4.1 Proposed order of work (2026-12-26, undecided)
+
+1. **Bench: prove the ECM patch**, with frames from the Pi's `can0` or a CANable. If it
+   fails, or if frames from Linux are good enough, no board needs the second transceiver.
+2. **HAT rev 3.0: prove the coprocessor**, with §13.3.15's footprints if they are adopted.
+   Its schematic isn't started, so adding them now is cheap.
+3. **Option A: merge what works.** The new risk is then the module connectors, PCIe and
+   Ethernet, not those and a new microcontroller at once.
+
+Option A stands on its own for size, wiring and temperature range, whether or not
+adaptive control goes anywhere. Going straight to it would save a board spin, at the
+cost of debugging everything new together.
 
 ## 5. Software touch points
 

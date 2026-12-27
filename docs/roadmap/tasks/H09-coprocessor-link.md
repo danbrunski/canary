@@ -26,6 +26,9 @@ record: `docs/CANary-HAT-Revisions.md` §13.3. The decisions below were made
 - **Toolchain on the laptop:** `arm-none-eabi-gcc` 13.2.1 and OpenOCD 0.12.0
   (with `target/stm32u5x.cfg` and the `linuxgpiod` adapter), installed
   2026-10-15.
+- **Settle before schematic entry:** a proposed CAN transmit path for the MCU,
+  footprints only (`docs/CANary-HAT-Revisions.md` §13.3.15, 2026-12-26). It is
+  undecided, so decision 4 below stands and no firmware item here covers it.
 
 ## Operator decisions (2026-10-14/15 — do not re-open)
 

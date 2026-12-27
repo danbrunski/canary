@@ -121,11 +121,15 @@ own loop from tables in flash. The ECM then has the sensors it lacks, a late mes
 costs little, and a missing one falls back to today's behavior. Commands from the Pi
 are left for real choices, such as which map.
 
-Microcontroller options:
+What could send them:
 
+- **The Pi itself, through `can0`.** No new hardware, so start here. Both measurements are
+  slow, and the patch must survive missing frames anyway. The weakness is that frames stop
+  whenever the daemon or Linux does.
 - **HAT rev 3.0's coprocessor (STM32U575, 160 MHz, CAN).** Already planned and fast
   enough, but nothing is built. Its rules (`H09`, decisions 1–4) make it listen-only on
-  CAN, so sending would need an operator decision.
+  CAN. A transmit path is proposed, undecided, in
+  [`CANary-HAT-Revisions.md`](../CANary-HAT-Revisions.md) §13.3.15.
 - **A CANable** (STM32G4 with a CAN transceiver). A stand-in for the bench; the repo
   already builds firmware for it.
 - **Arduino VENTUNO Q.** A Linux computer with an AI accelerator (up to 40 TOPS) plus an

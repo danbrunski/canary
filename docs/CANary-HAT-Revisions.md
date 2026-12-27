@@ -1306,6 +1306,8 @@ that is judged too large a step, the fallback is an RX-only K-line tap with EN
 and TXD left on the Pi — which keeps the echo-stripping and break hazards and
 earns none of the §13.3.4 table's guarantees.
 
+*A change to this rule is proposed, not decided: §13.3.15 (2026-12-26).*
+
 #### 13.3.6 Nets the board must carry
 
 > **Revised 2026-10-04 (§13.3.0):** items 1 and 3 leave the HAT, item 6 moves
@@ -2335,6 +2337,82 @@ to be live with the module off.
 
 **Software.** None of PWR §P9 changes for rev 3.0. `supply_voltage` comes from
 PWR's telemetry (§P3), and the crank summary is PWR's (§13.3.3b).
+
+#### 13.3.15 Proposed, not decided: a CAN transmit path for the coprocessor
+
+> **Undecided (2026-12-26).** The operator asked for this to be listed. Until it is
+> decided, §13.3.5 stands as written, and so does decision 4 in
+> `docs/roadmap/tasks/H09-coprocessor-link.md`: the MCU is listen-only on CAN. It
+> needs settling before schematic entry, because a missing net is a re-spin.
+
+**Why it came up.** [Adaptive ECU control](skunkworks/adaptive-ecu-control.md) would
+have CANary broadcast measurements the ECM lacks, charge temperature and rail
+pressure first, to a small patch in the ECM. Those sensors already land on the
+coprocessor (§13.3.9 item 2). With a transmit path it could send them itself, on
+time, whatever Linux is doing.
+
+**It may not be needed.** The Pi can send the same frames through `can0` today, with no
+hardware change. Both quantities are slow, and the ECM patch has to fall back safely
+whenever frames stop, so Linux's jitter may not matter. What the coprocessor adds is
+independence: frames keep coming through a daemon restart or a stalled Pi. The bench
+work decides whether that is worth having.
+
+**Proposal: put the footprints and nets on the board, and leave the parts off.** Unfitted,
+the board is electrically what §13.3.5 describes.
+
+| Piece | Proposal |
+|---|---|
+| Transceiver | A second one, `TCAN1057AV-Q1` in SOIC-8. Pins 1–7 match U4's TCAN1042V; pin 8 is `S` (silent) instead of `STB`. +5 V on VCC, +3V3 on VIO, a 100 nF on each |
+| Bus | Joins U4's CANH/CANL on the transceiver side of FL1, close to U4. No terminator |
+| `S` | Pulled up to +3V3 (10 kΩ, beside the part's own pull-up), so it is **silent by default**. A BSS138 with its gate pulled down pulls it low, driven by one spare Pi GPIO (4, 5, 17, 18 or 19) |
+| `TXD` | MCU FDCAN1_TX through a **0 Ω link, not fitted**. A 10 kΩ pull-up on the transceiver side holds the driver recessive while the link is open or the MCU is in reset |
+| `RXD` | A 0 Ω choice for FDCAN1_RX: U4's RXD (fitted, item 7 as today) or this part's |
+| Cost | One Pi GPIO, one MCU pin, roughly 60 mm² (an estimate) |
+
+The U575's single FDCAN is enough. The second transceiver hears the whole bus too, so
+boot-gap capture and the witness stream work from either RXD.
+
+**Choose the part by where `S` floats.** From TI's datasheets:
+
+- `TCAN1057AV-Q1` (SLLSFM8C): `S` has an integrated pull-**up**, so a floating pin is silent.
+- `TCAN1051V-Q1` (SLLSET0): `S` has a pull-**down**, so a floating pin can **transmit**. Not
+  for this.
+
+In silent mode the driver is off and the receiver stays on. Supply current is at most
+2.1 mA silent and 80 mA while driving a dominant bit. Unpowered, the bus pins are high
+impedance. Both `S` and `TXD` get external pull-ups because the datasheet (§7.3.8) says
+not to rely on the internal ones.
+
+**What protects the bus:**
+
+| Case | What happens |
+|---|---|
+| Link not fitted | The MCU physically can't transmit. This is today's guarantee |
+| Link fitted, Pi not arming | `S` stays high and the driver is off |
+| MCU in reset, unflashed or halted | The pull-up holds `TXD` recessive. A pin stuck dominant times out in the part (1.2 ms minimum) |
+| MCU hung | The IWDG resets it |
+| **MCU firmware wrong while armed** | **Not contained by hardware.** Valid frames in a loop could crowd the bus. Use low-priority IDs at a fixed rate; the Pi watches those IDs on `can0` and disarms if the rate or an ID is wrong |
+
+`can0` keeps its own controller, transceiver and STB, so the failure containment rule
+(§13.3.0) holds: an MCU fault can't deafen the Pi. Only a flooded bus can, which is the
+last row.
+
+**If adopted, the rule that replaces "can't transmit":**
+
+- The MCU sends only a fixed list of broadcast IDs, checked against the captures so no
+  module on the vehicle uses them.
+- It refuses every diagnostic and flashing ID (`0x700`–`0x7FF`) in one function, with a
+  host test, like the K-line allowlist. §13.3.7's ban on non-volatile writes stands, but
+  as firmware rather than wiring once the link is fitted.
+- It still doesn't decode, schedule OBD or speak ISO-TP (H09 decision 2).
+- The Pi arms it per session, and it is off at every boot.
+
+**Rejected:** driving U4's TXD from the MCU as well. Two drivers on one pin would let an
+MCU fault block the Pi's own transmit path, which §13.3.0 forbids.
+
+**What decides it:** the bench test in the adaptive-control note, run first with frames
+sent from `can0` or a CANable. Fit the parts only if frames from Linux prove too late or
+too fragile. If the ECM patch itself doesn't work out, drop the footprints.
 
 ### 13.4 Lessons from the Macchina M2
 
