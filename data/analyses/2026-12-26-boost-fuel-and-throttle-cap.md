@@ -416,12 +416,12 @@ at 17:21Z knowing this. The rule should have asked for two reads in a row, as th
 
 Four steady reads above 4,000 rpm and inlet air at or below 16 degC: the timing is unproven in warm air. `score_27_1.py`.
 
-## Then: `ZS44A-Tuned-20261227-2` (flashed 2026-12-27T17:21:41Z, not yet scored) and `-3` (not flashed)
+## Then: `ZS44A-Tuned-20261227-2` (flashed 2026-12-27T17:21:41Z, scored below) and `-3` (not flashed, revised below)
 
 | File | From | One change | SHA-256 |
 |---|---|---|---|
 | `-2` | `-1` | the throttle limit off in every gear: `0x9308` 0 → 32,767, as `20261111-2` ran | `d55687d2…02c9` |
-| `-3` | `-2` | rev cut 5,500 → 6,000 rpm, resume 5,800 (stock 6,350 / 6,150), all five map slots | `236be2ba…442c` |
+| `-3` | `-2` | rev cut 5,500 → 6,000 rpm, resume 5,800 (stock 6,350 / 6,150), all five map slots | `236be2ba…442c`, replaced before it was flashed |
 
 Operator, 2026-12-27: "just remove the limits on -2", then "let's up the rev limit to 6000". `-2` was already placed, so the rev
 limit is its own file. The two changes act in different places (2,400-4,800 rpm and above 5,500), so flashing `-3` straight after
@@ -435,7 +435,7 @@ first gear only. Ten reads at 180-197 g/s (about 5,000 rpm) came out 3 % richer 
 **Room at 6,000 rpm.** About 215-225 g/s in cold air against a MAF curve that ends at 362 g/s; injector duty near 50 % (42.6 % at
 5,275 rpm). Fuel Targets end at 5,200 rpm, so that row holds above it. Nothing has run above 5,500 rpm in boost.
 
-### Predictions, frozen before any flash
+### Predictions, frozen before any flash (5 is replaced under the revised `-3`)
 
 1. Full pedal opens the throttle fully from 2,000 rpm up, every gear, with no hold at 53-65 % between 2,400 and 4,800.
 2. Inlet air per revolution there +2-4 % on `-4` at the same rpm; BFS stays under 52,000. *Failing:* +8 % or more, or BFS above
@@ -447,3 +447,62 @@ first gear only. Ten reads at 180-197 g/s (about 5,000 rpm) came out 3 % richer 
 
 First gear is unlimited too, as it was on `20261111-2`, with more torque behind it. After any belt, pulley or bypass-valve change go
 back to a limited tune first.
+
+### `-2` scored (`_capture-tuning-2026-12-27T172645`, 24 min, inlet 8-26 degC, 2,787 warm reads)
+
+| # | Prediction | Result |
+|---|---|---|
+| 1 | Full pedal opens the throttle fully from 2,000 rpm up | **Held as far as it can be read:** 51 reads at 78-89 % from 1,675 to 5,175 rpm. Neither pedal nor gear is recorded, so 15 reads at 50-66 % could be a part pedal, and "every gear" is not shown |
+| 2 | Air per revolution +2-4 % on `-4`, BFS under 52,000 | **Held to 4,000 rpm, a little under above:** +3.8 % (2,400-3,200), +2.4 % (to 4,000), +1.4 % (to 4,800), 4-8 reads each. BFS 47,728 at most |
+| 3 | Settled lambda 0.72-0.80 at full pedal, none above 0.82 | **Tripped on one pull:** 0.843 and 0.835, 2-3 s into full pedal from 1,700 rpm. At X 127 and up: median 0.742, 0.783 at most (22) |
+| 4 | Knock retard 0 to -1° | **Held:** 0 on 2,776 reads |
+
+Timing +1.0° over the table (13 steady reads), as before. Peak 181 g/s, 5,175 rpm, duty 39 %. No codes.
+
+**The lean pull is real, not sensor delay.** Lambda predicted from the asked target through this morning's lag (0.4 s + 0.45 s), against
+both banks' sensors, 1.3-3.3 s into load, all six boosted tunes:
+
+| Full pedal, by rpm at the start | Pulls | Reads | Measured / predicted |
+|---|---|---|---|
+| under 2,300 | 1 | 3 | 1.083 (12.4:1 against 11.2 asked, flat for 1.5 s) |
+| 2,300-2,700 | 1 | 5 | 1.019 |
+| 2,700-3,300 | 2 | 10 | 0.999 |
+| above 3,300 | 3 | 11 | 0.951 |
+
+Part-throttle pulls from under 2,300 rpm have a median of 0.999 and a 90th percentile of 1.056 (20 pulls). `-1` ran 6-8 % lean on its
+one pull from 2,270 rpm too, before the sensor delay is taken out. One full-pedal pull is thin evidence; the change it leads to is in
+the rich direction and has been driven before. Cause not known: fuel film on the port walls, or rail pressure, which is still unread.
+
+By rpm at full pedal: 1.00 at 3,200-4,000, 0.97 to 4,800, 0.94 above (6 reads). So the top is already 3-6 % richer than asked.
+
+## Revised `ZS44A-Tuned-20261227-3` (placed 2026-12-27, not flashed)
+
+SHA-256 `fbf07acc…7274`, image `52a51743…3ea6`, from `-2`, 46 bytes. Operator: "review and make updates to -3 as needed". Two changes that
+act in different places, so one drive can still tell them apart:
+
+1. Rev cut 5,500 → 6,000 rpm, resume 5,800, all five slots: as in the first build.
+2. Fuel Targets, last column only, 4 % richer below 3,600 rpm. Full pedal reads that column whatever the load:
+
+| rpm | 1,200 | 1,600 | 2,000 | 2,800 | 3,600 and up |
+|---|---|---|---|---|---|
+| was | 11.47 | 11.33 | 11.27 | 11.20 | 11.07 to 10.63 |
+| now | 11.00 | 10.88 | 10.81 | 10.75 | unchanged |
+
+These are the values `20261226-2` and `-3` ran. Simulated on `-2`'s own reads: full pedal asks 4.2 % more to 2,800 rpm, 2.9 % to 3,200, 1.2 % to
+3,600 and nothing above; 6 of 93 part-throttle reads move. *Known answer:* the same lookup with `-2`'s file matches the recorded
+full-pedal target within -0.5 to +0.3 % (49 reads).
+
+**Left alone.** Timing: nothing has run above 5,500 rpm in boost, and one drive should not test that and more advance together. Fuel
+above 4,400 rpm: it could go leaner toward 11.1, but the rich side is the safe one for the first pulls to 6,000.
+
+### Predictions, frozen before the flash
+
+"Settled" is 2 s or more into a pull; two reads in a row are needed to fail 1 and 3.
+
+1. Full pedal from under 2,300 rpm: lambda 0.78-0.82 at 1.5-3 s (it was 0.835-0.845). *Failing:* above 0.83.
+2. Full pedal held at 2,000-2,800 rpm: 10.5-11.0:1. Part throttle and everything above 3,600 rpm as on `-2`.
+3. 5,500-6,000 rpm: lambda 0.68-0.76, duty under 55 %, timing 18-20° (table 17-19° plus the usual 1°), the cut at 6,000. *Failing:*
+   lambda above 0.82, or lambda rising with rpm through the pull, which would mean the fuel supply is running out: back to `-2`.
+4. Knock retard 0 to -1°. *Failing:* two reads in a row at -2° or lower: back to `-2`.
+
+**Lift if** it pings, or if the pull goes flat or stumbles above 5,500 rpm. `build_rom_27_3b.py`, `sim_27_3.py`, `score_27_2.py`, `lag_by_start.py`.
