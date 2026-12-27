@@ -99,6 +99,10 @@ class DaemonConfig(StrictModel):
     #: tracked ``capture_profiles`` catalog by name (S03.4). Operational state:
     #: the tracked catalog is never written at runtime.
     capture_profile_overrides: Path = CONTROL_DIR / "capture_profile_overrides.yaml"
+    #: The charge-air pressure line saved from the dashboard (M02.2), over the
+    #: profile's ``charge_air_sensor.yaml``; absent means the profile's applies.
+    #: Operational state, per vehicle (``scope_config``).
+    charge_air_override: Path = CONTROL_DIR / "charge_air_scale.yaml"
     #: The ROM library (W08.3): plain flash images, content-addressed by their
     #: sha256 (``<sha256>.bin`` + ``<sha256>.json``), uploaded or read from the
     #: ECU. Proprietary bytes, so never in the checkout: under ``state_dir`` on
@@ -213,6 +217,7 @@ DAEMON_STATE_LAYOUT: dict[str, Path] = {
     "catalog_db": Path("control/catalog.db"),
     "custom_pids": Path("control/custom_pids.yaml"),
     "capture_profile_overrides": Path("control/capture_profile_overrides.yaml"),
+    "charge_air_override": Path("control/charge_air_scale.yaml"),
     "rom_library_dir": Path("control/rom_library"),
     "sim_runs_dir": Path("sim/runs"),
     "memory_ledger": Path("control/memory.jsonl"),

@@ -32,6 +32,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from src.analysis.charge_air import charge_air
 from src.analysis.digest import (
     digest_address_space_bytes,
     digest_row_budget,
@@ -58,6 +59,7 @@ from src.control.trip_end import DIGEST_TIMEOUT_SECONDS, any_digest_in_flight
 from src.session import session_sort_key
 from src.storage.session_files import count_session_rows, session_time_span_seconds
 from src.storage.sessions import is_session_dir_name, resolve_session, session_started_at
+from src.vehicle.charge_air import load_charge_air_sensor
 from src.vehicle.profiles import active_registry, profile_dir
 from src.vehicle.tune_revisions import TuneRevisionRegistry, resolve_session_revision
 
@@ -74,6 +76,8 @@ JOB_KINDS = (
     "cell_residency",
     # H07.9: the driving dyno, pulls -> power per session and gear.
     "dyno",
+    # M02.3: charge-air pressure and temperature per session, for the charts.
+    "charge_air",
     # R03.2: POST /control/sessions/{id}/classification. The only kind that
     # writes (the classification + fingerprint sidecars); it needs neither
     # the bindings nor the DID catalog.
@@ -410,6 +414,17 @@ def run_workbench_job(
     inputs = workbench_inputs(config, bindings_path=bindings_path, dids_path=dids_path)
     sessions = [Path(p) for p in params.get("sessions", [])]
     skipped = [Unavailable(**item) for item in params.get("unavailable", [])]
+    if kind == "charge_air":
+        return charge_air(
+            sessions,
+            sensor=load_charge_air_sensor(config),
+            scale=params["scale"],
+            registry=inputs.registry,
+            min_throttle=float(params["min_throttle"]),
+            over_budget={item.session_id: item.reason for item in skipped},
+            bindings_path=inputs.bindings_path,
+            dids_path=inputs.dids_path,
+        )
     if kind == "frame":
         return session_frame(
             Path(params["session"]),

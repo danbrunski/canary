@@ -203,6 +203,7 @@ Control endpoints:
 | `GET /analysis/timing?sessions=&revision=&timing=&rpm=&airflow=&min_n=` | final timing per rpm x airflow cell |
 | `GET /analysis/pull-comparison?revision_a=&revision_b=&value=&floor_channel=` | a value per cell, revision A vs B; `dropped` flags a drop in a cell A had advanced |
 | `GET /analysis/dyno?sessions=&revision=&road=&payload_kg=&induction=&ambient_temp_c=&allow_single_direction=&tire_pressure_front_kpa=&tire_pressure_rear_kpa=` | driving dyno (H07.9): wheel power and torque against rpm per session and gear, through the workbench child (deferred while a capture records, `analysis_busy` while another child runs). `prerequisites` lists every profile fact power rests on as `recorded`/`stated`/`estimated`/`pending`/`missing` with what owes it; a `pending` road load or squat refuses every run `coefficients_pending`, absent configuration (no WOT criterion or usable `operator_demand` provider, a mass without `mass_evidence`, a `dyno.yaml` that does not state `driven_wheel_slip` as a measured band or `not_measured`) `prerequisites_missing` — no coefficient is defaulted. `sessions[].windows` lists every rpm rise found with its gear and heading or its refusal; each `runs[]` entry is a curve (`curve`, `per_heading`, `conditions`, `flags` incl. the pitch offset and its source, `squat_slope` (the stored slope labelled *apparent*: it absorbs speed- and IMU-scale error, M01.10), `road_load_air` (the road load's `C` scaled by `density_ratio` = ρ_run/ρ_fit from the record's and the run's `baro_kpa` and ambient temperature, M01.8), `road_load_mismatches` (each run condition that `differs` from the borrowed road load — test mass, payload, tire pressures — or is `unstated`; a tire pressure is `unstated` unless the request gives `tire_pressure_front_kpa` / `tire_pressure_rear_kpa`, and two tire pressures within 3.5 kPa (about 0.5 psi, under a gauge's resolution) count as the same, while mass and payload must match exactly), `speed_scale` (per-pull `residuals`, the worst `speed_scale_residual` = scaled / GPS − 1, the `power_band` (1+\|r\|)² − 1 it implies at most, and `n_unchecked`), `driven_wheel_slip` (M01.11: power is hub power, `F·v` with `v` the driven wheels' speed; the profile's measured slip for the run's gear — `slip`, `ci95`, `resolution` `resolved`/`thin`/`not_resolved`/`not_listed`, `reference_channel`, `condition`, the `by_force` curve — is stated, never applied: road power ≈ hub power × (1 − slip). `applies` is true only when every pull's speed came from the band's `speed_channel`; `status: not_measured` when the profile says so), `uncertainty.noise_floor` per quantity or its `no_floor` refusal, `uncertainty.heading_spread`) or a named refusal. `road`, `payload_kg` and `induction` (`na`\|`boosted`) are stated by the caller and a run without them is refused naming each; on a vehicle that dates its engine builds (`fuel_system.yaml` `schema_version: 2`), an `induction` the session's own engine contradicts is refused `conditions_mismatch`; `ambient_temp_c` only when the session has no ambient channel. `tire_pressure_front_kpa` and `tire_pressure_rear_kpa` are optional, in kPa (not psi or bar), and checked against the road load's (M01.8): a value outside 80-600 kPa (about 11.6-87 psi) is refused 400 naming the range, because it is probably another unit; the dashboard takes psi and sends kPa. `unavailable_kind`: `not_configured`, `prerequisites_missing`, `coefficients_pending`, `over_budget`, `no_pull_found`, `every_pull_refused`, `every_run_refused`. A pool whose stored rows cannot be read within the analysis limit at the measured Pi rate is refused up front: 409 `analysis_refused`, `reason: dyno_over_budget` (~23.9 M rows at the default 900 s) |
+| `GET /control/analysis/charge-air?session=&session=&min_throttle=` | boost and charge temperature per named session (M02), scaled at read time; see [Charge air](#charge-air-tmap-m02) |
 | `POST /control/captures/current/tags` | append a tag to the active capture's `tags.jsonl` |
 | `POST /control/captures/current/stop` | stop the active capture window |
 | `GET /control/sessions?since=&until=&limit=` | list timestamped session directories; optional ISO-8601 start-time bounds and newest-match limit |
@@ -290,6 +291,7 @@ normal drive sessions only.
 | `GET /control/vehicle-ledger` / `POST /control/vehicle-ledger` / `DELETE /control/vehicle-ledger/{id}` | vehicle maintenance/intervention ledger. POST body `{occurred_at, kind, title, details?, odometer_km?, affected_channels?, corpus_boundary?, event_id?, tires?, intervention?}`; `intervention` is `hardware` \| `fuel` \| `instrumentation` (E01.4: the change is recorded into investigation memory as an intervention; omitted = unclassified). `event_id` replaces that entry whole, so a correction re-states `intervention` or erases it |
 | `GET /control/datasets/health` | corpus readiness + per-mode counts |
 | `GET /control/tuning` / `POST /control/tuning` / `POST /control/tuning/estimate` / `POST /control/tuning/revert` | inspect / set / estimate / revert alert-tuning overrides |
+| `GET /control/charge-air/scale` / `PUT` / `DELETE` | the charge-air (TMAP) pressure line that applies now / save one over the profile's / go back to it; see [Charge air](#charge-air-tmap-m02) |
 
 Allowed job kinds:
 
@@ -1207,6 +1209,41 @@ there.
 **Not built (operator decision 2026-12-10):** Pi-side simulation jobs (E07.7 /
 E08.8's Pi part), ROM slots 2-5, drive designs as a second point source, the
 HTML report download, and scoring a run against a drive.
+
+## Charge air (TMAP, M02)
+
+A supercharged vehicle's TMAP sensor on the HAT's two ports is stored as volts, ratio and ohms. The vehicle profile's `charge_air_sensor.yaml` says how to read them, and **it is applied when data is read, never stored**, so a later calibration re-scales every past recording. The scale does not reach fuel or engine-model verdicts, and no `sensor:MANIFOLD_PRESSURE` channel is written. A profile without the file answers 404 `no_charge_air_sensor` on all of these routes, and one whose file does not validate answers 409 `sensor_file_invalid`.
+
+`GET /control/charge-air/scale` →
+
+```json
+{"scale": {"slope_kpa_per_v": 68.235, "offset_kpa": -17.294, "status": "manufacturer",
+           "temperature_status": "provisional",
+           "slope_range_kpa_per_v": null, "source": "profile",
+           "device": "…", "evidence": "…", "updated_at": null, "note": null,
+           "calibration_points": [{"at": "…", "ratio": 0.2868, "kpa": 81, "reference": "PID 0x33"}]},
+ "profile_scale": {"slope_kpa_per_v": 68.235, "offset_kpa": -17.294, "status": "manufacturer"}}
+```
+
+Absolute kPa = `slope_kpa_per_v` × volts + `offset_kpa`, volts being the ratiometric output at a 5.000 V supply (5 × ratio). Outside 0.25-4.8 V a reading is a sensor fault and converts to nothing. `status` is `provisional` (a guess), `manufacturer` (the maker's curve for this exact part, not checked under boost) or `calibrated` (checked against a reference under boost). `slope_range_kpa_per_v` is `null` when the line states no range. Charge temperature comes from the file's NTC table (log-linear, nothing outside it) and has its own `temperature_status`; a pressure override changes neither.
+
+`PUT` the same path with `{"slope_kpa_per_v", "offset_kpa", "status", "note"}`, or `{"points": [{"volts", "kpa"}, …], "status", "note"}` (two or more, a least-squares line; `kpa` is absolute). `status` is one of the three above. It is stored under the daemon's state directory (`daemon.charge_air_override`, per vehicle), never in the tracked profile, and survives a restart. 422 `scale_refused` for a slope outside 20-150 kPa/V, points that share one voltage or sit outside the sensor's window, a non-finite number, or both or neither of the two forms. `DELETE` returns to the profile's line. Both answer with the `GET` body; changes are audit-logged. With an override in place `source` is `override`, `calibration_points` holds its measured points (empty for a typed line), and `slope_range_kpa_per_v` is the profile's range while the override is `provisional` with a slope inside it, else `null`. A stored override that cannot be read is 409 `override_unreadable` (never silently ignored); `DELETE` removes it.
+
+`GET /control/analysis/charge-air?session=<name>&session=<name>&min_throttle=50` →
+
+```json
+{"scale": {"…": "the scale block above"},
+ "sessions": [{"session": "…", "revision": "…", "started_at": "…",
+   "available": true, "unavailable_reason": null, "baro_kpa": 81.0,
+   "points": [{"t_s": 512.4, "rpm": 4387.5, "volts": 1.943, "ratio": 0.3886, "ohms": 2050,
+               "map_kpa": 114.5, "boost_kpa": 33.5, "pressure_ratio": 1.414,
+               "charge_temp_c": 25.1, "inlet_temp_c": 0.0, "maf_g_s": 162.3,
+               "throttle_pct": 66.3, "timing_deg": 13.0, "steady": true}],
+   "pulls": [{"start_s": 508.0, "duration_s": 7.4, "peak_rpm": 5100, "peak_boost_kpa": 34.8}],
+   "counts": {"rows": 0, "kept": 0, "below_throttle": 0, "no_throttle": 0, "engine_off": 0, "no_baro": 0}}]}
+```
+
+Sessions come ordered by start time. One point per port instant, at most one per 100 ms (the sample with the middle voltage of its slot, so every value was observed when it says). `rpm`, `throttle_pct`, `maf_g_s`, `timing_deg` are the Mode 01 sample acquired nearest the point within 0.5 s, `inlet_temp_c` and the barometer within 20 s (an ordinary drive polls the barometer every 15 s), `ohms` within 0.25 s; a miss is `null`, never a held value. `boost_kpa` = `map_kpa` − barometer, `pressure_ratio` = `map_kpa` / barometer; `baro_kpa` is the session's median. `steady`: volts within 4 % and rpm within 8 % of their values 0.5 s before and after (a pull climbs; its pressure should hold). `min_throttle` (default 50, 0 keeps all) filters points, keeping 2 s either side of each pull; `pulls` are throttle readings at or above it spanning 1.5 s or more (so with `min_throttle=0` they are long stretches, not pulls). `counts` accounts for every thinned instant: `rows` = `kept` + `below_throttle` + `no_throttle` + `engine_off` (the pedal floored with the engine off, kept only at `min_throttle=0`), and `no_baro` is how many kept points have no boost. A session recorded before the sensor file's `valid_from`, without the port channel, without a barometer, without throttle (when `min_throttle` > 0), with every reading outside the window, or over the analysis row budget comes back `available: false` with `unavailable_reason` naming which. Reads whole sessions through the workbench child: 409 `analysis_deferred` while a capture records, `analysis_busy` while another child runs; 404 `session_not_found`, 400 `no_sessions` or `too_many_sessions`.
 
 ## WebSockets
 

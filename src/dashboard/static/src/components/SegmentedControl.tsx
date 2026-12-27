@@ -37,7 +37,8 @@ export function SegmentedControl<T extends string>({
             buttonClass,
             // `cn` does not merge, so the smaller sizes win by `!`.
             compact && "min-h-7! px-2! py-0.5! text-xs",
-            value === option.id && "border-accent text-accent",
+            // `!`: the base button sets both colours, and `cn` does not merge.
+            value === option.id && "border-accent! text-accent!",
           )}
           onClick={() => onChange(option.id)}
         >

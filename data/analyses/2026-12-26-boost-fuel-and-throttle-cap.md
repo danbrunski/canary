@@ -380,6 +380,26 @@ Warm, `tuning` capture for the whole drive, `mem:ECM_KNOCK_RETARD_TARGET` polled
 
 **Lift if** it pings.
 
+### What the simulator says `-1` will command (desk, 2026-12-27, run after the predictions were frozen)
+
+177 warm reads of the `-4` drive at X 104 and up from 2,000 rpm, through the ignition chain (`src.analysis.sim_timing`, code at
+`852c3d80`). Recorded timing plus the simulated change, medians:
+
+| rpm | Reads | `-4` recorded | `-1` simulated | Change |
+|---|---|---|---|---|
+| 2,000-2,400 | 64 | 10 | 10 | 0 |
+| 2,400-2,800 | 41 | 9 | 10 | 0 to +1 |
+| 2,800-3,600 | 34 | 11 | 12 | 0 to +1 |
+| 3,600-4,000 | 13 | 11 | 12 | +1 to +2 |
+| 4,000-4,400 | 11 | 12 | 14 | +1 to +2 |
+| 4,400-4,800 | 7 | 15 | 17 | +2 |
+| 4,800-5,600 | 7 | 16 | 18 | +2 |
+
+Fuel target and base fuel schedule do not move. *Known answer:* recorded minus simulated timing on steady boosted reads is +0.92,
++1.00, +1.00 and +1.00° on `-1` to `-4` of 2026-12-26 against their own files, so the 2° step between `-2` and `-3` came through in
+full, and the truck runs 1° above the table. Above 3,600 rpm only 9 of these reads are steady. The simulator has no knock model and no
+boosted torque, so it says nothing about whether the advance is safe or what it is worth. `sim_27_1.py` beside the other scripts.
+
 ## Then: `ZS44A-Tuned-20261227-2` and `-3` (in the UpRev folder 2026-12-27, not flashed)
 
 | File | From | One change | SHA-256 |

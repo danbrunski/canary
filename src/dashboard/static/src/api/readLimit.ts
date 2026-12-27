@@ -43,6 +43,7 @@ export const ANALYSIS_ROUTES = [
   "/analysis/dyno",
   "/analysis/pull-comparison",
   "/analysis/binned",
+  "/control/analysis/charge-air",
 ] as const;
 
 const ANALYSIS_PATTERNS = ANALYSIS_ROUTES.map(

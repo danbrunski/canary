@@ -8,7 +8,9 @@ workbench, signals, vehicle records), R27 (detection stack), R28 (dashboard
 frontend), R29 (daemon, control plane, API and MCP) and R30 (scripts, tools,
 test scaffolding and the gates);
 [`M01-physics-model-accuracy.md`](M01-physics-model-accuracy.md), a review of
-the physics in the trip, dyno, IMU, fuel-plant and λ code; and
+the physics in the trip, dyno, IMU, fuel-plant and λ code;
+[`M02-charge-air-tmap.md`](M02-charge-air-tmap.md), the supercharger's
+pressure and temperature sensor: its scale, analysis and charts; and
 [`L01-skill-updates.md`](L01-skill-updates.md), corrections owed to the
 `engine-management` and `vehicle-nissan-xterra-2008` skills. R22 lists the
 defects found on the way (trip distance and 0–60 figures, analysis that still

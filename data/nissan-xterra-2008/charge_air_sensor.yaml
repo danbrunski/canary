@@ -1,0 +1,57 @@
+# The charge-air sensor (TMAP) after the intercooler: port readings -> kPa, degC.
+# Raw port volts, ratio and ohms are what a session stores. This file is applied
+# when they are read, so changing it re-scales every past recording too. The
+# dashboard can override pressure.slope/offset (kept under the daemon's state
+# directory, never here).
+# Part number read off the sensor itself by the operator (confirmed 2026-12-27).
+schema_version: 1
+device: Bosch 0 261 230 416 TMAP (Harrop kit), behind the intercooler, HAT rev 2.1 ports V1 and R1
+valid_from: '2026-12-26T01:28:10Z'   # before this the port was miswired: refuse, don't convert
+valid_from_evidence: data/analyses/2026-12-25-supercharger-startup-tune.md, "TMAP wired"
+
+pressure:
+  ratio_channel: 'sensor:PORT_V1_RATIO'
+  # absolute kPa = slope_kpa_per_v * (5 * ratio) + offset_kpa
+  slope_kpa_per_v: 68.235       # (300 - 10) / (4.65 - 0.40)
+  offset_kpa: -17.294
+  # provisional: a guess. manufacturer: the maker's curve for this exact part.
+  # calibrated: checked on this truck against a reference under boost.
+  status: manufacturer
+  slope_range_kpa_per_v: null   # Bosch prints no tolerance for this part
+  evidence: >-
+    Bosch's own curve for 0 261 230 416 (type DS-S3-TF): 0.40 V at 10 kPa,
+    4.65 V at 300 kPa absolute, 5 V supply. Bosch Automotive Aftermarket
+    i-Business sensor catalog, 2026-07, page 49
+    (https://www.bosch-ibusiness.com/media/downloads/kataloge/sensoren/sensors_i-business_11-2026-2.pdf).
+    Unadjusted, it reads 0.0 to 0.6 kPa under PID 0x33 at all 21 engine-off
+    stops (79-82 kPa, 1 kPa steps). Not checked against a reference under boost.
+    The 20-300 kPa curve of its sister parts reads 7 kPa high here and is wrong.
+  # Engine-off reads, one per stop: a check on the curve, not its source.
+  calibration_points:
+    - {at: '2026-12-26T01:45Z', ratio: 0.2868, kpa: 81, reference: PID 0x33}
+    - {at: '2026-12-26T02:12Z', ratio: 0.2810, kpa: 79, reference: PID 0x33}
+    - {at: '2026-12-26T15:44Z', ratio: 0.2840, kpa: 80, reference: PID 0x33}
+    - {at: '2026-12-26T16:05Z', ratio: 0.2893, kpa: 82, reference: PID 0x33}
+    - {at: '2026-12-26T23:14Z', ratio: 0.2851, kpa: 80, reference: PID 0x33}
+    - {at: '2026-12-27T14:50Z', ratio: 0.2835, kpa: 80, reference: PID 0x33}
+    - {at: '2026-12-27T15:35Z', ratio: 0.2877, kpa: 81, reference: PID 0x33}
+
+temperature:
+  resistance_channel: 'sensor:PORT_R1_RESISTANCE'
+  status: provisional
+  # Bosch 2.5 kohm NTC; log-linear between points, no reading outside them.
+  table_ohm_degc:
+    - [9397, -10]
+    - [5896, 0]
+    - [3792, 10]
+    - [2500, 20]
+    - [1707, 30]
+    - [1175, 40]
+    - [834, 50]
+    - [596, 60]
+    - [436, 70]
+    - [323, 80]
+  evidence: >-
+    The Bosch family curve (sister parts: 2.5 kohm +-5 % at 20 degC); page 49
+    prints none for this part. One known answer: after a night
+    parked (2026-12-27T14:50Z) it read 14.5 degC beside 15 degC coolant.

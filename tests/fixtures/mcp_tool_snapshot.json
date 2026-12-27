@@ -601,6 +601,55 @@
       "type": "object"
     }
   },
+  "get_charge_air": {
+    "description": "Boost and charge temperature after the intercooler for stored sessions,\n    with the current scale applied at read time (a later calibration re-scales\n    every past session). Per session: whether it can answer and why not,\n    ambient pressure, throttle pulls with peak rpm and peak boost (kPa above\n    ambient), and the gate counts. The points themselves (rpm, volts, ratio,\n    ohms, absolute kPa, boost, pressure ratio, charge and inlet degC, MAF,\n    throttle, timing; up to 10 a second) come only with ``include_points``,\n    because a long drive holds thousands; otherwise ``n_points`` counts them.\n    ``min_throttle`` (percent, default 50) keeps points at or above it and 2 s\n    either side of each pull; 0 keeps every point. Refused\n    (``analysis_deferred``) while the daemon is capturing.",
+    "inputSchema": {
+      "properties": {
+        "include_points": {
+          "default": false,
+          "title": "Include Points",
+          "type": "boolean"
+        },
+        "min_throttle": {
+          "default": 50.0,
+          "title": "Min Throttle",
+          "type": "number"
+        },
+        "session_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Session Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "session_ids"
+      ],
+      "title": "get_charge_airArguments",
+      "type": "object"
+    },
+    "name": "get_charge_air",
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "get_charge_airDictOutput",
+      "type": "object"
+    }
+  },
+  "get_charge_air_scale": {
+    "description": "The charge-air (TMAP) sensor's volts-to-kPa line that applies now, and\n    the vehicle profile's own beside it. ``status`` is ``provisional`` (a\n    guess: quote pressures with ``slope_range_kpa_per_v`` when it is given),\n    ``manufacturer`` (the maker's curve for this exact part, not checked under\n    boost) or ``calibrated`` (checked against a reference under boost).\n    ``temperature_status`` says the same of the charge temperature curve. 404\n    when the vehicle's profile has no charge-air sensor.",
+    "inputSchema": {
+      "properties": {},
+      "title": "get_charge_air_scaleArguments",
+      "type": "object"
+    },
+    "name": "get_charge_air_scale",
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "get_charge_air_scaleDictOutput",
+      "type": "object"
+    }
+  },
   "get_config": {
     "description": "Echo of the daemon's loaded ``canary.yaml`` as JSON.\n\n    Useful when a tuning or threshold question depends on the configured\n    operating-mode boundaries, sample rate, retention, etc.\n    ",
     "inputSchema": {
@@ -2199,6 +2248,20 @@
       "type": "object"
     }
   },
+  "revert_charge_air_scale": {
+    "description": "Remove the saved charge-air scale override: the vehicle profile's line\n    applies again.",
+    "inputSchema": {
+      "properties": {},
+      "title": "revert_charge_air_scaleArguments",
+      "type": "object"
+    },
+    "name": "revert_charge_air_scale",
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "revert_charge_air_scaleDictOutput",
+      "type": "object"
+    }
+  },
   "revert_tuning": {
     "description": "Revert to an earlier tuning version (from the audit log).\n\n    Reverting is itself a new, audited version \u2014 the audit chain is\n    append-only and never rewinds.\n    ",
     "inputSchema": {
@@ -2440,6 +2503,82 @@
     "outputSchema": {
       "additionalProperties": true,
       "title": "set_bus_budgetDictOutput",
+      "type": "object"
+    }
+  },
+  "set_charge_air_scale": {
+    "description": "Save a charge-air pressure line over the vehicle profile's. Give either\n    ``slope_kpa_per_v`` with ``offset_kpa`` (absolute kPa = slope x sensor\n    volts + offset), or two or more measured ``points``\n    (``{\"volts\", \"kpa\"}``, absolute pressure, at different volts) for a\n    least-squares line. ``status`` is ``provisional`` (a guess),\n    ``manufacturer`` (the maker's curve for this exact part, not checked under\n    boost) or ``calibrated`` (only for a line checked against a reference under\n    boost). It re-scales every past recording too.\n    ``revert_charge_air_scale`` goes back to the profile's.",
+    "inputSchema": {
+      "properties": {
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "offset_kpa": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Offset Kpa"
+        },
+        "points": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Points"
+        },
+        "slope_kpa_per_v": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Slope Kpa Per V"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "title": "set_charge_air_scaleArguments",
+      "type": "object"
+    },
+    "name": "set_charge_air_scale",
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "set_charge_air_scaleDictOutput",
       "type": "object"
     }
   },

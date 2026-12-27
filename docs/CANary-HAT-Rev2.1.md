@@ -37,6 +37,7 @@ with that, and neither has anywhere to go on rev 2.0:
 
 1. **Intake manifold MAP/IAT sensor — Bosch `0 261 230 416`** (VW/Audi OE
    `06L906051K`, EA888 Gen3 TMAP), mounted in the back of the intercooler. The
+   operator read the number off the part itself (confirmed 2026-12-27). The
    kit manual is explicit that it is **not used by the vehicle**: *"This sensor
    will remain unplugged and is not used for this Supercharger System at this
    time"* (step 7, page 38). The VQ40 ECM has no MAP input and the tune stays
@@ -114,7 +115,7 @@ the one part that got bigger.
 
 #### Sensor facts, and what is still unverified
 
-The only datasheet found is Bosch's *pressure sensors* catalogue for the
+Until 2026-12-27 the only datasheet found was Bosch's *pressure sensors* catalogue for the
 DS-S2 / micromechanical TMAP family (`0 261 230 030/042`, `0 281 002 437` …),
 not the `0 261 230 416` itself. Treat the family values as design guidance and
 **measure the actual part before committing values**:
@@ -123,7 +124,7 @@ not the `0 261 230 416` itself. Treat the family values as design guidance and
 |---|---|---|
 | Supply | 4.5 / 5.0 / 5.5 V, abs max **16 V** | Dedicated 5V rail, §13.5.3 item 1 |
 | Supply current | 6.0 / 9.0 / 12.5 mA | Trivial for a 100 mA LDO |
-| Output span | 0.40 V @ p1 … 4.65 V @ p2 (curve 1) | Pressure range p1…p2 **unknown for this part** — calibrate |
+| Output span | 0.40 V @ p1 … 4.65 V @ p2 (curve 1) | **This part: p1 = 10 kPa, p2 = 300 kPa** (Bosch i-Business catalog 2026-07, p. 49, found 2026-12-27). Engine-off reads on the truck agree within 0.6 kPa |
 | Diagnostic clamp | low 0.25–0.35 V, high 4.75–4.85 V | Readings outside 0.35–4.75 V = wiring fault, not pressure |
 | Output load | pull-up ≥ 5 kΩ, pull-down ≥ 10 kΩ | 25 kΩ divider to GND is inside the limit |
 | NTC | **2.5 kΩ ±5 % @ 20 °C**, −40…+130 °C, τ63 ≤ 10 s | Pull-up sized for ≤ ~1 mA measuring current |

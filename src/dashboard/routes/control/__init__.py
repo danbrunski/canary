@@ -25,6 +25,7 @@ from . import (
     brain,
     bus,
     captures,
+    charge_air,
     classification,
     custom_pids,
     diagnostics,
@@ -66,6 +67,7 @@ _ROUTER_BUILDERS: tuple[Callable[[AppContext], APIRouter], ...] = (
     tuning.build_router,
     custom_pids.build_router,
     tires.build_router,
+    charge_air.build_router,
     brain.build_router,
     update.build_router,
 )

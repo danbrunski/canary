@@ -114,6 +114,14 @@ class DaemonClient:
             await self._request("POST", path, params=params, json_body=body, timeout=timeout),
         )
 
+    async def put_json(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        """``PUT path`` with a JSON body → parsed JSON or :class:`DaemonError`."""
+        return cast(dict[str, Any], await self._request("PUT", path, json_body=body))
+
+    async def delete_json(self, path: str) -> dict[str, Any]:
+        """``DELETE path`` → parsed JSON or :class:`DaemonError`."""
+        return cast(dict[str, Any], await self._request("DELETE", path))
+
     async def get_bytes(self, path: str, params: dict[str, Any] | None = None) -> bytes:
         """``GET path`` → raw response body (e.g. a session export zip)."""
         return cast(bytes, await self._request("GET", path, params=params, parse_json=False))

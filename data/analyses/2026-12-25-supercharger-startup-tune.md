@@ -209,6 +209,8 @@ The kit's Bosch 0 261 230 416 is on the HAT rev 2.1 sensor terminals (J2 8-11). 
   steps). The published 4 bar curve (50 kPa = 0.40 V) reads 133 kPa there and is ruled out; the
   3 bar one (27 kPa = 0.5 V, 289 = 4.5 V) reads 7 kPa high at both. Boost above uses 54-66 kPa/V from
   the 79 kPa point. Engine-off readings at a very different altitude would fix the slope.
+  **Settled 2026-12-27:** Bosch's catalog prints this part's curve, 0.40 V at 10 kPa and 4.65 V at 300 kPa
+  (68.2 kPa/V). It fits the engine-off reads within 0.6 kPa. `charge_air_sensor.yaml` has it.
 - **`PORT_V1_*` and `PORT_R1_*` before 2026-12-26T01:28:10Z are the miswired sensor.** Don't use them.
 - No CAN frame was dropped with the ADC at 500 bursts/s, idling or driving.
 

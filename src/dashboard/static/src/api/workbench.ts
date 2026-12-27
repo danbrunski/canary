@@ -44,6 +44,11 @@ import type {
   RomUploadResponse,
 } from "../types/romLibrary";
 import { controlBlob, controlJson, jsonBody, queryString, requireFields } from "./core";
+import type {
+  ChargeAirResponse,
+  ChargeAirScaleRequest,
+  ChargeAirScaleResponse,
+} from "../types/chargeAir";
 
 function choiceParams(choice: SessionChoice) {
   return { sessions: choice.sessions.join(","), revision: choice.revision };
@@ -148,6 +153,46 @@ export function getDyno(
     token,
     { signal },
   );
+}
+
+/** `GET /control/analysis/charge-air` — boost and charge temperature per named
+ *  session (M02.5). The route takes sessions by name only, one `session` each;
+ *  `minThrottle` 0 keeps every point. */
+export async function getChargeAir(
+  token: string,
+  sessions: readonly string[],
+  minThrottle: number,
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams(sessions.map((session) => ["session", session]));
+  params.set("min_throttle", String(minThrottle));
+  const path = `/control/analysis/charge-air?${params.toString()}`;
+  const body = await controlJson<ChargeAirResponse>(path, token, { signal });
+  return requireFields(path, body, ["scale", "sessions"]);
+}
+
+const CHARGE_AIR_SCALE = "/control/charge-air/scale";
+
+async function chargeAirScale(token: string, init: RequestInit) {
+  const body = await controlJson<ChargeAirScaleResponse>(CHARGE_AIR_SCALE, token, init);
+  return requireFields(CHARGE_AIR_SCALE, body, ["scale", "profile_scale"]);
+}
+
+/** `GET /control/charge-air/scale` — the sensor scale in use. A profile with
+ *  no charge-air sensor is a 404 whose reason says so. */
+export function getChargeAirScale(token: string, signal?: AbortSignal) {
+  return chargeAirScale(token, { signal });
+}
+
+/** `PUT /control/charge-air/scale` — save the operator's scale over the
+ *  built-in one. */
+export function putChargeAirScale(token: string, request: ChargeAirScaleRequest) {
+  return chargeAirScale(token, { method: "PUT", body: jsonBody(request) });
+}
+
+/** `DELETE /control/charge-air/scale` — back to the profile's scale. */
+export function deleteChargeAirScale(token: string) {
+  return chargeAirScale(token, { method: "DELETE" });
 }
 
 /** `GET /control/calibration` — running revision and flash history. */

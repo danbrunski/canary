@@ -15,11 +15,12 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query
 
 from src.analysis.channels import ChannelSpecError
+from src.analysis.charge_air import DEFAULT_MIN_THROTTLE
 from src.analysis.dyno_workbench import DynoRequest
 from src.analysis.rom_trace import load_viewer_definition, mapping_refusal
 from src.analysis.tuning import GateError
@@ -42,7 +43,9 @@ from src.control.workbench_jobs import (
     select_sessions,
 )
 from src.dashboard.app_context import AppContext
+from src.dashboard.routes.control.charge_air import effective_scale
 from src.dashboard.status_errors import register_status_error_handler
+from src.session import session_sort_key
 
 DEFAULT_MEASURED = "obd:O2_WR_LAMBDA_S1"
 
@@ -165,6 +168,32 @@ def register_workbench_routes(app: FastAPI, ctx: AppContext) -> None:
             return prepared.answer
         session = prepared.session
         return await run("cell_residency", {"session": str(session), "table": table}, [session_id])
+
+    @router.get("/control/analysis/charge-air")
+    async def get_charge_air(
+        session: Annotated[list[str] | None, Query()] = None,
+        min_throttle: Annotated[float, Query(ge=0.0, le=100.0)] = DEFAULT_MIN_THROTTLE,
+    ) -> dict[str, Any]:
+        """Charge-air pressure and temperature per named session (M02.3).
+
+        The effective scale is resolved here and travels with the job, so a
+        saved override changes the answer at once and is never confused with a
+        request already in flight. A session that cannot answer comes back
+        ``available: false`` with its reason."""
+        scale = await asyncio.to_thread(effective_scale, config)
+        selection = await pooled(",".join(session or []), None)
+        root = config.collection.storage_path
+        ordered = sorted(
+            [*selection.usable, *(root / item.session_id for item in selection.over_budget)],
+            key=session_sort_key,
+        )
+        params = {
+            "sessions": [str(p) for p in ordered],
+            "unavailable": [item.as_dict() for item in selection.over_budget],
+            "scale": scale["scale"],
+            "min_throttle": min_throttle,
+        }
+        return await run("charge_air", params, [p.name for p in selection.usable])
 
     @router.get("/analysis/delivery-error")
     async def get_delivery_error(

@@ -9,6 +9,7 @@ the body-shaping and docstring, which is the part that actually varies.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable
 from typing import Any
 
 from src.mcp_server.audit import MCPAuditLogger
@@ -36,8 +37,40 @@ async def audited_post(
     request timeout).
     """
     payload = audit_payload if audit_payload is not None else (body or {})
+    return await _audited(audit, tool, payload, client.post_json(path, body or {}, timeout=timeout))
+
+
+async def audited_put(
+    client: DaemonClient,
+    audit: MCPAuditLogger,
+    *,
+    tool: str,
+    path: str,
+    body: dict[str, Any],
+) -> dict[str, Any]:
+    """:func:`audited_post` for a ``PUT``."""
+    return await _audited(audit, tool, body, client.put_json(path, body))
+
+
+async def audited_delete(
+    client: DaemonClient,
+    audit: MCPAuditLogger,
+    *,
+    tool: str,
+    path: str,
+) -> dict[str, Any]:
+    """:func:`audited_post` for a ``DELETE``."""
+    return await _audited(audit, tool, {}, client.delete_json(path))
+
+
+async def _audited(
+    audit: MCPAuditLogger,
+    tool: str,
+    payload: dict[str, Any],
+    request: Awaitable[dict[str, Any]],
+) -> dict[str, Any]:
     try:
-        result = await client.post_json(path, body or {}, timeout=timeout)
+        result = await request
     except DaemonError as exc:
         audit.record(tool=tool, result="error", payload={**payload, "error": str(exc)})
         raise
@@ -45,4 +78,4 @@ async def audited_post(
     return result
 
 
-__all__ = ["audited_post"]
+__all__ = ["audited_delete", "audited_post", "audited_put"]

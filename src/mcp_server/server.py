@@ -47,6 +47,7 @@ from src.mcp_server.tools import (
 )
 from src.mcp_server.tools import brain as brain_tool
 from src.mcp_server.tools import capture_profiles as capture_profiles_tool
+from src.mcp_server.tools import charge_air as charge_air_tool
 from src.mcp_server.tools import (
     classification as classification_tool,
 )
@@ -117,6 +118,7 @@ from src.mcp_server.write_tools import capture_profiles as capture_profiles_writ
 from src.mcp_server.write_tools import (
     captures as captures_tool,
 )
+from src.mcp_server.write_tools import charge_air as charge_air_write_tool
 from src.mcp_server.write_tools import (
     classification as classification_write_tool,
 )
@@ -214,6 +216,8 @@ READ_DELEGATIONS: tuple[Delegation, ...] = (
     Delegation(jobs_tool.get_job),
     Delegation(jobs_tool.get_job_logs),
     Delegation(did_sweep_tool.diff_did_snapshots),
+    Delegation(charge_air_tool.get_charge_air_scale),
+    Delegation(charge_air_tool.get_charge_air),
     Delegation(tuning_tool.get_tuning),
     Delegation(tuning_tool.get_feedback),
     Delegation(brain_tool.get_brain_status),
@@ -239,6 +243,8 @@ WRITE_DELEGATIONS: tuple[Delegation, ...] = (
     Delegation(sessions_write_tool.unpin_session, needs_audit=True),
     Delegation(jobs_write_tool.start_job, needs_audit=True),
     Delegation(jobs_write_tool.cancel_job, needs_audit=True),
+    Delegation(charge_air_write_tool.set_charge_air_scale, needs_audit=True),
+    Delegation(charge_air_write_tool.revert_charge_air_scale, needs_audit=True),
     Delegation(tuning_write_tool.set_tuning, needs_audit=True),
     Delegation(tuning_write_tool.estimate_tuning, needs_audit=True),
     Delegation(tuning_write_tool.revert_tuning, needs_audit=True),

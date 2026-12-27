@@ -22,6 +22,8 @@ import {
 import { getTuning } from "./tuning";
 import {
   getCellResidency,
+  getChargeAir,
+  getChargeAirScale,
   getDeliveryError,
   getDyno,
   getFrame,
@@ -111,7 +113,19 @@ const READS: Array<{ name: string; route: string; analysis: boolean; call: Call 
     route: "/analysis/binned",
     call: (s) => getBinnedAnalysis({ value: "v", x: "x" }, s),
   },
+  {
+    name: "getChargeAir",
+    analysis: true,
+    route: "/control/analysis/charge-air",
+    call: (s) => getChargeAir("t", ["s1"], 60, s),
+  },
   // Stored-sidecar, ledger, catalog and configuration reads: the short default.
+  {
+    name: "getChargeAirScale",
+    analysis: false,
+    route: "/control/charge-air/scale",
+    call: (s) => getChargeAirScale("t", s),
+  },
   { name: "getLogs", analysis: false, route: "/control/logs", call: (s) => getLogs("t", false, s) },
   { name: "getTuning", analysis: false, route: "/control/tuning", call: (s) => getTuning("t", s) },
   {
@@ -203,7 +217,7 @@ describe("a read's timeout class belongs to its route (R28.3)", () => {
       const text = readFileSync(join(here, name), "utf8")
         .replace(/\/\*[\s\S]*?\*\//g, "")
         .replace(/\/\/.*$/gm, "");
-      for (const match of text.matchAll(/\/analysis\/([a-z-]+)/g)) {
+      for (const match of text.matchAll(/(?:\/control)?\/analysis\/([a-z-]+)/g)) {
         // The one /analysis route that reads stored cards, not a session.
         if (match[1] === "llm-assist") continue;
         if (readLimitFor(match[0]) === null) missing.push(`${name}: ${match[0]}`);

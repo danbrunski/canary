@@ -47,6 +47,7 @@ SCOPED_DAEMON_FILES: tuple[str, ...] = (
     "custom_pids",
     "capture_profiles",
     "capture_profile_overrides",
+    "charge_air_override",
     "afr_calibration",
     "kline_profile",
     "catalog_db",

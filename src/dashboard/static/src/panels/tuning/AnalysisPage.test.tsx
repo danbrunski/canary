@@ -73,6 +73,14 @@ describe("AnalysisPage", () => {
     ).toBeEnabled();
   });
 
+  it("opens the Charge air tab beside the other analyses", async () => {
+    route({});
+    render(<AnalysisPage token="t" status={RUNNING} context={context()} />);
+    await screen.findByText(CAPTURE_ID);
+    await clickAndSettle(screen.getByRole("button", { name: "Charge air" }));
+    expect(screen.getByLabelText("Throttle shown")).toHaveValue("50");
+  });
+
   it("never picks a measured-AFR source for the operator", async () => {
     route({});
     render(<AnalysisPage token="t" status={RUNNING} context={context()} />);

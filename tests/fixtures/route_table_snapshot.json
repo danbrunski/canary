@@ -229,6 +229,17 @@
       "auth": "control",
       "body": false,
       "method": "GET",
+      "path": "/control/analysis/charge-air",
+      "query": [
+        "min_throttle",
+        "session"
+      ],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": false,
+      "method": "GET",
       "path": "/control/brain/evidence/{evidence_id}",
       "query": [],
       "status_code": null
@@ -464,6 +475,30 @@
       "body": true,
       "method": "POST",
       "path": "/control/captures/current/tags",
+      "query": [],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": false,
+      "method": "DELETE",
+      "path": "/control/charge-air/scale",
+      "query": [],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": false,
+      "method": "GET",
+      "path": "/control/charge-air/scale",
+      "query": [],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": true,
+      "method": "PUT",
+      "path": "/control/charge-air/scale",
       "query": [],
       "status_code": null
     },

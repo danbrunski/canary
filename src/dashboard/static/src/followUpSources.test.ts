@@ -20,12 +20,16 @@ const QUIET: Record<string, string> = {
   "panels/TestSessionPanel.tsx:refreshBoth()":
     "the 'Re-run preflight' button: a manual re-read, no action preceded it",
   "panels/ControlPanel.tsx:refreshControl()": "the manual Refresh button: no action preceded it",
+  "panels/tuning/romEditor/SavedRuns.tsx:refresh()":
+    "loud already: the same component draws this list's read error as an alert above it",
 };
 
 /** `file:prop` -> why a bare `refresh…` handed to that prop is deliberate. */
 const QUIET_PROPS: Record<string, string> = {
   "panels/ExportPanel.tsx:onClick":
     "the 'refresh status' button: a manual re-read, no action preceded it",
+  "panels/tuning/romEditor/SavedRuns.tsx:onAnnotated":
+    "loud already: the same component draws this list's read error as an alert above it",
 };
 
 function sources(dir: string): string[] {
