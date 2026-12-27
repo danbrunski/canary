@@ -345,7 +345,7 @@ fact, so the operator decides it, and the next file's rule is written with the d
 
 Scripts: `~/canary-data/analysis-scripts/2026-12-27/` (`lean_reads.py`, `tip_in.py`, `tip_in_lag.py`, `sensor_lag_by_bank.py`).
 
-## `ZS44A-Tuned-20261227-1` (flashed 2026-12-27T16:42:34Z, not yet scored)
+## `ZS44A-Tuned-20261227-1` (flashed 2026-12-27T16:42:34Z, scored below)
 
 SHA-256 `3fd21079…ffdf3`, image `27479928…40e6`, from `-4`. **One change:** Timing Trim A and B, 29 cells each. +1° at X 112 and up from 2,400 to 3,600 rpm
 (none at 3,600, X 112); +1° at X 112 and +2° at X 120 and up from 4,000 rpm. Below X 112 and below 2,400 rpm nothing moves. No
@@ -400,7 +400,23 @@ Fuel target and base fuel schedule do not move. *Known answer:* recorded minus s
 full, and the truck runs 1° above the table. Above 3,600 rpm only 9 of these reads are steady. The simulator has no knock model and no
 boosted torque, so it says nothing about whether the advance is safe or what it is worth. `sim_27_1.py` beside the other scripts.
 
-## Then: `ZS44A-Tuned-20261227-2` and `-3` (in the UpRev folder 2026-12-27, not flashed)
+### `-1` scored (`_capture-tuning-2026-12-27T164835`, 16 min, inlet 8-16 degC)
+
+| # | Prediction | Result |
+|---|---|---|
+| 1 | Timing 0.4-1.6° above the new table | **Held:** +1.0 (21 steady reads); 2.2° above `-4`'s table, 3.2° from 4,000 rpm (4 reads) |
+| 2 | Knock retard 0 to -1° | **Held:** 0 on all 1,740 warm reads |
+| 3 | Settled lambda 0.72-0.80 at X 127 and up, none above 0.82 | **Missed by one read.** Median 0.723 of 7; one at 0.8201 |
+| 4 | Throttle, airflow and boost as on `-4` | Not shown either way: the two drives were at different throttle in every band. Peak 183 g/s, 4.5 psi above 4,800 rpm |
+
+**The one read.** 3,075 rpm, 2.5 s into a broken pull, 0.5 s after 0.824 and 1.5 s after the throttle fell from 88 to 58 %, against
+an asked 0.758. By the frozen rule it sends the truck back to `-4`. It was not followed: `-1` changes no fuel cell, so `-4` would
+have fuelled that read the same, and the 29 reads past 5 s ran a median 2.6 % richer than asked (0.922-1.023). Operator flashed `-2`
+at 17:21Z knowing this. The rule should have asked for two reads in a row, as the knock rule does.
+
+Four steady reads above 4,000 rpm and inlet air at or below 16 degC: the timing is unproven in warm air. `score_27_1.py`.
+
+## Then: `ZS44A-Tuned-20261227-2` (flashed 2026-12-27T17:21:41Z, not yet scored) and `-3` (not flashed)
 
 | File | From | One change | SHA-256 |
 |---|---|---|---|

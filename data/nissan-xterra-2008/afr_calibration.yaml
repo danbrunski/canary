@@ -56,7 +56,7 @@ provenance:
     against 0.006 for the monotone table. The sensor's transfer is not any
     of those shapes, and a 1/AFR fit also drifts 3.7% in slope between the
     two eras.
-active_revision: ZS44A-20261227-1
+active_revision: ZS44A-20261227-2
 # M01.3(a): the AFR this ECM states at lambda = 1 -- its author's constant, not
 # the fuel's stoich. Table 0xE644 holds lambda x 7350 = AFR x 500 (14.7 x 500),
 # the ROM definitions' afr_numerator / 128 is 14.7, and so is every AFR in this
@@ -747,6 +747,21 @@ target_maps:
       guide_reference: 'UpRev Nissan Tuning Guide Rev 8 (Feb 2022), pages 9-10'
       notes: >
         The 64 cells at 0xE0220 and both axes are byte for byte 20261226-4's.
+        The ECM's range CRCs after the flash match this image.
+  # ZS44A-20261227-2: the torque cap only; Target AFR and both axes are 20261226-4's.
+  - <<: *targets_20261226_4
+    revision: ZS44A-20261227-2
+    provenance:
+      method: verified_rom_decode
+      rom_file: ZS44A-Tuned-20261227-2.OsirisROM
+      rom_sha256: d55687d283bc9977da15e3a7c12c7eca0557f5b5335584966ddf6c53190702c9
+      rom_modified_at: 2026-12-27T16:15:24Z
+      recorded_on: 2026-12-27
+      map_slot: 1
+      cell_decode: 'AFR = 14.7 * 128 / raw cell count'
+      guide_reference: 'UpRev Nissan Tuning Guide Rev 8 (Feb 2022), pages 9-10'
+      notes: >
+        The 64 cells at 0xE0220 and both axes are byte for byte 20261227-1's.
         The ECM's range CRCs after the flash match this image.
   # The first two UpRev flashes. No ROM file of either survives (each was
   # saved over ZS44A-Tuned.OsirisROM, later overwritten by k106), but the
