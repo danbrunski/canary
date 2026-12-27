@@ -281,15 +281,22 @@ def _scored_view(task: Any, result: Any) -> dict[str, Any]:
     }
 
 
+#: The withheld-target warning names every tune revision with a recorded map, so
+#: recording a flash used to change the digest with no behaviour behind it.
+_RECORDED_REVISIONS = re.compile(r"\(recorded: [^)]*\)")
+
+
 def _clean_lines(text: str, run: Path) -> list[str]:
     """Output lines with the run directory named. A JSON log line is reduced to its level
     and message (no timestamp, and no logger name: the loggers moved with the code), and
-    the log lines are summarised by their count and a digest of the sorted messages."""
+    the log lines are summarised by their count and a digest of the sorted messages. The
+    list of recorded tune revisions is left out: it is vehicle data, not behaviour."""
     plain, logged = [], []
     for line in _named(text, run).splitlines():
         try:
             record = json.loads(line)
-            logged.append(f"{record['level']}|{record['message']}")
+            message = _RECORDED_REVISIONS.sub("(recorded: <REVISIONS>)", record["message"])
+            logged.append(f"{record['level']}|{message}")
         except (ValueError, KeyError, TypeError):
             plain.append(line)
     if logged:
