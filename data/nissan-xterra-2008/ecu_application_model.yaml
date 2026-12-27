@@ -2752,10 +2752,9 @@ uncovered:
       Nothing in a steady comparison. Timing of any other 0xFFFF84C3 bit 7
       timer: the measured rate is the enrichment stage's only.
     next_evidence: >-
-      Vehicle: read the 32-bit tick counter 0xFFFF84B0 (+1 per tick,
-      0x0204F0) twice, host-timestamped, a few seconds apart at KOEO and at
-      idle; with the run-time word 0xFFFF2380 that says whether the tick or the
-      main cycle is ten times slower than decoded. Then same-window reads of
+      The tick is not the cause: 0xFFFF84B0 (+1 per tick, 0x0204F0) measured
+      1.022-1.024 ms over 21 minutes on 2026-12-27, as decoded. Vehicle: the
+      main-cycle period (run-time word 0xFFFF2380), then same-window reads of
       0xFFFF1742..0xFFFF1749 while a request is held.
   - id: slot_0x260_map
     where: 'slot +0x260 (RAM 0xFFFFB2A0), >= 21 readers through 0x026B14'

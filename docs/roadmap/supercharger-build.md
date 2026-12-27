@@ -547,11 +547,19 @@ First-start monitoring, in order, each step gated on the one before:
 - [ ] **F1 — KOEO.** Fuel pump primes; no DTCs except P1800 (VIAS solenoid removed; no MIL,
   `docs/ecu-firmware-analysis.md`, "VIAS"); `ignition_only`. Re-verify the
   RAM memory channels (`tools.verify_memory_channels`).
+  *2026-12-27, KOEO on `-4`, cold (15 °C):* `ignition_only`, no stored, pending or permanent codes, MIL off, so not
+  even P1800. The memory check ran at KOEO and at warm idle and could decide nothing: 0 pass, 0 fail, 70 unverifiable,
+  because no reference value moves at rest. It needs a rev or a drive. **Remaining:** that, and hearing the pump prime.
 - [~] **F2 — Idle.** λ at stoich, STFT near 0 on both banks (a large STFT at idle
   says K or dead time is off — stop and correct before driving), stable idle,
   no leaks, IAT sane.
   *2026-12-26:* STFT medians at warm idle run from -5 to +5 % over six drives, both banks together; the operator's
   leak test found nothing; IAT follows the inlet air. **Remaining:** a warm idle in warm weather (trim and coolant).
+  *2026-12-27, cold start on `-4` (15 °C):* STFT -13 / -11 % at 1,190 rpm, -7 to -8 / -7 % at 762 rpm and 68-75 °C,
+  λ on target throughout, as on the 2026-12-26 cold start. The operator felt a slightly rough idle that cleared as it
+  warmed; codes clear, one misfire count (cylinder 1), unchanged 100 s later, no weak cylinder in the roughness bytes. Closed
+  loop starts within ~15 s of a cold start, so leaner cold fuel would change little after that, and a warm restart
+  (2026-12-25T235826) needed +4 %: any correction must be cold-only.
 - [ ] **F3 — Light load.** Closed-loop trims across rpm × MAF; compare with NA3.
 - [~] **F4 — Progressive load.** Part-throttle, then short WOT, then pulls; λ
   against target and timing each step, fuel pressure (P2) holding.

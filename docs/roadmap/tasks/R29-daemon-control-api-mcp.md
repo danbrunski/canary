@@ -704,8 +704,11 @@ it; go after that work lands.
   defect rides on it: `HealthMonitor._cpu_percent` is the delta since the
   previous `snapshot()`, and every `/status` and MCP `get_status` calls
   `snapshot()`, so the reading depends on who polled last.
-  - [~] Time `GET /status` against `?view=compact` on the Pi and record both
+  - [x] Time `GET /status` against `?view=compact` on the Pi and record both
     here.
+    **Pi, 2026-12-27** (KOEO, a capture not yet running, software `ab056683`, n = 8
+    each, timed at the laptop over Ethernet): full payload median 40 ms (33–56),
+    180,770 bytes; compact median 7 ms (4–11), 3,324 bytes.
     **Pi numbers not taken (no Pi reachable from the implementing session);
     the Pi timing is still owed.** Laptop numbers on a realistic state
     (2026-11-12), script `time_status.py` in the session scratchpad

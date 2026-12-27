@@ -1152,7 +1152,7 @@ not a common sampling instant.
   are no longer BFS candidates, and a future K-line reference can name them
   without reopening this item.
 
-- [ ] **D03.16 Check known Mode 21 blocks for live data absent from the DID
+- [~] **D03.16 Check known Mode 21 blocks for live data absent from the DID
   search.** **New question:** did Mode 22-only discovery miss an independently
   addressed live parameter block? The [July enumeration](../../../data/analyses/2026-07-28T0330-ecu-address-space.md#service-0x21-kwp-readdatabylocalidentifier--first-enumeration)
   already found 17 responding local IDs in session 0xC0. Repeating all 256 IDs
@@ -1178,8 +1178,15 @@ not a common sampling instant.
   **Waits on the truck (2026-09-22):** every step here is a live read of the
   ECM in a held 0xC0 session across engine states; there is no desk half.
   Reproduce the `21 10` control first (W02.1 asks the same read KOEO).
+  **2026-12-27, key-on and warm idle: all static.** `raw_reads.py` in `~/canary-data/analysis-scripts/2026-12-27/`
+  sent each LID three times per state with the daemon's polling paused, at KOEO
+  (15 °C) and at idle (762 rpm, 68 °C). `21 10` = `1ZS44A00000`; 0x01 =
+  `191bc000`; 0x02–0x05 and 0x81 all zero; 0x82 one fixed value. Every reply was
+  the same in both states. **Remaining:** idle with the A/C on, and the short
+  road block. Three reads a state is not the 60 s the procedure asks for, so a
+  slow counter could still have been missed.
 
-- [ ] **D03.17 Reproduce the known CAN memory read, then test justified live
+- [x] **D03.17 Reproduce the known CAN memory read, then test justified live
   memory candidates.** **New question:** is the missing telemetry reachable
   through memory access rather than a DID? The [known control](../../../data/analyses/2026-07-28T0330-ecu-address-space.md#verified-2026-07-28-koeo--canary-can-read-ecm-memory)
   is session `10 FB` followed immediately by `23 00080000 0010`, returning
@@ -1216,6 +1223,12 @@ not a common sampling instant.
   timeout (`tests/test_batch_probe_tool.py::test_the_d03_17_memory_read_form_is_sent_byte_for_byte`,
   `::test_an_argument_refusal_is_not_a_same_instant_candidate`). What
   remains is the parked KOEO control and the warm-idle repeat — the truck.
+  **Done 2026-12-27.** `10 FB` then `23 00080000 0010`, twice in each state,
+  returned `02674b0b011ae7ff667d3067890b85ec` at KOEO and at warm idle (762 rpm,
+  68 °C), so 0xFB admission and the read behave the same with the engine
+  running. No codes before or after; normal polling was back within seconds.
+  The conditional extension is moot: service 0x23 RAM channels have been live
+  since 2026-09-20 (`data/dids.yaml` → `memory:`).
 
 **Shared evidence artifact:** append each experiment's setup, raw-log/session
 paths, executed conditions, missing inputs, measured result and next decision
@@ -2397,7 +2410,7 @@ that closed its task checklist.
     digest of log lines, and one warning lists the recorded revisions (one
     digest changed in the fixture; a full `--write` also rewrites 89 floats by
     up to 3e-14, which was left out). A flash record has to run these too.
-- [~] **D03.66 `POST /control/obd_request` cannot address a one-byte local
+- [x] **D03.66 `POST /control/obd_request` cannot address a one-byte local
   identifier.** *Found 2026-11-11 reading the BCM's TPMS registration
   (`data/analyses/2026-11-11-tpms-bcm-read.md`).* The endpoint always encodes a
   two-byte identifier after the service byte, so a KWP-style
@@ -2463,6 +2476,10 @@ that closed its task checklist.
     bus handle with no TesterPresent between them, so the same read also
     shows whether the BCM's 0xC0 session survives the gaps (if not, a
     multi-step form is owed).
+    *Done 2026-12-27, KOEO.* `10 C0` was accepted, then `21 1F` twice, each its
+    own request: `0a640e506a0ec39d0f8f980f000000` both times, the same four
+    sensor ids as the 2026-11-11 `cansend` read. The session survives the gaps,
+    so no multi-step form is needed.
   - **Bus tools too (done 2026-11-12, laptop).** `tools/_bus_tool.response_window`
     assumed reply = request + 8 for a physical header, so `--header 745`
     listened on 0x74D and missed the BCM's 0x765 the same way the endpoint did.
@@ -2552,7 +2569,7 @@ that closed its task checklist.
   `install_pi.sh` or a `daemon-reload` is needed for the unit text, though the
   script's default is 5 without it). Until then the Pi runs the 11-12 watchdog,
   where a hold wins at any SoC, and `soc_hard_floor` reads `null`.
-- [~] **D03.68 Broadcast `ECM_COOLANT_TEMP` once read 94/118 °C beside PID
+- [x] **D03.68 Broadcast `ECM_COOLANT_TEMP` once read 94/118 °C beside PID
   0x05's 49/78 °C (2026-11-10 drive log, "Loose ends").** *Checked
   2026-11-12 on the laptop.* The stored decode is right: on both 2026-11-12
   captures (33–95 °C), 0x551 byte 0 − 40, 0x233 byte 0 − 50 and 0x23D byte 7 −
@@ -2564,6 +2581,15 @@ that closed its task checklist.
   **Owed (Pi, engine running):** read `/telemetry/latest` (and the MCP
   `get_recent_telemetry`) for `ECM_COOLANT_TEMP` beside `COOLANT_TEMP`; if
   they differ, find the path that skips the offset. No binding change.
+  **Found 2026-12-27, engine running:** `/telemetry/latest` read 82 and 83
+  "degC" beside PID 0x05's 42 and 43, exactly 40 apart. A `decoded` row's
+  `value` is the raw count by contract (the dashboard scales it), but its `unit`
+  is the engineering unit, so the row alone misreads; `ECM_RPM` read 9,575
+  "rpm" at 1,197. Rows now also carry `engineering_value`
+  (`readers.with_engineering_values`; `value` unchanged), and the MCP tool and
+  API docs say which is which. Tests:
+  `test_a_decoded_row_carries_its_engineering_value_beside_the_raw_count`,
+  `test_a_decoded_row_without_a_scale_has_no_engineering_value`.
 ## Opened 2026-09-23 on the drive
 
 - [x] **D03.28 `GET /anomalies` parses the whole anomaly history in the collecting
@@ -4793,14 +4819,28 @@ that closed its task checklist.
     voltage uses 5.0024 mV per count (×0.005). Settle: a DMM on the TPS1
     signal pin (or AVref) at a fixed throttle while reading 0x120F. This also
     decides D03.36's held TPS rescale, which assumed 5/1024.
-  - [ ] **0x110D** (state byte 0xFFFF26BD, 61 on warm reads). Settle: read it
+  - [~] **0x110D** (state byte 0xFFFF26BD, 61 on warm reads). Settle: read it
     through a cold start and see what it tracks.
+    *2026-12-27, one cold start: it is the target idle speed, raw × 12.5 rpm*
+    (hypothesis with a good fit, not yet paired). 143 at KOEO (15 °C); then 96 at
+    42–49 °C (1,200 against 1,188 rpm measured), 74 at 56 °C (925 against 925)
+    and 61 from 63 °C on (762 against 750–762), and it did not move when the A/C
+    pulled the idle about. **Remaining:** `compare_channels` against rpm on the
+    stored capture (`_capture-cold-start-2026-12-27T145005`), then name and scale
+    it in `data/dids.yaml`.
   - [ ] **0x1159 / 0x115A** (mux AN15 slot 3 / AN3 slot 8). Settle: unplug
     candidate sensors at key-on, engine off and watch which moves.
   - [ ] **0x117B** (likely alternator duty, 91 typical). Settle: run the ALT
     DUTY active test, or load the electrics (headlights + blower) at idle.
-  - [ ] **0x1218 / 0x1223** (idle air demand / AN3 slot 5, refrigerant
+  - [~] **0x1218 / 0x1223** (idle air demand / AN3 slot 5, refrigerant
     pressure candidates). Settle: A/C on and off at warm idle.
+    *2026-12-27, A/C switched on and off twice at 762 rpm, 70–73 °C*
+    (`ac_step_*.jsonl` in `~/canary-data/analysis-scripts/2026-12-27/`): **0x1223 behaves as refrigerant pressure**: 120
+    before, 124 → 182 over ~17 s on, then a slow decay to 133 over 45 s off; the
+    second, shorter run went 133 → 154 → 128. **0x1218 fits idle air demand**:
+    338, stepping to 391 and 376 as the A/C engaged and settling back, and 854 at
+    KOEO falling through the warm-up. **Remaining:** a pressure scale for 0x1223
+    needs a gauge; name both in `data/dids.yaml`.
   - [x] **0x120B reads P0328 while driving: is the knock fallback engaged?**
     Bit 0 of the KS items is what `mem:ECM_KS_FAULT_FLAGS` bit 7 ORs, and that
     bit forces the fixed −5° fallback, so it is likely engaged on every drive

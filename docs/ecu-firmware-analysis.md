@@ -2791,6 +2791,9 @@ The application's vector base is VBR = `0x20004` (vector v at
   - The 1.024 ms tick rests on the inferred Pφ 20 MHz. Two host-timestamped
     reads of `0xFFFF84B0` measure it, and settle `enrichment_tick_rate`
     together with the run-time words below.
+    **Measured 2026-12-27: 1.022–1.024 ms per count** over 21 min (KOEO to warm
+    idle), so the tick and Pφ 20 MHz are as decoded, and the enrichment timers'
+    0.1 s step has some other cause.
   - (Earlier on 2026-11-12, before the ISR was read, this section said `84C3`
     held `84BB` from one cycle earlier and that `84BB`'s writer was missing.
     Both were wrong; the emulation simply never wrote it.)

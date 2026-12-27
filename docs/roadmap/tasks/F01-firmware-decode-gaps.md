@@ -86,6 +86,15 @@ Same conventions as the other task files: task-level truth is the checkboxes,
     every 0.1 s (107.5 ms, 95 % range 100-138 ms, one drive), not 10.24 ms:
     contract clock `ecu_enrichment_timer`. The code does test bit 7, so the
     decoded time base above is in doubt until `0xFFFF84B0` is read.
+    *2026-12-27, `0xFFFF84B0` read at KOEO and again 21 min later at idle: the
+    tick is the decoded 1.024 ms* (1.022–1.024 ms per count on the Pi's clock,
+    1.0237–1.0241 on the laptop's; 1.000 ms would be 30 s out). So Pφ is 20 MHz
+    and the paced counter in the acceptance is timed. The tick does not explain
+    the enrichment timers' 0.1 s step. Still owed: that factor of ten, and the
+    run-time words' clock (`0xFFFFF430` read 0 on nearly every try over service
+    0x23, so it needs another route). **Trap:** a rate from reads a few seconds
+    apart came out 2–5 % wrong, because the WSL laptop's clock was being slewed
+    about 9 % at the time. Time an ECM clock over many minutes, or on the Pi.
     Side finding: `~/ecu-re` SeedCode.java's prologue mask `0xF0FF` can never
     match `mov.l Rn,@-r15` (needs `0xFF0F`), and it skipped GBR-saving
     prologues.
@@ -442,6 +451,13 @@ Same conventions as the other task files: task-level truth is the checkboxes,
     - **Owed (truck):** at KOEO, read the list at the end of the doc
       section before the next flash, after the flash, and after its key
       cycle.
+      *Before-flash read taken 2026-12-27 on `ZS44A-20261226-4`, KOEO, 15 °C*
+      (`raw_koeo_144716.json` in `~/canary-data/analysis-scripts/2026-12-27/`): `6AC8` = `793e`, `6ACA` = `aa55`;
+      `4C72` = 0x0064, `4C74` = 0x0063; `618C` = 0x009D, `618E` = 0x009A;
+      `5EA0` = `ffb0`, `52C8` and `6548` = `ffbe`; `6958` = 0x02; every cell of
+      both trim maps neutral (0x6400). A learned map would make the comparison
+      stronger: with every cell already neutral, only the restored words can
+      show a change. The two reads after a flash are still owed.
 
 - [x] **F01.12 Barometric pressure: when it updates.** The chain is traced
   (`0xFFFF4C30` from a slew-gated slow filter, PID `0x33` from it). That the
@@ -562,6 +578,12 @@ Same conventions as the other task files: task-level truth is the checkboxes,
       round-up rule.
     - Open (truck): the live idle read of the roughness bytes. The Pi is
       unplugged; listed under "Not disassembly".
+    - *Read 2026-12-27* (`raw_idle_*.json` in `~/canary-data/analysis-scripts/2026-12-27/`): 40 reads warming up (59 °C,
+      the operator felt a slightly rough idle) and 40 at 68 °C. The bytes sit at
+      0x80 as decoded (125–134) and `3F88` read 0x80 every time. Mapped through
+      `4602`, every cylinder averages within 0.9 counts of zero in both, so no
+      cylinder stands out, and for the same reason the phase rule is not tested:
+      it needs an engine with one weak cylinder. No `memory:` channel yet.
 
 - [x] **F01.16 Outputs: fans, A/C cut, alternator, VIAS.** Nothing recorded.
   The FSM gives the VIAS valve as closed from 2,200 to 3,300 rpm.
