@@ -4819,15 +4819,16 @@ that closed its task checklist.
     voltage uses 5.0024 mV per count (×0.005). Settle: a DMM on the TPS1
     signal pin (or AVref) at a fixed throttle while reading 0x120F. This also
     decides D03.36's held TPS rescale, which assumed 5/1024.
-  - [~] **0x110D** (state byte 0xFFFF26BD, 61 on warm reads). Settle: read it
+  - [x] **0x110D** (state byte 0xFFFF26BD, 61 on warm reads). Settle: read it
     through a cold start and see what it tracks.
-    *2026-12-27, one cold start: it is the target idle speed, raw × 12.5 rpm*
-    (hypothesis with a good fit, not yet paired). 143 at KOEO (15 °C); then 96 at
+    *2026-12-27, one cold start: it is the target idle speed, raw × 12.5 rpm.* 143 at KOEO (15 °C); then 96 at
     42–49 °C (1,200 against 1,188 rpm measured), 74 at 56 °C (925 against 925)
     and 61 from 63 °C on (762 against 750–762), and it did not move when the A/C
-    pulled the idle about. **Remaining:** `compare_channels` against rpm on the
-    stored capture (`_capture-cold-start-2026-12-27T145005`), then name and scale
-    it in `data/dids.yaml`.
+    pulled the idle about. `compare_channels` against rpm on
+    `_capture-cold-start-2026-12-27T145005`: 103 pairs, slope 1.003, ratio median
+    1.000 (p5–p95 0.980–1.011). F01.10 had already read the same RAM word as the
+    idle target at 12.5 rpm per count. In `data/dids.yaml` as
+    `ECM_IDLE_TARGET_SPEED`.
   - [ ] **0x1159 / 0x115A** (mux AN15 slot 3 / AN3 slot 8). Settle: unplug
     candidate sensors at key-on, engine off and watch which moves.
   - [ ] **0x117B** (likely alternator duty, 91 typical). Settle: run the ALT

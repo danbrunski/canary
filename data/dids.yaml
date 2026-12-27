@@ -797,6 +797,40 @@ dids:
       for the same served-feature reason as 0x120F (D03.36), and the same
       open volts-per-count question (a DMM reading settles it; D03.40).
 
+  - did: 0x110D
+    name: ECM_IDLE_TARGET_SPEED
+    byte_start: 0
+    byte_length: 1
+    response_length: 1
+    response_length_source: '_capture-cold-start-2026-12-27T145005: 228 stored Mode 22 responses, all 1 byte'
+    byte_order: big
+    scale: 12.5
+    offset: 0.0
+    unit: rpm
+    confidence: high
+    evidence:
+      - session: firmware-ZS44A-20260920 (F01.10)
+        method: disassembly
+        transport: can
+        finding: >
+          The CAN pointer table entry is RAM 0xFFFF26BD, the target idle speed
+          the rpm feedback steers to, in rpm/12.5 (memory channel
+          ECM_IDLE_TARGET is the same word).
+      - session: _capture-cold-start-2026-12-27T145005
+        method: compare_channels against Mode 01 RPM, 500 ms, engine idling
+        transport: can
+        finding: >
+          From 8 s after the start to the end of the capture (cold 1,600 rpm
+          target down to warm 762.5, A/C steps included), 103 pairs: slope
+          1.0034, offset -8.3 rpm, r2 0.997, per-pair ratio median 1.000
+          (p5-p95 0.980-1.011), no pair more than 5 % off, 95 % within 25 rpm.
+          The scale verdict is unresolved (too few pairs for sub-windows); the
+          firmware's 12.5 is independent of this fit.
+    notes: >
+      The target, not the engine speed. It reads a real number with the engine
+      off (143 counts at 15 degC coolant) and says nothing once the throttle is
+      open.
+
   - did: 0x1110
     name: ECM_EVAP_PURGE_CMD
     byte_start: 0

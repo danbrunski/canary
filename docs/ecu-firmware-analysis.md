@@ -2520,8 +2520,8 @@ What the inputs say:
 - Two more take the alternate coolant byte `1076`.
 - rpm (`11CF`, `11CE`) indexes 22 and road speed (`111C`) 2. A handful use
   load (`103E`, `1038`, `118A`).
-- The variables a curve reads that no F01 item has named are `26BD` (the
-  DID `0x110D` variable), `108B`, `1194` (filtered A/D word `2002` / 4),
+- The variables a curve reads that no F01 item had named are `26BD` (the
+  DID `0x110D` variable; the used idle target, F01.10), `108B`, `1194` (filtered A/D word `2002` / 4),
   `2B36`, `2BE4`, `13AC`, `2ED4`, `10FC`, `22BC`, `10DA` and `116E`. They
   are recorded in the file, not interpreted here.
 

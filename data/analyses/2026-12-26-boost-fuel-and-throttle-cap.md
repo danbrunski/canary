@@ -307,3 +307,75 @@ Next step if `-4` is clean: +1 to +2° from 2,400 rpm up at X 104 and up, as its
 the evidence: the sensors replaced on 2026-12-25 have never had a knock to react to, so nothing shows they would catch one over the
 blower, and every read so far had cool inlet air. Recheck knock before trusting any of this timing in warm weather. Below 2,400 rpm
 stays as it is: that is where the lean spells are.
+
+## Result: `-4`, one cold drive (2026-12-27 15:11-15:35Z)
+
+`_capture-tuning-2026-12-27T151142`: inlet air -1 to 16 degC, up to 5,500 rpm and 197 g/s, no codes, no dropped records. Trims
+-3.1 % on both banks at cruise; learned trim still 0.
+
+| Prediction | Read | Verdict |
+|---|---|---|
+| 1. Asked phi 1.31-1.36 at X 127 and up | 1.336 (20 reads) | held |
+| 1. Lambda 0.72-0.79 | 0.762 (20; middle half 0.747-0.784) | held |
+| 1. Nothing above 0.82 | three reads: 0.821, 0.857, 0.866 | **tripped** |
+| 2. X 110-119 asked as on `-3` | phi 1.281 (28) | held |
+| 3. Knock retard 0 to -1° | 0 on 2,521 reads | held |
+| 3. Timing 0.4-1.6° above the table | 1.03° (32) | held |
+| Lift rule: lambda above 0.88 after 2 s in boost | none | held |
+
+Delivered after 2 s in boost: 10.85:1 at 1,800-2,400 rpm, 10.8 to 3,200, 11.35 to 4,000, 11.0 to 4,800, 10.5 above (1 read).
+Peak boost 0.504 V over ambient on the TMAP.
+
+**By the frozen rule this file goes back to `-3`.** The three reads came 2.0 s or less into a pull, one of them just after a shift
+and one after the engine flared to 5,000 rpm. After 2 s the leanest was 0.796-0.798 (11.7:1). My recommendation is to keep `-4`,
+because the next section shows the rule was reading the sensor's delay as much as the mixture. That is a change of rule after the
+fact, so the operator decides it, and the next file's rule is written with the delay in it.
+
+### The lean reads at the start of a pull are mostly delay
+
+- The commanded pulse matches what the target asks within 1-4 % from the first half second, and the ECM's air charge follows the
+  TMAP at every age (ratio 0.99-1.006). The fuel is asked for on time.
+- Lambda arrives late: 0.4 s dead time plus a 0.45 s time constant, fitted on lift-offs only. That alone predicts the median lambda
+  at every age of the pulls within about 1 %.
+- **Not all of it.** 59 of 498 reads past 1.1 s are more than 6 % leaner than the delay explains, 14-17 % at worst, on every
+  boosted tune. The three reads above are 7-14 % leaner. Those are real or unexplained.
+- Pulls held past 3 s run about 6 % richer than asked.
+- Both banks lag alike (0.75 s and 0.62 s here), with no codes, so nothing singles out a sensor. The target is sampled only every
+  0.5 s, which is part of the figure. Before the supercharger there are 11 usable reads: too few to compare.
+
+Scripts: `~/canary-data/analysis-scripts/2026-12-27/` (`lean_reads.py`, `tip_in.py`, `tip_in_lag.py`, `sensor_lag_by_bank.py`).
+
+## Draft: `ZS44A-Tuned-20261227-1` (not placed, not flashed)
+
+Built from `-4` in a scratch folder. **One change:** Timing Trim A and B, 29 cells each. +1° at X 112 and up from 2,400 to 3,600 rpm
+(none at 3,600, X 112); +1° at X 112 and +2° at X 120 and up from 4,000 rpm. Below X 112 and below 2,400 rpm nothing moves. No
+cell passes the timing `20261111-2` ran before the supercharger, so 3,600 to 5,200 rpm reach that ceiling and stop there. Fuel,
+torque cap, rev cut and injector words are unchanged.
+
+| rpm | X 112 | X 120 | X 128 | was |
+|---|---|---|---|---|
+| 2,400 | 9 | 8 | 8 | 8, 7, 7 |
+| 2,800 | 11 | 10 | 10 | 10, 9, 9 |
+| 3,200 | 12 | 11 | 11 | 11, 10, 10 |
+| 3,600 | 11 | 11 | 11 | 11, 10, 10 |
+| 4,000 | 14 | 13 | 13 | 13, 11, 11 |
+| 4,400 | 15 | 14 | 14 | 14, 12, 12 |
+| 4,800 | 15 | 15 | 15 | 14, 13, 13 |
+| 5,200 | 16 | 16 | 16 | 15, 14, 14 |
+
+**What limits it.** The ceiling is not a safe line in itself: boosted air knocks earlier than the same cell did before. The knock
+sensors have never had a knock to react to, every read so far had inlet air at or below 16 degC, and rail pressure in boost is
+unmeasured.
+
+### Predictions, frozen before any flash
+
+Warm, `tuning` capture for the whole drive, `mem:ECM_KNOCK_RETARD_TARGET` polled. "Settled" is 2 s or more into a pull.
+
+1. Timing at X 112 and up reads 0.4-1.6° above the new table: +1° on `-4` from 2,400 to 3,600 rpm, +1 to +2° from 4,000 up.
+2. Knock retard 0 to -1°. *Failing:* two reads in a row at -2° or lower: back to `-4`.
+3. Settled lambda as on `-4`, 0.72-0.80 at X 127 and up. *Failing:* any settled read above 0.82: back to `-4`. Reads inside the
+   first 2 s are reported, not judged, unless one passes 0.90.
+4. Throttle, airflow and boost as on `-4`. The torque from 1-2° is about 1 %, below what one drive can show, so a clean drive
+   proves it is tolerated and not that it is faster.
+
+**Lift if** it pings.
