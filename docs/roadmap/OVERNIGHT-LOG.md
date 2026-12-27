@@ -108,3 +108,9 @@ D05.1 — partial — a profile switch re-plans every selected member (default's
 D05.2 — partial — desk fix landed with D03.29; one real capture drive owed (145e223)
 test tiers — done — torch training suites (`ml_training`, 121 tests) out of the commit gate, run when scripts/ml_paths.txt paths change; operator decision 2026-09-23 (4892f20)
 T01 — partial — load-flaky daemon/collector tests wait for conditions or run on FakeClock; 0 failures beside 12–24 CPU burners; T01.7's 0.52 s live-source startup gap is an operator decision (6ca6d85, a5a6d65)
+D03.72 — partial — the Pi remembers it saw the vehicle this boot across a daemon restart (/run/canary/vehicle_seen); Pi check owed (779b955b)
+T01.30, T01.38 — done — two load-sensitive tests wait for conditions instead of timing (2786868b)
+F01.5 — partial — the alternate rev limit is dead code on this calibration; how a decel fuel cut starts and ends (d114d12e)
+R23.3, R23.4 — partial — one profile view serves until it changes (6.98 → 4.13 µs a verdict); USB ADC records assembled off the loop, no loop gain on the laptop; Pi measurement owed (3448bb38)
+supercharger-build P1, P3, P5 — partial — training, refit and the reference-epoch freeze refuse sessions from both engines; droop and delivery error judge a session by its own engine; the delivery page never averages two engines. P5 failed the verifier three times: the last two fixes (per-engine delay warning, unplaced sessions) were checked by the orchestrator with mutations and real captures, not re-verified. Boosted retrain and rail gauge owed; keep-or-hide the boosted delivery number is an operator decision (951179c4)
+overnight 2026-12-26 — gate — 14,713 passed, 4 skipped (fast tier), 378 related dashboard tests, lint and types clean; slow, ml_training, integration and e2e not run (operator: fast tests only); nothing pushed
