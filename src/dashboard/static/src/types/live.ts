@@ -22,6 +22,9 @@ export interface TelemetryRow {
   channel: string;
   value: number | string | boolean | null;
   unit: string | null;
+  /** On `/telemetry/latest`'s `decoded` rows only: `value` is the raw count
+   *  there, and this is the same reading in `unit`. */
+  engineering_value?: number | null;
 }
 
 /** Every `AnomalyEvent.source`, in the order of `src/alerts/events.py`

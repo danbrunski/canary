@@ -18,7 +18,7 @@ from src.control.nonvolatile_write import (
     SupplyVoltageSources,
     supply_voltage_from_latest_rows,
 )
-from src.dashboard.readers import read_latest_per_channel
+from src.dashboard.readers import read_latest_per_channel, with_engineering_values
 from src.storage.parquet_writer import ParquetTelemetryWriter
 from src.telemetry import TelemetryRecord
 
@@ -78,3 +78,27 @@ def test_one_row_per_channel_sorted_by_source_and_channel(tmp_path: Path) -> Non
         ("obd", "RPM"),
     ]
     assert rows[0]["value"] == 12.4
+
+
+def test_a_decoded_row_carries_its_engineering_value_beside_the_raw_count(tmp_path: Path) -> None:
+    """D03.68, live on 2026-12-27: ``ECM_COOLANT_TEMP`` read "83 degC" beside
+    PID 0x05's 43. The 83 was the raw byte, wearing the binding's unit."""
+    session = _session(
+        tmp_path,
+        [
+            TelemetryRecord.obd(T0, "COOLANT_TEMP", 43.0, "degC"),
+            TelemetryRecord.can(T0, 0x551, bytes([83, 0, 0, 0, 0, 0, 0, 0])),
+        ],
+    )
+    rows = with_engineering_values(read_latest_per_channel(session.parent, session_dir=session))
+    by_channel = {r["channel"]: r for r in rows}
+    broadcast = by_channel["ECM_COOLANT_TEMP"]
+    assert (broadcast["value"], broadcast["unit"]) == (83.0, "degC")  # raw, by contract
+    assert broadcast["engineering_value"] == by_channel["COOLANT_TEMP"]["value"]
+    assert "engineering_value" not in by_channel["COOLANT_TEMP"]
+
+
+def test_a_decoded_row_without_a_scale_has_no_engineering_value() -> None:
+    (row,) = with_engineering_values([{"source": "decoded", "channel": "NOT_BOUND", "value": 7.0}])
+    assert row["value"] == 7.0
+    assert row["engineering_value"] is None

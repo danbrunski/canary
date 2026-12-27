@@ -29,6 +29,7 @@ from src.dashboard.paths import DEFAULT_BINDINGS_PATH
 from src.dashboard.status import _resolve_latest_session, derive_vehicle_state_from_storage
 from src.decode.bindings import load_bindings
 from src.decode.dbc import DEFAULT_DBC_DIR, dbc_channel, load_dbc_dir
+from src.decode.engineering import UnscaledDecodedChannelError, physical_value, repo_bindings
 from src.decode.on_read import on_read_catalog
 from src.preprocessing.decode import decode_on_read, decoded_channel
 from src.storage.session_files import PARQUET_PATTERN
@@ -450,6 +451,31 @@ def polled_did_names(did_map: DidMap, obd_dids: Iterable[str]) -> list[str]:
     return polled
 
 
+def with_engineering_values(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """``rows`` with ``engineering_value`` beside every ``decoded`` row's raw ``value``.
+
+    A ``decoded`` row's ``value`` is the raw count by contract (the dashboard
+    scales it) while its ``unit`` names the engineering unit, so the row alone
+    reads as "83 degC" for a 43 °C engine (D03.68). The converted number is
+    ``None`` where the binding pins no scale or the count is its sentinel.
+    """
+    bindings = repo_bindings()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        value = row.get("value")
+        if row.get("source") != "decoded" or isinstance(value, bool | str) or value is None:
+            out.append(row)
+            continue
+        try:
+            converted = physical_value(
+                float(value), decoded_channel(str(row.get("channel"))), bindings
+            )
+        except UnscaledDecodedChannelError:
+            converted = None
+        out.append({**row, "engineering_value": converted})
+    return out
+
+
 def decoded_did_rows(rows: list[dict[str, Any]], dids_path: Path) -> list[dict[str, Any]]:
     """``did:<NAME>`` rows decoded from the raw ``DID_<hex>`` rows in `rows`."""
     from src.decode.dids import (
@@ -513,4 +539,5 @@ __all__ = [
     "read_latest_telemetry_rows",
     "read_obd_coverage",
     "read_vehicle_reading",
+    "with_engineering_values",
 ]

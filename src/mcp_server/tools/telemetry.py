@@ -24,9 +24,10 @@ async def get_recent_telemetry(
 
     Returns rows in the daemon's long-format schema: ``timestamp``, ``source``,
     ``channel``, ``value_number`` / ``value_text`` / ``value_bool``, ``unit``,
-    plus metadata. Set ``per_channel=True`` to get one latest row per channel
-    (a state snapshot) instead of the last ``n`` records globally. ``channel``
-    is a client-side filter applied after fetch.
+    plus metadata. A ``decoded`` row's ``value`` is the raw count; read its
+    ``engineering_value``, which is in ``unit``. Set ``per_channel=True`` to get
+    one latest row per channel (a state snapshot) instead of the last ``n``
+    records globally. ``channel`` is a client-side filter applied after fetch.
     """
     params: dict[str, Any] = {"n": int(n), "per_channel": str(per_channel).lower()}
     payload = await client.get_json("/telemetry/latest", params=params)

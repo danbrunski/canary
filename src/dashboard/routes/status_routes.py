@@ -21,6 +21,7 @@ from src.dashboard.readers import (
     read_anomalies_since,
     read_latest_per_channel,
     read_latest_telemetry_rows,
+    with_engineering_values,
 )
 from src.dashboard.status import (
     StatusView,
@@ -152,5 +153,5 @@ def register_status_routes(app: FastAPI, ctx: AppContext) -> None:
         # until the next poll window — up to a minute of blank gauges,
         # since the DID session is mutually exclusive with Mode 01 and so
         # runs in windows rather than continuously.
-        rows = rows + decoded_did_rows(rows, ctx.dids_path)
+        rows = with_engineering_values(rows) + decoded_did_rows(rows, ctx.dids_path)
         return {"rows": rows, "count": len(rows)}

@@ -929,7 +929,7 @@
     }
   },
   "get_recent_telemetry": {
-    "description": "The last ``n`` rows from the newest session.\n\n    Returns rows in the daemon's long-format schema: ``timestamp``, ``source``,\n    ``channel``, ``value_number`` / ``value_text`` / ``value_bool``, ``unit``,\n    plus metadata. Set ``per_channel=True`` to get one latest row per channel\n    (a state snapshot) instead of the last ``n`` records globally. ``channel``\n    is a client-side filter applied after fetch.\n    ",
+    "description": "The last ``n`` rows from the newest session.\n\n    Returns rows in the daemon's long-format schema: ``timestamp``, ``source``,\n    ``channel``, ``value_number`` / ``value_text`` / ``value_bool``, ``unit``,\n    plus metadata. A ``decoded`` row's ``value`` is the raw count; read its\n    ``engineering_value``, which is in ``unit``. Set ``per_channel=True`` to get\n    one latest row per channel (a state snapshot) instead of the last ``n``\n    records globally. ``channel`` is a client-side filter applied after fetch.\n    ",
     "inputSchema": {
       "properties": {
         "channel": {
