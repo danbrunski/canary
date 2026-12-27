@@ -379,3 +379,35 @@ Warm, `tuning` capture for the whole drive, `mem:ECM_KNOCK_RETARD_TARGET` polled
    proves it is tolerated and not that it is faster.
 
 **Lift if** it pings.
+
+## Then: `ZS44A-Tuned-20261227-2` and `-3` (in the UpRev folder 2026-12-27, not flashed)
+
+| File | From | One change | SHA-256 |
+|---|---|---|---|
+| `-2` | `-1` | the throttle limit off in every gear: `0x9308` 0 → 32,767, as `20261111-2` ran | `d55687d2…02c9` |
+| `-3` | `-2` | rev cut 5,500 → 6,000 rpm, resume 5,800 (stock 6,350 / 6,150), all five map slots | `236be2ba…442c` |
+
+Operator, 2026-12-27: "just remove the limits on -2", then "let's up the rev limit to 6000". `-2` was already placed, so the rev
+limit is its own file. The two changes act in different places (2,400-4,800 rpm and above 5,500), so flashing `-3` straight after
+`-1` still says which one did what.
+
+**Why the throttle limit can go.** It was added while nobody knew what the blower moves or whether the fuel would keep up. Stock limits
+first gear only. Ten reads at 180-197 g/s (about 5,000 rpm) came out 3 % richer than asked, and the limited band should reach about
+170 g/s. More opening is worth little: at 3,200-4,200 rpm inlet air per revolution goes from 2.03-2.06 L at 52-60 % throttle to
+2.08-2.11 L at 60 % and up. Rail pressure in boost is still unread, and every drive had cold air.
+
+**Room at 6,000 rpm.** About 215-225 g/s in cold air against a MAF curve that ends at 362 g/s; injector duty near 50 % (42.6 % at
+5,275 rpm). Fuel Targets end at 5,200 rpm, so that row holds above it. Nothing has run above 5,500 rpm in boost.
+
+### Predictions, frozen before any flash
+
+1. Full pedal opens the throttle fully from 2,000 rpm up, every gear, with no hold at 53-65 % between 2,400 and 4,800.
+2. Inlet air per revolution there +2-4 % on `-4` at the same rpm; BFS stays under 52,000. *Failing:* +8 % or more, or BFS above
+   56,000: the blower moves more than measured, back to `-1`. **Lift** above 62,000.
+3. Settled lambda 0.72-0.80 at full pedal. Target throttle past 78 % reads the last fuel column, so 2,400-3,200 rpm asks for
+   11.1-11.3:1 as soon as the pedal is down. *Failing:* any settled read above 0.82.
+4. Knock retard 0 to -1°. *Failing:* two reads in a row at -2° or lower.
+5. `-3` only, 5,500-6,000 rpm: settled lambda 0.70-0.78, injector duty under 55 %, timing 17-19° BTDC, the cut at 6,000.
+
+First gear is unlimited too, as it was on `20261111-2`, with more torque behind it. After any belt, pulley or bypass-valve change go
+back to a limited tune first.
