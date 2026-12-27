@@ -1,7 +1,7 @@
 # Simulator against the supercharged drives, and the first timing and fuel sweep (2026-12-27)
 
-Five `tuning` captures on four tunes, `ZS44A-20261226-1` to `-4`, all recorded with the blower and the 694 cc injectors fitted. The
-drives on `20261227-1` are not in here.
+Five `tuning` captures on four tunes, `ZS44A-20261226-1` to `-4`, all recorded with the blower and the 694 cc injectors fitted. A
+sixth drive, on `20261227-1`, was replayed after this was written; it is under "Checked on the next tune".
 
 ## Does the simulator track?
 
@@ -23,10 +23,29 @@ The first two rows are the runner's own. The fuel target and timing rows come fr
 - **Fixed: the runner used the old injectors' dead time** (47 counts; these tunes declare 93) and read every pulse about 36 % long. It
   now takes the dead time from the ROM that ran (`test_a_replay_uses_the_dead_time_of_the_tune_that_ran`).
 - **Open: recorded timing sits about 1 deg above computed** in boost on all four tunes. A second analysis, written separately, got
-  +0.92 to +1.00 deg. It is steady, so a timing *change* between two ROMs is unaffected; the cause is not known.
+  +0.92 to +1.00 deg. The cause is not known, and it is not the same on every drive (next section).
 - **Delivered lambda is not predicted on this engine.** fuel-mv-2 was fitted to the 296 cc injectors and refuses manifold pressure above
   ambient, so the runner marks it `calibration_unresolved:plant:other_injectors`. Measured instead, lambda x asked phi 2 s or more into
   boost has medians of +4.4, -0.3, -1.1 and -2.9 % on the four tunes, with 90 % of reads within 9 to 14 %.
+
+### Checked on the next tune
+
+`_capture-tuning-2026-12-27T164835` on `20261227-1` (timing only: +1 to +2 deg in boost from 2,400 rpm up), replayed with that ROM.
+None of its reads were used above.
+
+- Load word: median -1.3 %, 90 % within 2.0 % (36 reads). Injector pulse: +0.1 %, 1.5 % (70 reads).
+- Timing, recorded minus computed, X 104 and up, loose steadiness gate:
+
+| rpm | Tunes -1 to -4 of 12-26 | `20261227-1` |
+|---|---|---|
+| 1,600-2,400 (this tune changed nothing here) | +1.14 deg, 85 reads | +0.37 deg, 42 reads |
+| 2,400-3,200 | +1.00 deg, 55 reads | +1.04 deg, 17 reads |
+| 4,000-5,600 | +0.94 deg, 26 reads | +1.00 deg, 5 reads |
+
+Where the tune moved the timing the offset is what it was, so the change was computed correctly. Below 2,400 rpm the offset fell by about
+0.8 deg in cells the tune did not touch, and a tighter gate gives the same drive median (+0.44 deg over all rpm). So **the offset moves
+between drives**, and a comparison of two drives on different tunes can be out by most of a degree from this alone. The computation
+fixes two inputs that vary between drives, coolant at 83 degC and the uncomputed charge word `0xFFFF1B24`; neither has been tested as the cause.
 
 ## The sweep
 
