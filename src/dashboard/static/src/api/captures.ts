@@ -1,6 +1,7 @@
 // The capture routes, one function per route: the manual capture (`/control/captures`) and the capture profiles (`/control/capture`).
 
 import type {
+  CaptureAutostartState,
   CaptureProfile,
   CaptureProfileState,
   CaptureProfileWarning,
@@ -95,6 +96,22 @@ export function startProfileCapture(
     method: "POST",
     body: jsonBody({ profile, tune_revision: tuneRevision || null }),
   });
+}
+
+/** Record this profile on every engine start, until {@link disarmCaptureAutostart}. */
+export function armCaptureAutostart(
+  token: string,
+  profile: string,
+): Promise<CaptureAutostartState> {
+  return controlJson("/control/capture/autostart", token, {
+    method: "POST",
+    body: jsonBody({ profile, coolant_min_c: null }),
+  });
+}
+
+/** A capture already running keeps running. */
+export function disarmCaptureAutostart(token: string): Promise<CaptureAutostartState> {
+  return controlJson("/control/capture/autostart", token, { method: "DELETE" });
 }
 
 export function pauseProfileCapture(

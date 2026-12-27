@@ -89,6 +89,7 @@ def register_status_routes(app: FastAPI, ctx: AppContext) -> None:
             sources=sources,
             ups_status_path=ctx.ups_status_path,
             dids_path=ctx.dids_path,
+            capture_autostart=ctx.autostart.snapshot(),
         ).to_dict()
         if ctx.replay_controller is not None:
             payload["replay"] = ctx.replay_controller.status().to_dict()

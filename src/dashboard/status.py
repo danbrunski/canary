@@ -127,6 +127,9 @@ class StatusSnapshot:
     #: Operator-selected capture profile. Alias of the generalized runtime
     #: state; ``tuning_mode`` remains for compatibility with older clients.
     capture_profile: dict[str, Any] | None = None
+    #: ``CaptureAutostart.snapshot()``: the profile the daemon starts on every
+    #: engine start, and whether that outlives this daemon. ``None``: not wired.
+    capture_autostart: dict[str, Any] | None = None
     #: Most recent bounded capture, including why it ended (W03).
     last_capture: dict[str, Any] | None = None
     #: Running calibration: the ECU's own id beside the flash history (W02.2,
@@ -169,6 +172,7 @@ class StatusSnapshot:
             "tuning_mode": self.tuning_mode,
             "bus_budget": self.bus_budget,
             "capture_profile": self.capture_profile,
+            "capture_autostart": self.capture_autostart,
             "last_capture": self.last_capture,
             "ecu_calibration_id": calibration.get("ecu_calibration_id"),
             "ecu_calibration_read_at": calibration.get("ecu_calibration_read_at"),
@@ -609,6 +613,7 @@ def build_status(
     sources: StatusSources | None = None,
     ups_status_path: Path = DEFAULT_UPS_STATUS_PATH,
     dids_path: Path | None = None,
+    capture_autostart: dict[str, Any] | None = None,
 ) -> StatusSnapshot:
     """Assemble the status snapshot used by ``GET /status``.
 
@@ -708,6 +713,7 @@ def build_status(
         tuning_mode=tuning_profile.snapshot(),
         bus_budget=sources.bus_budget,
         capture_profile=sources.capture_profile,
+        capture_autostart=capture_autostart,
         last_capture=latest_capture_summary(storage),
         calibration=calibration,
         tuning_readiness=tuning_readiness,

@@ -5,7 +5,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { pauseProfileCapture, startProfileCapture, stopProfileCapture } from "../api/captures";
+import {
+  armCaptureAutostart,
+  disarmCaptureAutostart,
+  pauseProfileCapture,
+  startProfileCapture,
+  stopProfileCapture,
+} from "../api/captures";
 import { Notice } from "../components/Notice";
 import { Panel } from "../components/Panel";
 import { TableScroll } from "../components/TableScroll";
@@ -17,7 +23,12 @@ import type { ChannelSnapshot } from "../hooks/useTelemetryStream";
 import { streamKey } from "../lib/romMaps";
 import { effectiveTargetHz } from "../lib/scheduler";
 import { buttonClass, cn, inputClass } from "../styles";
-import type { CaptureProfileState, CaptureQuality, StatusResponse } from "../types";
+import type {
+  CaptureAutostartState,
+  CaptureProfileState,
+  CaptureQuality,
+  StatusResponse,
+} from "../types";
 import { formatReading } from "../util/format";
 import { CapturePlanSummary, CollectionStatus, Field, ProfilePicker } from "./captureProfileParts";
 
@@ -101,6 +112,9 @@ export function CaptureRunner({
   // felt unresponsive. Every capture mutation already returns the new
   // snapshot; hold it here and let polling catch up.
   const [optimistic, setOptimistic] = useState<CaptureProfileState | null>(null);
+  // The same bridge for "record every drive": the route's answer, until the poll
+  // reports the same thing.
+  const [autostartAnswer, setAutostartAnswer] = useState<CaptureAutostartState | null>(null);
   const [lastVerdict, setLastVerdict] = useState<CaptureQuality | null>(null);
   const { notice, busy, run } = useAsyncAction();
 
@@ -109,6 +123,15 @@ export function CaptureRunner({
   // longer would mask a capture that the daemon ended on its own.
   if (optimistic && polled && agrees(polled, optimistic)) setOptimistic(null);
   const active = optimistic ?? polled;
+  const polledAutostart = status?.capture_autostart ?? null;
+  if (
+    autostartAnswer &&
+    polledAutostart?.armed === autostartAnswer.armed &&
+    polledAutostart.rule?.profile === autostartAnswer.rule?.profile
+  ) {
+    setAutostartAnswer(null);
+  }
+  const autostart = autostartAnswer ?? polledAutostart;
   const capturing = Boolean(active?.active);
   const paused = active?.paused ?? false;
   const phase = capturePhase(busy, active);
@@ -187,6 +210,17 @@ export function CaptureRunner({
         const result = await stopProfileCapture(token);
         setOptimistic(result.capture_profile);
         setLastVerdict(result.capture_quality ?? null);
+      },
+      { okText: null },
+    );
+
+  const setAutostart = (profile: string | null) =>
+    run(
+      profile ? "record every drive" : "stop recording every drive",
+      async () => {
+        setAutostartAnswer(
+          profile ? await armCaptureAutostart(token, profile) : await disarmCaptureAutostart(token),
+        );
       },
       { okText: null },
     );
@@ -285,6 +319,15 @@ export function CaptureRunner({
         </div>
       </div>
 
+      {autostart && (
+        <AutostartControl
+          state={autostart}
+          selected={selectedName === "default" ? null : selectedName}
+          disabled={!token || !!busy}
+          onChange={(profile) => void setAutostart(profile)}
+        />
+      )}
+
       {lastVerdict && (
         <CaptureVerdict verdict={lastVerdict} onDismiss={() => setLastVerdict(null)} />
       )}
@@ -313,6 +356,63 @@ export function CaptureRunner({
         />
       )}
     </Panel>
+  );
+}
+
+/** Record every drive: the daemon starts the profile when the engine starts and
+ *  stops it when the engine stops, until this is turned off. */
+function AutostartControl({
+  state,
+  selected,
+  disabled,
+  onChange,
+}: {
+  state: CaptureAutostartState;
+  selected: string | null;
+  disabled: boolean;
+  onChange: (profile: string | null) => void;
+}) {
+  const profile = state.armed ? state.rule?.profile : undefined;
+  return (
+    <div className="rounded border border-border p-3 text-sm" data-testid="capture-autostart">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold">Every drive</span>
+        <span className="text-fg-dim">
+          {profile
+            ? `Records ${profile} whenever the engine runs. Anomaly detection is off while it does.`
+            : "Normal collection. Choose a profile above to record it on every drive."}
+        </span>
+        {profile ? (
+          <button
+            className={buttonClass}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange(null)}
+          >
+            Turn off
+          </button>
+        ) : (
+          <button
+            className={buttonClass}
+            type="button"
+            disabled={disabled || selected === null}
+            onClick={() => onChange(selected)}
+          >
+            Record every drive
+          </button>
+        )}
+      </div>
+      {profile && state.survives_restart === false && (
+        <p className="mt-1 text-xs text-warn">
+          Not saved: this turns off when the Pi restarts or sleeps.
+        </p>
+      )}
+      {state.restore_error && (
+        <p className="mt-1 text-xs text-warn">
+          The saved setting could not be turned back on: {state.restore_error}
+        </p>
+      )}
+    </div>
   );
 }
 

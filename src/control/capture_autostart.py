@@ -17,6 +17,11 @@ So the trigger belongs to the daemon, which sees every tick:
 * **The daemon stops it** when the engine stops, before key-off can record
   an all-channel gap, and re-arms so the next warm running stretch of the
   same drive (a gas stop, a photo stop) captures again.
+* **The rule outlives the daemon** until it is disarmed (operator,
+  2026-12-26). A CANary-PWR powers the Pi off 30 minutes after every stop,
+  so a rule kept in memory was gone before each next drive, and only a
+  laptop watching for the Pi put it back. :func:`write_rule` and
+  :func:`read_rule` are the file; ``CaptureAutostart`` decides when.
 
 The decision is a pure state machine so the rule table is testable without a
 daemon, a vehicle, or a capture: feed it one observation per tick.
@@ -24,10 +29,21 @@ daemon, a vehicle, or a capture: feed it one observation per tick.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Literal
+import json
+from dataclasses import dataclass, field, fields
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
 
+from src.atomic_write import atomic_write_text
 from src.vehicle_state import ENGINE_ON_STATES
+
+if TYPE_CHECKING:
+    from src.config import CanaryConfig
+
+#: File name of the armed rule, beside the daemon's other control state.
+AUTOSTART_STATE_FILENAME = "capture_autostart.json"
+#: Schema version of that file.
+AUTOSTART_STATE_VERSION = 1
 
 #: The states the engine must be in for a capture to run
 #: (:data:`src.vehicle_state.ENGINE_ON_STATES`). `ignition_only` is
@@ -70,6 +86,53 @@ class CaptureAutostartRule:
             "start_after_ticks": self.start_after_ticks,
             "stop_after_seconds": self.stop_after_seconds,
         }
+
+    @property
+    def may_outlive_daemon(self) -> bool:
+        """A rule naming a tune revision is about the tune running now: kept past
+        the next flash it would label every later drive with the old one."""
+        return self.tune_revision is None
+
+
+def autostart_state_path(config: CanaryConfig) -> Path:
+    """Where an armed rule is kept: the control-state directory, beside the trip
+    odometer. ``run_daemon``'s config is scoped to the vehicle, so a rule armed on
+    one vehicle never starts a capture on another."""
+    return config.daemon.trip_state.parent / AUTOSTART_STATE_FILENAME
+
+
+def write_rule(path: Path, rule: CaptureAutostartRule) -> None:
+    if not rule.may_outlive_daemon:
+        raise ValueError("a rule that names a tune revision is not kept past this daemon")
+    payload = {"version": AUTOSTART_STATE_VERSION, "rule": rule.to_dict()}
+    atomic_write_text(path, json.dumps(payload, sort_keys=True) + "\n", mkdir=True)
+
+
+def read_rule(path: Path) -> CaptureAutostartRule | None:
+    """The kept rule, or ``None`` when there is no file. Raises ``ValueError`` on a
+    file this version did not write: guessing at half a rule would start captures
+    nobody asked for."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    if not isinstance(payload, dict) or payload.get("version") != AUTOSTART_STATE_VERSION:
+        raise ValueError(f"not a version {AUTOSTART_STATE_VERSION} autostart file")
+    raw: Any = payload.get("rule")
+    known = {item.name for item in fields(CaptureAutostartRule)}
+    if not isinstance(raw, dict) or set(raw) != known:
+        raise ValueError("the rule's fields are not the ones this version writes")
+    profile, ticks = raw["profile"], raw["start_after_ticks"]
+    numbers = ("coolant_min_c", "rate_hz", "bus_budget_requests_per_second")
+    if (
+        not isinstance(profile, str)
+        or type(ticks) is not int
+        or type(raw["stop_after_seconds"]) not in (int, float)
+        or any(raw[name] is not None and type(raw[name]) not in (int, float) for name in numbers)
+        or raw["tune_revision"] is not None
+    ):
+        raise ValueError("a rule field has the wrong type")
+    return CaptureAutostartRule(**raw)
 
 
 @dataclass

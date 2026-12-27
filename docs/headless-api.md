@@ -190,6 +190,9 @@ Control endpoints:
 | `GET /control/version` | return control API version, package version, git SHA, and token env name |
 | `POST /control/captures` | start a labeled capture window on the active daemon session |
 | `GET /control/captures/current` | inspect the active capture window |
+| `POST /control/capture/autostart` | record a profile on every engine start, until it is turned off (`{"profile": "tuning", "coolant_min_c": null}`). Kept in the control-state directory, so it outlives daemon restarts and the Pi being powered off (`survives_restart`); a rule that names a `tune_revision` is not kept. Also in full `/status` as `capture_autostart`, with `restore_error` when a kept rule could not be armed |
+| `GET /control/capture/autostart` | the armed rule and why it has or has not started a capture |
+| `DELETE /control/capture/autostart` | turn it off; a capture already running keeps running |
 | `GET /control/capture/quality` | capture-quality v2 verdict for the running capture profile, scored arm-to-now on what has persisted (`scope: live`); `batching` counters are arm-to-now deltas (`batching.scope: capture`), never the scheduler's lifetime totals; `failing_constraints` names what bound. Scored in a child process (it reads the rows back); `503` if that child cannot answer |
 | `GET /control/capture/quality/{session_id}` | recompute coverage and tuple yield from a stored capture session's rows (never rewritten), returned beside its stored sidecar (`scope: stop`, or `trailing_snapshot` for v1 files); also scored in a child process (`503` if it cannot answer); see `docs/capture-quality.md` |
 | `GET /control/logs?include_sessions=&limit=` | Engine Tuning capture browser (W04.1): captures (plus ordinary sessions when asked) newest first by parsed start time, each with profile, duration, row count (Parquet footers only), tune revision + source, flash boundaries inside the log, quality verdict and `end_reason` |

@@ -64,6 +64,27 @@ describe("CaptureRunner — Engine Tuning → Logging (capture-profiles.md 3.2)"
     expect(mocks.startProfileCapture.mock.calls[0][1]).toBe("fuel-map");
   });
 
+  it("turns recording every drive on and off, and says when it will not last", async () => {
+    const off = { ...status(null), capture_autostart: { armed: false } };
+    renderPanel(null, { status: off });
+    fireEvent.change(await screen.findByRole("combobox"), { target: { value: "fuel-map" } });
+    mocks.armCaptureAutostart.mockResolvedValue({
+      armed: true,
+      survives_restart: false,
+      rule: { profile: "fuel-map" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Record every drive" }));
+
+    const card = screen.getByTestId("capture-autostart");
+    await waitFor(() => expect(card).toHaveTextContent("Records fuel-map whenever the engine"));
+    expect(mocks.armCaptureAutostart).toHaveBeenCalledWith("secret", "fuel-map");
+    expect(card).toHaveTextContent("Not saved");
+
+    mocks.disarmCaptureAutostart.mockResolvedValue({ armed: false });
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    await waitFor(() => expect(card).toHaveTextContent("Normal collection"));
+  });
+
   it("shows resolved batched and fallback demand as distinct units", async () => {
     renderPanel();
     fireEvent.change(await screen.findByRole("combobox"), { target: { value: "fuel-map" } });

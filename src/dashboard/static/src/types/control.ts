@@ -278,6 +278,18 @@ export interface CaptureProfile {
   analog_full_rate?: boolean;
 }
 
+/** `/status.capture_autostart` (`CaptureAutostart.snapshot()`): the profile the
+ *  daemon starts on every engine start, until it is turned off. */
+export interface CaptureAutostartState {
+  armed: boolean;
+  /** Kept on disk, so a restart or a power-off does not turn it off. */
+  survives_restart?: boolean;
+  rule?: { profile: string };
+  reason?: string;
+  /** A kept rule the daemon could not arm, and why. */
+  restore_error?: string;
+}
+
 export interface CaptureProfileState {
   active: boolean;
   name: string;

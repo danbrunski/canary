@@ -6,7 +6,12 @@
 // (not `?`) to mirror the JSON Pydantic produces, where absent fields land as
 // explicit nulls when they have a None default.
 
-import type { CaptureProfileState, ObdSchedulerStatus, ReplayStatus } from "./control";
+import type {
+  CaptureAutostartState,
+  CaptureProfileState,
+  ObdSchedulerStatus,
+  ReplayStatus,
+} from "./control";
 import type { FeedbackRecord } from "./coverage";
 import type { NetworkSummary } from "./network";
 
@@ -229,6 +234,7 @@ export interface StatusResponse {
    *  session owner and the last foreign tester heard. Null when unwired. */
   passive?: PassiveGateStatus | null;
   capture_profile?: CaptureProfileState | null;
+  capture_autostart?: CaptureAutostartState | null;
   /** The active capture profile again (`tuning_profile.snapshot()`), kept for
    *  older clients; `capture_profile` is the one to read. */
   tuning_mode?: CaptureProfileState | null;

@@ -13,6 +13,7 @@ from src.collection import tuning_profile, tx_gate
 from src.collection.capture_profiles import CaptureProfileStore
 from src.collection.record_arming import RecordArmingGate
 from src.config import CanaryConfig
+from src.control.capture_autostart import autostart_state_path
 from src.control.capture_finalize import finalize_interrupted_capture
 from src.control.profile_capture import (
     CaptureAutostart,
@@ -717,8 +718,12 @@ async def run_daemon(
             )
             components.live_source = live_source
             capture_autostart = CaptureAutostart.standard(
-                capture_session, live_source, lambda: components.replay_controller
+                capture_session,
+                live_source,
+                lambda: components.replay_controller,
+                state_path=autostart_state_path(config),
             )
+            capture_autostart.restore()
             if live_source_ready is not None:
                 live_source_ready.set_result(live_source)
                 if live_source is not None:

@@ -37,7 +37,7 @@ def _build_app(components: DaemonComponents, capture: CaptureLifecycle) -> Any:
     from src.models.feedback import FeedbackStore
     from src.provisioning.reader import NetworkStatusReader
 
-    return create_app(
+    app = create_app(
         components.config,
         anomalies_dir=components.config.daemon.anomalies_dir,
         models_dir=components.config.daemon.models_dir,
@@ -70,6 +70,9 @@ def _build_app(components: DaemonComponents, capture: CaptureLifecycle) -> Any:
         capture_autostart=capture.autostart,
         network_reader=NetworkStatusReader(),
     )
+    # A rule the daemon restored at startup had no route call to bring its publisher.
+    capture.autostart.attach_publisher(app.state.app_context.publish_control_event)
+    return app
 
 
 @asynccontextmanager

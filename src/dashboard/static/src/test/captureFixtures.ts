@@ -25,6 +25,8 @@ export type CaptureMocks = Record<
 >;
 
 export const CAPTURE_API = [
+  "armCaptureAutostart",
+  "disarmCaptureAutostart",
   "pauseProfileCapture",
   "getCaptureProfiles",
   "getObdCoverage",

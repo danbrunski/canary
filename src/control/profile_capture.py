@@ -31,7 +31,12 @@ from typing import Any, Literal
 from src.collection import bus_budget, tuning_profile
 from src.collection.capture_profiles import CaptureProfileStore
 from src.control.capture import CaptureController, CaptureState
-from src.control.capture_autostart import CaptureAutostartDecider, CaptureAutostartRule
+from src.control.capture_autostart import (
+    CaptureAutostartDecider,
+    CaptureAutostartRule,
+    read_rule,
+    write_rule,
+)
 from src.control.capture_finalize import (
     CaptureHealth,
     StartEpoch,
@@ -403,9 +408,12 @@ class ProfileCaptureSession:
 class CaptureAutostart:
     """The armed autostart rule and the task that acts on it.
 
-    The rule lives in memory by design: a restart ends the capture it
-    started, and re-arming is one request — a rule that outlived the daemon
-    would start captures nobody asked for.
+    **An armed rule outlives the daemon** until it is disarmed (operator,
+    2026-12-26): the power board switches the Pi off after every stop, so a rule
+    in memory was lost before each next drive. :meth:`arm` writes ``state_path``,
+    :meth:`disarm` removes it, and ``run_daemon`` calls :meth:`restore`. A capture
+    is still ended by a restart; the restored rule starts the next one. The
+    snapshot says ``survives_restart``, read from the write that succeeded.
 
     The tick starts and stops through the same :class:`ProfileCaptureSession`
     an operator's request uses, so a capture the daemon starts is identical to
@@ -428,11 +436,16 @@ class CaptureAutostart:
         replay_controller: Callable[[], ReplayStatusSource | None],
         *,
         tick_seconds: Callable[[], float],
+        state_path: Path | None = None,
     ) -> None:
         self.session = session
         self.live_source = live_source
         self._replay_controller = replay_controller
         self._tick_seconds = tick_seconds
+        #: Where the armed rule is kept; ``None`` (a bare app, a test) keeps it in memory.
+        self.state_path = state_path
+        self._persisted = False
+        self._restore_error: str | None = None
         self.decider: CaptureAutostartDecider | None = None
         self._task: asyncio.Task[None] | None = None
         self._publish: EventPublisher | None = None
@@ -443,6 +456,8 @@ class CaptureAutostart:
         session: ProfileCaptureSession,
         live_source: Any,
         replay_controller: Callable[[], ReplayStatusSource | None],
+        *,
+        state_path: Path | None = None,
     ) -> CaptureAutostart:
         """The autostart the daemon runs, at the module's tick interval.
 
@@ -457,6 +472,7 @@ class CaptureAutostart:
             live_source,
             replay_controller,
             tick_seconds=lambda: AUTOSTART_TICK_SECONDS,
+            state_path=state_path,
         )
 
     @property
@@ -466,9 +482,11 @@ class CaptureAutostart:
     def snapshot(self) -> dict[str, Any]:
         decider = self.decider
         if decider is None:
-            return {"armed": False}
+            failed = {} if self._restore_error is None else {"restore_error": self._restore_error}
+            return {"armed": False, **failed}
         return {
             "armed": True,
+            "survives_restart": self._persisted,
             "rule": decider.rule.to_dict(),
             "reason": decider.reason,
             "capture_active": tuning_profile.is_active(),
@@ -485,17 +503,70 @@ class CaptureAutostart:
                 "no live telemetry source, so the daemon cannot classify the "
                 "vehicle; start the capture directly with POST /control/capture",
             )
-        self.decider = CaptureAutostartDecider(rule=rule)
+        self._keep(rule)
+        self._start(rule)
         self._publish = publish
+        return self.snapshot()
+
+    def _start(self, rule: CaptureAutostartRule) -> None:
+        self._restore_error = None
+        self.decider = CaptureAutostartDecider(rule=rule)
         if self._task is None or self._task.done():
             self._task = asyncio.get_running_loop().create_task(self._run())
-        return self.snapshot()
+
+    def _keep(self, rule: CaptureAutostartRule | None) -> None:
+        """Make the file say what is armed now. Never raises: the rule still holds in
+        memory, and the snapshot says it will not survive a restart."""
+        self._persisted = False
+        if self.state_path is None:
+            return
+        try:
+            if rule is not None and rule.may_outlive_daemon:
+                write_rule(self.state_path, rule)
+                self._persisted = True
+            else:
+                self.state_path.unlink(missing_ok=True)
+        except OSError:
+            log.exception("could not update the kept capture autostart %s", self.state_path)
+
+    def restore(self) -> bool:
+        """Arm the rule the last daemon kept, if there is one. Never raises.
+
+        A rule that cannot be armed (unreadable, its profile deleted, no live
+        source) leaves the file alone and the reason in :meth:`snapshot`, so
+        "nothing is armed" says which kind of nothing it is.
+        """
+        if self.state_path is None:
+            return False
+        try:
+            rule = read_rule(self.state_path)
+            if rule is None:
+                return False
+            if self.session.profile_store.load().by_name(rule.profile) is None:
+                raise ValueError(f"unknown profile: {rule.profile}")
+            if not self.can_fire:
+                raise ValueError("no live telemetry source, so the vehicle cannot be classified")
+        except (OSError, ValueError) as exc:
+            self._restore_error = str(exc)
+            log.error("kept capture autostart %s not armed: %s", self.state_path, exc)
+            return False
+        self._start(rule)
+        self._persisted = True
+        log.warning("capture autostart restored: %s, until it is disarmed", rule.profile)
+        return True
+
+    def attach_publisher(self, publish: EventPublisher) -> None:
+        """The app's event publisher, for a rule restored before the app existed."""
+        if self._publish is None:
+            self._publish = publish
 
     def disarm(self) -> dict[str, Any]:
         """Disarm. A capture already running is left running, by design:
         disarming is "stop deciding for me", not "throw away my data"."""
         was_armed = self.decider is not None
         self.decider = None
+        self._restore_error = None
+        self._keep(None)
         return {"armed": False, "was_armed": was_armed}
 
     async def _run(self) -> None:

@@ -233,8 +233,9 @@ its own criteria frozen before its data.
   null}` rather than starting it yourself from a laptop poller. The daemon
   starts the capture on the first `engine_running` tick. It stops 10 s after
   the engine stops, which rides through a stall and ends before parking, and
-  then it re-arms for the next start. The rule is in memory, so re-arm after
-  every restart or deploy, and check it with `GET /control/capture/autostart`.
+  then it re-arms for the next start. The rule outlives restarts, deploys and
+  power-offs until `DELETE /control/capture/autostart`; `GET` it to check
+  (`survives_restart`). A rule that names a `tune_revision` does not: re-arm it.
   On 2026-11-08 a laptop poller auto-started only once, and leg 3 was left
   recording when the link dropped 4 s after `parked`. The laptop goes where
   the operator goes, so never rely on it for the stop.
