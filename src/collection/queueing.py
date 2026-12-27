@@ -390,6 +390,12 @@ class ThreadHandoff:
     loop's own backlog is what coalesces pushes. ``max_latency`` is therefore
     structurally one loop turn rather than a tunable wait.
 
+    That is one wake-up per record when the producer is slower than an idle
+    loop. A steady producer of hundreds of records a second sets
+    ``drain_delay_seconds`` instead: the drain waits that long, so everything
+    pushed meanwhile rides it (the USB ADC, R23.4: 506 wake-ups a second
+    without it, 46 with 20 ms).
+
     Ordering: single producer -> FIFO buffer -> single drain owner (the loop),
     so source order is preserved end to end. The drain moves at most
     ``max_batch`` records per callback and reschedules itself for the rest.
@@ -410,6 +416,7 @@ class ThreadHandoff:
         name: str = "handoff",
         log_interval_seconds: float = DROP_LOG_INTERVAL_SECONDS,
         clock: Clock = time.monotonic,
+        drain_delay_seconds: float = 0.0,
     ) -> None:
         if capacity <= 0:
             raise ValueError("capacity must be positive")
@@ -420,6 +427,7 @@ class ThreadHandoff:
         self._on_drop = on_drop
         self._capacity = capacity
         self._max_batch = max_batch
+        self._drain_delay = drain_delay_seconds
         self._name = name
         self._lock = threading.Lock()
         #: Shares the buffer's mutex — the counters it summarizes are already
@@ -503,7 +511,12 @@ class ThreadHandoff:
 
     def _schedule_drain(self) -> None:
         try:
-            self._loop.call_soon_threadsafe(self._drain)
+            if self._drain_delay > 0:
+                self._loop.call_soon_threadsafe(
+                    self._loop.call_later, self._drain_delay, self._drain
+                )
+            else:
+                self._loop.call_soon_threadsafe(self._drain)
         except RuntimeError:
             # Loop already closed: nothing will ever drain. Leave the flag set
             # so the producer stops paying for wake-ups; close() reconciles.

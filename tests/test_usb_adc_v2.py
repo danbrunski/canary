@@ -7,15 +7,21 @@ from __future__ import annotations
 
 import asyncio
 import random
-from collections.abc import Iterable
+import re
+import threading
+import time
+from collections.abc import Callable, Iterable
 
 import pytest
 
+from src.collection import usb_adc_collector
+from src.collection.queueing import ThreadHandoff
 from src.collection.usb_adc_collector import (
     SEQ_MODULUS,
     FirmwareInfo,
     SampleClock,
     UsbAdcStats,
+    _Assembler,
     collect_usb_adc,
     parse_firmware_line,
     parse_line,
@@ -24,6 +30,7 @@ from src.collection.usb_adc_collector import (
 from src.decode.analog_sensors import load_analog_sensor_catalog
 from src.paths import REPO_ROOT
 from src.telemetry import TelemetryRecord
+from tests.waits import wait_until
 
 CATALOG = load_analog_sensor_catalog(REPO_ROOT / "data/usb_adc_sensors.yaml")
 INFO = FirmwareInfo(version=2, rate_hz=503.905, group_delay_s=0.015864)
@@ -197,3 +204,205 @@ def test_a_starved_start_is_stamped_from_the_envelope_not_the_backlog() -> None:
     # Every sample, the starved ones included, stamped within a millisecond.
     for n in range(0, n_total, 97):
         assert clock.stamp(n) + INFO.group_delay_s == pytest.approx(T0 + n * PERIOD, abs=1e-3)
+
+
+async def test_the_reader_thread_assembles_the_records_the_assembler_would(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R23.4: the clock fit and the record build run off the event loop, and
+    what reaches the queue is the assembler's own output, whole and in order."""
+    counts = [4095 if 2600 < n < 2610 else 2000 + n % 200 for n in range(SECONDS * 504)]
+    lines = _v2_lines(counts)
+    lines.insert(9, (b"CH0:2\r\n", T0))  # torn
+    direct = _Assembler(CATALOG, UsbAdcStats(), lambda: True)
+    expected = [r for line, arrival in lines for r in direct.line(line, arrival)[0]]
+
+    threads: set[str] = set()
+    refit = SampleClock._refit
+
+    def spy(self: SampleClock) -> None:
+        threads.add(threading.current_thread().name)
+        refit(self)
+
+    monkeypatch.setattr(SampleClock, "_refit", spy)
+    stats = UsbAdcStats()
+    records = await _collect(list(lines), full_rate=True, stats=stats)
+    assert records == expected
+    assert [r.payload for r in records] == [r.payload for r in expected]
+    assert stats.faults == sum(isinstance(r.value, str) for r in expected) > 0
+    assert threads == {"usb-adc-reader"}
+
+
+async def test_a_reader_failure_surfaces_after_every_record_read_before_it() -> None:
+    lines = _v2_lines([2114] * (SECONDS * 504))
+
+    class Unplugged(FakeSerial):
+        def readline(self) -> bytes:
+            if not self.lines:
+                raise OSError("unplugged")
+            return super().readline()
+
+    stop = asyncio.Event()
+    queue: asyncio.Queue[TelemetryRecord] = asyncio.Queue()
+    reader = Unplugged(lines, stop)
+    with pytest.raises(OSError, match="unplugged"):
+        await collect_usb_adc(
+            reader,
+            CATALOG,
+            queue,
+            stop,
+            stall_seconds=60.0,
+            now_fn=lambda: reader.arrival,
+            full_rate=lambda: True,
+        )
+    assert queue.qsize() == SECONDS * 504
+
+
+class Port:
+    """A port in mid-stream: a frame's closing blank line (what the collector
+    syncs on), then ``read(n)`` for n = 1, 2, ... on the reader thread."""
+
+    def __init__(self, read: Callable[[int], bytes]) -> None:
+        self.read = read
+        self.reads = -1
+
+    def readline(self) -> bytes:
+        self.reads += 1
+        return self.read(self.reads) if self.reads else b"\r\n"
+
+    def reset_input_buffer(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
+#: A stock-firmware line: one record as soon as it is read.
+STOCK = b"CH0:0477\t0.382V"
+
+
+def _idle() -> bytes:
+    time.sleep(0.005)  # a read timeout
+    return b""
+
+
+async def test_a_line_being_read_when_collection_stops_is_kept() -> None:
+    loop, stop = asyncio.get_running_loop(), asyncio.Event()
+    queue: asyncio.Queue[TelemetryRecord] = asyncio.Queue()
+
+    def read(n: int) -> bytes:
+        if n == 1:
+            return STOCK
+        if n > 2:
+            return _idle()
+        loop.call_soon_threadsafe(stop.set)
+        time.sleep(0.15)  # several loop passes: the collector is leaving by now
+        return STOCK
+
+    await collect_usb_adc(Port(read), CATALOG, queue, stop, stall_seconds=60.0)
+    assert queue.qsize() == 2
+
+
+async def test_a_blocked_loop_loses_nothing_the_reader_finished() -> None:
+    """More than the shared hand-off default, as a clock backlog's release is."""
+    loop, stop = asyncio.get_running_loop(), asyncio.Event()
+    queue: asyncio.Queue[TelemetryRecord] = asyncio.Queue()
+    lines, read_all = 6_000, threading.Event()
+
+    def read(n: int) -> bytes:
+        if n <= lines:
+            return STOCK
+        read_all.set()
+        return _idle()
+
+    task = asyncio.create_task(
+        collect_usb_adc(Port(read), CATALOG, queue, stop, stall_seconds=60.0)
+    )
+    loop.call_soon(read_all.wait, 30.0)  # blocks the loop until every line is read
+    await wait_until(lambda: queue.qsize() >= lines, what="the backlog on the queue")
+    stop.set()
+    await task
+    assert queue.qsize() == lines
+
+
+async def test_the_loop_wakes_for_a_batch_not_for_each_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    made: list[ThreadHandoff] = []
+
+    class Seen(ThreadHandoff):
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+            made.append(self)
+
+    monkeypatch.setattr(usb_adc_collector, "ThreadHandoff", Seen)
+    stop = asyncio.Event()
+    queue: asyncio.Queue[TelemetryRecord] = asyncio.Queue()
+
+    def read(_n: int) -> bytes:
+        time.sleep(0.001)
+        return STOCK
+
+    task = asyncio.create_task(
+        collect_usb_adc(Port(read), CATALOG, queue, stop, stall_seconds=60.0)
+    )
+    await wait_until(lambda: queue.qsize() >= 300, what="300 lines a millisecond apart")
+    stop.set()
+    await task
+    stats = made[0].stats()
+    assert stats.drains < stats.accepted / 4
+
+
+async def test_a_stream_that_keeps_reading_is_never_called_stalled() -> None:
+    stop = asyncio.Event()
+    queue: asyncio.Queue[TelemetryRecord] = asyncio.Queue()
+    now = 0.0
+
+    def read(n: int) -> bytes:
+        nonlocal now
+        if n > 50:
+            return _idle()
+        now += 1.0  # 50 s of readings against a 5 s stall limit
+        return STOCK
+
+    task = asyncio.create_task(
+        collect_usb_adc(Port(read), CATALOG, queue, stop, stall_seconds=5.0, monotonic=lambda: now)
+    )
+    await wait_until(lambda: queue.qsize() == 50 or task.done(), what="50 readings")
+    await asyncio.sleep(3 * usb_adc_collector.DRAIN_SECONDS)  # stall checks after the last
+    stop.set()
+    await task
+
+
+#: The three expressions the one match replaced (R23.4), kept as the reference.
+_OLD_READING = re.compile(rb"^CH(\d{1,2}):(\d{1,5})(?:\t|$)")
+_OLD_SEQUENCE = re.compile(rb"^CH\d{1,2}:\d{1,5}\t(\d{1,5})$")
+_OLD_FIRMWARE = re.compile(rb"^FW:(\d+) (\d+) (\d+)$")
+
+
+def test_one_match_per_line_reads_what_the_three_read() -> None:
+    rng = random.Random(23)
+    heads = (b"", b"CH0:12", b"CH10:4095", b"CH123:1", b"CH1:123456", b"FW:2 503905 15864")
+    tails = (b"", b"\t", b"\t12", b"\t123456", b"\t1.2V", b"\t12\t3", b" ", b"9", b"\tx")
+    lines = [head + tail for head in (*heads, b"FW:2 0 1") for tail in tails]
+    lines += [
+        bytes(rng.choice(b"CHFW:0123456789 \t.V") for _ in range(rng.randrange(18)))
+        for _ in range(20_000)
+    ]
+    for line in lines:
+        reading, sequence, firmware = (
+            pattern.match(line) for pattern in (_OLD_READING, _OLD_SEQUENCE, _OLD_FIRMWARE)
+        )
+        assert parse_line(line) == (reading and (int(reading[1]), int(reading[2]))), line
+        assert parse_sequence(line) == (sequence and int(sequence[1])), line
+        info = parse_firmware_line(line)
+        if firmware is None or int(firmware[2]) == 0:
+            assert info is None, line
+        else:
+            version, rate_mhz, delay_us = (int(g) for g in firmware.groups())
+            assert info is not None
+            assert (info.version, info.rate_hz, info.group_delay_s) == (
+                version,
+                rate_mhz / 1000.0,
+                delay_us / 1e6,
+            ), line

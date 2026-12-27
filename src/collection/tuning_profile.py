@@ -87,12 +87,15 @@ _ecu_calibration_mismatch_logged: tuple[str, str | None] | None = None
 #: active profile: a restart resumes collecting rather than coming back up
 #: silently paused.
 _paused = False
+#: :func:`view`'s answer for the state it was built from (R23.3).
+_view: ProfileView | None = None
 
 
 def configure_default(profile: CaptureProfile) -> None:
     """Initialize process state; always called as a non-persistent reset."""
     if profile.name != "default":
         raise ValueError("configure_default requires the default capture profile")
+    profile = profile.model_copy(deep=True)  # private: see view()
     global _configured, _profile, _started_at, _started_monotonic, _session_dir, _source, _paused
     with _lock:
         _profile = profile
@@ -119,8 +122,9 @@ def _reset_for_tests() -> None:
     global _profile, _started_at, _started_monotonic, _session_dir, _source, _did_channels
     global _configured, _running_tune_revision, _ecu_calibration_id, _ecu_calibration_read_at
     global _ecu_calibration_changed, _registry_calibration_id, _ecu_calibration_mismatch_logged
-    global _paused
+    global _paused, _view
     with _lock:
+        _view = None
         _profile = _startup_profile()
         _started_at = None
         _started_monotonic = None
@@ -239,6 +243,9 @@ def activate(
     source: str = "control",
 ) -> CaptureProfile:
     global _profile, _started_at, _started_monotonic, _session_dir, _source, _paused
+    # A private copy, so no caller still holding ``profile`` can change the
+    # active one in place under the view built from it.
+    profile = profile.model_copy(deep=True)
     with _lock:
         previous = _profile
         _profile = profile
@@ -380,11 +387,24 @@ def view() -> ProfileView:
 
     Every getter below is a thin wrapper over it, so the live gate and the
     capture-profile preview (which builds a view of a *candidate* profile)
-    run the same policy code (R02.3). The profile object is replaced, never
-    mutated, on activation, so the view holds it without a copy.
+    run the same policy code (R02.3).
+
+    One view serves until the state changes. It is checked against the state
+    itself on every call, not dropped by the writers, so no writer can forget
+    to: the profile and the alias table are replaced, never mutated (the
+    profile is a private copy), and the pause flag is compared by value.
     """
+    global _view
     with _lock:
-        return ProfileView(_profile, _did_channels, _paused)
+        cached = _view
+        if (
+            cached is None
+            or cached.profile is not _profile
+            or cached.aliases is not _did_channels
+            or cached.paused != _paused
+        ):
+            cached = _view = ProfileView(_profile, _did_channels, _paused)
+        return cached
 
 
 def request_eligible(index: int, request: PollRequest) -> bool:

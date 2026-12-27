@@ -39,8 +39,11 @@ lines queued before the port was opened report an earlier moment than the
 stamp they would get.
 
 The port is read on a thread of its own, which stamps each line as it reads
-it: at ~1,000 lines/s, one event-loop hop per line would be a real cost to
-everything else the loop runs.
+it and assembles the records there too, clock fit included (R23.4: a fit takes
+milliseconds, twice a second). Finished records reach the event loop through a
+:class:`~src.collection.queueing.ThreadHandoff` that drains every
+:data:`DRAIN_SECONDS`: at ~1,000 lines/s, one event-loop hop per line would be
+a real cost to everything else the loop runs.
 """
 
 from __future__ import annotations
@@ -53,13 +56,12 @@ import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from queue import Empty, SimpleQueue
 from typing import Protocol, cast
 
 import serial
 
 from src.collection import tuning_profile
-from src.collection.queueing import QueueDropCounter, put_nowait_or_drop
+from src.collection.queueing import QueueDropCounter, ThreadHandoff
 from src.collection.reconnect import DEFAULT_RECONNECT_POLICY, ReconnectPolicy, run_with_reconnect
 from src.config import UsbAdcConfig
 from src.decode.analog_sensors import (
@@ -73,9 +75,9 @@ from src.telemetry import SENSOR_SOURCE, MetadataValue, TelemetryRecord
 
 log = logging.getLogger(__name__)
 
-_LINE = re.compile(rb"^CH(\d{1,2}):(\d{1,5})(?:\t|$)")
-_SEQ = re.compile(rb"^CH\d{1,2}:\d{1,5}\t(\d{1,5})$")
-_FW = re.compile(rb"^FW:(\d+) (\d+) (\d+)$")
+#: One match per line: a reading (input, counts, and the v2 sequence number
+#: when the line is exactly ``CHn:counts<TAB>seq``) or a v2 ``FW`` line.
+_LINE = re.compile(rb"^(?:CH(\d{1,2}):(\d{1,5})(?:\t(\d{1,5})$|\t|$)|FW:(\d+) (\d+) (\d+)$)")
 
 #: v2 prints the sequence number modulo this.
 SEQ_MODULUS = 10_000
@@ -85,8 +87,12 @@ STORED_HZ = 100.0
 #: Longest a v2 stream is held waiting for its clock (see SampleClock.ready);
 #: it is ready ~5 s after a clean start.
 MAX_PENDING_SECONDS = 60.0
-#: How often the loop processes what the reader thread has gathered.
+#: How often the loop takes what the reader thread has finished.
 DRAIN_SECONDS = 0.02
+#: Records the hand-off holds. One line can release a whole
+#: :data:`MAX_PENDING_SECONDS` backlog at once (~30,000 samples), when the
+#: clock becomes ready; the shared default of 4,096 would drop most of it.
+HANDOFF_CAPACITY = 65_536
 
 
 class UsbAdcStalledError(RuntimeError):
@@ -114,15 +120,15 @@ def serial_factory(config: UsbAdcConfig) -> SerialLines:
 def parse_line(line: bytes) -> tuple[int, int] | None:
     """``b"CH0:0477\\t0.382V"`` -> ``(0, 477)``; anything else -> ``None``."""
     match = _LINE.match(line)
-    if match is None:
+    if match is None or match[1] is None:
         return None
-    return int(match.group(1)), int(match.group(2))
+    return int(match[1]), int(match[2])
 
 
 def parse_sequence(line: bytes) -> int | None:
     """A v2 line's sequence number (``b"CH0:2114\\t7342"`` -> 7342), else ``None``."""
-    match = _SEQ.match(line)
-    return None if match is None else int(match.group(1))
+    match = _LINE.match(line)
+    return None if match is None or match[3] is None else int(match[3])
 
 
 @dataclass(frozen=True)
@@ -136,10 +142,14 @@ class FirmwareInfo:
 
 def parse_firmware_line(line: bytes) -> FirmwareInfo | None:
     """``b"FW:2 503905 15864"`` -> version 2, 503.905 Hz, 15.864 ms."""
-    match = _FW.match(line)
-    if match is None:
+    match = _LINE.match(line)
+    return None if match is None else _firmware_info(match)
+
+
+def _firmware_info(match: re.Match[bytes]) -> FirmwareInfo | None:
+    if match[4] is None:
         return None
-    version, rate_mhz, delay_us = (int(g) for g in match.groups())
+    version, rate_mhz, delay_us = int(match[4]), int(match[5]), int(match[6])
     if rate_mhz == 0:
         return None
     return FirmwareInfo(version, rate_mhz / 1000.0, delay_us / 1e6)
@@ -381,19 +391,20 @@ class _Assembler:
             return [], False
         if not line:
             return [], False
-        info = parse_firmware_line(line)
-        if info is not None:
+        match = _LINE.match(line)
+        if match is not None and match[1] is not None:
+            self.stats.lines += 1
+            adc_input, counts = int(match[1]), int(match[2])
+        else:
+            info = None if match is None else _firmware_info(match)
+            if info is None:
+                self.stats.parse_errors += 1
+                return [], False
             self._firmware(info)
             return [], True
-        parsed = parse_line(line)
-        if parsed is None:
-            self.stats.parse_errors += 1
-            return [], False
-        self.stats.lines += 1
-        adc_input, counts = parsed
-        seq = parse_sequence(line)
-        if seq is None:
+        if match[3] is None:
             return counts_to_records(self.catalog, adc_input, counts, arrival, line), True
+        seq = int(match[3])
         if self.clock is None:
             self.stats.awaiting_firmware_line += 1
             return [], True
@@ -487,41 +498,41 @@ async def collect_usb_adc(
     on_drop = QueueDropCounter("usb_adc") if drop_counter is None else drop_counter
     counters = UsbAdcStats() if stats is None else stats
     assembler = _Assembler(catalog, counters, full_rate)
-    lines: SimpleQueue[tuple[bytes, float]] = SimpleQueue()
+    handoff = ThreadHandoff(
+        asyncio.get_running_loop(),
+        queue,
+        on_drop=on_drop,
+        capacity=HANDOFF_CAPACITY,
+        name="usb_adc",
+        drain_delay_seconds=DRAIN_SECONDS,
+    )
     halt = threading.Event()
     failures: list[BaseException] = []
+    last_reading = monotonic()
 
     def read() -> None:
+        nonlocal last_reading
         try:
             while not halt.is_set():
                 raw = reader.readline()
-                if raw:  # b"" is a read timeout, not a line
-                    lines.put((raw, now_fn()))
-        except BaseException as exc:  # handed to the loop below
-            failures.append(exc)
-
-    thread = threading.Thread(target=read, name="usb-adc-reader", daemon=True)
-    thread.start()
-    last_reading = monotonic()
-    try:
-        while True:
-            # Read stop before draining, so what was read before it is kept.
-            stopping = stop_event.is_set()
-            # Only what is there now, so one pass always finishes.
-            for _ in range(lines.qsize()):
-                try:
-                    raw, arrival = lines.get_nowait()
-                except Empty:
-                    break
-                records, reading = assembler.line(raw, arrival)
+                if not raw:  # b"" is a read timeout, not a line
+                    continue
+                records, reading = assembler.line(raw, now_fn())
                 if reading:
                     last_reading = monotonic()
                 for record in records:
                     if isinstance(record.value, str):
                         counters.faults += 1
-                    put_nowait_or_drop(queue, record, on_drop=on_drop)
+                    handoff.push(record)
+        except BaseException as exc:  # handed to the loop below
+            failures.append(exc)
+
+    thread = threading.Thread(target=read, name="usb-adc-reader", daemon=True)
+    thread.start()
+    try:
+        while True:
             on_drop.flush_drop_log()
-            if stopping:
+            if stop_event.is_set():
                 return
             if failures:
                 raise failures[0]
@@ -530,7 +541,10 @@ async def collect_usb_adc(
             await asyncio.sleep(DRAIN_SECONDS)
     finally:
         halt.set()
-        await asyncio.to_thread(thread.join)
+        try:
+            await asyncio.to_thread(thread.join)
+        finally:
+            handoff.close()  # everything the thread finished, in order
 
 
 async def collect_usb_adc_from_config(

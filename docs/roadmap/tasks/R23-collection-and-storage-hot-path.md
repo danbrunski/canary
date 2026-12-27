@@ -217,7 +217,7 @@ session-name parser.
     sessions-ordered-by-name ratchet: none of the new code lists a directory
     into `sorted`/`min`/`max`, so no count changes.
 
-- [ ] **R23.3 The OBD loop re-derives eligibility for every request on every
+- [~] **R23.3 The OBD loop re-derives eligibility for every request on every
   tick.** `_loop_request_verdict` (`can_obd_loop.py`),
   `obd_scheduler/selection._count_active_requests`, `_tick_controller`, the
   priority key in `_select_next_due_request`, `cadence.note_attempt` and both
@@ -227,28 +227,93 @@ session-name parser.
   Measured 3–5 µs per verdict; with 40–60 planned requests that is
   0.2–0.3 ms per tick on the laptop against a ~10 ms request slot. The share
   of the loop thread on the Pi is an estimate.
-  - [ ] Measure with `scripts/sustained_validation.py` under a focused
-    profile, before and after.
-  - [ ] Cache: the policy is pure in `(request, ProfileView)` (R02.3) and the
-    loop already sees profile changes through `capture_generation`. Build the
-    eligibility table once per generation (and on pause, resume, and when
-    discovery appends a request), or make the sets a `cached_property` of
-    `ProfileView`.
+  - [~] Measure with `scripts/sustained_validation.py` under a focused
+    profile, before and after. **Open: the Pi run.** Laptop numbers only
+    (2026-12-26): a scratch script builds the Xterra plan (every saved
+    profile's union, 133 requests, 38 selected by `tuning`) and times the
+    loop's own functions and 30 s of `run_can_obd_loop` against the scripted
+    ECU on the fake clock. Medians of 5 rounds, HEAD (`dd1da4c6` worktree) and
+    the tree alternated, load ~3:
+    `_loop_request_verdict` **6.98 -> 4.13 us**, `request_eligible` 6.35 ->
+    3.40, `priority_channel` 1.69 -> 0.92, median `_tick` **2.15 -> 1.35 ms**,
+    CPU for the 30 s run 1,172 -> 715 ms (233 requests sent both times). A tick
+    includes the scripted ECU. Absolute figures move with laptop load; the
+    before/after ratio is what to read.
+  - [x] Cache: the sets are `cached_property`s of `ProfileView` (with
+    `profile_class`), and `tuning_profile.view()` hands out one view until the
+    profile, the DID alias table or the pause flag is replaced. It checks the
+    three against the live state on every call, so no writer invalidates
+    anything; verdicts are not stored per request, so a request appended or
+    re-narrowed is simply asked. `activate` and `configure_default` now keep a
+    private copy of the profile, so no caller can change it under the view. No
+    per-generation table: `configure_default` and `configure_did_aliases` bump
+    no generation, and `activate` bumps after it swaps the profile.
+    `tests/test_obd_gate_freshness.py` (5): a profile change, a pause and a
+    resume each seen by the next tick of a real `_CanObdLoop` and on the wire;
+    a Mode 06 request appended by discovery gated on the next tick, selected
+    and not; each of the three inputs and the private copy replaces or
+    protects the view (removing any one of the four from a scratch copy fails
+    a test).
   - Must not change: the C06.7 verdicts and reasons that `/status` reports,
     `trigger_poll`'s forced lift. Pinned by `test_session_window_predicate.py`,
     `test_memory_burst_traces.py` (30 digests), `test_hybrid_scheduling.py`,
-    `test_diagnostic_discovery.py`.
+    `test_diagnostic_discovery.py`: 254 passed before (with the
+    `tuning_profile`, `capture_profiles` and preview-parity files), and 1,657
+    passed after over the 68 files naming the changed modules (fast tier; the
+    slow tests among them were not run).
+    Every verdict, reason, profile channel, priority and rate weight for 9
+    profiles x the planned and narrowed requests x paused and not (4,089 rows)
+    is identical at HEAD and in the tree.
 
-- [ ] **R23.4 The USB ADC fits its sample clock and parses every line on the
+- [~] **R23.4 The USB ADC fits its sample clock and parses every line on the
   event loop.** `collect_usb_adc` calls `_Assembler.line` inline;
   `SampleClock._refit` runs every 256 samples (about twice a second at
   503.9 Hz) and measured 1.7 ms median, 8.5 ms worst, on the laptop. Each line
   is matched by three regexes, two of them on the same text. Only the serial
   read is threaded. This is the path a full-rate fuel-pressure capture arms.
-  - [ ] Measure event-loop lag on the Pi with `analog_full_rate` on.
-  - [ ] Run the assembler in the reader thread and hand records over through
-    `ThreadHandoff`; parse each line once.
-  - [ ] Check `hat_adc_collector.py` for the same shape (not reviewed).
+  - [~] Measure event-loop lag on the Pi with `analog_full_rate` on. **Open:
+    the Pi run.** Laptop (2026-12-26), a real-time 503.9 Hz v2 stream at full
+    rate, HEAD against the tree, alternated: **no lag improvement at the
+    laptop's refit cost** (`_refit` 2.2 ms). Latency of a callback posted from
+    another thread: p99 0.25-0.27 ms before, 0.17-0.35 after; p99.9 0.5-2.0 ms
+    before, 1.1-4.5 after; max 2.4-2.7 ms before, 3.7-8.2 after (loaded
+    machine). The refit holds the GIL from
+    either thread, and it is shorter than the 5 ms switch interval. With the
+    refit slowed to ~17 ms in both (a stand-in for a slower CPU): p99
+    **3.8-4.5 -> 0.32-0.40 ms**, p99.9 11.0-12.3 -> 7.4-8.8, max 11.5-13.3 ->
+    9.5-9.9. So the Pi run decides what this bought; if the refit still shows
+    there, the next step is a cheaper `_refit`, not another thread. A 1 ms
+    `asyncio.sleep` probe read p99 0.42-0.87 -> 0.94-0.98 ms; that is most
+    likely epoll's 1 ms rounding with a second 20 ms timer pending (inferred,
+    the callback probe above does not show it), so use a callback probe on the
+    Pi.
+  - [x] Run the assembler in the reader thread and hand records over through
+    `ThreadHandoff`; parse each line once. One regex matches a reading, its v2
+    sequence number or a `FW` line. `ThreadHandoff` gained an opt-in
+    `drain_delay_seconds` (default 0: the other collectors are unchanged)
+    because a drain per push woke the loop for every record: 40.6 ms of loop
+    CPU per second and 506 drains/s at 503.9 records/s, against 16.8 ms and
+    46/s with 20 ms. The hand-off holds 65,536 records (the shared 4,096
+    would drop most of a released clock backlog) and `close()` flushes it on
+    every exit. Old and new run over one line stream (stock, v1 and clocked
+    v2; torn lines, a counter restart, a firmware change, lost samples, a
+    reconnect, full rate on, off and toggling): 92,330 records identical in
+    content, order, stamps, `adc_seq`, faults and stats, and the three parsers
+    agree on 326k lines. `tests/test_usb_adc_v2.py` (records equal the
+    assembler's, fit on the reader thread; a reader failure surfaces after
+    every record before it; the one match against the old three) and
+    `tests/test_queueing.py` (the delayed drain). Two differences from the old
+    code. What the reader finished before it exits is now delivered on a stop,
+    a cancel, a stall or a reader failure (the old loop dropped the tail).
+    And the hand-off is bounded where the old line queue was not: a loop
+    stalled for over ~130 s at 503.9 Hz drops the rest, logged but not in the
+    drop counter.
+  - [x] Check `hat_adc_collector.py` for the same shape. Its reader thread
+    only converts; `Assembler.burst` runs on the loop, about 10 bursts a 20 ms
+    drain at 500/s, with no periodic fit. Laptop, synthetic bursts, 5 inputs,
+    3 x 60 s: **0.12 ms per drain** median (p99 0.30, max 0.83), 0.7 % of the
+    loop; at `analog_full_rate` 0.36 ms (p99 0.80, max 1.44), 1.9 %,
+    ~1,500 records/s. Not changed. Unmeasured on the Pi.
 
 - [x] **R23.5 The last two `iterrows` loops in `src/`.**
   `collection/replay.py` `_read_chunk` and `decode/dids.py` `decode_did_rows`.

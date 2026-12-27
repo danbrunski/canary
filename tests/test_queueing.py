@@ -191,6 +191,26 @@ async def test_threadsafe_enqueue_is_still_a_plain_callable() -> None:
     assert queue.qsize() == 1
 
 
+async def test_thread_handoff_drain_delay_gathers_pushes_into_one_drain() -> None:
+    queue: asyncio.Queue[TelemetryRecord] = asyncio.Queue()
+    handoff = ThreadHandoff(asyncio.get_running_loop(), queue, drain_delay_seconds=0.05)
+    first, second, third = (TelemetryRecord.obd(float(n), "RPM", n, "rpm") for n in range(3))
+    handoff.push(first)
+    await asyncio.sleep(0.005)  # an idle loop would have drained this by now
+    assert queue.empty()
+    handoff.push(second)
+    await asyncio.sleep(0.2)
+    assert [queue.get_nowait(), queue.get_nowait()] == [first, second]
+    assert handoff.stats().drains == 1
+
+    # Closing does not wait for the timer, and the late timer adds nothing.
+    handoff.push(third)
+    assert handoff.close() == 1
+    assert queue.get_nowait() is third
+    await asyncio.sleep(0.2)
+    assert queue.empty() and handoff.stats().drains == 1
+
+
 async def test_thread_handoff_one_wakeup_per_burst_vs_one_per_record() -> None:
     """C07.4 — deterministic shape: N pushes before the loop turns cost one
     scheduled callback with the handoff, N with the old per-record path."""

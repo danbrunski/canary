@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 from src.collection.capture_profiles import CaptureProfile
@@ -67,7 +68,14 @@ def _request_kind(request: PollRequest) -> RequestKind:
 
 @dataclass(frozen=True)
 class ProfileView:
-    """One capture profile's policy, independent of which profile is active."""
+    """One capture profile's policy, independent of which profile is active.
+
+    Immutable. ``tuning_profile`` keeps one for the active profile until the
+    profile, the alias table or the pause flag is replaced, so what is derived
+    from them is built once per state, not once per request (R23.3). Nothing
+    may change a profile or an alias table in place under a live view:
+    ``activate`` and ``configure_default`` keep a private copy.
+    """
 
     profile: CaptureProfile
     #: Profile DID token (upper-cased) -> scheduler channel (``DID_1209``).
@@ -78,9 +86,20 @@ class ProfileView:
     # Selection
     # ------------------------------------------------------------------
 
-    @property
+    @cached_property
     def profile_class(self) -> ProfileClass:
         return classify_profile(self.profile)
+
+    @cached_property
+    def _selected_memory(self) -> frozenset[str]:
+        """The profile's memory channel names, upper-cased."""
+        return frozenset(item.upper() for item in self.profile.memory)
+
+    @cached_property
+    def _selected_dids(self) -> frozenset[str]:
+        """The profile's DIDs as the channels the scheduler names (``DID_1209``)."""
+        requested = (item.upper() for item in self.profile.mode22)
+        return frozenset(self.aliases.get(item, item) for item in requested)
 
     def selection_exclusion(self, request: PollRequest) -> str | None:
         """Why this profile's selection excludes `request`, or ``None``.
@@ -92,13 +111,12 @@ class ProfileView:
         profile = self.profile
         kind = _request_kind(request)
         channel = str(getattr(request, "channel", ""))
-        names = request_channel_names(request)
         if kind == "memory":
             # Same session, so the same enable flag governs both.
             if not profile.mode22_enabled:
                 return "mode22_disabled"
-            selected = {item.upper() for item in profile.memory}
-            candidates = names or (channel.split(":", 1)[-1],)
+            selected = self._selected_memory
+            candidates = request_channel_names(request) or (channel.split(":", 1)[-1],)
             # One read is issued if ANY member is selected; the collector
             # decodes only what the catalog names, so an unselected neighbour
             # in the same window costs nothing and is not emitted.
@@ -108,8 +126,7 @@ class ProfileView:
         if kind == "did":
             if not profile.mode22_enabled:
                 return "mode22_disabled"
-            requested = {item.upper() for item in profile.mode22}
-            resolved = {self.aliases.get(item, item) for item in requested}
+            resolved = self._selected_dids
             upper = channel.upper()
             if upper in resolved or channel.removeprefix("DID_").upper() in resolved:
                 return None
