@@ -158,9 +158,17 @@ start=$(date +%s)
     # bare pytest excludes `ml_training`, and it runs here only when the range
     # touches a path in scripts/ml_paths.txt (or there is no base to diff).
     if [[ "$range" != *..* ]] || "$wt/scripts/ml_changed.sh" "${range%%..*}" "$sha"; then
-      echo "==> pytest -m ml_training"
-      "$venv/pytest" -q -rf -p no:cacheprovider -m ml_training 2>&1 | tail -6
-      [[ ${PIPESTATUS[0]} -ne 0 ]] && { echo "✗ ml_training tier failed" >&2; exit 1; }
+      # CANARY_GATE_SKIP_ML=1: the operator asked not to wait for this tier
+      # (2026-12-27, a push with the truck waiting on it). The stamp says it is
+      # owed; run `pytest -m ml_training` afterwards.
+      if [[ "${CANARY_GATE_SKIP_ML:-}" == 1 ]]; then
+        echo "⚠ ml_training SKIPPED (CANARY_GATE_SKIP_ML=1) -- owed: pytest -m ml_training" >&2
+        : >"$wt/.ml-skipped"
+      else
+        echo "==> pytest -m ml_training"
+        "$venv/pytest" -q -rf -p no:cacheprovider -m ml_training 2>&1 | tail -6
+        [[ ${PIPESTATUS[0]} -ne 0 ]] && { echo "✗ ml_training tier failed" >&2; exit 1; }
+      fi
     fi
 
     mapfile -t frontend < <(git -C "$wt" diff --name-only "${range%%..*}" "$sha" 2>/dev/null \
@@ -212,13 +220,14 @@ start=$(date +%s)
   )
 rc=$?
 flaky="$(cat "$wt/.flaky" 2>/dev/null | tr '\n' ' ')"
+ml_owed=""; [[ -e "$wt/.ml-skipped" ]] && ml_owed=" ml_training-skipped"
 if [[ $rc -ne 0 ]]; then
   echo "✗ ci_gate: ${sha:0:7} is not green -- fix it before pushing." >&2
   exit 1
 fi
 elapsed=$(( $(date +%s) - start ))
-printf '%s green %s (%ss)%s\n' "$sha" "$(date -u +%FT%TZ)" "$elapsed" \
-  "${flaky:+ flaky-under-load: $flaky}" >"$stamp_dir/$sha"
+printf '%s green %s (%ss)%s%s\n' "$sha" "$(date -u +%FT%TZ)" "$elapsed" \
+  "$ml_owed" "${flaky:+ flaky-under-load: $flaky}" >"$stamp_dir/$sha"
 echo "✓ ci_gate: ${sha:0:7} green in ${elapsed}s -- stamped; git push will accept it"
 # Budget: about four minutes, about six with the dashboard steps (operator,
 # 2026-11-15; AGENTS.md "Lint/test gate").

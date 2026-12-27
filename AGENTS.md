@@ -237,6 +237,8 @@ to direct HTTP.
   CI run them only when a change touches a path in `scripts/ml_paths.txt`
   (`scripts/ml_changed.sh <base>` decides). Run them by hand with
   `pytest -m ml_training` when you change model or preprocessing code.
+  `CANARY_GATE_SKIP_ML=1 scripts/push.sh` skips the tier when the operator says
+  not to wait for it; the stamp records it as owed, so run it afterwards.
   While *iterating*, run the files you are working on, or the whole
   inner-loop tier `pytest -m "not integration and not slow"` (~1.5 min, the
   push gate's own suite). `-m integration` / `-m slow` /
