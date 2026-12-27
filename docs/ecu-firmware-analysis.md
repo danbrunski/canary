@@ -1041,8 +1041,9 @@ ratio of (DID − Ts) to the predicted pulse has median 1.006, p10–p90
     BFS 44,019 (the Load Point Scaler), only 17 % above today's WOT peak.
 - **Fuel cut (verified).**
   - Rev limiter (`0x4F768`, from map-slot words `0xFFFFB040`–`46`): cuts at
-    6,350 rpm and resumes below 6,150. With the unidentified flag
-    `0xFFFF2841` bit 1 set, it is 6,200 / 5,800.
+    6,350 rpm and resumes below 6,150. With `0xFFFF2841` bit 1 set it is
+    6,200 / 5,800, which cannot happen on this calibration ("The alternate
+    rev limit is dead", below). The tunes since 2026-12-25 hold lower words.
   - Stationary cut: speed 0, ≥ 3,600 rpm and BFS ≥ 36,864, after a delay.
   - The BFS decel-cut curves are all zero.
   - Limp cut at 2,800 rpm on diagnostic item `0x30`.
@@ -1077,8 +1078,8 @@ ratio of (DID − Ts) to the predicted pulse has median 1.006, p10–p90
     1,884 cut reads (the `_SENTINEL` channel) span 1,312–5,350 rpm (5 %:
     1,838). With throttle ≤ 6.0 %, no read below 1,300 rpm is in cut, and
     66 % of reads at or above 2,000 rpm are. That is consistent with the
-    curves, but not with the throttle flag alone: `0xFFFF2835` bit 4 (not
-    identified) or a delay gates the rest.
+    curves, but not with the throttle flag alone: the start delay below
+    accounts for much of the rest (`0xFFFF2835` bit 4 is not identified).
   - **Dead here:** the zone cut `0x050000` (rpm tables `0xD389`/`0xD391`
     all zero, and `0xFFFF287C` bit 1, its zone flag, is only ever cleared),
     `0x04F6F2` (returns 0), and the BFS decel curves.
@@ -1095,9 +1096,45 @@ ratio of (DID − Ts) to the predicted pulse has median 1.006, p10–p90
     - `0xFFFF478D` bit 7 cuts (`0x04FFF4`).
     - `0x050D58` combines a speed-word limit (`0xFFFF1044` ≥ 0x3852) and the
       throttle failsafe.
-  - **Not decoded:** the re-entry group `0x05059C`/`0x05099E`/`0x050906`
-    (`0xFFFF15AE`/`15AF`, `0xFFFF3C80`–`3C84`), the meanings of the fault and
-    diagnostic flags above, and `0xFFFF2841` bit 1.
+  - **The alternate rev limit is dead (verified in code, 2026-12-26).**
+    `0xFFFF2841` bit 1 has one writer, `0x064248`. The byte's five other
+    stores change bits 0, 2, 3 (twice) and 6. The routine clears bit 1 unless
+    cal `0x8ADE` bit 7 is clear and cal `0x86DB` bits 7 and 6 are both set;
+    only then does it look at `0xFFFF2859` bit 2, `0xFFFF4856` bit 3 and
+    `0xFFFF283B` bit 0 or `0xFFFF4823` bit 6. All 14 ZS44A tune files hold
+    `0x8ADE` = `0x80` and `0x86DB` = `0x04`, so each condition fails and the
+    first and third words are the limit in every gear and state. `0x8ADE`
+    bit 7 is also what turns off the automatic's paths, so an automatic's
+    calibration may use the alternate pair: check both cals there. The
+    earlier data agree: bit 1 was clear on all 191 flag reads of 2026-10-04.
+  - **How a decel cut starts and ends (2026-12-26).** Decompile text of
+    `0x05099E`, `0x050418`, `0x05059C` and `0x050906`, checked on three drives.
+    `0xFFFF15B3` steps through five states, and table `0x2379C` gives each its
+    cylinder mask: 0 idle and 1 waiting (none), 2 (`0x15`, cylinders 1-3-5),
+    3 full cut (`0x3F`), 4 returning (`0x15`). Timers tick every 10.24 ms.
+
+    | Step | Code | Measured (`0x23D` b0 bit 2, 97 Hz; drives of 11-10 ×2 and 12-26) |
+    |---|---|---|
+    | Wait after the decel condition is met, warm, under 3,000 rpm | 100 ticks, 1.02 s | from pedal release, medians 1.00, 1.00, 0.97 s (n 25, 38, 38) |
+    | The same, 3,000 rpm and up | 80 ticks, 0.82 s | 0.82, 0.82, 0.83 s (n 31, 25, 15) |
+    | The same, coolant under 70 °C | 75 ticks, 0.77 s | not separated |
+    | Resume, stationary or with `0xFFFF282B` bit 6 clear | curve `0xD5D1`: 1,500 rpm from 80 °C | 1,494–1,522 rpm, 0.154 s before the flag clears (25 of 32 resumes at 80 °C and up) |
+    | Resume, moving with that bit set | curve `0xD4A5`: 1,200 rpm from 80 °C | 1,197 rpm (2 of the 32) |
+    | Fuel on three cylinders before all six, on an rpm resume | 15 ticks, 0.154 s | the offset in the row above |
+    | The same when the pedal is pressed | none | not measured |
+
+    - State 2 is passed straight through: its timer is 0 here.
+    - Of the other 5, four resumed at 1,316–1,406 rpm, as expected if bit 6 cleared
+      partway down, and one at 1,747 with rpm falling 1,376 rpm/s. That bit looks
+      like the clutch or neutral state. **Inferred**, not traced.
+    - Below 80 °C the curves rise (`0xD5D1` 1,700 rpm at 70 °C, 1,900 at 60 °C). The truck
+      is within 35 rpm of the curve on 7 of 8 resumes at 68–79 °C (one 134 above), and
+      mostly 170–240 rpm above it at 57–66 °C (4 of 5), unexplained.
+    - Fast-falling rpm lifts both thresholds through `0xFFFF1072` and
+      `0xD5E1` (1,350 or 1,550 rpm). `0xFFFF4856` bit 3, the limp flag, adds 600 rpm.
+    - All constants are the same on `ZS44A-20261111-2` and `-20261226-4`.
+  - **Not decoded:** the meanings of the fault and diagnostic flags above, and
+    `0xFFFF3C80`–`3C84`, a three-cycle history this group only shifts.
 
 ### Closed-loop enable and trim authority (F01.2, 2026-11-12)
 

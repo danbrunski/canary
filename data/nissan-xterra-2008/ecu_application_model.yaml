@@ -2786,8 +2786,10 @@ uncovered:
       (entry 37). The decel cut is 0x050130: idle flag 0xFFFF2833 bit 4 and
       0xFFFF2835 bit 4, rpm above curve 0xD379 on the rescaled coolant (or,
       moving, curve 0xD3AD), 1,800 / 1,400 rpm warm (docs/ecu-firmware-analysis.md
-      "The cut mask and the decel cut"). Open: 0xFFFF2835 bit 4, the re-entry
-      group 0x05059C/0x05099E, the fault-flag meanings and 0xFFFF2841 bit 1.
+      "The cut mask and the decel cut"). The re-entry
+      group 0x05059C/0x05099E was decoded 2026-12-26 ("How a decel cut starts and
+      ends"). Open: 0xFFFF2835 bit 4, 0xFFFF282B bit 6 (it picks the resume curve)
+      and the fault-flag meanings.
     blocks: >-
       predicting fuel cut instead of reading 0xFFFF26B8 (entry is now
       predictable from rpm, coolant and the idle flag up to 0xFFFF2835 bit 4)
@@ -3165,7 +3167,7 @@ overrides:
       - 'the operator felt a cut at 4,619 rpm on 2026-12-26 with the 4,500 rpm word (data/analyses/2026-12-25-supercharger-startup-tune.md)'
     gaps:
       - 'which routine turns the returned flag into the cut is not recorded, so whether it cuts through the command word or per injector is unknown; a run withholds both'
-      - 'what sets 0xFFFF2841 bit 1 is unidentified, so a run takes the lower pair'
+      - '0xFFFF2841 bit 1 has one writer, 0x064248, which cannot set it on this calibration (cals 0x8ADE = 0x80, 0x86DB = 0x04 in all 14 ZS44A files; docs/ecu-firmware-analysis.md "The alternate rev limit is dead"); a run does not check those cals and still takes the lower pair'
       - 'a third threshold pair at +8 / +0xA is read only when cal 0x8AD7 bit 7 is set; it is 0 on every ZS44A image'
     verify_with: 'Read 0xFFFF287A with rpm across a cut; compare 0xFFFFB040-0xFFFFB047 with the resolved slot once.'
 

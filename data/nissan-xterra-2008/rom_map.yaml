@@ -1659,10 +1659,11 @@ tables:
     confidence: verified
     evidence: >-
       0x04F768 cuts fuel to all six cylinders at or above the first word and
-      restores it below the third; while 0xFFFF2841 bit 1 is set (what sets it
-      is unidentified) it uses the second and fourth instead. It reads them from
-      the RAM copy of the active map, 0xFFFFB040-46, and nothing else in the
-      listing does. 508, 496, 492, 464 (6,350 / 6,200 / 6,150 / 5,800 rpm) in
+      restores it below the third; while 0xFFFF2841 bit 1 is set it uses the
+      second and fourth instead. Its one writer, 0x064248, never sets it on this
+      calibration (cals 0x8ADE = 0x80, 0x86DB = 0x04 in all 14 ZS44A files). The words come from
+      the RAM copy of the active map, 0xFFFFB040-46, which nothing else in the
+      listing reads. 508, 496, 492, 464 (6,350 / 6,200 / 6,150 / 5,800 rpm) in
       all five slots of every ZS44A image through 20261111-2. The delay cal
       0x8C0E is 0, so the cut is immediate. 360, 352, 344, 336 (4,500 / 4,400 /
       4,300 / 4,200 rpm) on 20261225-2 and -3. The simulator gives no fuel answer

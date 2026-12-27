@@ -218,10 +218,18 @@ Same conventions as the other task files: task-level truth is the checkboxes,
       flag never set) and the BFS decel curves.
     - **Protection cuts listed:** overheat above 2,200 rpm, stationary
       high-rpm, and the diagnostic limps.
-    - **Not done:** `0xFFFF2835` bit 4, the re-entry group
-      `0x05059C`/`0x05099E`, the limp flags' meanings, `0xFFFF2841` bit 1,
-      and the same-window truck check. Firmware doc: "The cut mask and the
-      decel cut".
+    - **Not done:** `0xFFFF2835` bit 4, `0xFFFF282B` bit 6, the limp flags'
+      meanings, and the same-window truck check. Firmware doc: "The cut mask
+      and the decel cut".
+    - [x] 2026-12-26: `0xFFFF2841` bit 1, the lower rev limit's switch, is
+      dead on this calibration. One writer (`0x064248`), gated by cals
+      `0x8ADE` bit 7 and `0x86DB` bits 7 and 6, which hold it clear in all 14
+      ZS44A tune files. Raising the limit takes the cut and resume words
+      only. Firmware doc: "The alternate rev limit is dead".
+    - [x] 2026-12-26: the re-entry group. A decel cut waits 1.02 s (0.82 s from
+      3,000 rpm), then resumes at 1,500 rpm, or 1,200 with `0xFFFF282B` bit 6
+      set, three cylinders first for 0.15 s. Checked on three drives. Firmware
+      doc: "How a decel cut starts and ends".
 
 ## Spark
 
