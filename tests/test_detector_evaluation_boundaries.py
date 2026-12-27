@@ -330,13 +330,13 @@ def test_no_module_of_src_imports_a_script_or_a_tool() -> None:
         (
             "analysis_from_models",
             f"{M}evaluation_report",
-            "from src.analysis.labelled_events import LabelledEvent\n",
+            "from src.analysis.compare import compare_channels\n",
             ["src.analysis"],
         ),
         (
             "analysis_relative",
             f"{M}evaluation_report",
-            "from ..analysis import labelled_events\n",
+            "from ..analysis import compare\n",
             ["src.analysis"],
         ),
         (

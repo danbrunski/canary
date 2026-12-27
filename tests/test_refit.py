@@ -351,7 +351,7 @@ def test_refit_all_bumps_version_on_successful_refit() -> None:
     existing = BehaviorModels(
         schema_version=1, models=[_existing_model("coolant_warmup", version=3)]
     )
-    new_models, results = refit_all([recipe], frame, existing=existing)
+    new_models, results = refit_all([recipe], frame, boundaries=(), existing=existing)
     assert len(new_models.models) == 1
     assert new_models.models[0].version == 4  # 3 + 1
     assert results[0].fitted
@@ -366,7 +366,7 @@ def test_refit_all_carries_over_skipped_recipes() -> None:
     )
     prior = _existing_model("coolant_warmup", version=7)
     existing = BehaviorModels(schema_version=1, models=[prior])
-    new_models, results = refit_all([recipe], frame, existing=existing)
+    new_models, results = refit_all([recipe], frame, boundaries=(), existing=existing)
     # skipped → keep the prior model unchanged
     assert results[0].skipped
     assert len(new_models.models) == 1
@@ -387,7 +387,7 @@ def test_refit_all_drops_retired_recipes_from_existing() -> None:
         fit_method="poly",
         min_samples=50,
     )
-    new_models, _ = refit_all([recipe], frame, existing=existing)
+    new_models, _ = refit_all([recipe], frame, boundaries=(), existing=existing)
     names = [m.name for m in new_models.models]
     assert names == ["coolant_warmup"]  # retired_surface dropped
 
@@ -418,7 +418,9 @@ def test_refit_all_carries_over_priors_outside_refit_subset_when_catalog_given()
         ],
     )
 
-    new_models, results = refit_all([coolant], frame, existing=existing, catalog=catalog)
+    new_models, results = refit_all(
+        [coolant], frame, boundaries=(), existing=existing, catalog=catalog
+    )
 
     by_name = {m.name: m for m in new_models.models}
     assert set(by_name) == {"coolant_warmup", "other_surface"}
@@ -447,7 +449,7 @@ def test_refit_all_still_drops_retired_priors_when_catalog_given() -> None:
         ],
     )
 
-    new_models, _ = refit_all([coolant], frame, existing=existing, catalog=catalog)
+    new_models, _ = refit_all([coolant], frame, boundaries=(), existing=existing, catalog=catalog)
     assert {m.name for m in new_models.models} == {"coolant_warmup"}
 
 
@@ -460,7 +462,7 @@ def test_refit_all_first_run_starts_at_version_1() -> None:
         fit_method="poly",
         min_samples=50,
     )
-    new_models, _ = refit_all([recipe], frame, existing=None)
+    new_models, _ = refit_all([recipe], frame, boundaries=(), existing=None)
     assert new_models.models[0].version == 1
 
 
@@ -480,7 +482,7 @@ def test_refit_all_preserves_recipe_order() -> None:
         fit_method="poly",
         min_samples=50,
     )
-    new_models, _ = refit_all([r1, r2], frame)
+    new_models, _ = refit_all([r1, r2], frame, boundaries=())
     assert [m.name for m in new_models.models] == ["b", "a"]
 
 
@@ -729,12 +731,16 @@ def test_fit_recipe_2d_explicit_regrid_recomputes_edges_and_bumps_grid_version()
 
 def test_refit_all_regrid_recipes_only_regrids_named_recipes() -> None:
     recipe = _timing_2d_recipe()
-    first_models, _ = refit_all([recipe], _warmup_frame(n=1000, seed=1), existing=None)
+    first_models, _ = refit_all(
+        [recipe], _warmup_frame(n=1000, seed=1), boundaries=(), existing=None
+    )
     first = first_models.models[0]
     assert isinstance(first, BehaviorModel2D)
 
     # No --regrid: edges frozen.
-    unregridded, _ = refit_all([recipe], _warmup_frame(n=1000, seed=99), existing=first_models)
+    unregridded, _ = refit_all(
+        [recipe], _warmup_frame(n=1000, seed=99), boundaries=(), existing=first_models
+    )
     assert isinstance(unregridded.models[0], BehaviorModel2D)
     assert list(unregridded.models[0].axes[0].bin_edges) == list(first.axes[0].bin_edges)
     assert unregridded.models[0].grid_version == 1
@@ -743,6 +749,7 @@ def test_refit_all_regrid_recipes_only_regrids_named_recipes() -> None:
     regridded, _ = refit_all(
         [recipe],
         _warmup_frame(n=1000, seed=99),
+        boundaries=(),
         existing=first_models,
         regrid_recipes={"timing_vs_rpm_load"},
     )
@@ -765,12 +772,12 @@ def test_refit_all_keeps_version_on_identical_refit() -> None:
         degree=2,
         min_samples=50,
     )
-    first_models, first_results = refit_all([recipe], frame, existing=None)
+    first_models, first_results = refit_all([recipe], frame, boundaries=(), existing=None)
     assert first_results[0].fitted
     assert first_models.models[0].version == 1
 
     # Refit again against byte-identical training rows — a no-op.
-    second_models, second_results = refit_all([recipe], frame, existing=first_models)
+    second_models, second_results = refit_all([recipe], frame, boundaries=(), existing=first_models)
     assert second_results[0].fitted
     assert second_models.models[0].version == 1  # not bumped
 
@@ -784,8 +791,10 @@ def test_refit_all_bumps_version_on_genuinely_different_data() -> None:
         degree=2,
         min_samples=50,
     )
-    first_models, _ = refit_all([recipe], _warmup_frame(seed=5), existing=None)
-    second_models, results = refit_all([recipe], _warmup_frame(seed=6), existing=first_models)
+    first_models, _ = refit_all([recipe], _warmup_frame(seed=5), boundaries=(), existing=None)
+    second_models, results = refit_all(
+        [recipe], _warmup_frame(seed=6), boundaries=(), existing=first_models
+    )
     assert results[0].fitted
     assert second_models.models[0].version == 2
 

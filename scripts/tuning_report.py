@@ -30,6 +30,7 @@ try:
 except ImportError:  # loaded as `scripts.tuning_report`
     from scripts._cli import add_common_args, load_scoped_config
 
+from src.analysis.engine_builds import delivery_labels
 from src.analysis.noise_floor import load_noise_floor, record_null_run, save_noise_floor
 from src.analysis.tuning import GateError, compare_sessions, delivery_error
 from src.analysis.tuning_context import TuningContext
@@ -48,8 +49,9 @@ def _run_delivery_error(args: argparse.Namespace) -> int:
         raise GateError(f"no afr_calibration.yaml found ({config.daemon.afr_calibration})")
     if context.rpm_bands is None:
         raise GateError("no mode01_wot.rpm_bands in this vehicle's tuning_providers.yaml")
+    session = _session_dir(config, args.session)
     result = delivery_error(
-        _session_dir(config, args.session),
+        session,
         declaration=context.lambda_delivery,
         calibration=context.calibration,
         measured_spec=args.measured,
@@ -59,6 +61,8 @@ def _run_delivery_error(args: argparse.Namespace) -> int:
         rpm_bands=context.rpm_bands,
     )
     print(f"delivery error — measured from {result.measured_spec}")
+    engine = delivery_labels(context.engine_builds, session)
+    print(f"  engine {engine['induction']}: {engine['limitations']}")
     pairing = result.pairing
     print(
         f"  paired by acquisition time within {pairing['max_separation_s'] * 1000:g} ms: "

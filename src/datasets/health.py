@@ -273,9 +273,9 @@ def analyze_corpus(
     failure 6.23 exists to prevent. Every blocking condition is listed in
     ``reasons`` so the operator knows what to capture next.
 
-    ``corpus_boundary`` (Task 3.5) is the latest ``corpus_boundary`` vehicle-
-    ledger event's ``occurred_at``, if any. When it's set and ``session_dirs``
-    contains sessions both before and on/after it, a note is appended to
+    ``corpus_boundary`` (Task 3.5) is the date of the latest corpus boundary, if
+    any (:func:`src.vehicle.labelled_events.latest_corpus_boundary`). When it's
+    set and ``session_dirs`` contains sessions both before and on/after it, a note is appended to
     ``warnings`` flagging the corpus as bisected — surfacing it rather than
     silently filtering, since only ``--since-boundary`` opts a caller into
     dropping the older sessions.
@@ -321,7 +321,7 @@ def analyze_corpus(
         newer_or_on = sum(1 for d in known if d >= corpus_boundary)
         if older and newer_or_on:
             warnings.append(
-                f"corpus bisected by a vehicle-ledger boundary event on "
+                f"corpus bisected by a corpus boundary on "
                 f"{corpus_boundary.isoformat()}: {older} session(s) predate it, "
                 f"{newer_or_on} don't — pass --since-boundary to train only on "
                 "post-boundary sessions"

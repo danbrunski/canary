@@ -60,6 +60,7 @@ try:
         add_log_level_arg,
         add_override_reason_arg,
         add_profile_arg,
+        add_since_boundary_arg,
         apply_since_boundary,
         load_scoped_config,
         parse_since_argument,
@@ -73,6 +74,7 @@ except ImportError:  # loaded as `scripts.retrain` — repo root on path, not sc
         add_log_level_arg,
         add_override_reason_arg,
         add_profile_arg,
+        add_since_boundary_arg,
         apply_since_boundary,
         load_scoped_config,
         parse_since_argument,
@@ -107,6 +109,7 @@ from src.models.evaluation import (
 )
 from src.models.evaluation_corpus import (
     CalibrationHoldoutRequiredError,
+    CorpusBoundaryError,
     HoldoutRefusedError,
     retrain_holdouts,
 )
@@ -271,15 +274,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "back to in-sample calibration — the posture a scheduled retrain needs."
         ),
     )
-    parser.add_argument(
-        "--since-boundary",
-        action="store_true",
-        help=(
-            "Exclude sessions captured before the latest corpus_boundary event in "
-            "the vehicle ledger (Task 3.5) — e.g. don't blend pre/post-mod behavior "
-            "into one corpus. No-op if no boundary event is recorded."
-        ),
-    )
+    add_since_boundary_arg(parser)
     add_common_args(parser)
     add_profile_arg(parser)
     add_bindings_arg(parser)
@@ -665,20 +660,21 @@ def _select_sessions(run: RetrainRun) -> int | None:
 def _hold_out(run: RetrainRun) -> int | None:
     """Calibration and evaluation holdouts, by physical drive (A02.1):
     :func:`~src.models.evaluation_corpus.retrain_holdouts`. An exit code on a
-    refusal: 2 for a holdout the protocol refuses, ``WINDOW_TOO_SMALL_FOR_HOLDOUT``
-    for a ``--since`` window too small to calibrate out of sample (Task 3.1:
-    a caller such as the online-training scheduler, 3.2, logs that as a
-    routine skip rather than a hard failure)."""
+    refusal: 2 for a holdout the protocol refuses or a corpus across a boundary,
+    ``WINDOW_TOO_SMALL_FOR_HOLDOUT`` for a ``--since`` window too small to
+    calibrate out of sample (Task 3.1: a caller such as the online-training
+    scheduler, 3.2, logs that as a routine skip rather than a hard failure)."""
     args = run.args
     try:
         holdout = retrain_holdouts(
             run.sessions,
+            config=run.config,
             calibration_sessions=args.calibration_sessions or (),
             evaluation_sessions=args.evaluation_sessions or (),
             calibration_holdout=not args.no_calibration_holdout,
             require_calibration_holdout=args.since is not None and not run.skip_sequence,
         )
-    except HoldoutRefusedError as exc:
+    except (HoldoutRefusedError, CorpusBoundaryError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     except CalibrationHoldoutRequiredError as exc:
@@ -725,6 +721,7 @@ def _prepare_inputs(run: RetrainRun) -> TrainingInputs | int:
             run.sessions,
             run.calibration_sessions,
             config,
+            evaluation_sessions=run.evaluation_sessions,
             train_isolation_forest=not run.skip_if,
             train_sequence=not run.skip_sequence,
             bindings_path=args.bindings,

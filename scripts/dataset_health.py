@@ -33,7 +33,7 @@ except ImportError:  # loaded as `scripts.dataset_health` — repo root on path,
 from src.datasets.health import analyze_corpus  # noqa: E402
 from src.log import configure_logging  # noqa: E402
 from src.preprocessing.loader import discover_sessions  # noqa: E402
-from src.vehicle.vehicle_ledger import VehicleLedgerStore  # noqa: E402
+from src.vehicle.labelled_events import latest_corpus_boundary  # noqa: E402
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -53,13 +53,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     config = load_config(args)
     root = args.sessions_root or config.collection.storage_path
     sessions = discover_sessions(root) if root.exists() else []
-    boundary_event = VehicleLedgerStore(config.daemon.vehicle_ledger).latest_boundary()
+    boundary = latest_corpus_boundary(config)
     report = analyze_corpus(
         sessions,
         config,
         min_sessions=args.min_sessions,
         min_total_rows=args.min_rows,
-        corpus_boundary=boundary_event.occurred_at if boundary_event is not None else None,
+        corpus_boundary=boundary.at.date() if boundary is not None else None,
     )
 
     if args.json:

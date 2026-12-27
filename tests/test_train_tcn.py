@@ -167,7 +167,8 @@ def test_resolve_training_sessions_excludes_evaluate_sessions(tmp_path: Path) ->
     resolved = _resolve_training_sessions(
         SimpleNamespace(
             sessions=[], sessions_root=root, evaluate=[held_out], calibration_sessions=None
-        )
+        ),
+        example_config(),
     )
 
     assert resolved is not None
@@ -190,7 +191,8 @@ def test_resolve_training_sessions_excludes_calibration_sessions(tmp_path: Path)
             sessions_root=root,
             evaluate=[held_out],
             calibration_sessions=[calib],
-        )
+        ),
+        example_config(),
     )
 
     assert resolved is not None

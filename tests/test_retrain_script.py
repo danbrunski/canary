@@ -281,7 +281,12 @@ def test_retrain_since_boundary_excludes_older_sessions(
 
     ledger_path = tmp_path / "vehicle_ledger.jsonl"
     data = load_yaml(EXAMPLE_YAML.read_text())
-    data["daemon"] = {"vehicle_ledger": str(ledger_path)}
+    # The vehicle's tracked data sits beside afr_calibration.yaml: under tmp_path,
+    # or the repo's own labelled_events.yaml would supply a later boundary.
+    data["daemon"] = {
+        "vehicle_ledger": str(ledger_path),
+        "afr_calibration": str(tmp_path / "vehicle" / "afr_calibration.yaml"),
+    }
     cfg_path = tmp_path / "canary.yaml"
     cfg_path.write_text(yaml.safe_dump(data))
     config = CanaryConfig.from_yaml(cfg_path)
@@ -1581,7 +1586,9 @@ def test_a_calibration_drive_takes_its_sibling_sessions(tmp_path: Path) -> None:
     for session in (first, restart, other):
         session.mkdir(parents=True)
 
-    held = model_evaluation.holdout_by_drive([first, restart, other], calibration=[first])
+    held = model_evaluation.holdout_by_drive(
+        [first, restart, other], config=example_config(), calibration=[first]
+    )
     assert held.calibration == (first, restart)
     assert held.training == (other,)
 
@@ -1617,7 +1624,9 @@ def test_a_capture_window_keeps_the_sessions_either_side_one_drive(tmp_path: Pat
         (other.name,),
     ]
 
-    held = model_evaluation.holdout_by_drive([before, after, other], evaluation=[before])
+    held = model_evaluation.holdout_by_drive(
+        [before, after, other], config=example_config(), evaluation=[before]
+    )
     assert held.evaluation == (before, after)
     assert held.training == (other,)
     assert capture not in (*held.training, *held.calibration, *held.evaluation)

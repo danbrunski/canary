@@ -19,7 +19,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from src.analysis.labelled_events import LabelledEvent
 from src.columns import TIMESTAMP_COLUMN
 from src.models.evaluation import (
     AMBIENT_CHANNEL,
@@ -31,6 +30,7 @@ from src.models.evaluation import (
     observed_median,
 )
 from src.models.evaluation_records import DriveRecord, SessionScore
+from src.vehicle.labelled_events import LabelledEvent
 
 
 def _interval_mask(timestamps: pd.Series, event: LabelledEvent) -> np.ndarray[Any, Any]:

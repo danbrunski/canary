@@ -40,6 +40,7 @@ try:
         add_bindings_arg,
         add_common_args,
         add_log_level_arg,
+        add_since_boundary_arg,
         apply_since_boundary,
         filter_sessions_by_age,
         load_config,
@@ -51,6 +52,7 @@ except ImportError:  # loaded as `scripts.refit_behavior_models` — repo root o
         add_bindings_arg,
         add_common_args,
         add_log_level_arg,
+        add_since_boundary_arg,
         apply_since_boundary,
         filter_sessions_by_age,
         load_config,
@@ -90,11 +92,13 @@ from src.decode.dbc import DEFAULT_DBC_DIR
 from src.features.feature_build import build_feature_frame
 from src.features.feature_paths import DEFAULT_DIDS_PATH
 from src.log import configure_logging
+from src.models.evaluation_corpus import refuse_corpus_across_boundary
 from src.session import format_session_timestamp, session_sort_key
 from src.storage.capture_manifest import read_capture_manifest
 from src.storage.session_files import has_telemetry
 from src.storage.session_products import read_classification
 from src.storage.sessions import session_started_at
+from src.vehicle.labelled_events import labelled_boundaries
 from src.vehicle.profiles import active_registry, resolve_profile_for_tooling
 from src.vehicle.tune_revisions import TuneRevisionRegistry, resolve_session_revision
 
@@ -149,15 +153,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Override --days and use every session under --sessions-root.",
     )
-    parser.add_argument(
-        "--since-boundary",
-        action="store_true",
-        help=(
-            "Exclude sessions captured before the latest corpus_boundary event in "
-            "the vehicle ledger (Task 3.5) — e.g. don't blend pre/post-mod behavior "
-            "into one corpus. No-op if no boundary event is recorded."
-        ),
-    )
+    add_since_boundary_arg(parser)
     parser.add_argument(
         "--pool-revision",
         dest="pool_revisions",
@@ -517,6 +513,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     revision_registry = active_registry(scoped)
     try:
+        refuse_corpus_across_boundary(sessions, scoped, purpose="refit the behavior models")
         tune_revision = _consistent_tune_revision(
             sessions, revision_registry, validation_document, pool=args.pool_revisions
         )
@@ -628,6 +625,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     models, results = refit_all(
         recipes,
         frame,
+        boundaries=labelled_boundaries(scoped),
         sessions=[s.name for s in sessions],
         existing=existing,
         session_events=session_events,

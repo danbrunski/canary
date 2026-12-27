@@ -12,6 +12,7 @@ import asyncio
 import json
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,7 @@ from fastapi.testclient import TestClient
 
 from src.analysis import channels_plan
 from src.analysis.channels import ChannelSpecError, concat_channel_frames, read_channels
+from src.analysis.engine_builds import load_engine_builds
 from src.analysis.lambda_delivery import load_lambda_delivery
 from src.analysis.noise_floor import ChannelFloor, NoiseFloor
 from src.analysis.tuning import GateError
@@ -48,7 +50,7 @@ from src.control import child_pool, workbench_jobs
 from src.control.logs import list_logs, summarize_log
 from src.dashboard.routes import workbench as workbench_routes
 from src.preprocessing.loader import read_session
-from src.signals.afr import AfrCalibration
+from src.signals.afr import AfrCalibration, load_afr_calibration
 from src.storage.capture_manifest import CAPTURE_MANIFEST_FILENAME, CAPTURE_QUALITY_FILENAME
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
@@ -84,11 +86,18 @@ INPUTS = WorkbenchInputs(
 )
 
 
-def _write(root: Path, name: str, rows: list[dict[str, float]], *, step_s: float = 1.0) -> Path:
+def _write(
+    root: Path,
+    name: str,
+    rows: list[dict[str, float]],
+    *,
+    step_s: float = 1.0,
+    start: datetime = T0,
+) -> Path:
     """One session from per-second dicts of ``CHANNEL: value`` (obd source)."""
     records: list[TelemetryRecord] = []
     for i, row in enumerate(rows):
-        ts = T0 + timedelta(seconds=i * step_s)
+        ts = start + timedelta(seconds=i * step_s)
         for channel, value in row.items():
             records.append(
                 TelemetryRecord(timestamp=ts, source="obd", channel=channel, value=value)
@@ -285,6 +294,120 @@ def test_pooled_delivery_error_pools_and_names_not_captured(tmp_path: Path) -> N
     assert [s["informed_constants"] for s in result["per_session"]] == [False, False]
     assert result["conditions"]["n_sessions"] == 2
     assert result["conditions"]["baro"]["min_kpa"] == 80.0
+
+
+def _on_engine(root: Path, day: datetime, rows: list[dict[str, float]]) -> Path:
+    return _write(root, day.strftime("%Y-%m-%dT%H%M%S"), rows, start=day)
+
+
+#: The dev vehicle's three engines: stock pump, new pump, supercharged.
+STOCK_PUMP = datetime(2026, 9, 18, 12, tzinfo=UTC)
+NEW_PUMP = datetime(2026, 11, 11, 17, tzinfo=UTC)
+CHANGEOVER = datetime(2026, 12, 1, 12, tzinfo=UTC)
+BOOSTED = datetime(2026, 12, 27, 1, tzinfo=UTC)
+DATED = replace(INPUTS, engine_builds=load_engine_builds(PROFILE, induction="undeclared"))
+
+
+@pytest.mark.parametrize("other", [NEW_PUMP, CHANGEOVER])
+def test_a_boosted_drive_is_never_averaged_with_another_engine(
+    tmp_path: Path, other: datetime
+) -> None:
+    """2026-12-26: +1.13 % and -0.64 % read as a pool of -0.04 %."""
+    lean = {**_enrich(3200), "O2_WR_LAMBDA_S1": 0.85}
+    rich = {**_enrich(3200), "O2_WR_LAMBDA_S1": 0.815}
+    before = _on_engine(tmp_path, other, [lean] * 5)
+    after = _on_engine(tmp_path, BOOSTED, [rich] * 5)
+    result = pooled_delivery_error([before, after], inputs=DATED, rpm_bands=RPM_BANDS)
+    assert result["available"] is False
+    assert result["unavailable_kind"] == "engines_mixed"
+    assert result["bands"] == [] and "band_averaged_pct" not in result
+    assert result["n"] == 8
+    first, boosted = result["engines"]
+    assert first["sessions"] == [before.name] and boosted["sessions"] == [after.name]
+    assert first["band_averaged_pct"] > 1.0 and boosted["band_averaged_pct"] < -1.0
+    assert boosted["induction"] == "forced"
+    assert "boosted engine" in boosted["limitations"]
+    assert [s["engine"]["induction"] for s in result["per_session"]] == [
+        first["induction"],
+        "forced",
+    ]
+    assert result["gates"]["remaining"] == 8
+    assert result["conditions"]["n_sessions"] == 2
+
+
+def test_two_drives_no_engine_is_known_for_are_not_averaged_together(tmp_path: Path) -> None:
+    """One from the day the pump changed, one from while the blower went on."""
+    between_pumps = datetime(2026, 10, 25, 12, tzinfo=UTC)
+    a = _on_engine(tmp_path, between_pumps, [{**_enrich(), "O2_WR_LAMBDA_S1": 0.85}] * 5)
+    b = _on_engine(tmp_path, CHANGEOVER, [{**_enrich(), "O2_WR_LAMBDA_S1": 0.815}] * 5)
+    result = pooled_delivery_error([a, b], inputs=DATED, rpm_bands=RPM_BANDS)
+    assert result["unavailable_kind"] == "engines_mixed"
+    assert [(e["induction"], e["sessions"]) for e in result["engines"]] == [
+        ("unresolved", [a.name]),
+        ("unresolved", [b.name]),
+    ]
+    alone = pooled_delivery_error([a], inputs=DATED, rpm_bands=RPM_BANDS)
+    assert alone["available"] is True
+
+
+def test_mixed_engines_each_say_whether_their_figure_holds_across_the_delay(
+    tmp_path: Path,
+) -> None:
+    """The voltage route models a delay, and at one read a second its 0.5 s end
+    pairs nothing: each engine's figure must carry that, mixed or not."""
+    inputs = replace(DATED, calibration=load_afr_calibration(PROFILE / "afr_calibration.yaml"))
+
+    def drive(day: datetime) -> Path:
+        records = [
+            TelemetryRecord(timestamp=day + timedelta(seconds=i), source="obd", channel=c, value=v)
+            for i in range(8)
+            for c, v in (
+                ("BAROMETRIC_PRESSURE", 101.0),
+                ("DID_1219", "0bb8"),
+                ("mem:ECM_TARGET_EQUIV_RATIO", 1.17),
+                ("DID_1225", "0152"),
+            )
+        ]
+        out = tmp_path / day.strftime("%Y-%m-%dT%H%M%S")
+        write_records_to_parquet(records, out)
+        return out
+
+    def run(*sessions: Path) -> dict[str, Any]:
+        return pooled_delivery_error(
+            list(sessions), inputs=inputs, measured="semantic:measured_afr_b1", rpm_bands=RPM_BANDS
+        )
+
+    before, after = drive(NEW_PUMP), drive(BOOSTED)
+    mixed = run(before, after)
+    assert mixed["unavailable_kind"] == "engines_mixed"
+    assert mixed["delay_sensitivity"] is None
+    for session, engine in zip((before, after), mixed["engines"], strict=True):
+        alone = run(session)
+        assert alone["delay_sensitivity"]["stable"] is False
+        assert engine["delay_sensitivity"] == alone["delay_sensitivity"]
+        assert engine["band_averaged_pct"] == alone["band_averaged_pct"]
+
+
+def test_drives_from_one_kind_of_engine_still_pool_and_say_which(tmp_path: Path) -> None:
+    stock = _on_engine(tmp_path, STOCK_PUMP, [_enrich()] * 5)
+    pump = _on_engine(tmp_path, NEW_PUMP, [_enrich()] * 4)
+    boosted = _on_engine(tmp_path, BOOSTED, [_enrich()] * 4)
+    # A boosted drive whose every sample was gated puts nothing in the pool.
+    cut = {**_enrich(), "COMMANDED_EQUIV_RATIO": 0.0}
+    coasting = _on_engine(tmp_path, BOOSTED + timedelta(hours=2), [cut] * 4)
+
+    pooled = pooled_delivery_error([stock, pump, coasting], inputs=DATED, rpm_bands=RPM_BANDS)
+    assert pooled["available"] is True and pooled["n"] == 7
+    assert [(e["hardware_configuration"], e["n"]) for e in pooled["engines"]] == [
+        ("na_stock_injectors_2026_10", 4),
+        ("na_stock_injectors_aeromotive_pump_2026_10", 3),
+        ("supercharged_2026_12", 0),
+    ]
+    assert pooled["engines"][2]["band_averaged_pct"] is None
+
+    alone = pooled_delivery_error([boosted], inputs=DATED, rpm_bands=RPM_BANDS)
+    assert alone["available"] is True
+    assert [e["induction"] for e in alone["engines"]] == ["forced"]
 
 
 def test_pooled_delivery_error_gates_removed_everything_is_its_own_kind(tmp_path: Path) -> None:

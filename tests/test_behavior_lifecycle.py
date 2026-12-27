@@ -212,7 +212,11 @@ def test_quarantine_follows_the_artifact_through_carry_over(tmp_path: Path) -> N
     shipped = load_behavior_models(SHIPPED)
     # A partial refit that refits nothing carries every prior over.
     carried, _ = refit_all(
-        [], pd.DataFrame(), existing=shipped, catalog=default_recipes("nissan-xterra-2008")
+        [],
+        pd.DataFrame(),
+        boundaries=(),
+        existing=shipped,
+        catalog=default_recipes("nissan-xterra-2008"),
     )
     assert "cat_warmup" in {model.name for model in carried.models}
     path = _write_profile(tmp_path, carried, SHIPPED_POLICY.read_text())

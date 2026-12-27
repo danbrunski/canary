@@ -35,6 +35,7 @@ from src.analysis.channels import (
     shared_session_read,
 )
 from src.analysis.compare import align_pairs, compare_channels
+from src.analysis.engine_builds import delivery_labels
 from src.analysis.noise_floor import FloorRefusal, Significance
 from src.analysis.pull_tags import is_pull_end, is_pull_start
 from src.analysis.tuning import (
@@ -1366,6 +1367,9 @@ def _delivery(inputs: _DigestInputs) -> tuple[dict[str, Any] | None, list[str]]:
         else:
             result = _mode01_delivery(inputs.session_dir, context)
         delivery = result.as_dict() if result.n else None
+        engine = delivery_labels(context.engine_builds, inputs.session_dir)
+        if delivery is not None and engine["induction"] in ("forced", "unresolved"):
+            notes.append(f"delivery error: {engine['limitations']}")
         sensitivity = result.delay_sensitivity
         if sensitivity is not None and not sensitivity["stable"]:
             notes.append(

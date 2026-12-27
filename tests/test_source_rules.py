@@ -1666,7 +1666,6 @@ RULES: tuple[Rule, ...] = (
                     "src/analysis/fuel_comp_inputs.py": 1,
                     "src/analysis/fuel_plant.py": 1,
                     "src/analysis/known_cases.py": 1,
-                    "src/analysis/labelled_events.py": 1,
                     "src/analysis/lambda_delivery.py": 1,
                     "src/analysis/memory_verification.py": 1,
                     "src/analysis/noise_floor.py": 2,

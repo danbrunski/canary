@@ -104,7 +104,7 @@ def test_holdout_units_follow_physical_drives(corpus: SimpleNamespace) -> None:
         (corpus.before.name, corpus.after.name),
         (corpus.other.name,),
     ]
-    held = holdout_by_drive(pool, evaluation=[corpus.after])
+    held = holdout_by_drive(pool, config=example_config(), evaluation=[corpus.after])
     assert held.evaluation == (corpus.before, corpus.after)
     assert held.training == (corpus.other,)
 

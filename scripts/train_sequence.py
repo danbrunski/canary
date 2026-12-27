@@ -52,6 +52,8 @@ try:
         add_log_level_arg,
         add_override_reason_arg,
         add_profile_arg,
+        add_since_boundary_arg,
+        apply_since_boundary,
         load_scoped_config,
         scoped_models_dir,
     )
@@ -62,6 +64,8 @@ except ImportError:  # loaded as `scripts.train_sequence` — repo root on path,
         add_log_level_arg,
         add_override_reason_arg,
         add_profile_arg,
+        add_since_boundary_arg,
+        apply_since_boundary,
         load_scoped_config,
         scoped_models_dir,
     )
@@ -207,6 +211,7 @@ def _build_arg_parser(backend: SequenceTrainingBackend, *, prog: str) -> argpars
         default=Path("data/sessions"),
         help="Where to discover sessions when none are given explicitly.",
     )
+    add_since_boundary_arg(parser)
     add_common_args(parser)
     add_profile_arg(parser)
     add_bindings_arg(parser)
@@ -295,28 +300,31 @@ def parse_args(
     return parser.parse_args(argv)
 
 
-def _resolve_holdout(args: argparse.Namespace) -> DriveHoldout | None:
+def _resolve_holdout(args: argparse.Namespace, config: CanaryConfig) -> DriveHoldout | None:
     """Training, calibration and evaluation sessions, split by physical drive.
 
     ``--calibration-sessions`` and ``--evaluate`` take the rest of their
     drives with them (``holdout_by_drive``), a drive on both sides is refused,
-    and neither side trains. ``None`` when there are no sessions at all.
+    and neither side trains. ``None`` when there are no sessions at all. The
+    three together may not span a corpus boundary of ``config``'s vehicle.
     """
     pool = list(args.sessions) if args.sessions else discover_sessions(args.sessions_root)
+    pool = apply_since_boundary(args, config, pool)
     if not pool:
         return None
     return holdout_by_drive(
         pool,
+        config=config,
         calibration=list(args.calibration_sessions or ()),
         evaluation=list(args.evaluate or ()),
     )
 
 
-def _resolve_training_sessions(args: argparse.Namespace) -> list[Path] | None:
+def _resolve_training_sessions(args: argparse.Namespace, config: CanaryConfig) -> list[Path] | None:
     """Pick the training sessions, excluding the --evaluate and
     --calibration-sessions drives. ``None`` when nothing is left to train on —
     never every session, which would train on the held-out drives."""
-    holdout = _resolve_holdout(args)
+    holdout = _resolve_holdout(args, config)
     if holdout is None:
         return None
     return list(holdout.training) or None
@@ -331,7 +339,7 @@ def _run(backend: SequenceTrainingBackend, args: argparse.Namespace) -> int:
     args.out = args.out or scoped_models_dir(config, args.profile) / backend.model_type
 
     try:
-        holdout = _resolve_holdout(args)
+        holdout = _resolve_holdout(args, config)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

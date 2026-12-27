@@ -64,6 +64,9 @@ class VehicleParameters(StrictModel):
     #: injector: under boost the manifold pushes back on a gauge-referenced
     #: rail and flow falls with no change on the gauge (M01.14). Evidence that
     #: needs the answer refuses ``undeclared`` rather than assume either.
+    #: The engine as it is *now*. It is undated, so it must not be used to judge
+    #: a stored session: read ``TuningContext.engine_builds.for_session``, which
+    #: uses this only for a vehicle that declares no dated builds.
     induction: Literal["undeclared", "naturally_aspirated", "forced"] = "undeclared"
     #: Volumetric efficiency (0–1.2) for the speed-density fallback when no
     #: MAF / fuel-rate PID is available.

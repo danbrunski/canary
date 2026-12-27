@@ -3077,6 +3077,18 @@
             ],
             "required": false,
             "type": "Path"
+          },
+          "--since-boundary": {
+            "action": "_StoreTrueAction",
+            "choices": null,
+            "default": false,
+            "dest": "since_boundary",
+            "nargs": 0,
+            "option_strings": [
+              "--since-boundary"
+            ],
+            "required": false,
+            "type": null
           }
         }
       },
@@ -5387,6 +5399,18 @@
         "required": false,
         "type": "Path"
       },
+      "--since-boundary": {
+        "action": "_StoreTrueAction",
+        "choices": null,
+        "default": false,
+        "dest": "since_boundary",
+        "nargs": 0,
+        "option_strings": [
+          "--since-boundary"
+        ],
+        "required": false,
+        "type": null
+      },
       "sessions": {
         "action": "_StoreAction",
         "choices": null,
@@ -6122,6 +6146,18 @@
         "required": false,
         "type": "Path"
       },
+      "--since-boundary": {
+        "action": "_StoreTrueAction",
+        "choices": null,
+        "default": false,
+        "dest": "since_boundary",
+        "nargs": 0,
+        "option_strings": [
+          "--since-boundary"
+        ],
+        "required": false,
+        "type": null
+      },
       "sessions": {
         "action": "_StoreAction",
         "choices": null,
@@ -6311,6 +6347,18 @@
         ],
         "required": false,
         "type": "Path"
+      },
+      "--since-boundary": {
+        "action": "_StoreTrueAction",
+        "choices": null,
+        "default": false,
+        "dest": "since_boundary",
+        "nargs": 0,
+        "option_strings": [
+          "--since-boundary"
+        ],
+        "required": false,
+        "type": null
       },
       "--stride": {
         "action": "_StoreAction",
@@ -6514,6 +6562,18 @@
         "required": false,
         "type": "Path"
       },
+      "--since-boundary": {
+        "action": "_StoreTrueAction",
+        "choices": null,
+        "default": false,
+        "dest": "since_boundary",
+        "nargs": 0,
+        "option_strings": [
+          "--since-boundary"
+        ],
+        "required": false,
+        "type": null
+      },
       "--stride": {
         "action": "_StoreAction",
         "choices": null,
@@ -6715,6 +6775,18 @@
         ],
         "required": false,
         "type": "Path"
+      },
+      "--since-boundary": {
+        "action": "_StoreTrueAction",
+        "choices": null,
+        "default": false,
+        "dest": "since_boundary",
+        "nargs": 0,
+        "option_strings": [
+          "--since-boundary"
+        ],
+        "required": false,
+        "type": null
       },
       "--stride": {
         "action": "_StoreAction",

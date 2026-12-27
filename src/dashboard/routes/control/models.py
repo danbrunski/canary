@@ -25,6 +25,7 @@ from src.dashboard.schemas import (
 )
 from src.models.manifest import manifest_path_for
 from src.preprocessing.loader import discover_sessions
+from src.vehicle.labelled_events import latest_corpus_boundary
 
 
 def build_router(ctx: AppContext) -> APIRouter:
@@ -89,13 +90,11 @@ def build_router(ctx: AppContext) -> APIRouter:
         """Corpus readiness + per-session coverage (Task 6.23)."""
         storage = config.collection.storage_path
         sessions = discover_sessions(storage) if storage.exists() else []
-        boundary_event = (
-            vehicle_ledger_store.latest_boundary() if vehicle_ledger_store is not None else None
-        )
+        boundary = latest_corpus_boundary(config, ledger=vehicle_ledger_store)
         return dataset_health_response(
             sessions,
             config,
-            corpus_boundary=boundary_event.occurred_at if boundary_event is not None else None,
+            corpus_boundary=boundary.at.date() if boundary is not None else None,
         )
 
     return router

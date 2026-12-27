@@ -18,6 +18,7 @@ PACKAGE = "src.models"
 #: Re-exported name -> owner module (within ``src.models``).
 REEXPORTS = {
     # corpus
+    "CorpusBoundaryError": "evaluation_corpus",
     "Drive": "evaluation_corpus",
     "DriveHoldout": "evaluation_corpus",
     "EVALUATION_HOLDOUT_DRIVES": "evaluation_corpus",
@@ -37,6 +38,7 @@ REEXPORTS = {
     "nothing_left_to_train": "evaluation_corpus",
     "pick_calibration_holdouts": "evaluation_corpus",
     "pick_evaluation_holdouts": "evaluation_corpus",
+    "refuse_corpus_across_boundary": "evaluation_corpus",
     "refuse_non_default_profile_sessions": "evaluation_corpus",
     "session_holdout_health": "evaluation_corpus",
     "session_mode_coverage": "evaluation_corpus",

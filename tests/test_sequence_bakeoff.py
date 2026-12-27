@@ -257,7 +257,7 @@ def test_bakeoff_holdouts_take_their_whole_drive(tmp_path: Path) -> None:
         evaluate=[held_out],
         calibration_sessions=[calib],
     )
-    assert _resolve_training_sessions(args) == [train]
+    assert _resolve_training_sessions(args, example_config()) == [train]
     assert args.calibration_sessions == [calib, restart]
 
     overlapping = Namespace(
@@ -267,7 +267,7 @@ def test_bakeoff_holdouts_take_their_whole_drive(tmp_path: Path) -> None:
         calibration_sessions=[calib],
     )
     with pytest.raises(ValueError, match="both the calibration and the evaluation"):
-        _resolve_training_sessions(overlapping)
+        _resolve_training_sessions(overlapping, example_config())
 
     # A03.6: holding out every given session is refused with the cause.
     everything_held = Namespace(
@@ -277,4 +277,4 @@ def test_bakeoff_holdouts_take_their_whole_drive(tmp_path: Path) -> None:
         calibration_sessions=[calib],
     )
     with pytest.raises(ValueError, match="nothing left to train on"):
-        _resolve_training_sessions(everything_held)
+        _resolve_training_sessions(everything_held, example_config())

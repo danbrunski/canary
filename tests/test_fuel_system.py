@@ -10,9 +10,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
-from src.analysis.fuel_system import FUEL_SYSTEM_FILE, FuelSystemDeclaration, load_fuel_system
+from src.analysis.fuel_system import (
+    FUEL_SYSTEM_FILE,
+    FuelSystemByBuild,
+    FuelSystemDeclaration,
+    load_fuel_system,
+)
+from src.yaml_load import YamlModelError
 
 XTERRA = Path("data/nissan-xterra-2008") / FUEL_SYSTEM_FILE
 
@@ -32,13 +39,57 @@ def _declaration(**changes: Any) -> dict[str, Any]:
     return base
 
 
+def _build(*ids: str, induction: str = "naturally_aspirated", **changes: Any) -> dict[str, Any]:
+    facts = _declaration(**changes)
+    del facts["schema_version"]
+    return {"hardware_configurations": list(ids), "induction": induction, **facts}
+
+
 def test_the_xterra_declaration_loads() -> None:
     declared = load_fuel_system(XTERRA)
-    assert declared.regulator == "returnless"
-    assert declared.rail_sensor_reference == "ambient"
-    assert declared.injector_model_compensates == "vacuum"
-    assert declared.manifold_pressure.source == "ambient_upper_bound"
-    assert declared.manifold_pressure.baro_max_age_s is None
+    assert isinstance(declared, FuelSystemByBuild)
+    before, boosted = declared.builds
+    for build in (before, boosted):
+        assert build.regulator == "returnless"
+        assert build.rail_sensor_reference == "ambient"
+        assert build.injector_model_compensates == "vacuum"
+    assert before.induction == "naturally_aspirated"
+    assert before.manifold_pressure.source == "ambient_upper_bound"
+    assert before.manifold_pressure.baro_max_age_s is None
+    assert boosted.induction == "forced"
+    assert boosted.manifold_pressure.source == "recorded"
+
+
+def test_an_undated_declaration_still_loads(tmp_path: Path) -> None:
+    path = tmp_path / FUEL_SYSTEM_FILE
+    path.write_text(yaml.safe_dump(_declaration()))
+    assert isinstance(load_fuel_system(path), FuelSystemDeclaration)
+    path.write_text(yaml.safe_dump({**_declaration(), "schema_version": 3}))
+    with pytest.raises(YamlModelError, match="schema_version"):
+        load_fuel_system(path)
+
+
+@pytest.mark.parametrize("field", ["hardware_configurations", "induction", "regulator"])
+def test_every_fact_of_a_build_is_required(field: str) -> None:
+    build = _build("a")
+    del build[field]
+    with pytest.raises(ValidationError, match=field):
+        FuelSystemByBuild.model_validate({"schema_version": 2, "builds": [build]})
+
+
+@pytest.mark.parametrize(
+    ("builds", "match"),
+    [
+        ([_build("a", "b"), _build("b")], "more than one entry"),
+        ([_build("a", induction="forced")], "ambient is no bound"),
+        ([_build("a", induction="undeclared")], "induction"),
+        ([_build()], "hardware_configurations"),
+        ([_build("a", induction="forced", regulator="manifold_referenced")], "count it twice"),
+    ],
+)
+def test_builds_that_would_be_misread_are_refused(builds: list[dict[str, Any]], match: str) -> None:
+    with pytest.raises(ValidationError, match=match):
+        FuelSystemByBuild.model_validate({"schema_version": 2, "builds": builds})
 
 
 @pytest.mark.parametrize(

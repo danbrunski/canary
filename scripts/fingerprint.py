@@ -14,7 +14,9 @@ This CLI covers the two things that hook can't:
 * ``freeze`` — build ``data/control/reference_epoch.json`` from the
   fingerprints of the currently "ready" sessions. **Never automatic** — run
   this by hand when a ledger ``corpus_boundary`` event says what "normal"
-  looks like has changed (a mod, a repair, a big retrain).
+  looks like has changed (a mod, a repair, a big retrain). Sessions from both
+  sides of a labelled boundary are refused; ``--since-boundary`` uses only the
+  ones since the latest.
 * ``trends`` — Task 4.4/4.5's read side as a table: per-stat latest value,
   reference band, Mann-Kendall trend verdict, CUSUM alarm state, evaluated
   over the full fingerprint history against the frozen reference epoch.
@@ -23,7 +25,7 @@ This CLI covers the two things that hook can't:
 
     .venv/bin/python scripts/fingerprint.py backfill
     .venv/bin/python scripts/fingerprint.py backfill --all --rebuild
-    .venv/bin/python scripts/fingerprint.py freeze --notes "post cold-air-intake baseline"
+    .venv/bin/python scripts/fingerprint.py freeze --since-boundary --notes "post intake baseline"
     .venv/bin/python scripts/fingerprint.py trends
 """
 
@@ -39,6 +41,8 @@ try:
     from _cli import (  # type: ignore[import-not-found]
         add_common_args,
         add_log_level_arg,
+        add_since_boundary_arg,
+        apply_since_boundary,
         discover_live_session_dirs,
         load_scoped_config,
     )
@@ -46,6 +50,8 @@ except ImportError:  # loaded as `scripts.fingerprint` — repo root on path, no
     from scripts._cli import (
         add_common_args,
         add_log_level_arg,
+        add_since_boundary_arg,
+        apply_since_boundary,
         discover_live_session_dirs,
         load_scoped_config,
     )
@@ -58,6 +64,10 @@ from src.analysis.reference_epoch import (  # noqa: E402
 from src.config import CanaryConfig  # noqa: E402
 from src.control.trends import corpus_trend_summary  # noqa: E402
 from src.log import configure_logging  # noqa: E402
+from src.models.evaluation_corpus import (  # noqa: E402
+    CorpusBoundaryError,
+    refuse_corpus_across_boundary,
+)
 from src.preprocessing.derived_store import DEFAULT_DERIVED_DIR, use_store  # noqa: E402
 from src.storage.session_products import (
     read_classification,  # noqa: E402
@@ -127,6 +137,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         default=None,
         help="Override output path (default: daemon.reference_epoch).",
     )
+    add_since_boundary_arg(p_freeze)
 
     sub.add_parser(
         "trends",
@@ -184,9 +195,12 @@ def _run_backfill(args: argparse.Namespace, config: CanaryConfig, sessions_root:
 
 def _run_freeze(args: argparse.Namespace, config: CanaryConfig, sessions_root: Path) -> int:
     fingerprints: dict[str, dict[str, float]] = {}
+    used: list[Path] = []
     skipped_not_ready = 0
     skipped_no_fingerprint = 0
-    for session_dir in discover_live_session_dirs(sessions_root):
+    for session_dir in apply_since_boundary(
+        args, config, discover_live_session_dirs(sessions_root)
+    ):
         classification = read_classification(session_dir)
         if classification is None or classification.disposition != "ready":
             skipped_not_ready += 1
@@ -196,6 +210,7 @@ def _run_freeze(args: argparse.Namespace, config: CanaryConfig, sessions_root: P
             skipped_no_fingerprint += 1
             continue
         fingerprints[session_dir.name] = fingerprint.stats
+        used.append(session_dir)
 
     if not fingerprints:
         log.error(
@@ -206,6 +221,12 @@ def _run_freeze(args: argparse.Namespace, config: CanaryConfig, sessions_root: P
             skipped_no_fingerprint,
         )
         return 1
+
+    try:
+        refuse_corpus_across_boundary(used, config, purpose="freeze a reference epoch")
+    except CorpusBoundaryError as exc:
+        log.error("%s", exc)
+        return 2
 
     epoch = build_reference_epoch(fingerprints, notes=args.notes)
     out_path = args.out or config.daemon.reference_epoch

@@ -268,6 +268,7 @@ def _prepare(
         [tmp_path / "drive-a"],
         [],
         _config(tmp_path),
+        evaluation_sessions=[],
         train_isolation_forest=True,
         train_sequence=False,
         bindings_path=BINDINGS_YAML,

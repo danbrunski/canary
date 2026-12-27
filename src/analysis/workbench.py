@@ -36,9 +36,11 @@ from src.analysis.channels import (
     read_channels,
     shared_session_read,
 )
+from src.analysis.engine_builds import delivery_labels
 from src.analysis.noise_floor import NoiseFloor, Significance, significance
 from src.analysis.tuning import (
     DELIVERY_ENGINE_VERSION,
+    DeliveryError,
     DeliveryRoute,
     GateError,
     GateReport,
@@ -710,6 +712,84 @@ def _session_delivery(
         return Unavailable(session.name, "refused", str(exc))
 
 
+@dataclass(frozen=True)
+class _EnginePart:
+    """One session's gated samples, as :func:`_session_delivery` keys them by
+    enrichment delay, and the engine it was recorded on."""
+
+    session_id: str
+    engine: dict[str, str]
+    samples: dict[float | None, tuple[pd.DataFrame, GateReport]]
+
+
+@dataclass(frozen=True)
+class _DeliveryPool:
+    """How several sessions' samples become one delivery error."""
+
+    measured: str
+    bands: tuple[float, ...]
+    pairing: dict[str, Any]
+    #: Ends of the route's delay bracket; ``None`` when it models no delay.
+    ends: tuple[float, float] | None
+
+    def result(self, parts: list[_EnginePart], delay: float | None = None) -> DeliveryError:
+        report = GateReport()
+        for part in parts:
+            report.merge(part.samples[delay][1])
+        return delivery_error_from_gated(
+            pd.concat([part.samples[delay][0] for part in parts], ignore_index=True),
+            report,
+            measured_spec=self.measured,
+            rpm_bands=self.bands,
+            pairing=self.pairing,
+        )
+
+    def sensitivity(self, parts: list[_EnginePart], chosen: DeliveryError) -> dict[str, Any] | None:
+        """Whether ``chosen`` holds across the delay bracket (R05.16)."""
+        if self.ends is None:
+            return None
+        return delay_sensitivity(
+            chosen,
+            {end: self.result(parts, end) for end in self.ends},
+            float(self.pairing["transport_delay_s"]),
+        )
+
+    def by_engine(self, parts: list[_EnginePart]) -> list[dict[str, Any]]:
+        """The delivery error of each engine's own sessions, in the order first
+        seen. Engines are told apart by induction and hardware configuration
+        (:func:`~src.analysis.engine_builds.delivery_labels`). A session that
+        cannot be placed is a row of its own: nothing says two such sessions
+        share an engine."""
+        groups: dict[tuple[str | None, ...], list[_EnginePart]] = {}
+        for part in parts:
+            induction = part.engine["induction"]
+            alone = part.session_id if induction == "unresolved" else None
+            key = (induction, part.engine.get("hardware_configuration"), alone)
+            groups.setdefault(key, []).append(part)
+        rows: list[dict[str, Any]] = []
+        for members in groups.values():
+            own = self.result(members)
+            rows.append(
+                {
+                    "hardware_configuration": None,
+                    **members[0].engine,
+                    "sessions": [part.session_id for part in members],
+                    "n": own.n,
+                    "band_averaged_pct": jsonable(own.band_averaged_pct),
+                    "pooled_pct": jsonable(own.pooled_pct),
+                    "delay_sensitivity": self.sensitivity(members, own),
+                }
+            )
+        return rows
+
+
+def _engines_mixed(engines: list[dict[str, Any]]) -> bool:
+    """Whether one average over these would blend engines that differ, or that
+    nothing says are the same. A row without a sample is not in the average."""
+    present = [engine["induction"] for engine in engines if engine["n"]]
+    return len(set(present)) > 1 or present.count("unresolved") > 1
+
+
 def pooled_delivery_error(
     sessions: list[Path],
     *,
@@ -731,6 +811,13 @@ def pooled_delivery_error(
     pool is band-averaged once, so the band average weighs bands equally
     across the pool and per-session composition cannot masquerade as an
     effect. Each session's own n is reported beside it.
+
+    ``engines`` gives the same figure for each engine's sessions alone. Samples
+    from a boosted and a naturally aspirated engine are never averaged together,
+    nor is a session whose engine cannot be told with any other: the answer is
+    then ``engines_mixed``, with no pooled figure and no bands. On 2026-12-26 two
+    such captures at +1.13 % and -0.64 % read as -0.04 %, a perfect delivery that
+    neither engine had.
     """
     skipped = list(unavailable or [])
     bands = rpm_bands if rpm_bands is not None else inputs.rpm_bands
@@ -743,9 +830,8 @@ def pooled_delivery_error(
     assert inputs.lambda_delivery is not None
     pairing = pairing_block(route, inputs.lambda_delivery)
     ends = bracket_ends(route, inputs.lambda_delivery)
-    end_parts: dict[float, list[tuple[pd.DataFrame, GateReport]]] = {e: [] for e in ends or ()}
-    gated_parts: list[pd.DataFrame] = []
-    pooled_report = GateReport()
+    pool = _DeliveryPool(measured=measured, bands=bands, pairing=pairing, ends=ends)
+    parts: list[_EnginePart] = []
     per_session: list[dict[str, Any]] = []
     for session in sessions:
         outcome = _session_delivery(
@@ -754,14 +840,14 @@ def pooled_delivery_error(
         if isinstance(outcome, Unavailable):
             skipped.append(outcome)
             continue
-        gated, report = outcome[None]
-        for end in ends or ():
-            end_parts[end].append(outcome[end])
-        own = delivery_error_from_gated(gated, report, measured_spec=measured, rpm_bands=bands)
+        part = _EnginePart(session.name, delivery_labels(inputs.engine_builds, session), outcome)
+        parts.append(part)
+        own = pool.result([part])
         identity = session_revision(session, inputs.registry)
         per_session.append(
             {
                 "session_id": session.name,
+                "engine": part.engine,
                 "n": own.n,
                 "gates": own.gates,
                 "revision": identity["revision"],
@@ -770,8 +856,6 @@ def pooled_delivery_error(
                 "informed_constants": session.name in pairing["constants_informed_by"],
             }
         )
-        gated_parts.append(gated)
-        pooled_report.merge(report)
 
     contributing = [Path(s) for s in sessions if s.name in {p["session_id"] for p in per_session}]
     floor = noise_floor_payload(inputs.noise_floor, "delivery_error_pct")
@@ -781,6 +865,7 @@ def pooled_delivery_error(
         "min_load": min_load,
         "rpm_bands": list(bands),
         "per_session": per_session,
+        "engines": pool.by_engine(parts),
         "unavailable": [item.as_dict() for item in skipped],
         "noise_floor": floor,
         # What "same instant" means here, stated rather than implied: each
@@ -789,7 +874,8 @@ def pooled_delivery_error(
         # samples carry a residual (R05.16; it replaced a 1 s last-cell grid).
         "pairing": pairing,
         # The result at each end of the route's delay bracket; None when the
-        # route models no delay (R05.16).
+        # route models no delay (R05.16), or when the engines are mixed and
+        # there is no one result: each ``engines`` row then has its own.
         "delay_sensitivity": None,
     }
     if not per_session:
@@ -804,42 +890,30 @@ def pooled_delivery_error(
             }
         )
         return base
-    pooled = pd.concat(gated_parts, ignore_index=True)
-    result = delivery_error_from_gated(
-        pooled, pooled_report, measured_spec=measured, rpm_bands=bands, pairing=pairing
+    result = pool.result(parts)
+    base.update(
+        n=result.n,
+        gates=result.gates,
+        conditions=conditions_block(
+            contributing,
+            inputs,
+            gates=result.gates,
+            extra={"measured_source": measured, "min_load": min_load},
+        ),
     )
+    if _engines_mixed(base["engines"]):
+        base.update(available=False, unavailable_kind="engines_mixed", bands=[])
+        return base
     payload = result.as_dict()
-    if ends is not None:
-        at_ends = {}
-        for end, parts in end_parts.items():
-            report_at = GateReport()
-            for _frame, part_report in parts:
-                report_at.merge(part_report)
-            at_ends[end] = delivery_error_from_gated(
-                pd.concat([frame for frame, _ in parts], ignore_index=True),
-                report_at,
-                measured_spec=measured,
-                rpm_bands=bands,
-            )
-        base["delay_sensitivity"] = delay_sensitivity(
-            result, at_ends, float(pairing["transport_delay_s"])
-        )
+    base["delay_sensitivity"] = pool.sensitivity(parts, result)
     base.update(
         {
             "available": result.n > 0,
             "unavailable_kind": None if result.n > 0 else "gates_removed_everything",
-            "n": result.n,
             "band_averaged_pct": jsonable(result.band_averaged_pct),
             "pooled_pct": jsonable(result.pooled_pct),
             "rpm_window": [jsonable(v) for v in result.rpm_window],
             "bands": [{k: jsonable(v) for k, v in band.items()} for band in payload["bands"]],
-            "gates": result.gates,
-            "conditions": conditions_block(
-                contributing,
-                inputs,
-                gates=result.gates,
-                extra={"measured_source": measured, "min_load": min_load},
-            ),
         }
     )
     return base

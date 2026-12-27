@@ -27,12 +27,12 @@ from src.analysis.detector_evaluation_run import (
     aggregate_results,
     settle_score_cache,
 )
-from src.analysis.labelled_events import LabelledEventRegistry
 from src.models.evaluation import Era, SessionSpan, group_into_drives
 from src.models.evaluation_cache import ScoreCache
 from src.models.evaluation_identity import KeySources, key_inputs
 from src.models.evaluation_records import SessionScore
 from src.models.evaluation_scorer import DriveResult
+from src.vehicle.labelled_events import LabelledEventRegistry
 
 T0 = datetime(2026, 5, 13, tzinfo=UTC)
 

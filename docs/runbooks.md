@@ -282,6 +282,15 @@ named, provenanced fault.
   ```
   The daemon's `ModelManager` hot-swaps a new artifact on its next poll
   (no restart) once the feature schema matches.
+- **After the engine or another part of the vehicle changed** (a
+  `corpus_boundary` event in the vehicle's `labelled_events.yaml`): every
+  trainer and the behavior refit refuse a set of sessions with some from each
+  side, held-out sessions included (`corpus_spans_boundary`). Pass
+  `--since-boundary` to use only the sessions since the latest boundary, or name
+  sessions from one side. The flag takes the later of that file's boundary and
+  the vehicle ledger's, and warns when neither has one. A job takes it as
+  `--param since_boundary=true`, `scripts/sync-train.sh` as `SINCE_BOUNDARY=1`.
+  A flash alone is not such a boundary.
 - **Remote (laptop → Pi, no SSH):**
   ```
   canaryctl jobs start retrain_all --days 14
@@ -334,7 +343,10 @@ this runbook happens automatically except the scheduled retrain call itself
   in-sample calibration — the scheduler logs that as a routine skip
   (`online-training: scheduled retrain skipped`), not an error. A genuine
   trainer failure logs at `ERROR` instead — check the job log for the
-  underlying exception.
+  underlying exception. So does a window that spans a labelled corpus boundary
+  (`corpus_spans_boundary` in the job log): the scheduler does not pass
+  `--since-boundary`, so it refuses every run until the window has moved past
+  the boundary.
 - **Promote a challenger** (never automatic — this is the explicit action
   the gate requires):
   ```

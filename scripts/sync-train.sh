@@ -24,11 +24,15 @@ set -euo pipefail
 #   PI_USER PI_HOST PI_SESSIONS PI_CONFIG PI_REPO
 #   SESSIONS_ROOT TRAIN_SESSIONS_ROOT LAPTOP_CONFIG BINDINGS IF_OUT LSTM_OUT
 #   TCN_OUT BEHAVIOR_OUT_OVERRIDE
-#   DEVICE SEQUENCE_MODEL EXPECT_RESAMPLE_HZ EXPECT_ROLLING_WINDOW_SECONDS RSYNC_DELETE
+#   DEVICE SEQUENCE_MODEL SINCE_BOUNDARY EXPECT_RESAMPLE_HZ EXPECT_ROLLING_WINDOW_SECONDS RSYNC_DELETE
 #
 # SEQUENCE_MODEL (lstm|tcn) overrides which sequence backbone retrains; default
 # follows models.sequence_detector in the laptop config. Both lstm/tcn artifact
 # dirs are pushed when present, so a backbone switch needs no push-side change.
+#
+# SINCE_BOUNDARY=1 trains and refits only on sessions since the latest corpus
+# boundary (--since-boundary). Without it both refuse a corpus with sessions on
+# both sides of a boundary in the vehicle's labelled_events.yaml.
 
 PI_USER="${PI_USER:-canary}"
 PI_HOST="${PI_HOST:-192.168.137.2}"
@@ -52,6 +56,11 @@ BINDINGS="${BINDINGS:-data/bindings.yaml}"
 IF_OUT="${IF_OUT:-}"
 LSTM_OUT="${LSTM_OUT:-}"
 TCN_OUT="${TCN_OUT:-}"
+SINCE_BOUNDARY="${SINCE_BOUNDARY:-0}"
+if [[ "${SINCE_BOUNDARY}" != [01] ]]; then
+  echo "error: SINCE_BOUNDARY must be 0 or 1, not '${SINCE_BOUNDARY}'" >&2
+  exit 2
+fi
 SEQUENCE_MODEL="${SEQUENCE_MODEL:-}"   # empty = follow config; or lstm|tcn
 # Resolved from the scoped config in resolve_out_dirs (the daemon reads
 # data/<slug>/behavior_models.yaml); set BEHAVIOR_OUT_OVERRIDE to force a path.
@@ -200,14 +209,16 @@ do_train() {
   # SEQUENCE_MODEL override) into the profile-scoped models/<slug>/<model_type>.
   local seq_args=()
   [[ -n "${SEQUENCE_MODEL}" ]] && seq_args=(--sequence-model "${SEQUENCE_MODEL}")
+  local corpus_args=(--sessions-root "${TRAIN_SESSIONS_ROOT}" --all)
+  [[ "${SINCE_BOUNDARY}" == "1" ]] && corpus_args+=(--since-boundary)
   "${PY}" scripts/retrain.py \
-    --sessions-root "${TRAIN_SESSIONS_ROOT}" --all \
+    "${corpus_args[@]}" \
     --config "${LAPTOP_CONFIG}" --bindings "${BINDINGS}" \
     --if-out "${IF_OUT}" "${seq_args[@]}" \
     --device "${DEVICE}" || rc_retrain=$?
   step "refit behavior models"
   "${PY}" scripts/refit_behavior_models.py \
-    --sessions-root "${TRAIN_SESSIONS_ROOT}" --all \
+    "${corpus_args[@]}" \
     --config "${LAPTOP_CONFIG}" --bindings "${BINDINGS}" \
     --out "${BEHAVIOR_OUT}" || rc_refit=$?
   if [[ ${rc_retrain} -ne 0 || ${rc_refit} -ne 0 ]]; then

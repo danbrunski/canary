@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -38,7 +39,7 @@ def _derived_store_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(fingerprint_cli, "DEFAULT_DERIVED_DIR", tmp_path / "derived")
 
 
-def _config_path_with_reference_epoch(tmp_path: Path, reference_epoch: Path) -> Path:
+def _config_path_with_reference_epoch(tmp_path: Path, reference_epoch: Path, **daemon: str) -> Path:
     """A ``canary.yaml`` derived from the example config, but pointing
     ``daemon.reference_epoch`` under ``tmp_path`` (the ``trends`` subcommand
     has no ``--out``-style override, unlike ``freeze``). Profiles disabled so
@@ -47,6 +48,7 @@ def _config_path_with_reference_epoch(tmp_path: Path, reference_epoch: Path) -> 
     data.setdefault("daemon", {})["reference_epoch"] = str(reference_epoch)
     # ``trends`` opens the session catalog; keep it off data/control (R07.2).
     data["daemon"]["catalog_db"] = str(tmp_path / "catalog.db")
+    data["daemon"].update(daemon)
     data["profiles"] = {"enabled": False}
     out = tmp_path / "canary.yaml"
     out.write_text(yaml.dump(data))
@@ -60,13 +62,13 @@ def _log_messages(capsys: pytest.CaptureFixture[str]) -> list[str]:
     return [json.loads(line)["message"] for line in out.splitlines() if line.strip()]
 
 
-def _write_ready_session(root: Path, name: str) -> Path:
+def _write_ready_session(root: Path, name: str, *, start: float = 1_779_300_000.0) -> Path:
     """Idle + city coverage -> ``disposition == "ready"`` from the classifier."""
     session = root / name
     records: list[TelemetryRecord] = []
     n = 120
     for i in range(n):
-        t = 1_779_300_000.0 + i
+        t = start + i
         if i < n // 4 or i >= 3 * n // 4:
             rpm, speed, throttle = 800.0, 0.0, 5.0
         else:
@@ -237,6 +239,48 @@ def test_freeze_excludes_non_ready_and_unfingerprinted_sessions(tmp_path: Path) 
     epoch = read_reference_epoch(out_path)
     assert epoch is not None
     assert epoch.sessions == (ready.name,)
+
+
+def test_freeze_never_makes_one_normal_from_two_engines(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Supercharger P1: a baseline averaged over the engine before and after a
+    labelled build describes neither."""
+    vehicle = tmp_path / "vehicle"
+    vehicle.mkdir()
+    (vehicle / "labelled_events.yaml").write_text(
+        "schema_version: 1\nevents:\n"
+        "  - {id: supercharger-build, kind: intervention, title: A build, "
+        "start: 2026-06-01T00:00:00Z, end: 2026-06-01T00:00:00Z, end_basis: approximate, "
+        "corpus_boundary: true, provenance: a test}\n"
+    )
+    out_path = tmp_path / "reference_epoch.json"
+    config = _config_path_with_reference_epoch(
+        tmp_path,
+        out_path,
+        afr_calibration=str(vehicle / "afr_calibration.yaml"),
+        vehicle_ledger=str(tmp_path / "vehicle_ledger.jsonl"),
+    )
+    names = []
+    for rpm, day in ((800.0, datetime(2026, 5, 20, 12)), (700.0, datetime(2026, 6, 10, 12))):
+        session = _write_ready_session(
+            tmp_path / "sessions",
+            day.strftime("%Y-%m-%dT%H%M%S"),
+            start=day.replace(tzinfo=UTC).timestamp(),
+        )
+        _classify_ready(session, CanaryConfig.from_yaml(config))
+        write_fingerprint(session, {"idle_rpm_mean": rpm})
+        names.append(session.name)
+    argv = ["--sessions-root", str(tmp_path / "sessions"), "--config", str(config), "freeze"]
+
+    assert fingerprint_cli.main(argv) == 2
+    assert not out_path.exists()
+    assert "refusing to freeze a reference epoch" in " ".join(_log_messages(capsys))
+
+    assert fingerprint_cli.main([*argv, "--since-boundary"]) == 0
+    epoch = read_reference_epoch(out_path)
+    assert epoch is not None and epoch.sessions == (names[1],)
+    assert epoch.stats["idle_rpm_mean"].mean == 700.0
 
 
 def test_freeze_fails_with_no_eligible_sessions(tmp_path: Path) -> None:

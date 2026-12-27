@@ -66,6 +66,15 @@ export function EmptyResult({
       </p>
     );
   }
+  if (kind === "engines_mixed") {
+    return (
+      <p role="status" data-empty="engines-mixed" className="m-0 text-sm text-warn">
+        These sessions are from different engines, or from one that is not known, so one average
+        over them would mean nothing. Each engine's own figure is below; choose sessions from one
+        engine for the rpm bands.
+      </p>
+    );
+  }
   if (kind === "over_budget") {
     return (
       <p role="status" className="m-0 text-sm text-bad">

@@ -20,7 +20,9 @@ script maps :class:`TrainingInputsError` to its report and exit code.
 
 Captures never reach it: session discovery skips ``_``-prefixed recordings,
 and the trainers refuse a named non-default-profile one
-(``evaluation_corpus.refuse_non_default_profile_sessions``).
+(``evaluation_corpus.refuse_non_default_profile_sessions``). Sessions from both
+sides of a corpus boundary are refused before any frame is built
+(``evaluation_corpus.refuse_corpus_across_boundary``).
 """
 
 from __future__ import annotations
@@ -41,7 +43,10 @@ from src.features.feature_policy import (
     candidate_feature_columns,
     resolve_feature_policy,
 )
-from src.models.evaluation_corpus import MIN_CALIBRATION_HOLDOUT_SESSIONS
+from src.models.evaluation_corpus import (
+    MIN_CALIBRATION_HOLDOUT_SESSIONS,
+    refuse_corpus_across_boundary,
+)
 from src.models.feedback import AnomalyFeedback
 from src.models.golden_baselines import (
     GoldenBaselines,
@@ -98,6 +103,7 @@ def prepare_training_inputs(
     calibration_sessions: Sequence[Path],
     config: CanaryConfig,
     *,
+    evaluation_sessions: Sequence[Path],
     train_isolation_forest: bool,
     train_sequence: bool,
     bindings_path: Path,
@@ -118,7 +124,17 @@ def prepare_training_inputs(
     artifacts are written for (the feature policy reads its serving profile).
     ``ledger_path`` locates the golden baselines the quarantine screen
     anchors on. Raises :class:`TrainingInputsError` when a shared step fails.
+
+    ``evaluation_sessions`` are the ones the caller scores the result on. No
+    frame is built from them here; they are asked for because they must be on
+    the same side of a corpus boundary as the rest
+    (:class:`~src.models.evaluation_corpus.CorpusBoundaryError`).
     """
+    refuse_corpus_across_boundary(
+        (*sessions, *calibration_sessions, *evaluation_sessions),
+        config,
+        purpose="train the detectors",
+    )
     any_trainer_requested = train_isolation_forest or train_sequence
     # The shared frame is where the quarantine screen and the feedback policy
     # are applied, so it is built whenever either applies -- not only when both

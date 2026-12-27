@@ -611,6 +611,7 @@ def test_missing_holdout_never_falls_back_to_training_r_squared() -> None:
     models, _ = refit_all(
         [],
         pd.DataFrame(),
+        boundaries=(),
         existing=BehaviorModels(schema_version=1, models=[legacy]),
         catalog=[recipe],
     )
@@ -646,6 +647,7 @@ def test_partial_refit_carry_over_flags_changed_decoder_contract_and_criteria() 
     kept, _ = refit_all(
         [other],
         pd.DataFrame({"x": [1.0], "y": [1.0]}),
+        boundaries=(),
         existing=existing,
         catalog=[recipe, other],
         validation_context=same,
@@ -660,6 +662,7 @@ def test_partial_refit_carry_over_flags_changed_decoder_contract_and_criteria() 
     flagged, _ = refit_all(
         [other],
         pd.DataFrame({"x": [1.0], "y": [1.0]}),
+        boundaries=(),
         existing=existing,
         catalog=[recipe, other],
         validation_context=changed,

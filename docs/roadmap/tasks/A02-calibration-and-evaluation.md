@@ -564,7 +564,7 @@ This checklist builds the yardstick.
 
   *Done where the repo's data supports it, 2026-09-22.* The labels are in
   `data/nissan-xterra-2008/labelled_events.yaml`, with a strict schema in
-  `src/analysis/labelled_events.py`. Every interval requires provenance and
+  `src/vehicle/labelled_events.py`. Every interval requires provenance and
   an `end_basis`. `kind` is `fault`, `novelty` or `intervention`, and only
   `fault` counts toward recall.
   - **Flashes.** One `intervention` per revision is derived from

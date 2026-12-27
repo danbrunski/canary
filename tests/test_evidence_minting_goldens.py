@@ -87,6 +87,7 @@ from src.analysis.delivery_evidence import (
     mint_delivery_error,
     mint_fuel_pressure_droop,
 )
+from src.analysis.engine_builds import EngineBuilds, Induction
 from src.analysis.fault_model import FAULT_MODEL_FILE, load_fault_model
 from src.analysis.target_phi import ResolvedTable, TwinRefusalError
 from src.analysis.tuning_context import TuningContext
@@ -305,12 +306,18 @@ def case_droop(root: Path) -> Built:
         lean_pct=4.0,
         pressure_drop_pct=10.0,
     )
+    na_fuel_system = context.engine_builds.for_session(PRESSURE_DRIVE).fuel_system
+
+    def undated(induction: Induction) -> TuningContext:
+        builds = EngineBuilds.undated(induction=induction, fuel_system=na_fuel_system)
+        return dataclasses.replace(context, engine_builds=builds)
+
     runs: list[tuple[Path, Any, Any]] = [
         (PRESSURE_DRIVE, "high_airflow", context),  # evaluated
         (PRESSURE_DRIVE, "enrichment", context),  # uncovered, with its values
         (NO_COMMAND, "high_airflow", context),  # pressure never captured
-        (PRESSURE_DRIVE, "high_airflow", dataclasses.replace(context, induction="undeclared")),
-        (PRESSURE_DRIVE, "enrichment", dataclasses.replace(context, induction="forced")),
+        (PRESSURE_DRIVE, "high_airflow", undated("undeclared")),
+        (PRESSURE_DRIVE, "enrichment", undated("forced")),
         (synthetic, "high_airflow", context),
         (synthetic, "enrichment", context),  # evaluated, with a qualified sign
     ]

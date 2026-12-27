@@ -12,6 +12,7 @@ from src.datasets.health import analyze_corpus, analyze_session
 from src.preprocessing.loader import discover_sessions
 from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
+from src.vehicle.profiles import scoped_config_for_tooling
 from src.vehicle.vehicle_ledger import VehicleLedgerStore
 from tests.app import auth_headers, make_app_client
 from tests.configs import write_isolated_config
@@ -204,10 +205,11 @@ def test_cli_surfaces_bisection_note(tmp_path: Path, capsys) -> None:  # type: i
     config = CanaryConfig.from_yaml(cfg_path)
     _make_session(storage, "2026-05-01T000000", seconds=70)
     _make_session(storage, "2026-06-15T000000", seconds=70)
-    VehicleLedgerStore(ledger_path).record(
+    assert config.daemon.vehicle_ledger == ledger_path  # sanity: override took
+    # The profile's ledger, the one the daemon writes and --since-boundary reads.
+    VehicleLedgerStore(scoped_config_for_tooling(config, None).daemon.vehicle_ledger).record(
         occurred_at=date(2026, 6, 1), kind="mod", title="Intake swap", corpus_boundary=True
     )
-    assert config.daemon.vehicle_ledger == ledger_path  # sanity: override took
     rc = cli.main(["--config", str(cfg_path), "--min-sessions", "1"])
     assert rc in (0, 2)
     assert "bisected" in capsys.readouterr().out

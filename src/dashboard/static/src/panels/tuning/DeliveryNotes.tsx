@@ -1,4 +1,45 @@
-import type { DelaySensitivity, DeliveryPairing } from "../../types/workbench";
+import { cn } from "../../styles";
+import type { DelaySensitivity, DeliveryEngine, DeliveryPairing } from "../../types/workbench";
+
+const ENGINE_NAMES: Record<DeliveryEngine["induction"], string> = {
+  naturally_aspirated: "Naturally aspirated engine",
+  forced: "Boosted engine",
+  undeclared: "Engine not declared",
+  unresolved: "Engine not known",
+};
+
+/** Which engine each figure is from, what a boosted one can contain, and
+ *  whether it holds across the delay bracket. Says nothing when every session
+ *  is from one engine without boost. */
+export function EngineNotes({ engines }: { engines: DeliveryEngine[] }) {
+  const cautioned = (engine: DeliveryEngine) =>
+    engine.induction === "forced" || engine.induction === "unresolved";
+  if (engines.length < 2 && !engines.some(cautioned)) return null;
+  return (
+    <ul aria-label="Engines" className="m-0 mb-1 list-none space-y-1 p-0 text-xs text-fg-dim">
+      {engines.map((engine) => (
+        <li key={engine.sessions[0]}>
+          <span className={cn(cautioned(engine) && "text-warn")}>
+            {ENGINE_NAMES[engine.induction]}
+          </span>
+          {engine.hardware_configuration && (
+            <>
+              {" "}
+              (<code>{engine.hardware_configuration}</code>)
+            </>
+          )}
+          :{" "}
+          {engine.band_averaged_pct === null
+            ? "no samples"
+            : `band-averaged ${engine.band_averaged_pct.toFixed(2)} % · n ${engine.n}`}{" "}
+          · {engine.sessions.length} session(s)
+          {cautioned(engine) && <> — {engine.limitations}</>}
+          {engines.length > 1 && <DelayStability sensitivity={engine.delay_sensitivity} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /** What "same instant" means for these numbers, stated rather than implied. */
 export function PairingNote({ pairing }: { pairing: DeliveryPairing }) {

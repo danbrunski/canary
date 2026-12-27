@@ -32,8 +32,15 @@ from src.analysis.delivery_evidence import (
     _non_overlapping,
     mint_fuel_pressure_droop,
 )
+from src.analysis.engine_builds import EngineBuilds, Induction
 from src.analysis.fault_model import FAULT_MODEL_FILE, FaultModel, load_fault_model
-from src.analysis.fuel_system import FuelSystemDeclaration
+from src.analysis.fuel_system import (
+    FUEL_SYSTEM_FILE,
+    FuelSystemByBuild,
+    FuelSystemFacts,
+    load_fuel_system,
+)
+from src.analysis.sim_contract import load_contract
 from src.analysis.tuning_context import TuningContext
 from src.config import CanaryConfig, ProfilesConfig
 from src.evidence import Evidence, MemoryLedger
@@ -68,14 +75,20 @@ def _mint(
     session: Path = PRESSURE_DRIVE,
     *,
     region: delivery_evidence.DroopRegion = "high_airflow",
-    induction: str | None = None,
-    fuel_system: FuelSystemDeclaration | None | Literal["keep"] = "keep",
+    induction: Induction | None = None,
+    fuel_system: FuelSystemFacts | None | Literal["keep"] = "keep",
 ) -> Evidence:
+    """``induction`` / ``fuel_system`` judge the session by an undated
+    declaration instead of the Xterra's dated builds."""
     context, model, sha = xterra
-    if induction is not None:
-        context = dataclasses.replace(context, induction=induction)  # type: ignore[arg-type]
-    if fuel_system != "keep":
-        context = dataclasses.replace(context, fuel_system=fuel_system)
+    if induction is not None or fuel_system != "keep":
+        context = dataclasses.replace(
+            context,
+            engine_builds=EngineBuilds.undated(
+                induction="naturally_aspirated" if induction is None else induction,
+                fuel_system=_na_fuel_system(xterra) if fuel_system == "keep" else fuel_system,
+            ),
+        )
     evidence_id = mint_fuel_pressure_droop(
         ledger, session, context, model, sha, region=region, vin=None, program_id=None, now=NOW
     )
@@ -84,21 +97,34 @@ def _mint(
     return record
 
 
-def test_the_dev_xterra_states_naturally_aspirated_and_the_2013_does_not(
+def _na_fuel_system(xterra: tuple[TuningContext, FaultModel, str]) -> FuelSystemFacts:
+    declared = xterra[0].engine_builds.for_session(PRESSURE_DRIVE).fuel_system
+    assert declared is not None
+    return declared
+
+
+def test_the_profile_states_the_engine_of_the_build_in_service(
     xterra: tuple[TuningContext, FaultModel, str],
 ) -> None:
     profiles = {p.slug: p for p in read_registry_file(ProfilesConfig().registry_path)}
-    assert profiles["nissan-xterra-2008"].parameters.induction == "naturally_aspirated"
+    contract, _ = load_contract(Path("data") / PROFILE)
+    now = [c for c in contract.hardware_configurations if c.in_service_until is None]
+    declared = load_fuel_system(Path("data") / PROFILE / FUEL_SYSTEM_FILE)
+    assert isinstance(declared, FuelSystemByBuild) and len(now) == 1
+    current = [b for b in declared.builds if now[0].id in b.hardware_configurations]
+    assert [b.induction for b in current] == ["forced"]
+    # The undated parameter and the build in service must not disagree.
+    assert profiles[PROFILE].parameters.induction == current[0].induction
     # Another operator's truck: its owner has not said, so it is not assumed.
     assert profiles["nissan-xterra-2013"].parameters.induction == "undeclared"
-    assert xterra[0].induction == "naturally_aspirated"  # from_config carries it
-    assert TuningContext().induction == "undeclared"
+    assert xterra[0].engine_builds.dated
+    assert TuningContext().engine_builds.for_session(PRESSURE_DRIVE).induction == "undeclared"
 
 
 def test_every_droop_record_states_its_fuel_system_and_manifold_pressure(
     ledger: MemoryLedger, xterra: tuple[TuningContext, FaultModel, str]
 ) -> None:
-    assert DROOP_TOOL_VERSION == "4"
+    assert DROOP_TOOL_VERSION == "5"
     evaluated = _mint(ledger, xterra)
     uncovered = _mint(ledger, xterra, region="enrichment")
     missing = _mint(ledger, xterra, NO_COMMAND)
@@ -108,6 +134,7 @@ def test_every_droop_record_states_its_fuel_system_and_manifold_pressure(
     for record in (evaluated, uncovered, missing):
         assert record.labels["limitations"] == DROOP_LIMITATIONS["ambient_upper_bound"]
         assert record.labels["induction"] == "naturally_aspirated"
+        assert record.labels["hardware_configuration"] == "na_stock_injectors_2026_10"
         assert record.labels["fuel_system"] == (
             "regulator returnless; rail sensor reads against ambient; injector model "
             "compensates vacuum; manifold pressure ambient_upper_bound"
@@ -125,13 +152,12 @@ def test_every_droop_record_states_its_fuel_system_and_manifold_pressure(
 def test_the_dev_xterra_declares_a_returnless_rail_and_a_vacuum_only_injector_model(
     xterra: tuple[TuningContext, FaultModel, str],
 ) -> None:
-    fuel_system = xterra[0].fuel_system
-    assert fuel_system is not None
+    fuel_system = _na_fuel_system(xterra)
     assert fuel_system.regulator == "returnless"
     assert fuel_system.rail_sensor_reference == "ambient"
     assert fuel_system.injector_model_compensates == "vacuum"
     assert fuel_system.manifold_pressure.source == "ambient_upper_bound"
-    assert TuningContext().fuel_system is None
+    assert TuningContext().engine_builds.for_session(PRESSURE_DRIVE).fuel_system is None
 
 
 def test_an_undeclared_induction_is_refused_before_anything_is_read(
@@ -157,9 +183,8 @@ def test_an_undeclared_fuel_system_is_refused_before_anything_is_read(
     assert record.labels["limitations"] == DROOP_LIMITATIONS["undeclared"]
 
 
-def _recorded(xterra: tuple[TuningContext, FaultModel, str]) -> FuelSystemDeclaration:
-    declared = xterra[0].fuel_system
-    assert declared is not None
+def _recorded(xterra: tuple[TuningContext, FaultModel, str]) -> FuelSystemFacts:
+    declared = _na_fuel_system(xterra)
     manifold = declared.manifold_pressure.model_copy(
         update={"source": "recorded", "baro_max_age_s": 10.0}
     )
@@ -187,6 +212,59 @@ def test_forced_induction_without_a_manifold_pressure_is_refused_by_name(
         assert detail.startswith("forced_induction_without_manifold_pressure")
         assert all(spec in detail for spec in MANIFOLD_PRESSURE_SPECS)
         assert record.labels["limitations"] == DROOP_LIMITATIONS["recorded"]
+
+
+def _renamed(root: Path, name: str) -> Path:
+    """The boosted-era stand-in: the synthetic drive, named and stamped at ``name``."""
+    start = datetime.strptime(name[-17:], "%Y-%m-%dT%H%M%S").replace(tzinfo=UTC)
+    return delivery_synthetic_drive(root, name, start, lean_pct=4.0, pressure_drop_pct=10.0)
+
+
+def test_a_supercharged_session_is_refused_with_no_caller_saying_so(
+    ledger: MemoryLedger, xterra: tuple[TuningContext, FaultModel, str], tmp_path: Path
+) -> None:
+    """SYNTHETIC drive, the Xterra's own declarations: the same drive reads a
+    flow loss on the engine before the supercharger and is refused on the one after,
+    by its date alone. A manifold channel lifts the refusal."""
+    before = _mint(ledger, xterra, _renamed(tmp_path, "2026-11-01T120000"), region="enrichment")
+    assert before.result.status == "evaluated"
+    assert before.labels["hardware_configuration"] == "na_stock_injectors_aeromotive_pump_2026_10"
+    boosted = _renamed(tmp_path, "_capture-tuning-2026-12-27T120000")
+    regions: tuple[delivery_evidence.DroopRegion, ...] = ("high_airflow", "enrichment")
+    for region in regions:
+        after = _mint(ledger, xterra, boosted, region=region)
+        assert after.result.status == "unevaluable" and after.result.reason == "refused"
+        assert after.result.detail.startswith(
+            "forced_induction_without_manifold_pressure: hardware configuration "
+            "supercharged_2026_12 declares induction forced"
+        )
+        assert after.labels["induction"] == "forced"
+        assert after.labels["hardware_configuration"] == "supercharged_2026_12"
+        assert after.labels["limitations"] == DROOP_LIMITATIONS["recorded"]
+    _with_manifold(boosted, boost_kpa=38.0)
+    measured = _mint(ledger, xterra, boosted, region="enrichment")
+    assert measured.result.status == "evaluated", measured.result.detail
+    assert measured.values["manifold_uncompensated"].value == pytest.approx(38.0)
+
+
+def test_a_session_whose_engine_is_not_known_is_refused_by_name(
+    ledger: MemoryLedger, xterra: tuple[TuningContext, FaultModel, str], tmp_path: Path
+) -> None:
+    record = _mint(ledger, xterra, _renamed(tmp_path, "2026-12-10T120000"))
+    assert record.result.status == "unevaluable"
+    assert record.result.reason == "unknown_context"
+    assert record.result.detail.startswith("engine_build_changeover")
+    assert record.labels["induction"] == record.labels["fuel_system"] == "unresolved"
+    assert record.labels["limitations"] == DROOP_LIMITATIONS["unresolved"]
+    assert "hardware_configuration" not in record.labels
+    assert not record.values
+    # With no date at all there is no window either, so no record is minted
+    # (``session_window``); ``EngineBuilds.for_session`` refuses it as
+    # session_date_unresolved (tests/test_engine_builds.py).
+    nameless = tmp_path / "bench-notes"
+    nameless.mkdir()
+    with pytest.raises(ValueError, match="needs the window it rests on"):
+        _mint(ledger, xterra, nameless)
 
 
 def _with_manifold(session: Path, *, boost_kpa: float, baro_kpa: float = 80.0) -> Path:

@@ -32,13 +32,13 @@ from src.analysis.detector_evaluation_inputs import (
     EvaluationRequest,
     PreparedInputs,
 )
-from src.analysis.labelled_events import LabelledEventRegistry, load_labelled_events
 from src.models.evaluation import Drive, drives_of_sessions, era_resolver, session_span
 from src.models.evaluation_heldout import in_sample_detectors
 from src.models.evaluation_loading import EVALUATION_SESSION_KINDS, load_resampled_sessions
 from src.session import session_sort_key
 from src.storage.corpus_eligibility import default_profile_exclusion
 from src.storage.sessions import recorded_sessions, session_started_at
+from src.vehicle.labelled_events import LabelledEventRegistry, load_labelled_events
 from src.vehicle.profiles import active_registry, active_registry_sources
 from src.vehicle.tune_revisions import load_tune_revisions
 

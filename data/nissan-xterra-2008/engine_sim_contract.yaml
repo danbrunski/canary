@@ -197,7 +197,7 @@ hardware_configurations:
   - id: na_stock_injectors_aeromotive_pump_2026_10
     meaning: 'Naturally aspirated VQ40DE, stock injectors, Aeromotive 340 in-tank pump assembly (pump, regulator, filter, level sender and tank temperature sensor in one module), returnless layout kept; AEM rail pressure gauge as before.'
     in_service_from: '2026-10-26T00:31:59Z'
-    in_service_until: '2026-12-25T00:00:00Z'
+    in_service_until: '2026-11-12T06:46:50Z'
     in_service_evidence: >-
       From the first recording after the pump module went in, session
       2026-10-26T003159 (vehicle ledger 845f72c15362401b86605244bb0c417e,
@@ -207,7 +207,11 @@ hardware_configurations:
       at ~00:50Z 2026-10-26, and session 2026-10-26T003705 reads FUEL_LEVEL
       96.08 % on all 37 reads (00:37:49-00:48:29Z), 33-34 % from
       2026-10-26T011432 on. Warm-idle rail 53.78 psi against 50.79 on the stock
-      pump, the same gauge (supercharger-build.md F0, fuel_system.yaml).
+      pump, the same gauge (supercharger-build.md F0, fuel_system.yaml). Until
+      just after the last session directory on this engine began,
+      2026-11-12T064649 (empty; the last with data is 2026-11-12T040404). The
+      supercharger went on at an unrecorded time between then and 2026-12-25, so
+      no configuration is claimed for those weeks; nothing was recorded in them.
     plant_stand_ins: [na_stock_injectors_2026_10]
     plant_stand_ins_evidence: >-
       The same engine, injectors, throttle and MAF housing; only the rail
@@ -238,7 +242,8 @@ hardware_configurations:
       labelled_events.yaml supercharger-build-2026-12-25 (corpus boundary),
       dated by the operator's report; the install day was not given. Nothing was
       recorded between 2026-11-12T064649 (naturally aspirated) and
-      2026-12-25T230639, so no recording sits near the boundary.
+      2026-12-25T230639, so no recording sits near the boundary; the weeks
+      between belong to no configuration.
     plant_stand_ins: []
     plant_stand_ins_evidence: >-
       No plant has been identified on this engine. The naturally aspirated ones

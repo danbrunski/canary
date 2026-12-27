@@ -11,12 +11,12 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from src.analysis.labelled_events import (
+from src.paths import REPO_ROOT
+from src.vehicle.labelled_events import (
     LABELLED_EVENTS_FILENAME,
     LabelledEventRegistry,
     load_labelled_events,
 )
-from src.paths import REPO_ROOT
 from src.vehicle.tune_revisions import load_tune_revisions
 
 DATA = REPO_ROOT / "data" / "nissan-xterra-2008"

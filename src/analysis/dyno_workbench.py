@@ -51,6 +51,7 @@ from src.analysis.dyno_power import DynoPower, PowerCurve, PowerPull, compute_po
 from src.analysis.dyno_profile import DYNO_FILENAME, DynoProfile, load_dyno_profile
 from src.analysis.dyno_pulls import FoundPull, find_power_pulls, label_headings, session_reads
 from src.analysis.dyno_squat import SQUAT_SLOPE_MEANING
+from src.analysis.engine_builds import EngineBuildRefusalError
 from src.analysis.tuning_frame import WotCriterion
 from src.analysis.workbench import (
     BARO_SPEC,
@@ -444,6 +445,33 @@ def _median_in(reads: pd.DataFrame, spec: str, windows: Sequence[FoundPull]) -> 
     return None if picked.empty else float(picked.median())
 
 
+def _induction_contradiction(
+    session: Path, stated: Induction, inputs: WorkbenchInputs
+) -> DynoRefusal | None:
+    """A refusal when the stated induction is not the session's engine's.
+
+    One request states one induction for every session it pools, so a boosted
+    run beside a naturally aspirated one would carry the wrong label, and the
+    J1349 correction (naturally aspirated only) would be applied to it. Checked
+    only where the vehicle dates its builds; an undated profile parameter says
+    nothing about an old session."""
+    if not inputs.engine_builds.dated:
+        return None
+    try:
+        build = inputs.engine_builds.for_session(session)
+    except EngineBuildRefusalError as refusal:
+        return DynoRefusal("dyno_workbench", "conditions_mismatch", str(refusal))
+    recorded: Induction = "boosted" if build.induction == "forced" else "na"
+    if stated == recorded:
+        return None
+    return DynoRefusal(
+        "dyno_workbench",
+        "conditions_mismatch",
+        f"induction stated {stated}, but {session.name} was recorded on {build.declared_by}, "
+        f"which is {build.induction}",
+    )
+
+
 def _run_conditions(
     session: Path,
     gear: int,
@@ -488,6 +516,9 @@ def _run_conditions(
     assert dated is not None and baro is not None and intake is not None
     assert ambient is not None and request.payload_kg is not None
     assert request.induction is not None
+    contradiction = _induction_contradiction(session, request.induction, inputs)
+    if contradiction is not None:
+        return contradiction
     return RunConditions(
         gear=gear,
         direction=direction,

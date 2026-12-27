@@ -88,7 +88,7 @@ def test_filter_sessions_by_boundary_keeps_on_and_after(tmp_path: Path) -> None:
     for p in (older, on_boundary, newer, odd):
         p.mkdir()
     kept = _cli.filter_sessions_by_boundary(
-        [older, on_boundary, newer, odd], boundary=date(2026, 6, 1)
+        [older, on_boundary, newer, odd], boundary=datetime(2026, 6, 1, tzinfo=UTC)
     )
     assert older not in kept
     assert on_boundary in kept

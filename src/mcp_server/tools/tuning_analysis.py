@@ -15,6 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from src.analysis.engine_builds import delivery_labels
 from src.analysis.tuning import GateError, compare_sessions, delivery_error
 from src.analysis.tuning_context import TuningContext
 from src.analysis.tuning_frame import build_tuning_frame, section_capabilities
@@ -68,6 +69,11 @@ def get_delivery_error(
     to trust — pooling across unequal coverage is what manufactured a
     retracted "K responds 1:1" result.
 
+    ``engine`` names the engine the session was recorded on (``induction``,
+    ``hardware_configuration``) and what the number leaves out: there is no
+    fuel-pressure term, so on a boosted drive a lean error can be pressure lost
+    across the injector.
+
     ``min_load`` ``None`` (the default) is the vehicle profile's WOT floor,
     ``mode01_wot.load_floor_pct`` in its ``tuning_providers.yaml``; the value
     used is echoed as ``min_load`` with ``min_load_source`` ``profile`` or
@@ -111,6 +117,7 @@ def get_delivery_error(
         "capabilities": _capability_payload(session_dir, context),
         "min_load": floor,
         "min_load_source": min_load_source,
+        "engine": delivery_labels(context.engine_builds, session_dir),
         **result.as_dict(),
     }
 

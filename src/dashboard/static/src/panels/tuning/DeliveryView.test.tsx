@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { HttpError, controlJson } from "../../api/core";
 import { FLOOR, delivery, deferred } from "../../test/workbenchFixtures";
-import type { DeliveryErrorResponse, SessionChoice } from "../../types/workbench";
+import type { DeliveryEngine, DeliveryErrorResponse, SessionChoice } from "../../types/workbench";
 import { DeliveryView, MEASURED_SOURCES } from "./DeliveryView";
 
 vi.mock("../../api/core", async (importOriginal) => {
@@ -133,6 +133,70 @@ describe("DeliveryView", () => {
     expect(screen.queryByRole("note", { name: "Pairing" })).not.toBeInTheDocument();
     expect(screen.getByText(/Noise floor \(null run\)/)).toBeInTheDocument();
     expect(screen.getByLabelText("Conditions")).toBeInTheDocument();
+  });
+
+  const boosted: DeliveryEngine = {
+    induction: "forced",
+    hardware_configuration: "supercharged",
+    limitations: "a lean error can be pressure lost to boost",
+    sessions: ["s2"],
+    n: 34,
+    band_averaged_pct: -0.64,
+    pooled_pct: -0.5,
+    delay_sensitivity: {
+      at: [{ delay_s: 0.5, n: 30, band_averaged_pct: 0.78, pooled_pct: 0.7 }],
+      stable: false,
+      reason: "the sign changes",
+      spread_pct: 1.4,
+    },
+  };
+
+  it("shows each engine's own figure and no average when the engines differ", async () => {
+    answer(
+      delivery({
+        available: false,
+        unavailable_kind: "engines_mixed",
+        bands: [],
+        band_averaged_pct: undefined,
+        pooled_pct: undefined,
+        engines: [...delivery().engines, boosted],
+      }),
+    );
+    render(<DeliveryView token="t" choice={RUNNING} />);
+    source("obd:O2_WR_LAMBDA_S1");
+    run();
+    const notice = await screen.findByText(/These sessions are from different engines/);
+    expect(notice).toHaveAttribute("data-empty", "engines-mixed");
+    expect(screen.queryByLabelText("Delivery error by rpm band")).not.toBeInTheDocument();
+    const rows = within(screen.getByRole("list", { name: "Engines" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent(
+      "Naturally aspirated engine (stock_2026): band-averaged 1.90 % · n 20 · 2 session(s)",
+    );
+    expect(rows[0]).not.toHaveTextContent("no fuel-pressure term");
+    expect(rows[1]).toHaveTextContent("Boosted engine (supercharged): band-averaged -0.64 %");
+    expect(rows[1]).toHaveTextContent("pressure lost to boost");
+    // The one engine's figure that does not hold says so on its own row.
+    expect(within(rows[1]).getByRole("alert", { name: "Delay sensitivity" })).toHaveTextContent(
+      "the sign changes (0.5 s: 0.78 %)",
+    );
+    expect(within(rows[0]).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("warns beside a boosted figure and says nothing about one ordinary engine", async () => {
+    answer(delivery({ engines: [boosted] }));
+    render(<DeliveryView token="t" choice={RUNNING} />);
+    source("obd:O2_WR_LAMBDA_S1");
+    run();
+    expect(await screen.findByRole("list", { name: "Engines" })).toHaveTextContent(
+      "pressure lost to boost",
+    );
+    expect(screen.getByLabelText("Delivery error by rpm band")).toBeInTheDocument();
+
+    answer(delivery({ band_averaged_pct: 5.55 }));
+    run();
+    await screen.findByText(/Band-averaged 5.55 %/);
+    expect(screen.queryByRole("list", { name: "Engines" })).not.toBeInTheDocument();
   });
 
   it("states the pairing and an unstable delay bracket with an available result", async () => {

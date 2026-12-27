@@ -743,7 +743,10 @@ def test_refit_carry_over_does_not_bless_legacy_prior() -> None:
     recipe = Surface1DRecipe(name="legacy", output="y", x_column="x", min_samples=10_000)
     frame = pd.DataFrame({"x": np.arange(20.0), "y": np.arange(20.0)})
     models, results = refit_all(
-        [recipe], frame, existing=BehaviorModels(schema_version=1, models=[legacy])
+        [recipe],
+        frame,
+        boundaries=(),
+        existing=BehaviorModels(schema_version=1, models=[legacy]),
     )
     assert results[0].skipped
     assert models.schema_version == CURRENT_SCHEMA_VERSION
@@ -933,7 +936,7 @@ def _fitted_models(config: CanaryConfig, tmp_path: Path) -> BehaviorModels:
             validation=_criteria(noise=0.1, meaningful=1.0, fault=2.0),
         ),
     ]
-    fitted, results = refit_all(recipes, features)
+    fitted, results = refit_all(recipes, features, boundaries=())
     assert all(result.fitted for result in results), [r.reason for r in results]
     path = tmp_path / "behavior_models.yaml"
     dump_behavior_models(fitted, path)

@@ -5,7 +5,9 @@ hardware era a drive belongs to, and how a holdout takes whole drives
 (:class:`HoldoutSplit`, :func:`holdout_by_drive`, the calibration and
 evaluation pickers, :func:`grouped_folds`). Also
 :func:`refuse_non_default_profile_sessions`, the other half of "which sessions
-may a detector see": it is the corpus-eligibility rule applied at the trainer.
+may a detector see": it is the corpus-eligibility rule applied at the trainer,
+and :func:`refuse_corpus_across_boundary`, which refuses a corpus recorded on
+both sides of a labelled corpus boundary.
 
 Split out of :mod:`src.models.evaluation` (R27.7), which re-exports every name
 here so existing imports keep working.
@@ -21,6 +23,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.config import CanaryConfig
 from src.models.sequence_registry import MIN_CALIBRATION_SESSIONS
 from src.preprocessing.drives import (
     DRIVE_GAP_SECONDS,
@@ -30,12 +33,14 @@ from src.preprocessing.drives import (
     physical_drives,
     recording_units,
 )
+from src.refusal import ReasonedRefusal
 from src.session import session_sort_key
 from src.storage.corpus_eligibility import default_profile_exclusion
-from src.storage.session_files import PARQUET_PATTERN
+from src.storage.session_files import PARQUET_PATTERN, chunk_time_range
 from src.storage.sessions import session_started_at
 from src.timefmt import as_utc, utc_timestamp
-from src.vehicle.tune_revisions import TuneRevisionRegistry
+from src.vehicle.labelled_events import CorpusBoundary, labelled_boundaries
+from src.vehicle.tune_revisions import TuneRevisionRegistry, session_dated_at
 
 log = logging.getLogger(__name__)
 
@@ -306,6 +311,7 @@ class DriveHoldout:
 def holdout_by_drive(
     pool: Sequence[Path],
     *,
+    config: CanaryConfig,
     calibration: Sequence[Path] = (),
     evaluation: Sequence[Path] = (),
 ) -> DriveHoldout:
@@ -319,7 +325,23 @@ def holdout_by_drive(
     without either side. ``retrain.py``, ``train_sequence.py`` and
     ``sequence_bakeoff.py`` all split through here, so none of them can skip
     the expansion.
+
+    ``config`` names the vehicle: the three lists together must lie on one side
+    of its corpus boundaries (:func:`refuse_corpus_across_boundary`).
     """
+    refuse_corpus_across_boundary(
+        (*pool, *calibration, *evaluation), config, purpose="train the detectors"
+    )
+    return _split_by_drive(pool, calibration=calibration, evaluation=evaluation)
+
+
+def _split_by_drive(
+    pool: Sequence[Path],
+    *,
+    calibration: Sequence[Path] = (),
+    evaluation: Sequence[Path] = (),
+) -> DriveHoldout:
+    """:func:`holdout_by_drive` once the corpus is known to be on one side."""
     everything: dict[Path, Path] = {}
     for session in (*pool, *calibration, *evaluation):
         everything.setdefault(Path(session).resolve(), Path(session))
@@ -613,6 +635,7 @@ class CalibrationHoldoutRequiredError(ValueError):
 def retrain_holdouts(
     sessions: Sequence[Path],
     *,
+    config: CanaryConfig,
     calibration_sessions: Sequence[Path | str] = (),
     evaluation_sessions: Sequence[Path | str] = (),
     calibration_holdout: bool = True,
@@ -643,7 +666,15 @@ def retrain_holdouts(
     the ml-hardening review traced to it), so
     :class:`CalibrationHoldoutRequiredError` is raised instead, unless
     ``calibration_holdout`` is off.
+
+    Raises :class:`CorpusBoundaryError` when the sessions and the named
+    holdouts together span a corpus boundary of ``config``'s vehicle.
     """
+    refuse_corpus_across_boundary(
+        [Path(s) for s in (*sessions, *calibration_sessions, *evaluation_sessions)],
+        config,
+        purpose="train the detectors",
+    )
     pool = list(sessions)
     remaining = list(sessions)
     calibration: list[Path] = []
@@ -682,7 +713,7 @@ def retrain_holdouts(
         )
 
     try:
-        after_calibration = holdout_by_drive(pool, calibration=calibration)
+        after_calibration = _split_by_drive(pool, calibration=calibration)
         if evaluation_sessions:
             requested = {Path(p).resolve() for p in evaluation_sessions}
             evaluation = [s for s in pool if Path(s).resolve() in requested]
@@ -691,7 +722,7 @@ def retrain_holdouts(
                 after_calibration.training,
                 max_sessions=len(after_calibration.training) - 2,
             )
-        holdout = holdout_by_drive(pool, calibration=calibration, evaluation=evaluation)
+        holdout = _split_by_drive(pool, calibration=calibration, evaluation=evaluation)
     except ValueError as exc:
         raise HoldoutRefusedError(str(exc)) from exc
     moved = sorted(
@@ -791,4 +822,112 @@ def refuse_non_default_profile_sessions(sessions: Sequence[Path], *, purpose: st
             f"refusing to {purpose} on non-default-profile recordings (R03.12, operator "
             "decision 2026-09-24): "
             + "; ".join(f"{name}: {reason}" for name, reason in sorted(refused.items()))
+        )
+
+
+#: :class:`CorpusBoundaryError`'s only ``reason``.
+CORPUS_SPANS_BOUNDARY = "corpus_spans_boundary"
+
+
+class CorpusBoundaryError(ReasonedRefusal, ValueError):
+    """A training corpus has sessions on both sides of a labelled corpus boundary."""
+
+
+def refuse_corpus_across_boundary(
+    sessions: Sequence[Path], config: CanaryConfig, *, purpose: str
+) -> None:
+    """Refuse to train on sessions from both sides of a labelled corpus boundary.
+
+    The vehicle's labelled ``corpus_boundary`` events
+    (:func:`~src.vehicle.labelled_events.labelled_boundaries`) mark where its
+    "normal" changed. On 2026-12-26 the Xterra's default corpus held 180
+    sessions of the naturally aspirated engine and 31 of the supercharged one,
+    and every trainer took both. ``sessions`` is everything the run uses:
+    training, calibration and evaluation alike, because a threshold or a gate
+    from the other engine is as wrong as a training row.
+
+    Nothing is filtered: choosing a side is the caller's statement. A vehicle
+    with no labelled boundary passes without a session being opened.
+    """
+    boundaries = labelled_boundaries(config)
+    if not boundaries:
+        return
+    unique = dict.fromkeys(Path(session).resolve() for session in sessions)
+    refuse_spans_across_boundary(
+        {str(path): _recorded_span(path) for path in unique}, boundaries, purpose=purpose
+    )
+
+
+def _recorded_span(session: Path) -> tuple[datetime, datetime] | None:
+    """First and last stored sample, from footers; the start its name states
+    when it stores none; ``None`` when neither dates it."""
+    start = session_dated_at(session)
+    if start is None:
+        return None
+    for chunk in sorted(session.glob(PARQUET_PATTERN), reverse=True):
+        bounds = chunk_time_range(chunk)
+        if bounds is not None:
+            return start, max(start, bounds[1].to_pydatetime())
+    return start, start
+
+
+def refuse_spans_across_boundary(
+    spans: Mapping[str, tuple[datetime, datetime] | None],
+    boundaries: Sequence[CorpusBoundary],
+    *,
+    purpose: str,
+) -> None:
+    """:func:`refuse_corpus_across_boundary` for sessions already dated:
+    ``{session: (first, last)}``.
+
+    Sides are the ``boundary_index`` of :func:`era_resolver`, the one the
+    detector evaluation splits drives by. A session that cannot be dated
+    (``None``) has no era there and none here: it is on neither side, refuses
+    nothing, and is named in a warning.
+    """
+    ordered = sorted(boundaries, key=lambda boundary: boundary.at)
+    if not ordered:
+        return
+    era_of = era_resolver(None, [boundary.at for boundary in ordered])
+    placed: list[tuple[datetime, str, int, int]] = []
+    undated: list[str] = []
+    for session, span in spans.items():
+        name = Path(session).name
+        if span is None:
+            undated.append(name)
+            continue
+        first, last = era_of(span[0]).boundary_index, era_of(span[1]).boundary_index
+        placed.append((as_utc(span[0]), name, first, last))
+    if undated:
+        log.warning(
+            "%d session(s) have no date, so no side of a corpus boundary: %s",
+            len(undated),
+            ", ".join(sorted(undated)),
+        )
+    placed.sort()
+    crossed: list[str] = []
+    for index, boundary in enumerate(ordered, start=1):
+        before = [name for _, name, _, last in placed if last < index]
+        after = [name for _, name, first, _ in placed if first >= index]
+        across = [name for _, name, first, last in placed if first < index <= last]
+        if not across and not (before and after):
+            continue
+        sides = [
+            f"{len(names)} {side} (e.g. {example})"
+            for names, side, example in (
+                (before, "before it", before[-1] if before else ""),
+                (across, "recorded across it", across[0] if across else ""),
+                (after, "from it on", after[0] if after else ""),
+            )
+            if names
+        ]
+        crossed.append(f"{boundary}: {', '.join(sides)}")
+    if crossed:
+        raise CorpusBoundaryError(
+            CORPUS_SPANS_BOUNDARY,
+            f"refusing to {purpose} on one corpus that spans {'; and '.join(crossed)}. What is "
+            "normal for the vehicle changed there, so the two would be learned as one. Pass "
+            "--since-boundary (job parameter since_boundary: true) to use only the sessions "
+            "since the latest boundary, or name sessions from one side only; calibration and "
+            "evaluation sessions count too.",
         )

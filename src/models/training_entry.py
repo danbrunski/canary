@@ -43,7 +43,10 @@ from src.features.feature_selection import (
     sequence_feature_selection,
 )
 from src.features.feature_spec import align_features_to_schema, build_feature_spec
-from src.models.evaluation import refuse_non_default_profile_sessions
+from src.models.evaluation import (
+    refuse_corpus_across_boundary,
+    refuse_non_default_profile_sessions,
+)
 from src.models.false_positive_benchmark import (
     FalsePositiveBenchmarkReport,
     benchmark_false_positives,
@@ -112,6 +115,7 @@ def _config_block(config: CanaryConfig, backend: SequenceTrainingBackend) -> Any
 def _entry_policy(
     session_dirs: Sequence[Path],
     calibration_sessions: Sequence[Path] | None,
+    evaluation_sessions: Sequence[Path] | None,
     config: CanaryConfig,
     *,
     detector: str,
@@ -119,10 +123,16 @@ def _entry_policy(
     bindings_path: Path,
 ) -> FeaturePolicy:
     """Both entries' preamble: refuse non-default-profile recordings for
-    training and calibration alike (R03.12), then the feature policy (the
-    caller's, else resolved for ``config``)."""
+    training and calibration alike (R03.12), refuse sessions from both sides
+    of a corpus boundary, then the feature policy (the caller's, else resolved
+    for ``config``)."""
     refuse_non_default_profile_sessions(session_dirs, purpose=f"train {detector}")
     refuse_non_default_profile_sessions(calibration_sessions or (), purpose=f"calibrate {detector}")
+    refuse_corpus_across_boundary(
+        (*session_dirs, *(calibration_sessions or ()), *(evaluation_sessions or ())),
+        config,
+        purpose=f"train {detector}",
+    )
     if feature_policy is not None:
         return feature_policy
     return resolve_feature_policy(config, bindings_path=bindings_path)
@@ -577,6 +587,7 @@ def train_sequence_detector(
     policy = _entry_policy(
         session_dirs,
         calibration_sessions,
+        evaluation_sessions,
         config,
         detector="the sequence detector",
         feature_policy=feature_policy,
@@ -790,6 +801,7 @@ def train_isolation_forest(
     policy = _entry_policy(
         session_dirs,
         calibration_sessions,
+        evaluation_sessions,
         config,
         detector="the Isolation Forest",
         feature_policy=feature_policy,

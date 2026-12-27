@@ -205,7 +205,7 @@ def test_no_operational_copy_reads_the_tracked_file(tmp_path: Path) -> None:
 
 def test_labelled_flash_events_come_from_the_merged_history(tmp_path: Path) -> None:
     """The detector evaluation's flash boundaries used to read one file."""
-    from src.analysis.labelled_events import load_labelled_events
+    from src.vehicle.labelled_events import load_labelled_events
 
     config = _config(tmp_path)
     _write(source_registry_path(config), STOCK)

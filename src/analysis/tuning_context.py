@@ -24,9 +24,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
-from src.analysis.fuel_system import FUEL_SYSTEM_FILE, FuelSystemDeclaration, load_fuel_system
+from src.analysis.engine_builds import EngineBuilds, load_engine_builds
 from src.analysis.lambda_delivery import (
     LambdaDeliveryDeclaration,
     RegimeFloor,
@@ -73,15 +73,11 @@ class TuningContext:
     regime_floors: dict[str, RegimeFloor] = field(default_factory=dict)
     #: The profile-data directory these were read from.
     profile_data: Path | None = None
-    #: The profile's ``induction`` vehicle parameter. Fuel-pressure evidence
-    #: reads a rail gauge pressure as the injector's pressure, which holds
-    #: only without boost (M01.14), so it refuses ``undeclared``.
-    induction: Literal["undeclared", "naturally_aspirated", "forced"] = "undeclared"
-    #: The profile's ``fuel_system.yaml``: regulator, rail sensor reference,
-    #: injector-model compensation and manifold-pressure source. Fuel-pressure
-    #: evidence forms the pressure across the injector from it (M01.14) and
-    #: refuses without one.
-    fuel_system: FuelSystemDeclaration | None = None
+    #: The engine each session was recorded on: its induction and its fuel
+    #: system (M01.14). Both are read through ``for_session(session)`` only,
+    #: because the engine can change during the vehicle's record; there is no
+    #: undated ``induction`` or ``fuel_system`` here to read by mistake.
+    engine_builds: EngineBuilds = field(default_factory=EngineBuilds)
 
     @property
     def mode01_wot(self) -> LoadWotCriterion | None:
@@ -130,7 +126,6 @@ def context_fields(config: CanaryConfig) -> dict[str, Any]:
     lambda_path = data / "lambda_delivery.yaml"
     idle = config.preprocessing.operating_modes.get("idle")
     declaration = load_lambda_delivery(lambda_path) if lambda_path.exists() else None
-    fuel_system_path = data / FUEL_SYSTEM_FILE
     return {
         "calibration": (
             load_afr_calibration(calibration_path) if calibration_path.exists() else None
@@ -148,8 +143,7 @@ def context_fields(config: CanaryConfig) -> dict[str, Any]:
         "lambda_delivery": declaration,
         "regime_floors": {} if declaration is None else dict(declaration.noise_floors),
         "profile_data": data,
-        "induction": config.vehicle.parameters.induction,
-        "fuel_system": (load_fuel_system(fuel_system_path) if fuel_system_path.exists() else None),
+        "engine_builds": load_engine_builds(data, induction=config.vehicle.parameters.induction),
     }
 
 

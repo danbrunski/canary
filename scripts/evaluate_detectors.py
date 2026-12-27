@@ -102,7 +102,6 @@ from src.analysis.detector_evaluation_run import (
     settle_score_cache,
     sweep_spec,
 )
-from src.analysis.labelled_events import LABELLED_EVENTS_FILENAME
 from src.config import CanaryConfig
 from src.log import configure_logging
 from src.models.benchmark_gate import DEFAULT_TOLERANCE, regression_summary
@@ -161,6 +160,7 @@ from src.paths import DATA_DIR
 from src.preprocessing.anomaly_injection import REALISTIC_FAULTS, load_fault_channel_roles
 from src.preprocessing.derived_store import DEFAULT_DERIVED_DIR
 from src.timefmt import assume_utc
+from src.vehicle.labelled_events import LABELLED_EVENTS_FILENAME
 from src.vehicle.profiles import resolve_profile_for_tooling
 
 log = logging.getLogger(__name__)

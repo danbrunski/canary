@@ -134,7 +134,14 @@ export type Significance =
     };
 
 export type UnavailableKind =
-  "not_captured" | "refused" | "over_budget" | "gates_removed_everything" | "no_sessions" | null;
+  | "not_captured"
+  | "refused"
+  | "over_budget"
+  | "gates_removed_everything"
+  | "no_sessions"
+  /** Delivery error only: the sessions' engines differ, or one is not known. */
+  | "engines_mixed"
+  | null;
 
 export interface Selection {
   sessions: string[];
@@ -201,11 +208,30 @@ export interface DelaySensitivity {
   spread_pct: number | null;
 }
 
+/** Which engine recorded a session, and what a delivery error on it leaves out. */
+export interface DeliveryEngineLabels {
+  /** `unresolved`: the session cannot be placed on one of the vehicle's engines. */
+  induction: "naturally_aspirated" | "forced" | "undeclared" | "unresolved";
+  limitations: string;
+  hardware_configuration?: string | null;
+}
+
+/** The delivery error of one engine's sessions alone. */
+export interface DeliveryEngine extends DeliveryEngineLabels {
+  sessions: string[];
+  n: number;
+  band_averaged_pct: number | null;
+  pooled_pct: number | null;
+  /** Null on a route that models no transport delay. */
+  delay_sensitivity: DelaySensitivity | null;
+}
+
 export interface DeliveryErrorResponse extends AnalysisBase {
   /** 2 = acquisition-paired engine; absent on a pre-R05.16 result. */
   engine_version?: number;
   pairing: DeliveryPairing;
-  /** Null on a route that models no transport delay. */
+  /** Null on a route that models no transport delay, and when the engines are
+   *  mixed: there is no one result, and each `engines` row has its own. */
   delay_sensitivity: DelaySensitivity | null;
   measured: string;
   min_load: number | null;
@@ -217,10 +243,12 @@ export interface DeliveryErrorResponse extends AnalysisBase {
     session_id: string;
     n: number;
     revision: string | null;
+    engine: DeliveryEngineLabels;
     gates: GateReport;
     /** This drive chose the enrichment constants: not independent evidence. */
     informed_constants: boolean;
   }>;
+  engines: DeliveryEngine[];
   noise_floor: NoiseFloor;
 }
 

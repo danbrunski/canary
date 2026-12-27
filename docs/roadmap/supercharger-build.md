@@ -2,9 +2,12 @@
 
 Status: **installed** (operator, 2026-12-25; the date is when it was reported, the
 install date isn't recorded). Started and driven that evening. The truck runs `ZS44A-20261226-4`
-(flashed 2026-12-26). **Open until a fully warm idle holds temperature:** coolant climbed to
-106 °C at idle at the end of the second drive; the radiator was low and was topped off on 2026-12-26
-([tunes, drives, predictions and limits](../../data/analyses/2026-12-25-supercharger-startup-tune.md)).
+(flashed 2026-12-26, not driven yet). Coolant climbed to 106 °C at idle at the end of the second drive;
+the radiator was low and was topped off on 2026-12-26. Four drives since read 90 °C at most, and
+warm idles of up to 7 minutes ended at 81-82 °C, all in cool air (inlet 1-16 °C on the last one).
+Tunes, drives, predictions and limits:
+[2026-12-25](../../data/analyses/2026-12-25-supercharger-startup-tune.md),
+[2026-12-26](../../data/analyses/2026-12-26-boost-fuel-and-throttle-cap.md).
 Planned 2026-09-21.
 Straight to `main`, no feature branches. Vehicle-specific: this is the Xterra's
 build, and everything it learns about the Xterra belongs in the vehicle's data
@@ -25,7 +28,7 @@ larger Bosch injectors, the new fuel pump (in since 2026-10-25, vehicle ledger),
 **new knock sensors and harness**. The **VIAS solenoid is removed** and its connector is
 loose. The kit's
 TMAP is wired to the HAT since 2026-12-26T01:28Z and records port volts and ohms. Its pressure
-scale isn't pinned yet, so P2 stays open and P5's delivery residual still refuses. The fuel-pressure
+scale isn't pinned yet, so P2 stays open and P5's delivery residual has no pressure term. The fuel-pressure
 gauge is off until an adapter for the new rail arrives. The injectors are **Bosch 62416
 = 0 280 158 235**: 500 g/min in n-heptane at 3 bar against 213 for stock, so 694 against 296 cc/min
 on gasoline (the advertised 731 is n-heptane). The kit is
@@ -335,13 +338,62 @@ uses the `tuning` profile, so the baseline and the new engine share a schema.
 
 ## Phase 2 — Prepare CANary for the new engine (desk, before first start)
 
-- [ ] **P1 — Hardware boundary.** Record the build as a boundary the corpus
+- [~] **P1 — Hardware boundary.** Record the build as a boundary the corpus
   respects: training discovery must not mix NA and boosted sessions, and
   analyses that compare across it must say so. Extend the revision registry
   (an entry type for hardware, or a separate `build_revisions`) rather than
   inventing a second mechanism. Models will need retraining on the new corpus;
   per AGENTS.md, fix the model rather than adding kill-switches for the
   interim.
+  *2026-12-26, recorded, used by the analyses, and enforced where models are
+  trained. The retrain itself is still owed.*
+  - **One boundary, two records that already existed.** `labelled_events.yaml`
+    `supercharger-build-2026-12-25` (`corpus_boundary: true`) and
+    `engine_sim_contract.yaml` `supercharged_2026_12` with its in-service
+    period. No third mechanism was added. The naturally aspirated build's period
+    now ends just after its last session directory began (2026-11-12T06:46:50Z, was
+    2026-12-25; that directory is empty, the last with data is `2026-11-12T040404`): the build happened at an unknown time in between, so a session
+    dated there belongs to no build (`tests/test_hardware_periods.py`).
+  - **A session's engine is asked for by session.**
+    `src/analysis/engine_builds.py` `EngineBuilds.for_session` gives the induction
+    and fuel system of the build in service when the session's stored data
+    starts, or refuses: `session_date_unresolved`, `engine_build_changeover`,
+    `engine_build_not_declared`. `TuningContext` no longer has an undated
+    `induction` or `fuel_system` to read (`tests/test_engine_builds.py`). The
+    dyno refuses a stated induction the session's engine contradicts
+    (`dyno_workbench._induction_contradiction`).
+  - **What keeps the two sides apart when training or evaluating** (2026-12-26):
+
+    | Where | Enforced? |
+    |---|---|
+    | `detector_evaluation_plan.plan_drives` | Yes. `era_resolver` takes the labelled boundary: 2026-11-12 is `hw0`, 2026-12-25T230639 is `hw1`. A drive across it is skipped (`Drive.straddles`), and a drive from an era the artifact did not train in is left out of every summary (`cross_era`) |
+    | `evaluation_corpus.grouped_folds`, `Fold.check_eras` | Yes, but nothing outside the tests calls them |
+    | `change_evaluation.assemble_drives`, `fuel_plant.check_hardware_period` | Yes, by the contract's periods |
+    | `refit_behavior_models._consistent_tune_revision` | Only through the flash: mixed tune revisions are refused, and the build came with one (`ZS44A-20261225-2`). Pooled revisions are checked against hardware by the refusal below |
+    | `retrain.py`, `train_anomaly_model.py`, `train_sequence.py` (`train_lstm.py`, `train_tcn.py`), `sequence_bakeoff.py` | Yes. `evaluation_corpus.refuse_corpus_across_boundary` refuses the training, calibration and evaluation sessions together when they span a labelled boundary, before any feature frame. It is called by what every route already passes through: `holdout_by_drive`, `retrain_holdouts`, `prepare_training_inputs`, and both entries of `training_entry` |
+    | `refit_behavior_models.py`, `analysis.refit.refit_all` | Yes. The script refuses before the frame; `refit_all` takes the boundaries as a required argument and checks the frame's own row times. `--pool-revision` across the build is refused by the same check |
+    | `scripts/fingerprint.py freeze` (the "normal" band the trends are judged by) | Yes, the same refusal and flag (`tests/test_fingerprint_script.py`) |
+    | Golden baselines (`training_inputs.apply_quarantine_exclusion`, `ledger golden`) | **No.** The exclusion screens training cells against a frozen golden run whichever engine it came from, so one from before the build could drop normal boosted cells. The laptop has no golden run; the Pi was not checked |
+    | `detector_evaluation_plan` comparison baselines | **Partly.** Their thresholds take both artifacts' calibration sessions, so they mix engines while only one detector is retrained. Report only |
+    | Dashboard, MCP and scheduled jobs (`control.jobs`) | Yes: they run the scripts above. A job passes `since_boundary: true` for the flag |
+    | `scripts/_cli.apply_since_boundary` (`--since-boundary`, now on every script above) | Takes the later of the labelled boundary and the vehicle ledger's (`vehicle.labelled_events.latest_corpus_boundary`), so the laptop's empty ledger and the Pi's older pump change both give 2026-12-25. With no boundary in either it warns and keeps every session |
+    | `session_reader.discover_sessions` | No, by design: it lists what exists, and the routes above refuse |
+    | `datasets.health.analyze_corpus` | Warns only, from the same latest boundary, by date rather than time. `scripts/dataset_health.py` now reads the vehicle profile's ledger, not the unscoped one |
+
+    A flash is not a labelled boundary, and a ledger boundary alone refuses
+    nothing. A session neither its samples nor its name can date is on no side:
+    it is named in a warning and refuses nothing, as in `era_resolver`.
+  - **On the real corpus** (`~/canary-data/sessions/nissan-xterra-2008`, read
+    only, stopped before the first frame): default discovery finds 211 sessions
+    and every script refuses it, 180 before the build and 31 from it on (the
+    refit counts 179: a provenance resolution excludes one). With
+    `--since-boundary` 31 remain, `2026-12-25T230639` to `2026-12-27T021526`.
+    The refit then stops on its older rule: those 31 cover seven tune revisions
+    and need `--pool-revision`. Tests: `tests/test_corpus_boundary.py`.
+  - **Remaining:** the retrain on the boosted engine, which needs boosted
+    default-profile drives. Before it: check for a golden run from the old
+    engine (above), and refit the behavior models first, because the detectors
+    train on their deviations.
 - [ ] **P2 — Boost and fuel pressure sensors.** The ECM supplies neither.
   The hardware design is `docs/CANary-HAT-Rev2.1.md` §13.5 (2026-09-14): the
   kit's Bosch `0 261 230 416` TMAP in the back of the intercooler (not
@@ -382,14 +434,29 @@ uses the `tuning` profile, so the baseline and the new engine share a schema.
     path), or boosted fuelling analysis stays blind to the quantities that
     define it. Keep transports symmetric: a second CAN channel is a CAN source
     like `can0`, not a special case.
-- [ ] **P3 — Vehicle data.** New injector K and dead times into
+- [~] **P3 — Vehicle data.** New injector K and dead times into
   `afr_calibration.yaml` once known; update the vehicle skill's physical facts
   (injectors, pump, throttle body, intake, boost, and that absolute load
   remains unsupported).
+  *2026-12-26:* `fuel_system.yaml` is re-declared per build (`schema_version: 2`,
+  `src/analysis/fuel_system.py` `FuelSystemByBuild`): the naturally aspirated entry
+  keeps its facts, the supercharged one is `forced`, returnless, injector model
+  vacuum-only, manifold pressure `recorded`, with the rail gauge noted as
+  disconnected. A forced build that claims ambient as its manifold pressure does
+  not load. `profiles.yaml` says `forced` for the truck as it is now, and a test
+  holds it to the build in service (`tests/test_fuel_system.py`,
+  `test_the_profile_states_the_engine_of_the_build_in_service`). The vehicle skill
+  has the injectors, throttle body, intake and TMAP. K is recorded per flash
+  (`tune_revisions.yaml` `k`), the target maps per tune are in
+  `afr_calibration.yaml`, and that file has no field for K or a dead time.
+  **Remaining:** the injectors' real dead time and flow are not measured
+  (`engine_sim_contract.yaml` `injector_dead_time`, `injector_static_flow`,
+  `requires_measurement`), and the TMAP scale (P2) needs engine-off reads at
+  another altitude.
 - [ ] **P4 — Boosted capture profile.** The `tuning` profile plus whatever P2
   adds, at rates set for a boosted pull (a roots blower makes boost almost at
   once, so transients are faster).
-- [ ] **P5 — ΔP in the delivery residual.** `lambda_delivery` / `delivery_error`
+- [~] **P5 — ΔP in the delivery residual.** `lambda_delivery` / `delivery_error`
   must include the predicted flow ratio `√(ΔP / ΔP_ref)` from
   `sensor:FUEL_PRESSURE` and the TMAP. Without it, every boosted cell shows a
   "lean of command" that is the returnless deficit, pre-compensated in the ROM by
@@ -398,6 +465,36 @@ uses the `tuning` profile, so the baseline and the new engine share a schema.
   channel. It does not report a number. The same channels give the within-cell ΔP
   spread (baro and charge temperature) that sets how much target margin the
   boosted cells need.
+  *2026-12-26, the fuel-pressure half:* `mint_fuel_pressure_droop` judges a session
+  by the engine it was recorded on (tool version 5). It used to read the profile's
+  undated `naturally_aspirated`, so a boosted drive with a rail gauge would have had
+  its boost loss read as zero. Stored sessions, this code against the commit before
+  it: five naturally aspirated captures give the same results, values and counts in
+  both regions (flow loss 4.47 % and droop 5.21 % on `_capture-tuning-2026-11-11T174602`),
+  and four supercharged ones now refuse with
+  `forced_induction_without_manifold_pressure` naming the channels, where they said
+  only that fuel pressure was never captured. With a manifold channel a synthetic
+  boosted drive is evaluated (`tests/test_fuel_pressure_droop_evidence.py`).
+  *2026-12-26, the delivery error says which engine it came from:* evidence records
+  (tool version 3), `get_delivery_error` and `tuning_report.py delivery-error` carry the
+  session's `induction` and what the number leaves out: on a boosted drive a lean error
+  can be pressure lost across the injector and is not by itself a MAF or K error. The
+  drive digest adds that as a note on a boosted drive, or one whose engine is not known
+  (`engine_builds.delivery_labels`, `tests/test_engine_builds.py`). The number is
+  unchanged: −0.69 % over 33 rows on `_capture-tuning-2026-12-27T014513`.
+  *2026-12-26, the dashboard's delivery page never averages two kinds of engine:*
+  `workbench.pooled_delivery_error` (`GET /analysis/delivery-error`, `DeliveryView.tsx`)
+  read −0.04 % over `_capture-tuning-2026-11-11T174602` (+1.13 %) and
+  `_capture-tuning-2026-12-27T014513` (−0.64 % there, no load floor), a perfect delivery
+  neither engine had. Sessions of different `induction`, or two that cannot be placed,
+  now answer `engines_mixed` with no average and no bands, and `engines` gives each
+  engine's own figure and whether it holds across the transport-delay bracket. The page shows those, with the limitation beside a boosted one
+  (`tests/test_workbench_analysis.py`, `DeliveryView.test.tsx`). The two pumps before the
+  blower still pool, with each one's figure listed.
+  **Remaining, hardware:** no ΔP term; it needs the TMAP scale (P2) and the rail gauge's
+  adapter. **Operator decision:** this item says a boosted session gets no number until
+  then, but the tunes are being scored on commanded against measured λ. Refuse, or keep
+  the labelled number (recommended)?
 
 ## Phase 3 — First start and the safe tune
 
@@ -418,10 +515,8 @@ before it is written:
   Z1's base tune or the tuner, not from this document.
 - **A rev/load ceiling for the first drives**, lifted in steps.
 
-All four are covered by `ZS44A-Tuned-20261225-2`; MAF scaling needed no edit (bores match). Still owed on the desk: re-declare `fuel_system.yaml`
-(forced induction) and add the build's hardware configuration to
-`engine_sim_contract.yaml`; let the simulator read
-`0x93E0` from the image instead of the plant file.
+All four are covered by `ZS44A-Tuned-20261225-2`; MAF scaling needed no edit (bores match). Still owed on the desk: let the
+simulator read `0x93E0` from the image instead of the plant file.
 
 First-start monitoring, in order, each step gated on the one before:
 
@@ -442,19 +537,26 @@ First-start monitoring, in order, each step gated on the one before:
   until a pull confirms it. That's +2.5–3 % injector flow, not the +7–8 % a
   48 → 56 psi face reading implies (`data/analyses/2026-10-27-drive-log.md`).
   The vent check is still owed.
-- [ ] **F1a — Knock circuit, first idle** (operator, 2026-12-25: sensors and harness are
+- [x] **F1a — Knock circuit, first idle** (operator, 2026-12-25: sensors and harness are
   new). `ECM_KS1_LEVEL` was pegged at 255 and should read about 127 like KS2,
   `ECM_KS_FAULT_FLAGS` bit 7 clear, `ECM_KNOCK_RETARD_TARGET` not a constant −5.0, HI DET
   clear. No boosted pull until it does. The `tuning` profile already polls all of them.
   The check only runs with the engine running, so key-on zeros prove nothing.
+  *Passed 2026-12-25 and on every drive since* (12 captures of 2026-12-26 and -27 UTC): KS1 and KS2 124-128, fault flags clear, retard target 0. The new sensors
+  have never had a knock to react to, so this shows a sound circuit, not that it would catch one.
 - [ ] **F1 — KOEO.** Fuel pump primes; no DTCs except P1800 (VIAS solenoid removed; no MIL,
   `docs/ecu-firmware-analysis.md`, "VIAS"); `ignition_only`. Re-verify the
   RAM memory channels (`tools.verify_memory_channels`).
-- [ ] **F2 — Idle.** λ at stoich, STFT near 0 on both banks (a large STFT at idle
+- [~] **F2 — Idle.** λ at stoich, STFT near 0 on both banks (a large STFT at idle
   says K or dead time is off — stop and correct before driving), stable idle,
   no leaks, IAT sane.
+  *2026-12-26:* STFT medians at warm idle run from -5 to +5 % over six drives, both banks together; the operator's
+  leak test found nothing; IAT follows the inlet air. **Remaining:** a warm idle in warm weather (trim and coolant).
 - [ ] **F3 — Light load.** Closed-loop trims across rpm × MAF; compare with NA3.
-- [ ] **F4 — Progressive load.** Part-throttle, then short WOT, then pulls; λ
+- [~] **F4 — Progressive load.** Part-throttle, then short WOT, then pulls; λ
   against target and timing each step, fuel pressure (P2) holding.
+  *2026-12-26:* stepped through six tunes to 5,112 rpm, 183 g/s and BFS 48,038. After 2 s in boost the mixture
+  is 0.99 of what is asked; no knock retard; timing within 1.6° of the table. **Remaining:** fuel pressure under boost
+  (the rail adapter), the first second of boost below 2,000 rpm (it reads λ 0.88-0.91), and `-4`'s own drive.
 - [ ] **F5 — Compare with the baseline.** NA8's curves against the new engine;
   acceleration (NA5) before and after.

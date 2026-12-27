@@ -484,6 +484,13 @@ class JobController:
         return command
 
     def _session_args(self, params: Mapping[str, Any]) -> list[str]:
+        """Which sessions a training job uses. ``since_boundary`` narrows any
+        selection to the current side of the latest corpus boundary; without it
+        the script refuses a selection that spans a labelled one."""
+        selection = self._session_selection(params)
+        return [*selection, "--since-boundary"] if params.get("since_boundary") else selection
+
+    def _session_selection(self, params: Mapping[str, Any]) -> list[str]:
         session_ids = _string_list(params.get("session_ids", []))
         if session_ids:
             return [

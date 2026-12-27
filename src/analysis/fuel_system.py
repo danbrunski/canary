@@ -22,23 +22,35 @@ minted on an assumption nobody wrote down; the combinations that cannot be
 computed are refused here, by the schema, with the reason.
 
 The vehicle's facts live in its profile's ``fuel_system.yaml``; this module is
-generic.
+generic. That file has two forms, told apart by ``schema_version``:
+
+* **1** (:class:`FuelSystemDeclaration`): one fuel system, undated. The
+  engine's induction is the profile's undated vehicle parameter.
+* **2** (:class:`FuelSystemByBuild`): one entry per physical build, for a
+  vehicle whose engine changed. Each entry names the hardware configurations of
+  the vehicle's simulator contract it describes and states that build's
+  ``induction``. It carries no date: the contract's in-service periods are the
+  one place a build is dated, and :mod:`src.analysis.engine_builds` joins the
+  two.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, RootModel, model_validator
 
 from src.strict_model import FrozenStrictModel
 from src.yaml_load import load_yaml_model
 
 __all__ = [
     "FUEL_SYSTEM_FILE",
+    "BuildFuelSystem",
     "Compensation",
+    "FuelSystemByBuild",
     "FuelSystemDeclaration",
+    "FuelSystemFacts",
     "ManifoldPressureDeclaration",
     "ManifoldSource",
     "RailSensorReference",
@@ -62,8 +74,9 @@ class ManifoldPressureDeclaration(FrozenStrictModel):
     ``ambient_upper_bound``: manifold pressure taken as ambient at every read.
     On an engine that cannot boost, manifold pressure is at or below ambient,
     and under a ``vacuum``-compensating injector model the flow loss computed
-    at ambient is the largest the reads allow: an upper bound. The droop
-    evidence refuses it on a forced-induction profile, where it is not a bound.
+    at ambient is the largest the reads allow: an upper bound. It is no bound
+    on a forced-induction engine: :class:`BuildFuelSystem` does not load with
+    it, and the droop evidence refuses an undated profile that says both.
     """
 
     source: ManifoldSource
@@ -85,10 +98,9 @@ class ManifoldPressureDeclaration(FrozenStrictModel):
         return self
 
 
-class FuelSystemDeclaration(FrozenStrictModel):
+class FuelSystemFacts(FrozenStrictModel):
     """The fuel-system facts the pressure across the injector rests on."""
 
-    schema_version: Literal[1]
     regulator: Regulator
     regulator_evidence: str = Field(min_length=1)
     rail_sensor_reference: RailSensorReference
@@ -98,7 +110,7 @@ class FuelSystemDeclaration(FrozenStrictModel):
     manifold_pressure: ManifoldPressureDeclaration
 
     @model_validator(mode="after")
-    def _computable(self) -> FuelSystemDeclaration:
+    def _computable(self) -> FuelSystemFacts:
         if self.regulator == "manifold_referenced" and self.injector_model_compensates != "nothing":
             raise ValueError(
                 "a manifold_referenced regulator holds the pressure across the injector "
@@ -130,6 +142,60 @@ class FuelSystemDeclaration(FrozenStrictModel):
         )
 
 
-def load_fuel_system(path: Path) -> FuelSystemDeclaration:
-    """A profile's ``fuel_system.yaml``, validated."""
-    return load_yaml_model(Path(path), FuelSystemDeclaration).model
+class FuelSystemDeclaration(FuelSystemFacts):
+    """``schema_version: 1``: the vehicle's one fuel system, undated."""
+
+    schema_version: Literal[1]
+
+
+class BuildFuelSystem(FuelSystemFacts):
+    """The fuel system of one physical build, with that build's induction."""
+
+    #: Ids in the contract's ``hardware_configurations``, whose in-service
+    #: periods date this entry. Several when a change (a pump) left every fact
+    #: here as it was.
+    hardware_configurations: tuple[str, ...] = Field(min_length=1)
+    #: No ``undeclared`` here: a dated build states which it is.
+    induction: Literal["naturally_aspirated", "forced"]
+
+    @model_validator(mode="after")
+    def _no_ambient_bound_under_boost(self) -> BuildFuelSystem:
+        if self.induction == "forced" and self.manifold_pressure.source == "ambient_upper_bound":
+            raise ValueError(
+                "on a forced-induction build ambient is no bound on manifold pressure: declare "
+                "manifold_pressure source recorded (a session without the channel is then "
+                "refused by name)"
+            )
+        return self
+
+
+class FuelSystemByBuild(FrozenStrictModel):
+    """``schema_version: 2``: one fuel system per physical build."""
+
+    schema_version: Literal[2]
+    builds: tuple[BuildFuelSystem, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _one_entry_per_configuration(self) -> FuelSystemByBuild:
+        ids = [name for build in self.builds for name in build.hardware_configurations]
+        twice = sorted({name for name in ids if ids.count(name) > 1})
+        if twice:
+            raise ValueError(f"hardware configurations declared by more than one entry: {twice}")
+        return self
+
+
+class _FuelSystemFile(
+    RootModel[
+        Annotated[FuelSystemDeclaration | FuelSystemByBuild, Field(discriminator="schema_version")]
+    ]
+):
+    """Either form of the file."""
+
+
+def load_fuel_system(path: Path) -> FuelSystemDeclaration | FuelSystemByBuild:
+    """A profile's ``fuel_system.yaml``, validated, in whichever form it has.
+
+    To read the facts that apply to a session, go through
+    :class:`~src.analysis.engine_builds.EngineBuilds`; only it knows which
+    build the session ran on."""
+    return load_yaml_model(Path(path), _FuelSystemFile).model.root

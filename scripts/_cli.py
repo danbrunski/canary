@@ -15,7 +15,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 # Python only auto-adds a standalone script's own directory (`scripts/`) to
@@ -31,9 +31,13 @@ from src.paths import BINDINGS_YAML  # noqa: E402
 from src.preprocessing import discover_sessions  # noqa: E402
 from src.session import LIVE_SESSION_KINDS, iter_sessions  # noqa: E402
 from src.storage.sessions import session_started_at  # noqa: E402
-from src.timefmt import assume_utc  # noqa: E402
+from src.timefmt import as_utc, assume_utc  # noqa: E402
+from src.vehicle.labelled_events import (  # noqa: E402
+    labelled_events_path,
+    latest_corpus_boundary,
+)
 from src.vehicle.profiles import scoped_config_for_tooling  # noqa: E402
-from src.vehicle.vehicle_ledger import VehicleLedgerStore  # noqa: E402
+from src.vehicle.tune_revisions import session_dated_at  # noqa: E402
 
 log = logging.getLogger(__name__)
 
@@ -204,21 +208,35 @@ def filter_sessions_since(sessions: list[Path], since: datetime) -> list[Path]:
     return kept
 
 
-def filter_sessions_by_boundary(sessions: list[Path], boundary: date) -> list[Path]:
-    """Keep session dirs whose start is on/after ``boundary`` (Task 3.5).
+def add_since_boundary_arg(parser: argparse.ArgumentParser) -> None:
+    """Add ``--since-boundary`` (Task 3.5), the flag :func:`apply_since_boundary`
+    reads: every script that trains offers it, because the refusal of a corpus
+    across a boundary names it as the way out."""
+    parser.add_argument(
+        "--since-boundary",
+        action="store_true",
+        help=(
+            "Use only sessions recorded since the latest corpus boundary: a "
+            "corpus_boundary event in the vehicle's labelled_events.yaml or in the vehicle "
+            "ledger, whichever is later. A corpus with sessions on both sides of a labelled "
+            "boundary is refused without it. Says so and keeps every session when neither "
+            "file has a boundary."
+        ),
+    )
 
-    Same non-conforming-name-is-kept posture as ``filter_sessions_by_age``
-    (over-include rather than silently drop). The one session-time parser: a
-    capture prefix must not turn a dated session into an "unknown format" that
-    silently survives the boundary.
+
+def filter_sessions_by_boundary(sessions: list[Path], boundary: datetime) -> list[Path]:
+    """Keep session dirs that start at or after ``boundary`` (Task 3.5).
+
+    Dated by :func:`~src.vehicle.tune_revisions.session_dated_at`, the first
+    stored sample before the directory's name: the same date the refusal of a
+    corpus across a boundary uses, so what this keeps is on one side there too.
+    Same undated-session-is-kept posture as ``filter_sessions_by_age``.
     """
     kept: list[Path] = []
     for session in sessions:
-        started = session_started_at(session)
-        if started is None:
-            kept.append(session)  # unknown format → keep
-            continue
-        if started.date() >= boundary:
+        started = session_dated_at(session)
+        if started is None or as_utc(started) >= boundary:
             kept.append(session)
     return kept
 
@@ -227,31 +245,35 @@ def apply_since_boundary(
     args: argparse.Namespace, config: CanaryConfig, sessions: list[Path]
 ) -> list[Path]:
     """``--since-boundary`` (Task 3.5): drop sessions older than the latest
-    ``corpus_boundary`` event in the vehicle ledger, e.g. so pre- and post-mod
-    behavior never blend into one corpus. ``sessions`` unchanged without the
-    flag or without a boundary event.
+    corpus boundary, in the labelled events or the vehicle ledger
+    (:func:`~src.vehicle.labelled_events.latest_corpus_boundary`). ``sessions``
+    unchanged without the flag.
+
+    With no boundary in either, every session is already on one side, so all are
+    kept and a warning on stderr says the flag selected nothing. It used to do
+    that silently.
 
     ``config`` may be unscoped or already scoped (P02.11: the trainers scope
-    at entry); the ledger is read from the vehicle profile ``args.profile``
+    at entry); both files are read from the vehicle profile ``args.profile``
     resolves to (no VIN probe), the same one the artifacts are written for.
-    ``retrain.py`` and ``refit_behavior_models.py`` each carried a copy of this
-    block, and retrain's read the unscoped ledger.
     """
     if not getattr(args, "since_boundary", False):
         return sessions
     scoped = scoped_config_for_tooling(config, getattr(args, "profile", None))
-    boundary = VehicleLedgerStore(scoped.daemon.vehicle_ledger).latest_boundary()
+    boundary = latest_corpus_boundary(scoped)
     if boundary is None:
+        print(
+            "warning: --since-boundary has no boundary to apply: none in "
+            f"{labelled_events_path(scoped)} or {scoped.daemon.vehicle_ledger}. "
+            f"Keeping all {len(sessions)} session(s).",
+            file=sys.stderr,
+        )
         return sessions
-    kept = filter_sessions_by_boundary(sessions, boundary.occurred_at)
-    log.info(
-        "--since-boundary applied",
-        extra={
-            "boundary_event": boundary.title,
-            "boundary_occurred_at": str(boundary.occurred_at),
-            "sessions_before": len(sessions),
-            "sessions_after": len(kept),
-        },
+    kept = filter_sessions_by_boundary(sessions, boundary.at)
+    print(
+        f"note: --since-boundary keeps {len(kept)} of {len(sessions)} session(s), "
+        f"those since {boundary}",
+        file=sys.stderr,
     )
     return kept
 
@@ -302,6 +324,7 @@ __all__ = [
     "add_log_level_arg",
     "add_override_reason_arg",
     "add_profile_arg",
+    "add_since_boundary_arg",
     "apply_since_boundary",
     "override_reason",
     "scoped_models_dir",

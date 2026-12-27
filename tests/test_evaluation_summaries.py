@@ -18,7 +18,6 @@ import pandas as pd
 import pytest
 
 from src.analysis.detector_evaluation_drives import clean_drive_record
-from src.analysis.labelled_events import LabelledEvent
 from src.models.evaluation import SessionSpan, group_into_drives
 from src.models.evaluation_records import DriveRecord, SessionScore
 from src.models.evaluation_report import render_markdown
@@ -27,6 +26,7 @@ from src.models.evaluation_summaries import (
     summarize_false_alarms,
     summarize_recall,
 )
+from src.vehicle.labelled_events import LabelledEvent
 from tests.configs import example_config
 
 

@@ -10,6 +10,7 @@ defers while a capture records.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import json
 import math
@@ -35,6 +36,7 @@ from src.analysis.dyno_comparison import (
 )
 from src.analysis.dyno_pulls import FoundPull
 from src.analysis.dyno_workbench import DynoRequest, dyno_runs, prerequisites
+from src.analysis.engine_builds import load_engine_builds
 from src.analysis.tuning_frame import WotCriterion
 from src.analysis.workbench import WorkbenchInputs
 from src.collection import tuning_profile
@@ -548,6 +550,27 @@ def test_a_run_without_its_stated_conditions_is_refused_naming_each(
     assert run["kind"] == "inputs_missing"
     for named in ("barometric", "intake", "ambient", "road", "payload_kg", "induction"):
         assert named in run["reason"], named
+
+
+def test_a_stated_induction_the_sessions_engine_contradicts_is_refused(
+    tmp_path: Path, found_pulls: list[list[FoundPull]]
+) -> None:
+    """The Xterra's dated builds: the synthetic session (2026-09-26) is on the
+    naturally aspirated engine, so ``na`` runs and ``boosted`` is refused."""
+    inputs = dataclasses.replace(
+        _inputs(_profile(tmp_path, measured=True), providers=_providers(tmp_path)),
+        engine_builds=load_engine_builds(XTERRA, induction="forced"),
+    )
+    session = _session(tmp_path / "storage")
+    runs = {}
+    for stated in ("na", "boosted"):
+        found_pulls.append(_found())
+        request = dataclasses.replace(REQUEST, induction=stated)
+        result = dyno_runs([session], inputs=inputs, vehicle=VEHICLE, request=request)
+        (runs[stated],) = result["runs"]
+    assert runs["na"]["available"] is True
+    assert runs["boosted"]["kind"] == "conditions_mismatch"
+    assert "na_stock_injectors_2026_10" in runs["boosted"]["reason"]
 
 
 def test_the_kinds_of_empty_are_kept_apart(

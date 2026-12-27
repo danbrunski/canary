@@ -1,7 +1,7 @@
 schema_version: 1
 # Real events on this vehicle, as intervals the evaluation harness scores
 # against (A02.7, docs/roadmap/tasks/A02-calibration-and-evaluation.md).
-# Loader and kinds: src/analysis/labelled_events.py. Times are UTC.
+# Loader and kinds: src/vehicle/labelled_events.py. Times are UTC.
 #
 # None of these is a fault. The project has no confirmed real fault label yet;
 # induced faults on the parked truck (A02.8) are the first that could be.

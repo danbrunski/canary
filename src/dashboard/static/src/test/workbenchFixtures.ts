@@ -218,6 +218,18 @@ export function delivery(overrides: Partial<DeliveryErrorResponse> = {}): Delive
       },
     ],
     per_session: [],
+    engines: [
+      {
+        induction: "naturally_aspirated",
+        hardware_configuration: "stock_2026",
+        limitations: "no fuel-pressure term",
+        sessions: CONDITIONS.sessions,
+        n: 20,
+        band_averaged_pct: 1.9,
+        pooled_pct: 2.1,
+        delay_sensitivity: null,
+      },
+    ],
     gates: CONDITIONS.gates,
     unavailable: [],
     noise_floor: FLOOR,

@@ -26,6 +26,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Literal
 
 import numpy as np
@@ -106,9 +107,11 @@ from src.behavior.session_context import (
     start_context_columns,
 )
 from src.columns import MODE_COLUMN, SESSION_COLUMN
+from src.models.evaluation_corpus import refuse_spans_across_boundary
 from src.operating import ENGINE_RUNNING_MIN_RPM
 from src.refusal import ReasonedRefusal
 from src.storage.sessions import session_started_at
+from src.vehicle.labelled_events import CorpusBoundary
 
 log = logging.getLogger(__name__)
 
@@ -902,10 +905,31 @@ def _check_publish_gate(recipe: Recipe, model: BehaviorModel1D | BehaviorModel2D
     return None
 
 
+def _refuse_frame_across_boundary(
+    frame: pd.DataFrame, boundaries: Sequence[CorpusBoundary]
+) -> None:
+    """Place each session by the times of its own rows, a session of an undated
+    frame by the start its name states."""
+    if not boundaries:
+        return
+    spans: dict[str, tuple[datetime, datetime] | None] = {}
+    for piece, (first, last) in piece_time_ranges(frame).items():
+        session = parent_session(piece)
+        start = first or session_started_at(session)
+        if start is None:
+            spans.setdefault(session, None)
+            continue
+        end = last or start
+        held = spans.get(session)
+        spans[session] = (start, end) if held is None else (min(held[0], start), max(held[1], end))
+    refuse_spans_across_boundary(spans, boundaries, purpose="refit the behavior models")
+
+
 def refit_all(
     recipes: Sequence[Recipe],
     frame: pd.DataFrame,
     *,
+    boundaries: Sequence[CorpusBoundary],
     sessions: Sequence[str] = (),
     existing: BehaviorModels | None = None,
     session_events: Mapping[str, set[str]] | None = None,
@@ -938,7 +962,13 @@ def refit_all(
     decoder identity, mode taxonomy and declared criteria. A mismatch adds a
     named ``publication_flags`` entry (so ``serving_status`` reports it
     diagnostic-only on load and hot reload); its evidence is never rewritten.
+
+    ``boundaries`` are the vehicle's corpus boundaries
+    (:func:`src.vehicle.labelled_events.labelled_boundaries`). Required, so no
+    caller can leave them out: a frame with rows from both sides of one is
+    refused (:class:`~src.models.evaluation_corpus.CorpusBoundaryError`).
     """
+    _refuse_frame_across_boundary(frame, boundaries)
     context = validation_context or ValidationContext()
     catalog_names = {r.name for r in (catalog if catalog is not None else recipes)}
     refit_names = {r.name for r in recipes}

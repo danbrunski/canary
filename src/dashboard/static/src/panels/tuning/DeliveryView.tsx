@@ -6,7 +6,7 @@ import { useAnalysisRun } from "../../hooks/useWorkbench";
 import { buttonClass, inputClass, selectClass } from "../../styles";
 import type { DeliveryErrorResponse, SessionChoice } from "../../types/workbench";
 import { DeliveryChart } from "./DeliveryChart";
-import { DelayStability, PairingNote } from "./DeliveryNotes";
+import { DelayStability, EngineNotes, PairingNote } from "./DeliveryNotes";
 import { FloorNote } from "./NoiseFloorNotes";
 import { ConditionsBlock, EmptyResult, RefusalNotice, UnavailableList } from "./WorkbenchNotices";
 
@@ -97,6 +97,7 @@ export function DeliveryView({ token, choice }: { token: string; choice: Session
               unavailable={result.unavailable}
             />
           )}
+          <EngineNotes engines={result.engines} />
           <FloorNote floor={result.noise_floor} />
           <UnavailableList items={result.unavailable} />
           <ConditionsBlock

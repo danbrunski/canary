@@ -234,7 +234,7 @@ a fixture per caller proves it.
     pandas flavor: any stamp-like, floored to microseconds) and
     `format_epoch(seconds, *, zulu=False, nanoseconds=False)`.
     `as_utc` replaces `_utc` in `models/evaluation_corpus`,
-    `preprocessing/drives`, `analysis/labelled_events`, `storage/sessions`
+    `preprocessing/drives`, `vehicle/labelled_events`, `storage/sessions`
     (`_as_utc`), plus inline copies in `alerts/event_logger` (x2),
     `scripts/derive_sessions`, `tools/replay_window`. `assume_utc` replaces the
     keep-aware copies: `_aware` in `vehicle/interventions` and

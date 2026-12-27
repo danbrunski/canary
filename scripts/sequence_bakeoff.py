@@ -38,6 +38,8 @@ try:
         add_common_args,
         add_log_level_arg,
         add_override_reason_arg,
+        add_since_boundary_arg,
+        apply_since_boundary,
         load_scoped_config,
     )
 except ImportError:  # loaded as `scripts.sequence_bakeoff` — repo root on path, not scripts/
@@ -46,6 +48,8 @@ except ImportError:  # loaded as `scripts.sequence_bakeoff` — repo root on pat
         add_common_args,
         add_log_level_arg,
         add_override_reason_arg,
+        add_since_boundary_arg,
+        apply_since_boundary,
         load_scoped_config,
     )
 
@@ -283,6 +287,7 @@ def run_bakeoff(
             train_sessions,
             list(calibration_sessions or ()),
             config,
+            evaluation_sessions=eval_sessions,
             train_isolation_forest=False,
             train_sequence=True,
             bindings_path=bindings_path,
@@ -387,6 +392,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=Path("data/sessions"),
         help="Where to discover training sessions when none given (minus --evaluate).",
     )
+    add_since_boundary_arg(parser)
     parser.add_argument(
         "--evaluate",
         nargs="+",
@@ -453,15 +459,18 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _resolve_training_sessions(args: argparse.Namespace) -> list[Path] | None:
+def _resolve_training_sessions(args: argparse.Namespace, config: CanaryConfig) -> list[Path] | None:
     """Training sessions without the --evaluate / --calibration-sessions
     drives (``holdout_by_drive``: siblings of a held-out session go with it,
-    and a drive on both sides is refused with ``ValueError``)."""
+    and a drive on both sides, or a corpus across a boundary, is refused with
+    ``ValueError``)."""
     pool = list(args.sessions) if args.sessions else discover_sessions(args.sessions_root)
+    pool = apply_since_boundary(args, config, pool)
     if not pool:
         return None
     holdout = holdout_by_drive(
         pool,
+        config=config,
         calibration=list(args.calibration_sessions or ()),
         evaluation=list(args.evaluate or ()),
     )
@@ -497,7 +506,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     log.info("bake-off device=%s", args.device)
     try:
-        sessions = _resolve_training_sessions(args)
+        sessions = _resolve_training_sessions(args, config)
     except ValueError as exc:
         # Calibration and evaluation must be disjoint, by physical drive, so
         # the FP benchmark stays a true held-out test (no peeking).
@@ -530,7 +539,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
         try:
             carved = holdout_by_drive(
-                sessions, calibration=calibration_sessions, evaluation=list(args.evaluate)
+                sessions,
+                config=config,
+                calibration=calibration_sessions,
+                evaluation=list(args.evaluate),
             )
         except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)

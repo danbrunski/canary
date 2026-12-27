@@ -596,9 +596,11 @@ def _register_read_tools(
             coverage cannot masquerade as an effect. ``measured_spec`` must be
             a measured source the vehicle's lambda_delivery.yaml declares: the
             ECM lambda and A/F-voltage paths disagree by ~3.8% at WOT and
-            neither is established as truth. ``min_load`` defaults to the
-            vehicle profile's WOT load floor. Refused (``analysis_deferred``)
-            while the daemon is capturing."""
+            neither is established as truth. ``engine`` in the answer says
+            which engine recorded the session and what the number leaves out:
+            on a boosted drive a lean error can be fuel pressure lost to boost.
+            ``min_load`` defaults to the vehicle profile's WOT load floor.
+            Refused (``analysis_deferred``) while the daemon is capturing."""
             if refusal := await capture_refusal(
                 client, tool="get_delivery_error", storage_path=cfg.storage_path
             ):

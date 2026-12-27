@@ -40,6 +40,8 @@ try:
         add_common_args,
         add_log_level_arg,
         add_profile_arg,
+        add_since_boundary_arg,
+        apply_since_boundary,
         load_scoped_config,
         scoped_models_dir,
     )
@@ -49,6 +51,8 @@ except ImportError:  # loaded as `scripts.train_anomaly_model` — repo root on 
         add_common_args,
         add_log_level_arg,
         add_profile_arg,
+        add_since_boundary_arg,
+        apply_since_boundary,
         load_scoped_config,
         scoped_models_dir,
     )
@@ -58,6 +62,7 @@ from src.decode.bindings import load_bindings
 from src.features.feature_paths import DEFAULT_BINDINGS_PATH
 from src.features.feature_transform import configured_behavior_models, featurize_wide_frame
 from src.log import configure_logging
+from src.models.evaluation import CorpusBoundaryError
 from src.models.feedback import DEFAULT_FEEDBACK_PATH, FeedbackStore
 from src.models.isolation_forest import (
     MissingModelDependencyError,
@@ -215,6 +220,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=Path("data/sessions"),
         help="Where to discover sessions when none are given explicitly.",
     )
+    add_since_boundary_arg(parser)
     add_common_args(parser)
     add_profile_arg(parser)
     add_bindings_arg(parser)
@@ -251,6 +257,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     sessions: list[Path] = list(args.sessions)
     if not sessions:
         sessions = discover_sessions(args.sessions_root)
+    sessions = apply_since_boundary(args, config, sessions)
     if not sessions:
         print(
             f"error: no sessions given and none found under {args.sessions_root}. "
@@ -264,6 +271,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             sessions,
             [],
             config,
+            evaluation_sessions=[args.evaluate] if args.evaluate is not None else [],
             train_isolation_forest=True,
             train_sequence=False,
             bindings_path=args.bindings,
@@ -276,6 +284,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             ledger_path=LEDGER_PATH,
             disposition_summary=False,
         )
+    except CorpusBoundaryError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     except TrainingInputsError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

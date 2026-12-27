@@ -77,7 +77,9 @@ def test_the_pump_change_splits_the_builds_by_the_ledger_date() -> None:
     assert stock.in_service_until == datetime(2026, 10, 25, tzinfo=UTC)
     assert aero.in_service_from == datetime(2026, 10, 26, 0, 31, 59, tzinfo=UTC)
     assert stock.in_service_from is None
-    assert aero.in_service_until == datetime(2026, 12, 25, tzinfo=UTC)
+    # Its last session directory's start; when the next build began is not known better
+    # than "by 2026-12-25", so the weeks between belong to neither.
+    assert aero.in_service_until == datetime(2026, 11, 12, 6, 46, 50, tzinfo=UTC)
     assert "845f72c15362401b86605244bb0c417e" in stock.in_service_evidence
     assert "845f72c15362401b86605244bb0c417e" in aero.in_service_evidence
     placed = {

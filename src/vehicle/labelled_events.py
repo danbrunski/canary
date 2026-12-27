@@ -17,20 +17,32 @@ Flashes are not duplicated here: :func:`load_labelled_events` derives one
 ``intervention`` per revision in the vehicle's ``tune_revisions.yaml`` (the
 first entry is the factory floor, not a flash), so the flash registry stays
 the single source of truth for flash times.
+
+**Corpus boundaries.** The hand-written ``corpus_boundary`` entries of the
+file are what :func:`labelled_boundaries` returns, dated: the points where the
+vehicle's "normal" changed. No model may be trained across one
+(:func:`src.models.evaluation_corpus.refuse_corpus_across_boundary`).
+:func:`latest_corpus_boundary` adds the vehicle ledger's boundaries, for the
+``--since-boundary`` flag. Flashes are not among the labelled ones: a flash
+changes a calibration, and each trainer has its own rule for that.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, time
 from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
+from src.config import CanaryConfig
 from src.strict_model import StrictModel
 from src.timefmt import as_utc
+from src.vehicle.profiles import profile_dir, scoped_config_for_tooling
 from src.vehicle.tune_revisions import TuneRevisionRegistry
+from src.vehicle.vehicle_ledger import VehicleLedgerStore
 from src.yaml_load import load_yaml
 
 LabelKind = Literal["fault", "novelty", "intervention"]
@@ -144,12 +156,72 @@ def load_labelled_events(
     return LabelledEventRegistry(events=sorted(events, key=lambda event: event.start))
 
 
+@dataclass(frozen=True)
+class CorpusBoundary:
+    """A moment the vehicle's "normal" changed, and the record that says so."""
+
+    id: str
+    title: str
+    #: Sessions from this moment on are on the new side.
+    at: datetime
+    #: The file it is recorded in.
+    source: Path
+
+    def __str__(self) -> str:
+        return f"{self.id} ({self.at.date().isoformat()}, {self.source.name}: {self.title})"
+
+
+def labelled_events_path(config: CanaryConfig) -> Path:
+    """The label file of the vehicle ``config`` serves. An unscoped config is
+    scoped to its default profile first, so it can never read as "no labels"."""
+    return profile_dir(scoped_config_for_tooling(config, None)) / LABELLED_EVENTS_FILENAME
+
+
+def labelled_boundaries(config: CanaryConfig) -> list[CorpusBoundary]:
+    """The vehicle's labelled corpus boundaries, oldest first.
+
+    Empty when the vehicle has no label file or marks no boundary in it. The
+    derived flashes are not included (see the module docstring).
+    """
+    path = labelled_events_path(config)
+    return [
+        CorpusBoundary(event.id, event.title, event.start, path)
+        for event in load_labelled_events(path).events
+        if event.corpus_boundary
+    ]
+
+
+def latest_corpus_boundary(
+    config: CanaryConfig, *, ledger: VehicleLedgerStore | None = None
+) -> CorpusBoundary | None:
+    """The latest boundary in the labelled events *or* the vehicle ledger.
+
+    Reading only the ledger made ``--since-boundary`` do nothing on a laptop,
+    whose ledger has no boundary, and keep two engines on the Pi, whose latest
+    ledger boundary is older than the engine's. A ledger event has a date and no
+    time: it counts from the start of that day, UTC. ``ledger`` defaults to the
+    one ``config`` names. ``None``: neither records a boundary.
+    """
+    scoped = scoped_config_for_tooling(config, None)
+    found = labelled_boundaries(scoped)
+    store = ledger if ledger is not None else VehicleLedgerStore(scoped.daemon.vehicle_ledger)
+    event = store.latest_boundary()
+    if event is not None:
+        start_of_day = datetime.combine(event.occurred_at, time.min, tzinfo=UTC)
+        found.append(CorpusBoundary(event.id, event.title, start_of_day, store.path))
+    return max(found, key=lambda boundary: boundary.at, default=None)
+
+
 __all__ = [
     "LABELLED_EVENTS_FILENAME",
+    "CorpusBoundary",
     "EndBasis",
     "LabelKind",
     "LabelledEvent",
     "LabelledEventRegistry",
     "flash_events",
+    "labelled_boundaries",
+    "labelled_events_path",
+    "latest_corpus_boundary",
     "load_labelled_events",
 ]
