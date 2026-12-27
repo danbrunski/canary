@@ -176,6 +176,18 @@ result says which kind of empty it is.
   `test_tx_gate.py::test_passive_armed_is_the_operators_switch_not_a_session_claim`,
   `test_kline_transport.py::test_armed_passive_refuses_every_byte_by_name`.
   **Remaining (truck):** one KOEO read of the ABS by CANary itself.
+  *First try, 2026-12-27, KOEO: the ABS answered and the daemon then died.* The
+  second wake-up was good and the module accepted the session, then the "session
+  started" log line passed `extra={"module": ...}`, a name `logging` reserves.
+  The `KeyError` ended the collector task and with it the daemon (systemd
+  restarted it; the capture was lost). The suite runs above INFO, so no test had
+  built the line. Fixed: the key is `kline_module`; a port `OSError` in a command
+  session now backs off and retries as it already did when sniffing; and the
+  `reserved-log-key` source rule refuses such a key anywhere in `src`, `scripts`
+  or `tools` (this was the only one). Tests:
+  `test_a_module_session_starts_with_info_logging_on`,
+  `test_a_port_that_will_not_open_is_retried_not_fatal`; both fail on the old
+  code. The KOEO read is still owed, once the Pi runs the fix.
 - [ ] **K01.6 — Truck verification.** With the reader on, a short drive logs
   ABS wheel speeds and yaw at the configured rate without a scan tool, with no
   loss on the ECM/CAN side (reads/s, missed ticks), and passive mode still

@@ -429,7 +429,12 @@ class KlineCollector:
                     extra={"kline_entries": list(entries)},
                 )
                 self._refused = entries
-            except (KlineTransportError, kp.KlineProtocolError, kp.NegativeResponseError) as exc:
+            except (
+                KlineTransportError,
+                kp.KlineProtocolError,
+                kp.NegativeResponseError,
+                OSError,  # the port itself, as when sniffing: never the daemon's end
+            ) as exc:
                 if isinstance(exc, EchoMismatchError | BusBusyError):
                     # Another tester is on the line: it is theirs until it
                     # has been quiet as long as the sniffer would wait.
@@ -481,7 +486,7 @@ class KlineCollector:
             log.info(
                 "K-line session started",
                 extra={
-                    "module": plan.label,
+                    "kline_module": plan.label,
                     "key_bytes": reply.key_bytes.hex(),
                     "channels": list(entries),
                 },

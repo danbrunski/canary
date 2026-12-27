@@ -28,6 +28,7 @@ so moving it here would not be a pure move.
 from __future__ import annotations
 
 import ast
+import logging
 import os
 import re
 import tomllib
@@ -719,6 +720,27 @@ def _git_subprocess(rel: str, text: str) -> list[Hit]:
         ):
             hits.append((node.lineno, f'subprocess.{node.func.attr}(["git", ...])'))
     return hits
+
+
+#: What ``logging`` refuses in ``extra=``: every attribute a record already has.
+RESERVED_LOG_KEYS = frozenset(vars(logging.makeLogRecord({}))) | {"message", "asctime"}
+
+
+def _reserved_log_key(rel: str, text: str) -> list[Hit]:
+    tree = _parse(text)
+    if tree is None:
+        return []
+    return [
+        (key.lineno, f'extra={{"{key.value}": ...}}')
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        for keyword in node.keywords
+        if keyword.arg == "extra" and isinstance(keyword.value, ast.Dict)
+        for key in keyword.value.keys
+        if isinstance(key, ast.Constant)
+        and isinstance(key.value, str)
+        and key.value in RESERVED_LOG_KEYS
+    ]
 
 
 def _range_validator_copy(rel: str, text: str) -> list[Hit]:
@@ -1959,6 +1981,21 @@ RULES: tuple[Rule, ...] = (
         ),
         bad="models = load_behavior_models(path) if path.exists() else None\n",
         good="models = load_behavior_models_if_present(path)\n",
+    ),
+    Rule(
+        name="reserved-log-key",
+        why=(
+            "logging raises KeyError when extra= names an attribute every record has "
+            '(name, module, args, ...), and only once that level is on: "module" in the K-line '
+            "session line passed every test and ended the daemon on its first ABS session on the "
+            "truck (2026-12-27). Give the key a prefix, such as kline_module"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_reserved_log_key,
+        allowed={},
+        bad='log.info("started", extra={"module": label})\n',
+        good='log.info("started", extra={"kline_module": label})\n',
     ),
     Rule(
         name="local-strict-base",

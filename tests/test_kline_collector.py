@@ -5,6 +5,7 @@ names every row by its module (K01.1, K01.5)."""
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections import deque
 from collections.abc import Callable, Iterator, Sequence
@@ -522,6 +523,38 @@ async def test_an_abs_read_polls_each_did_by_common_id_and_leaves_can_alone() ->
     ]
     assert transport.calls[-2:] == ["stop", "close"]
     assert MODULE_SESSIONS.owner(0x28) == "none"
+
+
+async def test_a_module_session_starts_with_info_logging_on(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """2026-12-27, the first ABS session on the truck: the ABS answered, the
+    "session started" line used a name ``logging`` reserves, and the KeyError
+    ended the daemon. The suite runs above INFO, so no test had built the line."""
+    caplog.set_level(logging.INFO, logger="src.collection.kline_collector")
+    stop = asyncio.Event()
+    task, _ = await _records_until(_abs_collector([("ABS:1202",)]), 1, stop)
+    stop.set()
+    await task
+    (started,) = [r for r in caplog.records if r.getMessage() == "K-line session started"]
+    assert started.__dict__["kline_module"] == "ABS"
+
+
+class DeadPort(FakeAbs):
+    def open(self) -> None:
+        super().open()
+        if len(FakeTransport.instances) == 1:
+            raise OSError("could not open port")
+
+
+async def test_a_port_that_will_not_open_is_retried_not_fatal() -> None:
+    collector = _abs_collector([("ABS:1202",)], transport=DeadPort)
+    stop = asyncio.Event()
+    task, records = await _records_until(collector, 1, stop)
+    stop.set()
+    await task
+    assert records[0].channel == "ABS:1202"
+    assert len(FakeTransport.instances) == 2
 
 
 async def test_passive_mode_starts_nothing_on_any_module() -> None:
