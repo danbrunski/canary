@@ -913,7 +913,7 @@ measurement in hand.
     order on purpose. Before the fix both failed 3 of 3 serially
     (`rows_in_flight` 42, not 0). After it the file passes 10 of 10, three
     times.
-- [ ] **T01.30 `tests/test_daemon.py::test_run_live_inference_scores_during_replay_despite_engine_off_reading`
+- [x] **T01.30 `tests/test_daemon.py::test_run_live_inference_scores_during_replay_despite_engine_off_reading`
   hangs to its 30 s guard on a busy host, serially too.**
   - **Seen** 2026-10-20 in the push gate for `6707fc7` (a KiCad-tooling commit, no daemon code):
     `asyncio` `TimeoutError` at the test's 30 s guard, passed serially (FLAKY UNDER LOAD). Log:
@@ -927,8 +927,19 @@ measurement in hand.
   - **Noise, not the cause:** every run, passing ones included, logs `AttributeError:
     'FakeIsolationForest' object has no attribute 'feature_contributions'` from
     `_rank_feature_contributors`, which catches it.
-  - **Next:** read what the test waits for after a skipped tick; reproduce beside a CPU burner
-    (T01.1's method) and keep the failure text and load average.
+  - **Cause (2026-12-26): one reading, and a race against its own staleness.** The test observed a
+    single rpm reading and waited for an event. A fast channel is stale after two grid steps (2 s
+    at 1 Hz), and the persistence gate needs three scored ticks (`min_consecutive_ticks`). When the
+    first ticks take over 2 s together, the row has no fresh channel left, nothing scores again,
+    and the test sits out its guard. That is why it took 1.5 s or 30 s and nothing between; the
+    kept log has exactly two scored ticks. The daemon is right to stop scoring a dead channel.
+  - **Reproduced without load**, by holding the first feature builds: one of 2.2 s, or two of 1.1 s,
+    failed it every time; two of 0.5 s passed. The same holds failed two more tests:
+    `test_run_live_inference_emits_event_when_outlier` (2.2 s and 1.1 s) and
+    `test_inference_profile_gate.py::test_replay_of_a_non_eligible_capture_scores_nothing` (2.2 s).
+  - **Fix:** `tests/waits.py::repeated` repeats a reading for as long as the block runs, as a live
+    bus does. The three tests use it, and so do the three in `test_inference_profile_gate.py` that
+    had a private copy of the idea. Both holds pass now, in both files.
 - [x] **T01.31 Every xdist worker ran torch's and OpenBLAS's thread pools at
   full width, so the parallel run oversubscribed the cores eight times over.**
   - **Seen** 2026-10-23, measuring the push gate (8 cores, quiet host):
@@ -1147,10 +1158,19 @@ measurement in hand.
     "…golden.py::test_the_run_matches_the_pinned_one[full]"` failed before
     the fix (1 failed, 48 passed) and passes after (49 passed). The
     non-slow tier passes with it: 12,196 passed, `-n 6`.
-- [ ] **T01.38 `tests/test_control_obd_request.py::test_data_hex_is_the_whole_argument_after_the_service_byte`
+- [x] **T01.38 `tests/test_control_obd_request.py::test_data_hex_is_the_whole_argument_after_the_service_byte`
   failed once under load (2026-12-25).** In a non-slow run with `-n 10`, the
   fake ECU had recorded no request when the test looked (`IndexError` on
   `seen[0]`). The file then passed 3 of 3 runs with `-n0`. Not caused by the work
-  in that tree (CANary-PWR firmware 0.2), which does not touch this path. Cause
-  not looked for: suspect the 2 s request timeout racing a starved responder
-  thread.
+  in that tree (CANary-PWR firmware 0.2), which does not touch this path.
+  - **Cause (2026-12-26):** the fake ECU joined the virtual bus from inside its
+    own thread. That bus keeps nothing for a listener that has not joined, so a
+    request sent before the thread ran was lost: the endpoint timed out and
+    `seen` was empty. Joining 0.5 s late gave the same `IndexError` every time,
+    and under pytest so did 0.01 s.
+  - **Fix:** `_ecu_on` joins the bus before it starts the thread, and still
+    reads what is queued when told to stop. All four fake ECUs in the file use
+    it. With every such thread started 0.6 s late, 25 of 25 pass.
+  - **Same shape elsewhere, not changed:** the senders in
+    `test_can_activity.py` and `test_control_can_activity.py` also join from
+    their thread, against a capture window of 0.2-0.3 s. Neither has failed.

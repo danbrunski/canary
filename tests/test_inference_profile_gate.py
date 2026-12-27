@@ -35,7 +35,7 @@ from src.models.manager import LoadedModel
 from src.models.manifest import ModelManifestCommon
 from src.telemetry import TelemetryRecord
 from tests.capture_builders import activate_default_profile
-from tests.waits import settle, wait_until
+from tests.waits import repeated, settle, wait_until
 
 #: The Xterra ``tuning`` shape that exposed the bug: Mode 01 RPM polled, not
 #: corpus-eligible (so its sessions land under ``_capture-tuning-*``).
@@ -116,17 +116,9 @@ def _components_with_if(config: CanaryConfig) -> Any:
     return components
 
 
-def _running_source(components: Any) -> Any:
-    source = build_live_feature_source(components)
+def _observe_running(source: Any) -> None:
+    """One fresh OBD reading that classifies as ``engine_running``."""
     source.observe(TelemetryRecord.obd(datetime.now(UTC).timestamp(), "RPM", 2500.0, "rpm"))
-    return source
-
-
-async def _feed_rpm(source: Any, stop: asyncio.Event) -> None:
-    """Keep OBD fresh so the vehicle state stays ``engine_running``."""
-    while not stop.is_set():
-        source.observe(TelemetryRecord.obd(datetime.now(UTC).timestamp(), "RPM", 2500.0, "rpm"))
-        await asyncio.sleep(0.02)
 
 
 async def test_non_eligible_profile_withholds_if_while_engine_running(
@@ -134,20 +126,19 @@ async def test_non_eligible_profile_withholds_if_while_engine_running(
 ) -> None:
     components = _components_with_if(config)
     tuning_profile.activate(_TUNING, source="test")
-    source = _running_source(components)
+    source = build_live_feature_source(components)
     sub = components.anomalies_broadcaster.subscribe()
     stop = asyncio.Event()
-    feeder = asyncio.create_task(_feed_rpm(source, stop))
-    task = asyncio.create_task(run_live_inference(source, components, stop, tick_seconds=0.05))
-    try:
-        await wait_until(
-            lambda: components.emitter.counters.skipped_capture_profile >= 3,
-            what="ticks withheld on the capture profile",
-        )
-    finally:
-        stop.set()
-        await settle(task)
-        await settle(feeder)
+    async with repeated(lambda: _observe_running(source)):
+        task = asyncio.create_task(run_live_inference(source, components, stop, tick_seconds=0.05))
+        try:
+            await wait_until(
+                lambda: components.emitter.counters.skipped_capture_profile >= 3,
+                what="ticks withheld on the capture profile",
+            )
+        finally:
+            stop.set()
+            await settle(task)
 
     assert sub.queue.empty(), "IF must not emit while a non-default profile polls"
     # The engine was running: the vehicle-state gate did not withhold it.
@@ -171,23 +162,22 @@ async def test_non_eligible_profile_withholds_if_while_engine_running(
 async def test_scoring_resumes_on_return_to_default(config: CanaryConfig) -> None:
     components = _components_with_if(config)
     tuning_profile.activate(_TUNING, source="test")
-    source = _running_source(components)
+    source = build_live_feature_source(components)
     sub = components.anomalies_broadcaster.subscribe()
     stop = asyncio.Event()
-    feeder = asyncio.create_task(_feed_rpm(source, stop))
-    task = asyncio.create_task(run_live_inference(source, components, stop, tick_seconds=0.05))
-    try:
-        await wait_until(
-            lambda: components.emitter.counters.skipped_capture_profile > 0,
-            what="a tick withheld on the capture profile",
-        )
-        assert sub.queue.empty()
-        activate_default_profile()
-        msg = await settle(sub.get())
-    finally:
-        stop.set()
-        await settle(task)
-        await settle(feeder)
+    async with repeated(lambda: _observe_running(source)):
+        task = asyncio.create_task(run_live_inference(source, components, stop, tick_seconds=0.05))
+        try:
+            await wait_until(
+                lambda: components.emitter.counters.skipped_capture_profile > 0,
+                what="a tick withheld on the capture profile",
+            )
+            assert sub.queue.empty()
+            activate_default_profile()
+            msg = await settle(sub.get())
+        finally:
+            stop.set()
+            await settle(task)
 
     assert msg["source"] == "isolation_forest"
     gate = components.health_monitor.capture_profile_gate
@@ -211,18 +201,21 @@ async def test_replay_of_a_non_eligible_capture_scores_nothing(config: CanaryCon
 
     components.replay_controller = _StubReplayController()
     assert tuning_profile.active_profile().corpus_eligible is True
-    source = _running_source(components)
+    source = build_live_feature_source(components)
     sub = components.anomalies_broadcaster.subscribe()
     stop = asyncio.Event()
-    task = asyncio.create_task(run_live_inference(source, components, stop, tick_seconds=0.05))
-    try:
-        await wait_until(
-            lambda: components.emitter.counters.skipped_capture_profile >= 2,
-            what="replay ticks withheld on the capture manifest",
-        )
-    finally:
-        stop.set()
-        await settle(task)
+    async with repeated(lambda: _observe_running(source)):
+        task = asyncio.create_task(run_live_inference(source, components, stop, tick_seconds=0.05))
+        try:
+            await wait_until(
+                # Three, not fewer: an event needs three scored ticks, so a gate that
+                # only counted would leave the queue empty until then too.
+                lambda: components.emitter.counters.skipped_capture_profile >= 3,
+                what="replay ticks withheld on the capture manifest",
+            )
+        finally:
+            stop.set()
+            await settle(task)
 
     assert sub.queue.empty()
     assert components.health_monitor.capture_profile_gate == {
@@ -351,10 +344,8 @@ _TUNING_DID = CaptureProfile(
 )
 
 
-async def _feed_broadcast(source: Any, stop: asyncio.Event) -> None:
-    while not stop.is_set():
-        source.observe(TelemetryRecord.can(datetime.now(UTC).timestamp(), 0x1F9, _RPM_2000_FRAME))
-        await asyncio.sleep(0.02)
+def _observe_broadcast(source: Any) -> None:
+    source.observe(TelemetryRecord.can(datetime.now(UTC).timestamp(), 0x1F9, _RPM_2000_FRAME))
 
 
 def test_inference_gate_reads_engine_running_from_the_broadcast(config: CanaryConfig) -> None:
@@ -389,17 +380,16 @@ async def test_all_did_capture_is_withheld_by_the_profile_not_the_state(
     source = build_live_feature_source(components)
     sub = components.anomalies_broadcaster.subscribe()
     stop = asyncio.Event()
-    feeder = asyncio.create_task(_feed_broadcast(source, stop))
-    task = asyncio.create_task(run_live_inference(source, components, stop, tick_seconds=0.05))
-    try:
-        await wait_until(
-            lambda: components.emitter.counters.skipped_capture_profile >= 3,
-            what="all-DID ticks withheld on the capture profile",
-        )
-    finally:
-        stop.set()
-        await settle(task)
-        await settle(feeder)
+    async with repeated(lambda: _observe_broadcast(source)):
+        task = asyncio.create_task(run_live_inference(source, components, stop, tick_seconds=0.05))
+        try:
+            await wait_until(
+                lambda: components.emitter.counters.skipped_capture_profile >= 3,
+                what="all-DID ticks withheld on the capture profile",
+            )
+        finally:
+            stop.set()
+            await settle(task)
 
     assert sub.queue.empty()
     # Before R03.1 these ticks were withheld as `engine_off`: right outcome,

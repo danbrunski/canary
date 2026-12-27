@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import can
@@ -15,6 +17,7 @@ from src.control.obd_request import encode_request_body
 from src.validation.scripted_ecu import single_frame_reply
 from tests.app import auth_headers, make_app_client
 from tests.configs import EXAMPLE_YAML
+from tests.waits import HANG_GUARD_SECONDS
 
 
 def _api(tmp_path: Path, *, channel: str) -> TestClient:
@@ -23,20 +26,45 @@ def _api(tmp_path: Path, *, channel: str) -> TestClient:
     return make_app_client(tmp_path, config=config)
 
 
-def _run_fake_ecu(
-    channel: str, *, service: int, pid: int | None, body: bytes, stop: threading.Event
-) -> None:
+@contextmanager
+def _ecu_on(channel: str, on_frame: Callable[[can.BusABC, can.Message], None]) -> Iterator[None]:
+    """A module on ``channel``: ``on_frame`` runs for every frame, in a thread.
+
+    Two orders are fixed here, because either one can lose a request on a busy
+    host (T01.38). The bus is joined *before* the thread starts: the virtual bus
+    keeps nothing for a listener that has not joined, so a module that joined
+    from its own thread could miss a request already sent. And the loop reads
+    ``stopped`` before it polls, so whatever was queued when the test stopped it
+    is still delivered."""
     ecu = can.interface.Bus(interface="virtual", channel=channel)
+    stop = threading.Event()
+
+    def loop() -> None:
+        while True:
+            stopped = stop.is_set()
+            frame = ecu.recv(timeout=0 if stopped else 0.1)
+            if frame is not None:
+                on_frame(ecu, frame)
+            elif stopped:
+                return
+
+    thread = threading.Thread(target=loop, daemon=True)
+    thread.start()
     try:
-        while not stop.is_set():
-            frame = ecu.recv(timeout=0.1)
-            if frame is None:
-                continue
-            ecu.send(
-                single_frame_reply(responder_id=0x7E8, service=0x40 | service, pid=pid, body=body)
-            )
+        yield
     finally:
+        stop.set()
+        thread.join(timeout=HANG_GUARD_SECONDS)
         ecu.shutdown()
+
+
+def _answers(
+    *, service: int, pid: int | None, body: bytes
+) -> Callable[[can.BusABC, can.Message], None]:
+    def on_frame(ecu: can.BusABC, _frame: can.Message) -> None:
+        ecu.send(single_frame_reply(responder_id=0x7E8, service=0x40 | service, pid=pid, body=body))
+
+    return on_frame
 
 
 def test_obd_request_requires_auth(tmp_path: Path) -> None:
@@ -75,24 +103,13 @@ def test_obd_request_reports_no_response_on_timeout(tmp_path: Path) -> None:
 def test_obd_request_decodes_mode_01_pid(tmp_path: Path) -> None:
     channel = "obdreq-mode01"
     client = _api(tmp_path, channel=channel)
-    stop = threading.Event()
     # RPM=1552 (0x1840)
-    t = threading.Thread(
-        target=_run_fake_ecu,
-        args=(channel,),
-        kwargs={"service": 0x01, "pid": 0x0C, "body": bytes([0x18, 0x40]), "stop": stop},
-        daemon=True,
-    )
-    t.start()
-    try:
+    with _ecu_on(channel, _answers(service=0x01, pid=0x0C, body=bytes([0x18, 0x40]))):
         resp = client.post(
             "/control/obd_request",
             json={"service": 0x01, "identifier": 0x0C, "timeout_seconds": 2.0},
             headers=auth_headers(),
         )
-    finally:
-        stop.set()
-        t.join(timeout=1.0)
 
     assert resp.status_code == 200
     body = resp.json()["obd_request"]
@@ -105,42 +122,26 @@ def test_obd_request_accepts_a_header_override(tmp_path: Path) -> None:
     the whole point of the parameter is addressing a non-ECM module."""
     channel = "obdreq-header"
     client = _api(tmp_path, channel=channel)
-    stop = threading.Event()
-    t = threading.Thread(
-        target=_run_fake_ecu,
-        args=(channel,),
-        kwargs={"service": 0x03, "pid": None, "body": bytes([0x00]), "stop": stop},
-        daemon=True,
-    )
-    t.start()
-    try:
+    with _ecu_on(channel, _answers(service=0x03, pid=None, body=bytes([0x00]))):
         resp = client.post(
             "/control/obd_request",
             json={"service": 0x03, "header": 0x7E1, "timeout_seconds": 2.0},
             headers=auth_headers(),
         )
-    finally:
-        stop.set()
-        t.join(timeout=1.0)
 
     assert resp.status_code == 200
     body = resp.json()["obd_request"]
     assert body["request_id"] == "0x7E1"
 
 
-def _run_refusing_ecu(channel: str, *, nrc: int, stop: threading.Event) -> None:
+def _refuses(nrc: int) -> Callable[[can.BusABC, can.Message], None]:
     """An ECU that answers every request with ``7F <service> <nrc>``."""
-    ecu = can.interface.Bus(interface="virtual", channel=channel)
-    try:
-        while not stop.is_set():
-            frame = ecu.recv(timeout=0.1)
-            if frame is None:
-                continue
-            service = bytes(frame.data)[1]
-            reply = bytes([0x03, 0x7F, service, nrc]) + bytes(4)
-            ecu.send(can.Message(arbitration_id=0x7E8, data=reply, is_extended_id=False))
-    finally:
-        ecu.shutdown()
+
+    def on_frame(ecu: can.BusABC, frame: can.Message) -> None:
+        reply = bytes([0x03, 0x7F, bytes(frame.data)[1], nrc]) + bytes(4)
+        ecu.send(can.Message(arbitration_id=0x7E8, data=reply, is_extended_id=False))
+
+    return on_frame
 
 
 def test_obd_request_reports_a_refusal_as_answered_not_silent(tmp_path: Path) -> None:
@@ -153,20 +154,12 @@ def test_obd_request_reports_a_refusal_as_answered_not_silent(tmp_path: Path) ->
     """
     channel = "obdreq-refused"
     client = _api(tmp_path, channel=channel)
-    stop = threading.Event()
-    t = threading.Thread(
-        target=_run_refusing_ecu, args=(channel,), kwargs={"nrc": 0x80, "stop": stop}, daemon=True
-    )
-    t.start()
-    try:
+    with _ecu_on(channel, _refuses(0x80)):
         resp = client.post(
             "/control/obd_request",
             json={"service": 0x21, "identifier": 0x10, "header": 0x7E0, "timeout_seconds": 2.0},
             headers=auth_headers(),
         )
-    finally:
-        stop.set()
-        t.join(timeout=1.0)
 
     assert resp.status_code == 200
     body = resp.json()["obd_request"]
@@ -180,43 +173,37 @@ def test_obd_request_reports_a_refusal_as_answered_not_silent(tmp_path: Path) ->
 # --- D03.66: explicit identifier width, raw data, declared reply id ---------
 
 
-def _run_recording_ecu(
-    channel: str,
+def _records(
     *,
     request_id: int,
     responder_id: int,
     reply_frames: list[bytes],
     seen: list[can.Message],
-    stop: threading.Event,
-) -> None:
+) -> Callable[[can.BusABC, can.Message], None]:
     """A module that records every frame and answers the first request on
     ``request_id`` with ``reply_frames`` — one single frame, or a First Frame
     whose remaining frames go out only after flow control arrives on
     ``request_id`` (the module's own tester id, as ISO-TP requires)."""
-    ecu = can.interface.Bus(interface="virtual", channel=channel)
     pending: list[bytes] = []
-    try:
-        while not stop.is_set():
-            frame = ecu.recv(timeout=0.1)
-            if frame is None:
-                continue
-            seen.append(frame)
-            if frame.arbitration_id != request_id:
-                continue
-            data = bytes(frame.data)
-            if data[0] >> 4 == 0x3 and pending:
-                for cf in pending:
-                    ecu.send(
-                        can.Message(arbitration_id=responder_id, data=cf, is_extended_id=False)
-                    )
-                pending = []
-                continue
-            if data[0] >> 4 == 0x0:
-                first, *rest = reply_frames
-                ecu.send(can.Message(arbitration_id=responder_id, data=first, is_extended_id=False))
-                pending = list(rest)
-    finally:
-        ecu.shutdown()
+
+    def reply(ecu: can.BusABC, data: bytes) -> None:
+        ecu.send(can.Message(arbitration_id=responder_id, data=data, is_extended_id=False))
+
+    def on_frame(ecu: can.BusABC, frame: can.Message) -> None:
+        seen.append(frame)
+        if frame.arbitration_id != request_id:
+            return
+        kind = bytes(frame.data)[0] >> 4
+        if kind == 0x3 and pending:
+            for data in pending:
+                reply(ecu, data)
+            pending.clear()
+        elif kind == 0x0:
+            first, *rest = reply_frames
+            reply(ecu, first)
+            pending[:] = rest
+
+    return on_frame
 
 
 def _post_against(
@@ -229,26 +216,12 @@ def _post_against(
     reply_frames: list[bytes],
 ) -> tuple[dict[str, object], list[can.Message]]:
     client = _api(tmp_path, channel=channel)
-    stop = threading.Event()
     seen: list[can.Message] = []
-    t = threading.Thread(
-        target=_run_recording_ecu,
-        args=(channel,),
-        kwargs={
-            "request_id": request_id,
-            "responder_id": responder_id,
-            "reply_frames": reply_frames,
-            "seen": seen,
-            "stop": stop,
-        },
-        daemon=True,
+    module = _records(
+        request_id=request_id, responder_id=responder_id, reply_frames=reply_frames, seen=seen
     )
-    t.start()
-    try:
+    with _ecu_on(channel, module):
         resp = client.post("/control/obd_request", json=body, headers=auth_headers())
-    finally:
-        stop.set()
-        t.join(timeout=1.0)
     assert resp.status_code == 200, resp.text
     return resp.json()["obd_request"], seen
 

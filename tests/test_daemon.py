@@ -40,7 +40,7 @@ from src.storage.parquet_writer import ParquetTelemetryWriter
 from src.telemetry import TelemetryRecord
 from tests.configs import daemon_test_config, example_config
 from tests.fakes import StubModelManager, fake_if_model
-from tests.waits import settle, wait_until
+from tests.waits import repeated, settle, wait_until
 
 #: run_daemon's shutdown digest is a spawned child; see the fixture (T01.1).
 pytestmark = pytest.mark.usefixtures("no_trip_end_digest_child")
@@ -54,6 +54,11 @@ pytestmark = pytest.mark.usefixtures("no_trip_end_digest_child")
 def config(daemon_config: CanaryConfig) -> CanaryConfig:
     """``tests/conftest.py``'s isolated daemon config: every path under tmp_path."""
     return daemon_config
+
+
+def _observe_rpm(source: Any, rpm: float) -> None:
+    """One fresh Mode 01 rpm reading, stamped now."""
+    source.observe(TelemetryRecord.obd(datetime.now(UTC).timestamp(), "RPM", rpm, "rpm"))
 
 
 def _stage_reached(components: Any, stage: str) -> bool:
@@ -2039,19 +2044,18 @@ async def test_run_live_inference_emits_event_when_outlier(config: CanaryConfig)
         fake_if_model(feature_columns=("obd:RPM", "obd:SPEED"), model_mode="idle")
     )  # type: ignore[assignment]
 
-    # Pump a record into the live source so tick() has something to emit.
+    # A live reading, repeated below, so tick() has something to emit.
     source = build_live_feature_source(components)
-    source.observe(TelemetryRecord.obd(datetime.now(UTC).timestamp(), "RPM", 5500.0, "rpm"))
 
     sub = components.anomalies_broadcaster.subscribe()
     stop = asyncio.Event()
-    task = asyncio.create_task(run_live_inference(source, components, stop, tick_seconds=0.05))
-
-    try:
-        msg = await settle(sub.get())
-    finally:
-        stop.set()
-        await settle(task)
+    async with repeated(lambda: _observe_rpm(source, 5500.0)):
+        task = asyncio.create_task(run_live_inference(source, components, stop, tick_seconds=0.05))
+        try:
+            msg = await settle(sub.get())
+        finally:
+            stop.set()
+            await settle(task)
 
     assert msg["source"] == "isolation_forest"
     assert msg["model_version"] == "fake_if_v1"
@@ -2308,17 +2312,16 @@ async def test_run_live_inference_scores_during_replay_despite_engine_off_readin
     # Same RPM==0 reading that reads ignition_only outside a replay — here
     # the active replay must still let IF score it.
     source = build_live_feature_source(components)
-    source.observe(TelemetryRecord.obd(datetime.now(UTC).timestamp(), "RPM", 0.0, "rpm"))
 
     sub = components.anomalies_broadcaster.subscribe()
     stop = asyncio.Event()
-    task = asyncio.create_task(run_live_inference(source, components, stop, tick_seconds=0.05))
-
-    try:
-        msg = await settle(sub.get())
-    finally:
-        stop.set()
-        await settle(task)
+    async with repeated(lambda: _observe_rpm(source, 0.0)):
+        task = asyncio.create_task(run_live_inference(source, components, stop, tick_seconds=0.05))
+        try:
+            msg = await settle(sub.get())
+        finally:
+            stop.set()
+            await settle(task)
 
     assert msg["source"] == "isolation_forest"
     assert components.emitter.counters.skipped_vehicle_state == 0

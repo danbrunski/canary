@@ -18,7 +18,8 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 #: How long a condition wait may take before the test is declared hung.
 #: Deliberately far above any healthy run under load. The slowest measured
@@ -51,6 +52,32 @@ async def settle[T](awaitable: Awaitable[T]) -> T:
     the condition, the cap only stops a hang.
     """
     return await asyncio.wait_for(awaitable, timeout=HANG_GUARD_SECONDS)
+
+
+@asynccontextmanager
+async def repeated(observe: Callable[[], object], *, every: float = 0.02) -> AsyncIterator[None]:
+    """Call ``observe`` now and again until the block ends: a live bus, not one
+    reading.
+
+    A live reading goes stale, by design (two grid steps for a fast channel, 2 s
+    at 1 Hz). A test that observes one reading and then waits for several
+    inference ticks is therefore a race against the host: when the first ticks
+    took over 2 s together, the row had no fresh channel left, nothing scored
+    again, and the test sat out its hang guard (T01.30).
+    """
+    observe()
+
+    async def again() -> None:
+        while True:
+            await asyncio.sleep(every)
+            observe()
+
+    feeder = asyncio.create_task(again())
+    try:
+        yield
+    finally:
+        feeder.cancel()
+        await asyncio.gather(feeder, return_exceptions=True)
 
 
 def hang_guard_deadline() -> float:
