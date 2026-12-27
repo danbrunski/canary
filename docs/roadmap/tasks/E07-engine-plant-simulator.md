@@ -1424,7 +1424,8 @@ supercharger is a hardware intervention with a new plant parameter set.
     - `test_the_flash_resets_the_learned_trim_on_the_candidate_only`.
     - `test_recorded_or_computed_values_cannot_be_fed_back`.
     - `test_synthetic_traces_stay_out_of_evidence_and_baseline_data`.
-    - `test_optimisation_is_refused` (`optimisation_deferred`, always).
+    - `test_optimisation_is_refused` (`optimisation_deferred`, always; removed
+      2026-12-27 with the refusal, see "Refusals removed" below).
 
     `rank_as_improvement(result, intervention=InterventionVerdict)` takes the
     sealed E07.4 verdict, never a string. It refuses:
@@ -1505,9 +1506,32 @@ supercharger is a hardware intervention with a new plant parameter set.
        correction, and the injector-chain bytes, which are not in the manifest
        (a change there reads `unknown`; the manifest is E05's data).
     4. *Closed loop: steady fixed point done (above).* Still open: the trim
-       authority/clamp (until decoded every closed-loop output is
-       unsupported), the setpoint's dependence on φ, and the STFT/LTFT split
+       authority/clamp (a caveat on every closed-loop output since
+       2026-12-27), the setpoint's dependence on φ, and the STFT/LTFT split
        and settling dynamics.
+  - **Refusals removed (operator, 2026-12-27: "let's remove refusals, those are
+    blocking progress").** This replaces the "cannot be ranked" and "optimizing
+    is deferred" parts of the acceptance text above.
+    - **A caveat no longer withholds a number.** `paired_scenarios.withholds` is
+      the one rule: the undecoded trim authority, a short pulse, an unread
+      battery voltage and a regime the plant was not qualified in
+      (`CAVEAT_REASONS`) ride on a `supported` value. Only blanks and labels
+      moved: on the timing golden's three runs no computed number changed.
+    - **What still withholds** is a number that would be wrong or does not
+      exist: changed bytes nobody mapped, a point past the rev cut or above the
+      torque cap, a zero fuel multiplier, an ambiguous enrichment gate, and a
+      plant fitted to other hardware (`plant_hardware_mismatch`; fuel-mv-2 is
+      the 296 cc injectors').
+    - **`rank_as_improvement` ranks and lists caveats.** Only a missing number or
+      no points stops it. The unqualified plant and the missing intervention
+      test are caveats on the answer.
+    - **`optimise` is replaced by `src/analysis/tune_sweep.py`** (`rom_sim sweep`):
+      timing and fuel steps over the cells the running tune's drives reached,
+      scored by indicated torque at the same air, with MBT and the spark and
+      lambda curves drawn from `torque_plant_tq0.yaml`'s brackets and fuel
+      delivery drawn from the drives. Knock is not modelled, so each step says
+      whether the truck has run it (`timing_driven`, `lambda_driven`). First
+      result: `data/analyses/2026-12-27-simulator-tracking-and-sweep.md`.
 
 - [ ] **E07.7 — Integrate the simulator on the Pi through E06/E04.**
   Trial pure Rust controller and plant libraries behind a small scheduler

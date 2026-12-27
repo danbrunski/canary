@@ -90,6 +90,7 @@ from src.analysis.paired_scenarios import (
     SimKit,
     _rpm_quantum,
     rpm_word,
+    withholds,
 )
 from src.analysis.paired_steady import (
     FILL_BYTE,
@@ -122,7 +123,7 @@ from src.strict_model import FrozenStrictModel
 
 #: Bump when the table's shape or meaning changes.
 SCHEMA_VERSION: Final = 1
-TOOL_VERSION = "1"
+TOOL_VERSION = "2"
 TOOL: Final = "sim_cells"
 
 CellStatus = Literal[
@@ -926,7 +927,7 @@ def _output_cell(
         sel = ids == sid
         support.append(
             SupportEntry(
-                status="unsupported" if result.reason_sets[sid] else "supported",
+                status="unsupported" if withholds(result.reason_sets[sid]) else "supported",
                 reasons=list(result.reason_sets[sid]),
                 pairs=int(sel.sum()),
                 weight_share=math.fsum(w[sel]) / total,
@@ -1080,7 +1081,7 @@ def aggregate_cells(
     regime = np.repeat(
         np.array([p.regime for p in design.points], dtype=object)[:, None], d, axis=1
     )
-    empty = np.array([not r for r in result.reason_sets], dtype=bool)
+    empty = np.array([not withholds(r) for r in result.reason_sets], dtype=bool)
 
     flat_rows, flat_cols, flat_w = rows.ravel(), cols.ravel(), pair_w.ravel()
     flat_qw = np.repeat(result.weights, d)

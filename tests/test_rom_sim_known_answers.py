@@ -248,8 +248,8 @@ def test_an_identical_candidate_file_is_unchanged_in_every_visited_cell_at_every
         for cell in visited:
             for name, out_cell in cell["outputs"].items():
                 supported = out_cell["supported_share"] > 0
-                # Unsupported (the closed-loop trim, an unmeasured pulse) is a
-                # separate kind of empty; every supported output is unchanged.
+                # Unsupported (no number) is a separate kind of empty; every
+                # supported output, caveats or not, is unchanged.
                 expected = "unchanged" if supported else "unsupported"
                 assert out_cell["status"] == expected, (cell["row"], cell["col"], name)
                 block = out_cell["quantiles"]

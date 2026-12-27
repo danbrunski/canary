@@ -2033,5 +2033,5 @@ on the Pi.
 - Knock prediction: `knock_unmodelled` stays until a knock model is
   identified on the RAM knock state (`docs/ecu-firmware-analysis.md`,
   "Knock monitoring").
-- Optimising a ROM against the simulator (E07.6, refused).
+- Optimising a ROM against the simulator (E07.6's `rom_sim sweep`, 2026-12-27).
 - Writing anything to the ECU (AGENTS.md).

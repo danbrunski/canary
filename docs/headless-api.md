@@ -924,7 +924,10 @@ supported_share, unsupported_share, support[], quantiles {over, pairs, weight,
 delta {p05, p50, p95}, relative_delta, relative_undefined_pairs} | null,
 changed_share, supported_effect}}, by_loop[], edited, row_axis_moved,
 col_axis_moved}`. A cell nobody visited has `pairs: 0` and is not
-`unchanged`. A 16 x 16 table with six points measured about 370 KB of JSON on
+`unchanged`. A `supported` entry in `support[]` can carry `reasons`: they are caveats on
+its number (undecoded trim authority, a short pulse, an unread battery voltage, a regime
+the plant was not qualified in), and only an `unsupported` entry's withhold one
+(`paired_scenarios.withholds`, 2026-12-27). A 16 x 16 table with six points measured about 370 KB of JSON on
 the synthetic image; the form's 224-point grid about 705 KB (W09.6; 757 KB on
 the synthetic image), because 224 of the 256 cells are visited and each carries
 six outputs. The route's body and the dashboard's payload are always this whole

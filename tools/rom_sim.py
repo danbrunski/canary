@@ -115,6 +115,9 @@ from src.analysis.sim_report import TOOL_VERSION as REPORT_TOOL_VERSION
 from src.analysis.sim_report import render_report
 from src.analysis.sim_timing import TimingState, ignition_timing_block
 from src.analysis.torque_cap import cap_statement, ceiling_rows, torque_cap
+from src.analysis.torque_plant import load_torque_plant
+from src.analysis.tune_sweep import CellSweep, SweepSettings, read_points, sweep
+from src.analysis.twin_runner import resolve_image
 from src.paths import REPO_ROOT
 
 try:
@@ -136,7 +139,9 @@ TOOL = "rom_sim"
 #: 4: 0xFFFF27C6 computed per ROM (a K / Fuel Comp change and an edit to its
 #: tables give a timing change, a range across the swept 0xFFFF1B24), 279A
 #: held only where justified, fallback with HI DET clear refused (E09.7 part B).
-TOOL_VERSION = "4"
+#: 5: a caveat (closed-loop trim, short pulse, unread battery voltage, a regime)
+#: no longer makes an output unsupported (operator, 2026-12-27).
+TOOL_VERSION = "5"
 
 RESULT_JSON = "result.json"
 TRACES_PARQUET = "traces.parquet"
@@ -642,6 +647,105 @@ def _run_bounds(args: argparse.Namespace) -> None:
             )
 
 
+def cmd_sweep(args: argparse.Namespace) -> dict[str, Any]:
+    """Which timing and fuel steps would make more torque, over the cells the
+    running tune's drives reached (:mod:`src.analysis.tune_sweep`)."""
+    _need(
+        args, "revision", "sessions", "rpm_edges", "load_edges", "timing_steps", "phi_steps_pct",
+        "settle_s", "lambda_delay_s", "min_reads", "draws", "seed", "out",
+    )  # fmt: skip
+    data = _data(args)
+    profile = _profile(args)
+    out = _out_dir(args.out, _all_rom_dirs(args))
+    sim = SimWorld.load(profile, plant_version=args.plant_version, rom_dirs=_rom_dirs(args))
+    base = sim.load_base(BaseRef(revision=args.revision), spec_dir=Path.cwd())
+    table = resolve_image(
+        sim.kit, base.image, image_sha256=base.image_sha256, slot=sim.slot, rom_levers=True
+    ).table
+    if table is None or table.load_point_scaler is None:
+        raise CliRefusalError("load_point_scaler_unresolved", "the tune's load axis was not read")
+    scaler = int(table.load_point_scaler)
+
+    def points(names: Sequence[str]) -> pd.DataFrame:
+        frames: list[pd.DataFrame] = [
+            read_points(
+                _session_path(name, data),
+                load_point_scaler=scaler,
+                lambda_delay_s=args.lambda_delay_s,
+                settle_s=args.settle_s,
+            )
+            for name in names
+        ]
+        joined: pd.DataFrame = pd.concat(frames, ignore_index=True)
+        return joined
+
+    mine = points(args.sessions)
+    others = [n for n in args.delivery_sessions or [] if n not in args.sessions]
+    delivery = pd.concat([mine, points(others)], ignore_index=True) if others else mine
+    plant, plant_sha = load_torque_plant(profile)
+    result = sweep(
+        mine,
+        delivery,
+        plant,
+        SweepSettings(
+            timing_steps_deg=tuple(args.timing_steps),
+            phi_steps_pct=tuple(args.phi_steps_pct),
+            draws=args.draws,
+            seed=args.seed,
+            min_reads=args.min_reads,
+        ),
+        rpm_edges=args.rpm_edges,
+        load_edges=args.load_edges,
+        provenance={
+            "revision": args.revision,
+            "image_sha256": base.image_sha256,
+            "plant_sha256": plant_sha,
+            "sessions": list(args.sessions),
+            "delivery_sessions": others,
+            "settle_s": args.settle_s,
+            "lambda_delay_s": args.lambda_delay_s,
+        },
+    )
+    payload = {"command": "sweep", **result.to_dict()}
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "sweep.json").write_text(_json(payload))
+    return {
+        "command": "sweep",
+        "written": str(out / "sweep.json"),
+        "caveats": list(result.caveats),
+        "cells": [_sweep_row(c) for c in result.cells],
+        "thin": [{"rpm": r, "load": x, "reads": n} for r, x, n in result.thin],
+    }
+
+
+def _sweep_row(cell: CellSweep) -> dict[str, Any]:
+    """One cell's line: where the tune is, and the step each reading picks."""
+
+    def pick(i: int) -> dict[str, Any]:
+        s = cell.settings[i]
+        return {
+            "timing_step_deg": s.timing_step_deg,
+            "phi_step_pct": s.phi_step_pct,
+            "gain_pct": [round(v, 2) for v in (s.gain_p05, s.gain_p50, s.gain_p95)],
+            "better_share": round(s.better_share, 3),
+            "lambda": [round(v, 3) for v in (s.lambda_p05, s.lambda_p50, s.lambda_p95)],
+            "timing_driven": s.timing_driven,
+            "lambda_driven": s.lambda_driven,
+        }
+
+    return {
+        "rpm": cell.rpm,
+        "load": cell.load,
+        "reads": cell.reads,
+        "now": {"spark_deg": round(cell.spark_deg, 2), "phi": round(cell.phi, 3)},
+        "worst_knock_deg": cell.worst_knock_deg,
+        "warmest_intake_c": cell.warmest_intake_c,
+        "best_by_median": pick(cell.best_by_median),
+        "best_by_p05": pick(cell.best_by_p05),
+        "drivers": {k: round(v, 2) for k, v in list(cell.drivers.items())[:2]},
+    }
+
+
 def _candidate_events(args: argparse.Namespace) -> tuple[str, ...]:
     _need(args, "candidate_events")
     events = list(args.candidate_events)
@@ -836,7 +940,9 @@ def _parser() -> argparse.ArgumentParser:
         "  design grid    a stated rpm x load grid -> the same kind of design\n"
         "  inspect        resolved cell edits (old -> new raw, +/- %), the outputs they reach,\n"
         "                 and what blocks a number per output; runs nothing\n"
-        "  run            paired Monte Carlo -> result.json, traces.parquet, report.html\n\n"
+        "  run            paired Monte Carlo -> result.json, traces.parquet, report.html\n"
+        "  sweep          timing and fuel steps scored by torque over driven cells\n"
+        "                 -> sweep.json\n\n"
         "Run `rom_sim <subcommand> --help` (`rom_sim design drives --help`) for arguments.\n"
         "Refusals print JSON with a stable `reason` and exit 2. Output goes under --out,\n"
         "never inside the checkout.",
@@ -967,6 +1073,48 @@ def _parser() -> argparse.ArgumentParser:
     _add_timing(run)
     run.add_argument("--out", type=Path, help="scratch directory, not the repo (required)")
     run.set_defaults(handler=cmd_run)
+
+    sweeper = commands.add_parser(
+        "sweep",
+        help="Monte Carlo sweep of timing and fuel steps over driven cells",
+        description="Score every timing and fuel step in each rpm x load cell the running "
+        "tune's drives reached, by indicated torque at the same air. MBT and the spark and "
+        "lambda curves are drawn from their declared ranges. Knock is not modelled.",
+    )
+    _add_common(sweeper, sessions=True)
+    sweeper.add_argument("--revision", help="the running tune_revisions.yaml revision (required)")
+    sweeper.add_argument(
+        "--sessions", nargs="+", help="drives on that tune: the starting point (required)"
+    )
+    sweeper.add_argument(
+        "--delivery-sessions",
+        nargs="+",
+        help="more drives on the same engine to draw fuel delivery from (optional)",
+    )
+    sweeper.add_argument("--rpm-edges", nargs="+", type=float, help="rpm cell edges (required)")
+    sweeper.add_argument(
+        "--load-edges", nargs="+", type=float, help="load edges, the tables' X (required)"
+    )
+    sweeper.add_argument(
+        "--timing-steps", nargs="+", type=float, help="degrees added to the timing (required)"
+    )
+    sweeper.add_argument(
+        "--phi-steps-pct",
+        nargs="+",
+        type=float,
+        help="percent added to the asked fuel, negative is leaner (required)",
+    )
+    sweeper.add_argument(
+        "--settle-s", type=float, help="seconds into a rich stretch before a read counts (required)"
+    )
+    sweeper.add_argument(
+        "--lambda-delay-s", type=float, help="how late lambda reports the mixture (required)"
+    )
+    sweeper.add_argument("--min-reads", type=int, help="fewest reads in a swept cell (required)")
+    sweeper.add_argument("--draws", type=int, help="Monte Carlo draws (required)")
+    sweeper.add_argument("--seed", type=int, help="the generator's seed, >= 0 (required)")
+    sweeper.add_argument("--out", type=Path, help="scratch directory, not the repo (required)")
+    sweeper.set_defaults(handler=cmd_sweep)
     return parser
 
 

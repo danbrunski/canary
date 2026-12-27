@@ -695,6 +695,44 @@ def test_the_pulse_chain_slice_through_the_runner_and_the_evaluator(
     np.testing.assert_array_equal(rows["ratio"].to_numpy(), old["ratio"].to_numpy(dtype=float))
 
 
+def test_a_replay_uses_the_dead_time_of_the_tune_that_ran(
+    kit: TwinKit, image_ecu: ResolvedEcu
+) -> None:
+    """The supercharger tunes carry the new injectors' dead time (93 counts
+    against the plant's 47). A replay that subtracts the plant's reads every
+    pulse long (36 % on five drives, 2026-12-27), and a plant identified on
+    the old injectors has no lambda for the new ones."""
+    assert image_ecu.pulse is not None
+    declared = kit.plant.pulse_chain.dead_time_base.value
+    longer = dataclasses.replace(image_ecu.pulse, dead_time_base=declared + 46)
+    ecu = dataclasses.replace(image_ecu, table=None, air=None)
+    # The slice logged no battery voltage, so it would take its dead time from
+    # its own fuel-cut reads: give it 14.0 V beside every airflow read.
+    frame = read_session(PULSE_SLICE)
+    volts = frame[frame["channel"] == "MAF"].assign(
+        channel="CONTROL_MODULE_VOLTAGE",
+        source_channel="obd:CONTROL_MODULE_VOLTAGE",
+        value_number=14.0,
+        value=14.0,
+        unit="V",
+    )
+    frame = pd.concat([frame, volts]).sort_values("timestamp", ignore_index=True)
+    old, new = (
+        run_twin(frame, kit, e, plant_version=PLANT, name=PULSE_SLICE.name)
+        for e in (ecu, dataclasses.replace(ecu, pulse=longer))
+    )
+    a, b = (r.samples["ecu_dead_time_counts"].to_numpy(dtype=float) for r in (old, new))
+    np.testing.assert_array_equal(b - a, np.full(len(a), 46.0))
+    # A read scored in both runs is predicted 46 counts longer, no more.
+    was, now = (r.eligible("injector_pulse_word").set_index("acquired_at") for r in (old, new))
+    both = was.index.intersection(now.index)
+    assert len(both) > 100
+    np.testing.assert_allclose(now.loc[both, "predicted"] - was.loc[both, "predicted"], 46.0)
+    assert (old.records.query("output == 'delivered_lambda'")["kind"] == "eligible").any()
+    lam = new.records.query("output == 'delivered_lambda'")
+    assert set(lam["state"]) == {"calibration_unresolved:plant:other_injectors"}
+
+
 def test_a_mutated_pulse_kernel_moves_both_front_ends(
     kit: TwinKit, image_ecu: ResolvedEcu, monkeypatch: pytest.MonkeyPatch
 ) -> None:

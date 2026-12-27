@@ -339,26 +339,28 @@ def retard_from_mbt(spark_btdc: ArrayLike, mbt_btdc: ArrayLike | None) -> FloatA
     return _f(mbt_btdc) - _f(spark_btdc)
 
 
-def spark_efficiency(retard_deg: ArrayLike, curvature_per_deg2: float) -> FloatArray:
+def spark_efficiency(retard_deg: ArrayLike, curvature_per_deg2: ArrayLike) -> FloatArray:
     """``1 - c x retard^2``: 1 at MBT, symmetric about it, flat at it."""
     r = _f(retard_deg)
-    return 1.0 - curvature_per_deg2 * r * r
+    return np.asarray(1.0 - _f(curvature_per_deg2) * r * r, dtype=np.float64)
 
 
 def lambda_efficiency(
-    lam: ArrayLike, peak: float, peak_gain: float, rich_curvature: float
+    lam: ArrayLike, peak: ArrayLike, peak_gain: ArrayLike, rich_curvature: ArrayLike
 ) -> FloatArray:
     """Torque at fixed air relative to stoich: ``1 + G`` at ``peak``, 1 at
     stoich (the quadratic through both between them), ``1 + G - k (lambda -
-    peak)^2`` richer than the peak, and fuel-limited ``1 / lambda`` lean."""
-    if not 0.0 < peak < 1.0:
-        raise ValueError(f"lambda peak {peak} must lie rich of stoich")
+    peak)^2`` richer than the peak, and fuel-limited ``1 / lambda`` lean. The
+    curve's numbers may be arrays, one curve per element (a Monte Carlo's)."""
+    p, g, k = _f(peak), _f(peak_gain), _f(rich_curvature)
+    if not np.all((p > 0.0) & (p < 1.0)):
+        raise ValueError(f"lambda peak {p.tolist()} must lie rich of stoich")
     x = _f(lam)
-    between = 1.0 + peak_gain - peak_gain * ((x - peak) / (1.0 - peak)) ** 2
-    rich = 1.0 + peak_gain - rich_curvature * (x - peak) ** 2
+    between = 1.0 + g - g * ((x - p) / (1.0 - p)) ** 2
+    rich = 1.0 + g - k * (x - p) ** 2
     with np.errstate(divide="ignore", invalid="ignore"):
         lean = 1.0 / x
-    return np.where(x > 1.0, lean, np.where(x >= peak, between, rich))
+    return np.where(x > 1.0, lean, np.where(x >= p, between, rich))
 
 
 def air_per_event_g(cylinder_air_gps: ArrayLike, rpm: ArrayLike, cylinders: float) -> FloatArray:

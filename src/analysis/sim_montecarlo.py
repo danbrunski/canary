@@ -97,6 +97,7 @@ from src.analysis.paired_scenarios import (
     rom_gate,
     run_paired,
     stated_sample,
+    withholds,
 )
 from src.analysis.paired_scenarios import TOOL_VERSION as PAIRED_TOOL_VERSION
 from src.analysis.paired_steady import FILL_BYTE
@@ -118,7 +119,7 @@ from src.yaml_load import YamlModelError, load_yaml_model
 #: scoped gate, and held working and design assumptions named (E08.10).
 #: 3: runs a VE(rpm) plant (E08.11): a VE draw moves only the floor bands, the
 #: held fit is named, and a model-MAP refusal is refused per draw, not per plant.
-TOOL_VERSION = "3"
+TOOL_VERSION = "4"
 UNCERTAINTY_FILE = "sim_uncertainty.yaml"
 #: The standing caveat: the plant's structural error is not a parameter.
 STRUCTURAL_ERROR_NOT_SAMPLED = "structural_error_not_sampled"
@@ -496,7 +497,8 @@ class MonteCarloResult:
     parameters: dict[str, FloatArray]
     base: dict[str, FloatArray]
     candidate: dict[str, FloatArray]
-    #: Index into ``reason_sets`` per (point, draw); the empty set is supported.
+    #: Index into ``reason_sets`` per (point, draw); a set of caveats only is
+    #: supported (``paired_scenarios.withholds``).
     support_index: dict[str, NDArray[np.int32]]
     reason_sets: tuple[tuple[str, ...], ...]
     #: ``open_loop`` / ``closed_loop`` / ``closed_loop_setpoint_moved`` per (point, draw).
@@ -533,7 +535,7 @@ class MonteCarloResult:
         return out
 
     def supported(self, output: str) -> NDArray[np.bool_]:
-        empty = np.array([not r for r in self.reason_sets], dtype=bool)
+        empty = np.array([not withholds(r) for r in self.reason_sets], dtype=bool)
         out: NDArray[np.bool_] = empty[self.support_index[output]]
         return out
 
@@ -546,7 +548,7 @@ class MonteCarloResult:
         ids, counts = np.unique(self.support_index[output][point], return_counts=True)
         return [
             {
-                "status": "unsupported" if self.reason_sets[int(i)] else "supported",
+                "status": "unsupported" if withholds(self.reason_sets[int(i)]) else "supported",
                 "reasons": list(self.reason_sets[int(i)]),
                 "draws": int(n),
             }
@@ -1127,7 +1129,7 @@ def run_monte_carlo(
         kit, template, design, base_image, candidate_image, sampled, _check_pairs(cache, combo_of)
     )
     _verify_assembled(checks, base, cand, support, reason_sets)
-    empty = np.array([not r for r in reason_sets], dtype=bool)
+    empty = np.array([not withholds(r) for r in reason_sets], dtype=bool)
     for name in OUTPUTS:
         ok = empty[support[name]]
         bad = ok & ~(np.isfinite(base[name]) & np.isfinite(cand[name]))

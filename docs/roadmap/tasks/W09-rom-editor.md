@@ -1957,6 +1957,6 @@ W09.6 is the orchestrator's own, on the ROM machine.
 
 - **Writing the ECU or producing a flashable file.** See "Decisions"; the
   Flash page (W07) owns that, under AGENTS.md's two conditions.
-- **Optimising a ROM against the simulator.** `paired_scenarios.optimise`
-  stays refused (E07.6).
+- **Optimising a ROM against the simulator.** On the command line only, as
+  `rom_sim sweep` (E07.6, 2026-12-27); the page has no control for it.
 - **Running on the Pi during collection.** Refused by `capture_deferral`.

@@ -458,15 +458,11 @@ def test_the_negative_control_is_unchanged_in_every_visited_cell(negative: Run) 
         else:
             assert o["status"] == "unchanged"
     assert statuses["unchanged"] > 0 and statuses["unsupported"] > 0
-    # What made an output unsupported, measured 2026-10-15 on this grid (fuel-mv-1's
-    # counts; the set, not the counts, is asserted): the
-    # closed-loop trim authority (146 closed-loop cells), the short pulse below
-    # the plant's floor (16 cells; short_pulse_undecoded before E09.9), the
-    # one gate-ambiguous cell, and since E09.5 the row above the rev cut.
-    # Nothing else.
-    assert reasons == {
-        TRIM_AUTHORITY_UNDECODED,
-        SHORT_PULSE,
+    # What left an output with no number on this grid: the one gate-ambiguous
+    # cell and, since E09.5, the row above the rev cut. The closed-loop trim
+    # authority and the short pulse below the plant's floor are caveats since
+    # 2026-12-27: they may ride on a cell, and never empty one.
+    assert reasons - {TRIM_AUTHORITY_UNDECODED, SHORT_PULSE} == {
         GATE_UNKNOWN,
         REV_LIMITER_CUTS,
         "not_computed",

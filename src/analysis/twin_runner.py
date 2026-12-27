@@ -292,8 +292,13 @@ def resolve_ecu(kit: TwinKit, rom: LoadedRom) -> ResolvedEcu:
     """Each stage's calibration from one loaded image on its active slot, by
     the evaluators' own constructors. A constructor's refusal is kept by name
     and makes that stage's samples ``calibration_unresolved``; it never stops
-    the stages that did resolve."""
-    return resolve_image(kit, rom.image, image_sha256=rom.image_sha256, slot=rom.slot)
+    the stages that did resolve. The pulse chain's injector words are the
+    image's own (``rom_levers``): the ECM metered with those, whatever engine
+    the plant was identified on (2026-12-27: the supercharger tunes' dead time
+    is 93 counts against the plant's 47, and every pulse read 36 % long)."""
+    return resolve_image(
+        kit, rom.image, image_sha256=rom.image_sha256, slot=rom.slot, rom_levers=True
+    )
 
 
 #: The calibrations :func:`resolve_image` resolves, in the order it tries them.
@@ -308,11 +313,10 @@ def resolve_image(
     (``paired_scenarios``, whose scenario names the image and slot itself).
     ``image_sha256`` is what the target table checks the bytes against.
 
-    ``rom_levers`` (the paired comparison, E09.9): the pulse chain's injector
-    and short-pulse words are read through the rom map as the image holds
-    them, an edit being a lever. Otherwise (replay of a recorded drive) a word
-    off the plant's declared value refuses (``calibration_mismatch``): the
-    plant's own dead time on that drive would not be the image's."""
+    ``rom_levers`` (the paired comparison, E09.9, and a replayed drive): the
+    pulse chain's injector and short-pulse words are read through the rom map
+    as the image holds them. Otherwise a word off the plant's declared value
+    refuses (``calibration_mismatch``)."""
     refusals: dict[str, str] = {}
     table: ResolvedTable | None = None
     air: AirChargeCalibration | None = None
@@ -1225,7 +1229,38 @@ def _plant_provenance(kit: TwinKit) -> dict[str, Any]:
     }
 
 
-def _run_plant(samples: _PulseSamples, kit: TwinKit) -> dict[str, _StageResult]:
+#: The words whose change means other injectors are on the engine: the plant
+#: meters fuel through the ones it was identified on.
+_INJECTOR_WORDS: tuple[str, ...] = ("dead_time_base", "dead_time_slope", "flow_scaler")
+OTHER_INJECTORS = "other_injectors"
+
+
+def _declares_other_injectors(kit: TwinKit, ecu: ResolvedEcu) -> bool:
+    """Whether the image's injector words are not the plant's own."""
+    chain = kit.plant.pulse_chain
+    return ecu.pulse is not None and any(
+        getattr(ecu.pulse, w) != getattr(chain, w).value for w in _INJECTOR_WORDS
+    )
+
+
+def _kit_on_image(kit: TwinKit, ecu: ResolvedEcu) -> TwinKit:
+    """``kit`` with its dead-time words set to the image's, so every use of the
+    ECM's dead time in the run (a fuel-cut read, a fuelled one, the metered
+    part of a pulse) is the one the ECM ran, not the plant's."""
+    if ecu.pulse is None:
+        return kit
+    chain = kit.plant.pulse_chain
+    words = {
+        w: getattr(chain, w).model_copy(update={"value": getattr(ecu.pulse, w)})
+        for w in ("dead_time_base", "dead_time_slope")
+    }
+    chain = chain.model_copy(update=words)
+    return replace(kit, plant=kit.plant.model_copy(update={"pulse_chain": chain}))
+
+
+def _run_plant(
+    samples: _PulseSamples, kit: TwinKit, *, other_injectors: bool = False
+) -> dict[str, _StageResult]:
     """Every plant output per pulse read: ``predict`` on the reads the plant
     calls ``eligible`` (after a refusing plant's MAP refusals), every other
     read under its plant state. ``native`` is the sample frame with those
@@ -1254,10 +1289,14 @@ def _run_plant(samples: _PulseSamples, kit: TwinKit) -> dict[str, _StageResult]:
         else np.full(len(frame), np.nan)
         for s in PLANT_STAGES
     }
-    try:
-        params = resolve_parameters(plant, kit.delay)
-    except FuelPlantRefusalError as exc:
-        reason = f"calibration_unresolved:plant:{exc.reason}"
+    params: ResolvedParameters | None = None
+    reason = f"calibration_unresolved:plant:{OTHER_INJECTORS}"
+    if not other_injectors:
+        try:
+            params = resolve_parameters(plant, kit.delay)
+        except FuelPlantRefusalError as exc:
+            reason = f"calibration_unresolved:plant:{exc.reason}"
+    if params is None:
         unresolved: dict[str, _StageResult] = {}
         for s in PLANT_STAGES:
             spec = observations[s.output][0]
@@ -1651,6 +1690,8 @@ def run_twin(
         )
     stages = stage_order(kit.model)
     label = _session_name(session, name)
+    other_injectors = _declares_other_injectors(kit, ecu)
+    kit = _kit_on_image(kit, ecu)
     samples = _pulse_samples(session, kit, label)
     results: dict[str, _StageResult] = {}
     for stage in stages:
@@ -1664,7 +1705,7 @@ def run_twin(
             results[stage.output] = _run_pulse(samples, kit, ecu)
         else:  # pragma: no cover - STAGES and this dispatch are one list
             raise TwinRunnerRefusalError("stage_unbound", stage.output)
-    results.update(_run_plant(samples, kit))
+    results.update(_run_plant(samples, kit, other_injectors=other_injectors))
     order = (*(s.output for s in stages), *(s.output for s in PLANT_STAGES))
     rows = [r for output in order for r in results[output].records]
     records = pd.DataFrame(rows, columns=list(RECORD_COLUMNS))

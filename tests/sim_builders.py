@@ -310,7 +310,7 @@ def paired_plant_with(verdict: str, *, synthetic: bool = False) -> FuelPlantProf
 
 
 # A Target AFR edit's traced spark refusal (see the ranking test below).
-SPARK_TRACED = "unsupported:ignition_timing:unevaluable"
+SPARK_TRACED = "not_simulated:ignition_timing:unevaluable"
 
 
 #: E08.1's light-load Fuel Comp edit, as the page sends it.

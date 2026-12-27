@@ -25,7 +25,6 @@ from src.analysis.paired_scenarios import (
     PairedScenario,
     SimKit,
     load_kit,
-    optimise,
     rank_as_improvement,
     run_paired,
 )
@@ -90,19 +89,20 @@ def test_the_negative_control_rom_reproduces_the_baseline_exactly(
         assert wot[name]["base"] is not None
         assert wot[name]["base"] == wot[name]["candidate"]
         assert wot[name]["delta"] == 0.0
-    # The WOT point is open loop and supported by the slice (unqualified plant
-    # aside); the cruise point is closed loop: computed at the trim's fixed
-    # point, but not supported while the trim authority is undecoded.
+    # The WOT point is open loop; the cruise point is closed loop, computed at
+    # the trim's fixed point: a number, with the undecoded trim authority riding
+    # on it as a caveat (operator, 2026-12-27).
     assert wot["delivered_lambda"]["status"] == "supported"
     assert result.points[0]["loop"] == "open_loop" and result.points[1]["loop"] == "closed_loop"
     cruise = result.points[1]["outputs"]
     assert cruise["delivered_lambda"]["reasons"] == ["closed_loop_trim_authority_undecoded"]
+    assert cruise["delivered_lambda"]["status"] == "supported"
     # BFS is computed per ROM at its steady fixed point (no stated BFS).
     assert 38000 < wot["base_fuel_schedule"]["base"] < 42000
     assert wot["base_fuel_schedule"]["status"] == "supported"
     lo, hi = wot["base_fuel_schedule"]["interval"]["base"]
     assert lo <= wot["base_fuel_schedule"]["base"] <= hi
-    assert result.provenance["tool_version"] == TOOL_VERSION == "5"
+    assert result.provenance["tool_version"] == TOOL_VERSION == "6"
     again = run_paired(kit, paired_scenario(kit, image, bytes(image)), image, bytes(image))
     assert again.to_dict() == result.to_dict()
 
@@ -134,14 +134,16 @@ def test_a_target_afr_edit_is_computed_through_the_pulse_and_the_plant(
     assert spark["status"] == "unevaluable"
     assert "observed_not_predicted:timing_charge_word" in spark["reasons"]
     assert {v["status"] for v in result.traced_outputs.values()} == {"unchanged"}
-    # Still not rankable: the plant failed its bounds and no intervention passed.
+    # The plant failed its bounds and no drive has confirmed the change: both
+    # are said. What stops the ranking is the cruise point, whose moved
+    # closed-loop setpoint leaves the candidate no fuel number at all.
     verdict = rank_as_improvement(result, intervention=None)
+    assert any(r.startswith("plant_not_qualified") for r in verdict["caveats"])
+    assert "intervention_test_not_passed:none" in verdict["caveats"]
     assert not verdict["rankable"]
-    assert any(r.startswith("plant_not_qualified") for r in verdict["reasons"])
-    assert "intervention_test_not_passed:none" in verdict["reasons"]
+    assert all("@point1:" in r and "not_computed" in r for r in verdict["reasons"])
     assert any("LTFT acts in open loop" in a for a in result.assumptions)
     assert any("STFT is neutral" in a and "assumed" in a for a in result.assumptions)
-    assert any("@point1" in r and "closed_loop" in r for r in verdict["reasons"])
 
 
 def test_a_fuel_comp_edit_is_computed_through_steady_bfs(
@@ -168,12 +170,12 @@ def test_a_fuel_comp_edit_is_computed_through_steady_bfs(
     assert any("MAF reading is the prescribed airflow" in a for a in result.assumptions)
     assert not any(r.startswith("conditioned_on_changed_path") for r in result.unresolved)
     # Ignition reads the moved X through trims the slice does not compute:
-    # traced, unevaluable, so the change still cannot be ranked.
+    # traced, unevaluable: the ranking says it is not in the numbers.
     assert result.traced_outputs["ignition_timing"]["status"] == "unevaluable"
     assert "base_fuel_schedule_word" not in result.traced_outputs
     verdict = rank_as_improvement(result, intervention=paired_minted(result, "pass"))
-    assert not verdict["rankable"]
-    assert "unsupported:ignition_timing:unevaluable" in verdict["reasons"]
+    assert verdict["rankable"] and verdict["reasons"] == []
+    assert SPARK_TRACED in verdict["caveats"]
 
 
 def test_a_k_edit_moves_bfs_one_for_one(kit_and_image: tuple[SimKit, bytes]) -> None:
@@ -411,16 +413,10 @@ def test_synthetic_traces_stay_out_of_evidence_and_baseline_data(
             ledger.append(record)
 
 
-def test_optimisation_is_refused() -> None:
-    with pytest.raises(SimulationRefusalError) as err:
-        optimise()
-    assert err.value.reason == "optimisation_deferred"
+# -- what a ranking rests on: caveats qualify it, only a missing number stops it --------------
 
 
-# -- ranking needs a derived verdict and a qualified, recorded plant ------------------------
-
-
-def test_ranking_needs_a_sealed_matching_verdict_and_a_recorded_qualified_plant(
+def test_ranking_names_an_unsealed_or_mismatched_verdict_and_a_synthetic_plant(
     kit_and_image: tuple[SimKit, bytes],
 ) -> None:
     kit, image = kit_and_image
@@ -429,31 +425,31 @@ def test_ranking_needs_a_sealed_matching_verdict_and_a_recorded_qualified_plant(
     result = run_paired(qualified, paired_scenario(kit, image, candidate, WOT), image, candidate)
     # Everything the fuel side needs holds: a supported WOT edit, a qualified
     # recorded plant and a passing test of this change on this baseline. The
-    # one refusal left is spark: a Target AFR edit moves the enrichment
+    # one caveat left is spark: a Target AFR edit moves the enrichment
     # multiplier, which scales charge word 1B24 into base timing term 27C6, and
-    # an edit whose spark change is not computed never ranks (E09.7 part B).
+    # that spark change is not in the numbers (E09.7 part B).
     assert rank_as_improvement(result, intervention=paired_minted(result, "pass")) == {
-        "rankable": False,
-        "reasons": [SPARK_TRACED],
+        "rankable": True,
+        "reasons": [],
+        "caveats": [SPARK_TRACED],
     }
 
-    def reasons(intervention: InterventionVerdict | None, r: Any = result) -> list[str]:
+    def caveats(intervention: InterventionVerdict | None, r: Any = result) -> list[str]:
         out = rank_as_improvement(r, intervention=intervention)
-        assert not out["rankable"]
-        assert SPARK_TRACED in out["reasons"]
-        return [x for x in out["reasons"] if x != SPARK_TRACED]
+        assert out["rankable"] and SPARK_TRACED in out["caveats"]
+        return [x for x in out["caveats"] if x != SPARK_TRACED]
 
     # The verdict is derived, never stated: an edited one fails its seal.
     forged = dataclasses.replace(paired_minted(result, "pending"), verdict="pass")
-    assert reasons(forged) == ["intervention_verdict_unsealed: not minted by evaluate_intervention"]
-    assert reasons(paired_minted(result, "pass", synthetic=True)) == ["intervention_test_synthetic"]
-    assert reasons(paired_minted(result, "pass", candidate_image_sha256="0" * 64)) == [
+    assert caveats(forged) == ["intervention_verdict_unsealed: not minted by evaluate_intervention"]
+    assert caveats(paired_minted(result, "pass", synthetic=True)) == ["intervention_test_synthetic"]
+    assert caveats(paired_minted(result, "pass", candidate_image_sha256="0" * 64)) == [
         "intervention_images_differ: the test was of another change"
     ]
-    assert reasons(paired_minted(result, "pass", baseline_sha256="0" * 64)) == [
+    assert caveats(paired_minted(result, "pass", baseline_sha256="0" * 64)) == [
         "intervention_plant_differs: the test ran another baseline"
     ]
-    # A relabelled synthetic plant never ranks, whatever its verdicts say.
+    # A synthetic plant is always named, whatever its verdicts say.
     synthetic = dataclasses.replace(kit, plant=paired_plant_with("pass", synthetic=True))
     relabelled = run_paired(
         synthetic, paired_scenario(kit, image, candidate, WOT), image, candidate
@@ -461,11 +457,11 @@ def test_ranking_needs_a_sealed_matching_verdict_and_a_recorded_qualified_plant(
     assert relabelled.plant["synthetic"] is True
     assert any(
         r.startswith("synthetic_plant")
-        for r in reasons(paired_minted(relabelled, "pass"), relabelled)
+        for r in caveats(paired_minted(relabelled, "pass"), relabelled)
     )
 
 
-def test_a_closed_loop_only_qualification_cannot_rank_wot_deltas(
+def test_a_closed_loop_only_qualification_is_a_caveat_on_wot_deltas(
     kit_and_image: tuple[SimKit, bytes],
 ) -> None:
     kit, image = kit_and_image
@@ -474,15 +470,15 @@ def test_a_closed_loop_only_qualification_cannot_rank_wot_deltas(
     result = run_paired(closed_only, paired_scenario(kit, image, candidate, WOT), image, candidate)
     wot = result.points[0]["outputs"]
     for name in ("delivered_lambda", "fuel_per_event_g"):
-        assert wot[name]["status"] == "unsupported"
-        assert "regime_not_qualified:enrichment" in wot[name]["reasons"]
+        assert wot[name]["status"] == "supported"
+        assert wot[name]["reasons"] == ["regime_not_qualified:enrichment"]
     # The ECU-side outputs do not rest on the plant.
-    assert wot["target_phi"]["status"] == "supported"
+    assert wot["target_phi"]["reasons"] == []
     out = rank_as_improvement(
         result, intervention=paired_minted(result, "pass", qualified_regimes=("closed_loop",))
     )
-    assert not out["rankable"]
-    assert any("regime_not_qualified:enrichment" in r for r in out["reasons"])
+    assert out["rankable"]
+    assert any("regime_not_qualified:enrichment" in r for r in out["caveats"])
 
 
 def test_ranking_refuses_anything_but_an_intervention_verdict_by_name(

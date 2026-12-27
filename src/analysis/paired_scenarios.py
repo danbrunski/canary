@@ -43,12 +43,12 @@ What it makes impossible rather than documented:
   same stated trims; an event the scenario declares for the candidate (the
   flash, ``ecu_reflash``) resets what the contract says it resets, to the
   trim's neutral value. Relearning is not modelled.
-* **Unsupported is not unchanged.** Each output is ``supported`` per point or
-  carries its reasons (an unresolved ROM dependency, a closed-loop or cold
-  regime, an undecoded short pulse); :func:`rank_as_improvement` refuses any
-  result with an unsupported output or point, an unqualified plant or an
-  intervention test that has not passed, and :func:`optimise` is refused
-  outright until effect predictions qualify.
+* **Unsupported is not unchanged.** An output is ``unsupported`` only where it
+  has no number, or one that belongs to something else (:func:`withholds`); a
+  doubt about a number (closed-loop trim, a short pulse, an unqualified
+  regime) is a caveat that rides on it (:data:`CAVEAT_REASONS`; operator,
+  2026-12-27). :func:`rank_as_improvement` ranks on the same split.
+  Searching over settings is :mod:`src.analysis.tune_sweep`.
 * **Synthetic output stays synthetic.** A result is labelled ``simulation``;
   its traces carry a ``_sim-*`` session name, which plant identification and
   evaluation refuse (``synthetic_as_observed``) and the memory ledger refuses
@@ -166,7 +166,7 @@ from src.vehicle.tune_revisions import load_tune_revisions
 #: ROM's rev cut carries ``fuel_cut:rev_limiter``, the plant's outputs name an
 #: engine the plant was not identified on, the minimum pulse is read from the
 #: image, and a timing-only change leaves the steady answer supported (E09.5).
-TOOL_VERSION = "5"
+TOOL_VERSION = "6"
 
 #: Outputs the slice computes per point, in order.
 OUTPUTS: tuple[str, ...] = (
@@ -305,6 +305,37 @@ TIMING_ONLY_STATEMENT = (
 #: The reason the plant's outputs carry where a ROM ran on an engine the plant
 #: was not identified on (suffixed with that engine's hardware configuration).
 PLANT_HARDWARE_MISMATCH = "plant_hardware_mismatch"
+#: Reasons that qualify a number and never withhold it (operator, 2026-12-27:
+#: "remove refusals, those are blocking progress"). The output is computed, and
+#: the reason rides on it. Everything else withholds, because there is no
+#: number, or the one there is belongs to something else: another engine's
+#: injectors (:data:`PLANT_HARDWARE_MISMATCH`), fuel past the rev cut, a side
+#: that was not computed.
+CAVEAT_REASONS: frozenset[str] = frozenset(
+    {
+        TRIM_AUTHORITY_UNDECODED,
+        SHORT_PULSE_BELOW_PLANT_FLOOR,
+        SHORT_PULSE_UNDECODED,
+        BATTERY_UNMEASURED,
+        "regime_not_qualified",
+        "regime_unsupported",
+    }
+)
+
+
+def is_caveat(reason: str) -> bool:
+    """Whether ``reason`` qualifies a number rather than withholding it: its
+    code, before any ``:detail``, is in :data:`CAVEAT_REASONS`."""
+    return reason.partition(":")[0] in CAVEAT_REASONS
+
+
+def withholds(reasons: Iterable[str]) -> bool:
+    """Whether an output carrying ``reasons`` has no number to show. The one
+    rule behind every ``supported`` / ``unsupported`` status (the paired run,
+    the Monte Carlo and its cells)."""
+    return any(not is_caveat(r) for r in reasons)
+
+
 #: The reason a result run on drawn plant parameters carries in ranking.
 OVERRIDES_NOT_FROZEN = "plant_overrides_not_frozen"
 
@@ -1452,6 +1483,11 @@ def output_reasons(
             # The dead time reads the voltage; the metered part does not,
             # so lambda, fuel and their deltas stand without it.
             reasons.append(BATTERY_UNMEASURED)
+            if name in PLANT_OUTPUTS and any(
+                s.get("effective_ms") is not None and s["effective_ms"] <= 0 for s in (b, c)
+            ):
+                # No metered open time: lambda is not a number, floor or no floor.
+                reasons.append("not_computed")
         if b[name] is None or c[name] is None:
             reasons.append("not_computed")
         out[name] = sorted(set(reasons))
@@ -1596,7 +1632,7 @@ def run_paired(
         outputs: dict[str, dict[str, Any]] = {}
         for name in OUTPUTS:
             reasons = point_reasons[name]
-            status: Status = "unsupported" if reasons else "supported"
+            status: Status = "unsupported" if withholds(reasons) else "supported"
             if status == "supported":
                 supported_counts[name] += 1
             # The change reaches what this point is conditioned on (or an unknown
@@ -1695,71 +1731,62 @@ def run_paired(
 def rank_as_improvement(
     result: PairedResult, *, intervention: InterventionVerdict | None
 ) -> dict[str, Any]:
-    """Whether ``result`` may be ranked as a reliable improvement.
+    """What ranking ``result`` rests on: ``reasons`` leave nothing to rank by
+    (no points, or an output with no number), ``caveats`` qualify the ranking
+    and never block it (operator, 2026-12-27).
 
     ``intervention`` is the sealed verdict :func:`evaluate_intervention`
-    returned (``report["verdict_record"]``), never a caller's string. It must
-    verify, pass, be on recorded data, name the same two images as ``result``
-    and the same frozen plant baseline. ``result`` itself must come from a
-    recorded (not synthetic) plant that qualified, with every output at every
-    point supported. Every failing condition is named. Anything but an
-    :class:`InterventionVerdict` (e.g. a sealed ``EcuOutputVerdict``, the
-    ECU-output test, which says nothing about a plant effect) is refused by
-    name (``intervention_not_a_verdict``)."""
+    returned (``report["verdict_record"]``), never a caller's string: whether a
+    real drive has confirmed this change is the first caveat to read. Anything
+    but an :class:`InterventionVerdict` (e.g. a sealed ``EcuOutputVerdict``,
+    the ECU-output test, which says nothing about a plant effect) is refused
+    by name (``intervention_not_a_verdict``)."""
     if intervention is not None and not isinstance(intervention, InterventionVerdict):
         raise SimulationRefusalError(
             "intervention_not_a_verdict",
             f"{type(intervention).__name__} is not an InterventionVerdict: only "
-            "evaluate_intervention's sealed verdict can rank a tuning effect",
+            "evaluate_intervention's sealed verdict says a drive confirmed an effect",
         )
-    reasons: list[str] = []
+    caveats: list[str] = []
     if result.plant.get("synthetic"):
-        reasons.append("synthetic_plant: a labelled synthetic plant never ranks a tuning effect")
+        caveats.append("synthetic_plant: the plant is a labelled synthetic one")
     if not result.plant.get("qualified"):
-        reasons.append(str(result.plant.get("reason") or "plant_not_qualified"))
+        caveats.append(str(result.plant.get("reason") or "plant_not_qualified"))
     if result.provenance.get("plant_overrides"):
-        reasons.append(
+        caveats.append(
             f"{OVERRIDES_NOT_FROZEN}: the plant ran on overridden parameters "
             f"{sorted(result.provenance['plant_overrides'])}, not its frozen set"
         )
     if intervention is None:
-        reasons.append("intervention_test_not_passed:none")
+        caveats.append("intervention_test_not_passed:none")
     elif not intervention.verify():
-        reasons.append("intervention_verdict_unsealed: not minted by evaluate_intervention")
+        caveats.append("intervention_verdict_unsealed: not minted by evaluate_intervention")
     else:
         if intervention.verdict != "pass":
-            reasons.append(f"intervention_test_not_passed:{intervention.verdict}")
+            caveats.append(f"intervention_test_not_passed:{intervention.verdict}")
         if intervention.synthetic:
-            reasons.append("intervention_test_synthetic")
+            caveats.append("intervention_test_synthetic")
         if (intervention.base_image_sha256, intervention.candidate_image_sha256) != (
             result.base_image_sha256,
             result.candidate_image_sha256,
         ):
-            reasons.append("intervention_images_differ: the test was of another change")
+            caveats.append("intervention_images_differ: the test was of another change")
         if intervention.baseline_sha256 != result.plant.get("baseline_sha256"):
-            reasons.append("intervention_plant_differs: the test ran another baseline")
+            caveats.append("intervention_plant_differs: the test ran another baseline")
+    reasons: list[str] = []
     for p in result.points:
         for name, o in p["outputs"].items():
+            carried = f"{name}@point{p['index']}:{','.join(o['reasons'])}"
             if o["status"] != "supported":
-                reasons.append(f"unsupported:{name}@point{p['index']}:{','.join(o['reasons'])}")
-    changed_untraced = [k for k, v in result.traced_outputs.items() if v["status"] != "unchanged"]
-    for name in changed_untraced:
-        reasons.append(f"unsupported:{name}:{result.traced_outputs[name]['status']}")
+                reasons.append(f"unsupported:{carried}")
+            elif o["reasons"]:
+                caveats.append(f"qualified:{carried}")
+    for name, v in result.traced_outputs.items():
+        if v["status"] != "unchanged":
+            caveats.append(f"not_simulated:{name}:{v['status']}")
     if not result.points:
         reasons.append("no_points")
-    return {"rankable": not reasons, "reasons": reasons}
-
-
-def optimise(*_: Any, **__: Any) -> None:
-    """Refused: optimising against the simulator waits for qualified effect
-    predictions (E07.4 and E07.6 acceptance) and still needs later physical
-    verification of whatever it proposes."""
-    raise SimulationRefusalError(
-        "optimisation_deferred",
-        "the simulator's effect predictions have not qualified (the plant fails its held-out "
-        "bounds and no intervention test has passed); a proposal from it would need physical "
-        "verification anyway",
-    )
+    return {"rankable": not reasons, "reasons": reasons, "caveats": caveats}
 
 
 __all__ = [
@@ -1770,6 +1797,7 @@ __all__ = [
     "OVERRIDES_NOT_FROZEN",
     "PLANT_ASSUMPTION_PREFIX",
     "PLANT_OUTPUTS",
+    "CAVEAT_REASONS",
     "FuelFn",
     "Hold",
     "INJECTOR_EDIT_STATEMENT",
@@ -1786,6 +1814,7 @@ __all__ = [
     "ReasonScope",
     "SimKit",
     "affected_cells",
+    "withholds",
     "compare_scenario_roms",
     "computed_node",
     "ecu_chain",
@@ -1795,7 +1824,6 @@ __all__ = [
     "load_kit",
     "plant_assumption_lines",
     "plant_assumptions",
-    "optimise",
     "output_reasons",
     "pair_loop",
     "pair_side",

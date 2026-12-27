@@ -523,7 +523,8 @@ def test_the_negative_control_is_unchanged_in_every_visited_cell(
         elif name in ecu:
             assert o["status"] == "unchanged", name
         else:
-            assert o["status"] == "unsupported", name
+            # Computed at the trim's fixed point: a number with its caveat.
+            assert o["status"] == "unchanged", name
             assert [e["reasons"] for e in o["support"]] == [[TRIM_AUTHORITY_UNDECODED]], name
             q = o["quantiles"]
             if q is not None:

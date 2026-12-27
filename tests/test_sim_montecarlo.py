@@ -373,7 +373,9 @@ def test_support_does_not_vary_by_plant_draw(
     assert wot["status"] == "supported"
     cruise = result.point_support(1, "delivered_lambda")[0]
     assert cruise["reasons"] == ["closed_loop_trim_authority_undecoded"]
-    assert result.coverage["delivered_lambda"] == pytest.approx(2 / 3)
+    # A caveat rides on the number; it does not take it away.
+    assert cruise["status"] == "supported"
+    assert result.coverage["delivered_lambda"] == 1.0
 
 
 def test_the_fill_byte_is_drawn_over_its_whole_interval(
@@ -410,7 +412,7 @@ def test_provenance_caveats_and_synthetic_traces(
     assert prov["plant_version"] == "fuel-mv-1"
     assert prov["baseline_sha256"] == result.plant["baseline_sha256"] != ""
     assert prov["contract_sha256"] == kit.contract_sha256
-    assert (prov["seed"], prov["draws"], prov["tool_version"]) == (11, 4, "3")
+    assert (prov["seed"], prov["draws"], prov["tool_version"]) == (11, 4, "4")
     assert result.caveats[0] == STRUCTURAL_ERROR_NOT_SAMPLED
     assert result.caveats[1].startswith("plant_not_qualified")
     assert any(a.startswith("LTFT acts in open loop") for a in result.caveats)
@@ -561,7 +563,7 @@ def test_the_declaration_file_is_plain_yaml_with_every_form_explained() -> None:
 # -- the rework: overrides are identified, MAP/rail reach the spread, battery -----------------
 
 
-def test_a_run_on_overridden_parameters_is_its_own_run_and_never_ranks(
+def test_a_run_on_overridden_parameters_is_its_own_run_and_says_so(
     kit_and_image: tuple[SimKit, bytes],
 ) -> None:
     """Two draws, or a draw and the frozen plant, must not share a session or
@@ -578,14 +580,14 @@ def test_a_run_on_overridden_parameters_is_its_own_run_and_never_ranks(
     two = run_paired(qualified, scenario, image, candidate, plant_overrides={LUMPED_SCALE: 0.0509})
     assert len({frozen.scenario_sha256, one.scenario_sha256, two.scenario_sha256}) == 3
     assert len({frozen.session, one.session, two.session}) == 3
-    # The frozen run is refused only for the traced spark change (a Target AFR
-    # edit reaches 27C6 through charge word 1B24); the override adds its own.
+    # The frozen run's one caveat is the traced spark change (a Target AFR edit
+    # reaches 27C6 through charge word 1B24); the override adds its own.
     frozen_verdict = rank_as_improvement(frozen, intervention=paired_minted(frozen, "pass"))
-    assert frozen_verdict["reasons"] == [SPARK_TRACED]
+    assert frozen_verdict["caveats"] == [SPARK_TRACED]
     verdict = rank_as_improvement(one, intervention=paired_minted(one, "pass"))
-    assert not verdict["rankable"]
-    assert [r.split(":")[0] for r in verdict["reasons"]] == [OVERRIDES_NOT_FROZEN, "unsupported"]
-    assert verdict["reasons"][1] == SPARK_TRACED
+    assert verdict["rankable"]
+    assert [r.split(":")[0] for r in verdict["caveats"]] == [OVERRIDES_NOT_FROZEN, "not_simulated"]
+    assert verdict["caveats"][1] == SPARK_TRACED
 
 
 def test_a_wrong_assembly_is_refused_by_the_run_paired_check(
@@ -659,17 +661,17 @@ def test_an_unstated_map_is_the_contracts_declared_internal_model(
     run_paired(strict, dataclasses.replace(scenario, points=(WOT,)), image, bytes(image))
 
 
-def test_an_unmeasured_battery_voltage_unsupports_only_the_absolute_pulse(
+def test_an_unmeasured_battery_voltage_is_a_caveat_on_the_absolute_pulse_only(
     kit_and_image: tuple[SimKit, bytes], uncertainty: LoadedUncertainty
 ) -> None:
     kit, image = kit_and_image
     candidate = paired_edit_all(image, kit, "fuel_compensation", 1, 3)
     result = mc_run(kit, image, candidate, mc_design(image, (P_NO_VB, 200, 200)), uncertainty)
     assert result.reasons("injector_pulse_ms", 0, 0) == (BATTERY_UNMEASURED,)
-    assert not result.supported("injector_pulse_ms").any()
     for name in OUTPUTS:
+        assert result.supported(name).all(), name
         if name != "injector_pulse_ms":
-            assert result.supported(name).all(), name
+            assert result.reasons(name, 0, 0) == (), name
     # The dead time it reads cancels out of the metered part: lambda and its
     # change do not move with the stated voltage.
     other = mc_point(WOT, battery_v_source="unmeasured", battery_v=12.5)

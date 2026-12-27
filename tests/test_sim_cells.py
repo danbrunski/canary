@@ -328,7 +328,7 @@ def test_every_status_on_one_grid_and_no_kind_of_empty_collapses(
         candidate={"target_phi": cand_phi},
         # BFS shares target phi's support: unreached comes before unsupported.
         support={"target_phi": support_phi, "base_fuel_schedule": support_phi},
-        reason_sets=((), ("regime_unsupported:cold",)),
+        reason_sets=((), ("fuel_cut:rev_limiter",)),
         rom_outputs=_rom_outputs(base_fuel_schedule_word="unchanged"),
     )
     table = aggregate_cells(result, design, axes, effects=effects)
@@ -347,7 +347,7 @@ def test_every_status_on_one_grid_and_no_kind_of_empty_collapses(
     assert phi[(3, 0)].quantiles.delta.p05 == phi[(3, 0)].quantiles.delta.p95 == 0.0  # type: ignore[union-attr]
     unsupported = phi[(5, 0)]
     assert unsupported.quantiles is None and unsupported.supported_share == 0.0
-    assert unsupported.support[0].reasons == ["regime_unsupported:cold"]
+    assert unsupported.support[0].reasons == ["fuel_cut:rev_limiter"]
     partly = phi[(7, 0)]
     assert (partly.supported_share, partly.unsupported_share) == (0.5, 0.5)
     assert partly.quantiles is not None and partly.quantiles.over == "supported_pairs"
@@ -359,7 +359,7 @@ def test_every_status_on_one_grid_and_no_kind_of_empty_collapses(
         assert table.cell(*k).outputs["base_fuel_schedule"].status == "not_reached"
     bfs_unsupported = table.cell(5, 0).outputs["base_fuel_schedule"]
     assert bfs_unsupported.unsupported_share == 1.0
-    assert bfs_unsupported.support[0].reasons == ["regime_unsupported:cold"]
+    assert bfs_unsupported.support[0].reasons == ["fuel_cut:rev_limiter"]
     # Everywhere else: no points, for every output.
     empty = table.cell(10, 10)
     assert empty.pairs == 0 and {o.status for o in empty.outputs.values()} == {"no_points"}
@@ -561,14 +561,14 @@ def test_closed_loop_cells_report_the_trim_with_its_reason_as_given(
     cruise = table.cell(4, 4)
     assert cruise.loop_shares == {"closed_loop": 1.0}
     lam = cruise.outputs["delivered_lambda"]
-    assert lam.status == "unsupported" and lam.quantiles is None
+    assert lam.status == "unchanged"  # the trim holds lambda; the caveat rides on it
     assert TRIM_AUTHORITY_UNDECODED in lam.support[0].reasons
     (block,) = cruise.by_loop
     assert (block.loop, block.output) == ("closed_loop", HEADLINE_BY_LOOP["closed_loop"])
     trim = block.cell
-    assert trim.status == "unsupported"
+    assert trim.status == "changed"
     assert all(TRIM_AUTHORITY_UNDECODED in e.reasons for e in trim.support)
-    assert trim.quantiles is not None and trim.quantiles.over == "computed_unsupported_pairs"
+    assert trim.quantiles is not None and trim.quantiles.over == "all_pairs"
     # The run's own trim deltas at those pairs, carried: more Fuel Comp, BFS
     # up, so the candidate needs less trim to meter the base's fuel.
     assert result.relative_delta("base_fuel_schedule")[0].min() > 0.02

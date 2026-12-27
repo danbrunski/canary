@@ -626,7 +626,7 @@ refusal carries a stable `reason` string that tests assert by name.
       own `_sim-*` session. Two draws never share one, and neither does a
       draw and the frozen plant.
     - `rank_as_improvement` refuses a result with overrides as
-      `plant_overrides_not_frozen`.
+      `plant_overrides_not_frozen` (a caveat on the ranking since 2026-12-27).
     - With no overrides and default point sources the bytes are HEAD's: the
       verifier's 10-case `to_dict()` comparison against HEAD's module is
       equal, with no overrides and with `plant_overrides={}`.
@@ -2367,9 +2367,10 @@ refusal carries a stable `reason` string that tests assert by name.
   dyno). The report shows them `unsupported`.
 - **Transients, tip-in, wall wetting, fuel cut:** steady points only (E07.5).
 - **Closed-loop trim authority and settling:** the clamp is undecoded; such
-  outputs are computed but unsupported (E07.6).
-- **Optimising a ROM against the simulator:** `paired_scenarios.optimise`
-  stays refused until effect predictions qualify (E07.6).
+  outputs are computed, with that as a caveat (E07.6, 2026-12-27).
+- **Optimising a ROM against the simulator:** built 2026-12-27 as
+  `rom_sim sweep` (`src/analysis/tune_sweep.py`, E07.6). It scores steps and
+  writes no ROM.
 - **Writing anything to the ECU.** Candidates are `flashable: false` with
   stale checksums. A flash stays the operator's explicit, per-operation act
   (AGENTS.md).
