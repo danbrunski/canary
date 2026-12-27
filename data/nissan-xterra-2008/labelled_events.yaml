@@ -171,6 +171,31 @@ events:
       than this read.
     affected_channels: [obd:LONG_FUEL_TRIM_1, obd:LONG_FUEL_TRIM_2]
 
+  - id: ltft-cleared-flash-2026-12-27-3
+    kind: novelty
+    title: Learned LTFT at zero across the ZS44A-20261227-1 flash (2026-12-27 16:42Z); relearn not seen yet
+    start: 2026-12-27T16:42:34Z
+    end: 2026-12-27T17:04:58Z
+    end_basis: last_observation
+    provenance: >-
+      Flash time from tune_revisions.yaml (ZS44A-20261227-1). PIDs 0x07 and 0x09
+      read 0.0 % on every poll of the drive that followed (about 1,930 each,
+      16:48-17:05Z). The relearn has not been seen: the true end is later than
+      this read.
+    affected_channels: [obd:LONG_FUEL_TRIM_1, obd:LONG_FUEL_TRIM_2]
+
+  - id: ltft-cleared-flash-2026-12-27-4
+    kind: novelty
+    title: Learned LTFT at zero across the ZS44A-20261227-2 flash (2026-12-27 17:21Z); relearn not seen yet
+    start: 2026-12-27T17:21:41Z
+    end: 2026-12-27T17:33:50Z
+    end_basis: last_observation
+    provenance: >-
+      Flash time from tune_revisions.yaml (ZS44A-20261227-2). PIDs 0x07 and 0x09
+      both read 0.0 % on the live drive at 17:33:50Z, one look at each. The
+      relearn has not been seen: the true end is later than this read.
+    affected_channels: [obd:LONG_FUEL_TRIM_1, obd:LONG_FUEL_TRIM_2]
+
   - id: coolant-climb-at-idle-2026-12-26
     kind: novelty
     title: Coolant climbed from 82 to 106 degC at idle, then fell to 84 when the engine was revved

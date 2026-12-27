@@ -51,6 +51,7 @@ from src.analysis.channels import read_channels
 from src.analysis.sim_contract import SimulationRefusalError
 from src.analysis.torque_plant import TorquePlantProfile, lambda_efficiency, spark_efficiency
 from src.signals.series import nearest_value, pair_series, series_of
+from src.signals.time_lookup import previous_sample_indices
 
 TOOL_VERSION = "1"
 
@@ -147,7 +148,7 @@ def read_points(
     asked = series_of(long, PAIRED_SPECS["phi"])
     began, ended = _stretches(asked.times, asked.values, series_of(long, CUT_SPEC).times)
     if len(began):
-        k = np.searchsorted(began, t, side="right") - 1
+        k = previous_sample_indices(began, t, max_age_s=math.inf)
         at = np.maximum(k, 0)
         kept = frame[
             (k >= 0) & (t - began[at] >= settle_s) & (t + lambda_delay_s <= ended[at])
