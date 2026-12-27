@@ -39,7 +39,9 @@ which is sufficient:
    This also covers carrying the rig from truck to desk mid-uptime.
 2. **The vehicle must have been seen alive this uptime.** The countdown only
    arms after observing ``engine_running`` or ``ignition_only``. A rig that
-   booted at a desk has never seen a live bus and can never arm.
+   booted at a desk has never seen a live bus and can never arm. The Pi's
+   uptime, not the daemon's: ``vehicle_seen_file`` tells a daemon restarted
+   while parked, which would otherwise keep the Pi on all night.
 
 Guard 1 is the load-bearing one; guard 2 also covers the case where the
 watchdog is not running at all (no heartbeat, so no power evidence).
@@ -82,9 +84,10 @@ would stay off until somebody replugged it. A wake by the bus or the alternator
 is itself proof of a vehicle, so guard 2 is met without a key-on, and if none
 follows the Pi goes off again after ``unused_wake_seconds``. An engine start the
 board recorded since it switched the Pi on meets guard 2 as well: the board
-remembers it across a daemon restart, which this module does not (2026-12-26: a
-restart while parked left the Pi on for four hours). And the power-off is
-requested from the root watcher rather than run here.
+remembers it across a daemon restart (2026-12-26: a restart while parked left the
+Pi on for four hours). Its supervisor can reset and lose that record, which is
+what ``vehicle_seen_file`` is for. And the power-off is requested from the root
+watcher rather than run here.
 
 Ages come from the caller's monotonic clock. Any single non-idle observation
 resets the countdown, so a momentary reclassification (a stale read, a brief
@@ -320,6 +323,7 @@ class IdleShutdownMonitor:
     decider: IdleShutdownDecider
     status_path: Path
     keepalive_path: Path
+    vehicle_seen_path: Path
     poll_seconds: float = 15.0
     _last_poll: float | None = field(default=None, init=False)
     _input_present: bool | None = field(default=None, init=False)
@@ -327,6 +331,7 @@ class IdleShutdownMonitor:
     _pwr: dict[str, Any] | None = field(default=None, init=False)
     _wake_read: bool = field(default=False, init=False)
     _stranded: bool = field(default=False, init=False)
+    _seen_noted: bool = field(default=False, init=False)
 
     @classmethod
     def from_config(cls, config: IdleShutdownConfig) -> IdleShutdownMonitor:
@@ -339,6 +344,7 @@ class IdleShutdownMonitor:
             ),
             status_path=Path(config.status_file),
             keepalive_path=Path(config.keepalive_file),
+            vehicle_seen_path=Path(config.vehicle_seen_file),
         )
 
     def _refresh(self, now: float) -> None:
@@ -351,9 +357,6 @@ class IdleShutdownMonitor:
         if self._pwr is not None and not self._wake_read:
             self._wake_read = True  # once: it is about this daemon's start
             self.decider.vehicle_wake = woken_by_vehicle(self._pwr)
-        if not self.decider.armed and engine_started_since_on(self._pwr):
-            log.info("idle shutdown: armed, the CANary-PWR recorded an engine start")
-            self.decider.note_vehicle()
         stranded = self._pwr is not None and not self._pwr.get("can_wake_pi")
         if stranded and not self._stranded:
             log.warning(
@@ -364,6 +367,31 @@ class IdleShutdownMonitor:
         self._held = (
             self.config.respect_keepalive and read_keepalive_remaining(self.keepalive_path) > 0.0
         )
+        # Two records of a drive this daemon did not see. The board's goes when its
+        # supervisor resets (2026-12-26, 15 s after an engine start); the file stays.
+        # Last, so that nothing here can keep a hold above from being read.
+        if not self.decider.armed and self._seen_before():
+            log.info("idle shutdown: armed, an earlier daemon saw the vehicle this boot")
+            self.decider.note_vehicle()
+        if not self.decider.armed and engine_started_since_on(self._pwr):
+            log.info("idle shutdown: armed, the CANary-PWR recorded an engine start")
+            self.decider.note_vehicle()
+
+    def _seen_before(self) -> bool:
+        """Whether an earlier daemon this boot saw a vehicle. A record that cannot be
+        read says nothing, so it does not arm (``Path.exists`` raises on some errors)."""
+        try:
+            return self.vehicle_seen_path.exists()
+        except OSError:
+            return False
+
+    def _note_seen(self) -> None:
+        """Leave word for the next daemon this boot, once. Never raises."""
+        self._seen_noted = True
+        try:
+            atomic_write_text(self.vehicle_seen_path, "a vehicle was seen this boot\n")
+        except OSError as exc:
+            log.warning("idle shutdown: could not write %s: %s", self.vehicle_seen_path, exc)
 
     def observe(self, *, state: str, now: float) -> bool:
         """Advance one tick. ``True`` means "power the machine off now"."""
@@ -374,12 +402,15 @@ class IdleShutdownMonitor:
         inhibited = (
             self._held or self._stranded or tx_gate.is_passive() or tuning_profile.is_active()
         )
-        return self.decider.update(
+        fire = self.decider.update(
             state=state,
             now=now,
             input_present=self._input_present,
             inhibited=inhibited,
         )
+        if self.decider.armed and not self._seen_noted:
+            self._note_seen()
+        return fire
 
     def trigger(self) -> bool:
         """Run the configured shutdown command."""

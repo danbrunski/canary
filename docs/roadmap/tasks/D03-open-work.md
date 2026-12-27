@@ -2980,6 +2980,23 @@ that closed its task checklist.
     gaps.** The open question that drive should answer is the 2.53-2.58 s
     cluster: is there a miss in it (`sent_and_missed`, with which kind, NRC and
     back-off), none (`not_sent`) or nothing recorded (`sent_no_result`)?
+- [~] **D03.72 A daemon restarted while parked forgets the truck was driven.**
+  The idle shutdown arms only after a vehicle has been seen this uptime. A
+  restarted daemon took that from the CANary-PWR's crank record, and on
+  2026-12-26 the board's supervisor reset 15 s after an engine start and lost
+  it (PWR spec §P10 item 17): an update that evening would have left the Pi on
+  all night, so it was put off.
+  - [x] The daemon writes `/run/canary/vehicle_seen` (tmpfs) once a vehicle is
+    seen, and one started later that boot arms from it. A reboot clears it, so a
+    Pi started at a desk still never arms. `tests/test_idle_shutdown.py`:
+    `test_a_vehicle_seen_this_boot_outlives_the_board_forgetting_it`,
+    `test_only_a_seen_vehicle_leaves_word_for_the_next_daemon`,
+    `test_an_unwritable_record_costs_only_the_record`,
+    `test_an_unreadable_record_does_not_arm_or_hide_a_hold`.
+  - [ ] **Pi:** after the update, drive, park, restart with
+    `scripts/restart_canary.sh`, and read `armed` in the log ("an earlier daemon
+    saw the vehicle this boot"). The first update cannot use it: the daemon it
+    replaces never wrote the file.
 - [x] **D03.71 The dashboard's control token is written to the daemon's
   access log.** `useControlStream.ts` opens `/ws/control?token=…`, and
   uvicorn's access log records the full path, so the token sits in

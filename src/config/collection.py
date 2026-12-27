@@ -98,6 +98,10 @@ class IdleShutdownConfig(StrictModel):
     #: stay up). Read as a file — never GPIO6 directly, which the watchdog
     #: owns and a second ``lgpio`` claimant collides with.
     status_file: str = "/run/canary/ups_status"
+    #: Written once a vehicle has been seen this boot, read by a daemon started
+    #: later in it. It has to be on a tmpfs: a file that outlived a reboot would
+    #: let a Pi carried to a desk arm.
+    vehicle_seen_file: str = "/run/canary/vehicle_seen"
     #: With a CANary-PWR fitted: idle time that ends a wake in which no key-on
     #: was ever seen (a door opened, a module talking in its sleep). Short,
     #: because the board wakes the Pi again as soon as the bus is busy.

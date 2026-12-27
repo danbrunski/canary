@@ -238,6 +238,7 @@ class TestIdleShutdownMonitor:
             idle_after_seconds=100.0,
             status_file=str(status),
             keepalive_file=str(keepalive),
+            vehicle_seen_file=str(tmp_path / "vehicle_seen"),
             dry_run=True,
             **overrides,
         )
@@ -344,6 +345,7 @@ class TestCanaryPwr:
                 enabled=True,
                 status_file=str(status),
                 keepalive_file=str(tmp_path / "hold"),
+                vehicle_seen_file=str(tmp_path / "vehicle_seen"),
                 request_file=str(tmp_path / "request"),
                 **config,
             )
@@ -403,6 +405,38 @@ class TestCanaryPwr:
         self, tmp_path: Path, supervisor: dict[str, Any]
     ) -> None:
         assert self._fires_at(self._after_restart(tmp_path, **supervisor)) is None
+
+    def test_a_vehicle_seen_this_boot_outlives_the_board_forgetting_it(
+        self, tmp_path: Path
+    ) -> None:
+        """2026-12-26: the supervisor reset after an engine start and lost its record of
+        it, so an update while parked would have kept the Pi on all night."""
+        first = self._after_restart(tmp_path, crank_age_s=None)
+        assert first.observe(state="engine_running", now=0.0) is False
+        assert self._fires_at(self._after_restart(tmp_path, crank_age_s=None)) == 1800
+
+    def test_only_a_seen_vehicle_leaves_word_for_the_next_daemon(self, tmp_path: Path) -> None:
+        for wake in ("can", "button"):
+            self._fires_at(self._monitor(tmp_path, self._pwr(wake)))
+        assert not (tmp_path / "vehicle_seen").exists()
+
+    def test_an_unwritable_record_costs_only_the_record(self, tmp_path: Path) -> None:
+        monitor = self._monitor(tmp_path, self._pwr("button"))
+        (tmp_path / "blocker").write_text("a file, not a directory")
+        monitor.vehicle_seen_path = tmp_path / "blocker" / "vehicle_seen"
+        assert monitor.observe(state="engine_running", now=-1.0) is False
+        assert self._fires_at(monitor) == 1800
+
+    def test_an_unreadable_record_does_not_arm_or_hide_a_hold(self, tmp_path: Path) -> None:
+        unreadable = tmp_path / ("x" * 300)  # Path.exists raises here: name too long
+        with pytest.raises(OSError):
+            unreadable.exists()
+        unseen = self._monitor(tmp_path, self._pwr("button"))
+        unseen.vehicle_seen_path = unreadable
+        assert self._fires_at(unseen) is None
+        held = self._monitor(tmp_path, self._pwr("can", can_wake=False))
+        held.vehicle_seen_path = unreadable
+        assert self._fires_at(held) is None
 
     def test_a_recorded_start_does_not_override_lost_input_power(self, tmp_path: Path) -> None:
         monitor = self._after_restart(tmp_path, crank_age_s=5100)
