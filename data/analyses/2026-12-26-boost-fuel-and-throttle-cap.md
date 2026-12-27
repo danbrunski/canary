@@ -345,7 +345,7 @@ fact, so the operator decides it, and the next file's rule is written with the d
 
 Scripts: `~/canary-data/analysis-scripts/2026-12-27/` (`lean_reads.py`, `tip_in.py`, `tip_in_lag.py`, `sensor_lag_by_bank.py`).
 
-## Next file: `ZS44A-Tuned-20261227-1` (in the UpRev folder 2026-12-27, not flashed)
+## `ZS44A-Tuned-20261227-1` (flashed 2026-12-27T16:42:34Z, not yet scored)
 
 SHA-256 `3fd21079…ffdf3`, image `27479928…40e6`, from `-4`. **One change:** Timing Trim A and B, 29 cells each. +1° at X 112 and up from 2,400 to 3,600 rpm
 (none at 3,600, X 112); +1° at X 112 and +2° at X 120 and up from 4,000 rpm. Below X 112 and below 2,400 rpm nothing moves. No
