@@ -125,6 +125,19 @@ hand if desired — never by automation.
   it, re-dump, diff — confirm the change landed exactly and only where
   intended, ECU still boots/responds. First real write; still bench,
   still recoverable.
+  - *Erase, program and verify proven on the bench ECU (2026-12-28); the edit
+    itself is still owed.* `canary-rw/kflash.py write` erased block 8
+    (`0x08000-0x1FFFF`) and stalled on the first page, because of two tool bugs:
+    npkern wants a two-byte length header (`00 <len>`) on any frame over 63
+    bytes, and its page check byte is an 8-bit sum with end-around carry. With
+    both fixed, `kflash.py restore` attached to the still-running kernel without
+    a reset, erased block 8 again, wrote all 768 pages of the stock image and
+    read back sha `793d9875…`, identical to the pre-erase read. The ECM reset
+    and came back `ignition_only`. Not yet done: flashing the 3-byte test edit
+    (`0xA169` 80→81 with recomputed checksum words) and reading it back. Two
+    block-8 erase cycles spent. Rule from the incident: no reset and no 12 V
+    loss while block 8 is unverified, and no tool path may reset a running
+    kernel before checking block 8.
 - [ ] **M5 — Recover the security-access algorithm (optional).** For
   normal-mode (non-boot) diagnostic read/write, extract the seed→key
   routine from the firmware via static analysis; validate against the
