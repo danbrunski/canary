@@ -142,6 +142,48 @@ What could send them:
 
 Controlling injectors and coils directly is a different project: a standalone ECU.
 
+## Flashing: wear budget and speed
+
+Reflashing is the **install** path (the patch, and loading map slots), not the live
+loop: the `34`/`36`/`37` download halts the engine and clears RAM, so a flash is
+always key-off, and the flash itself is finite. Both facts shape how we should tune.
+
+**Wear budget.** The SH705x on-chip flash is rated ~100 erase/write cycles per
+sector (fenugrec/nisprog; real endurance is "significantly higher" but finite, and
+once a sector stops verifying it is effectively terminal — boot-mode recovery writes
+the same silicon). Every calibration flash erases **two** sectors: sector 15 (the
+2 KB map slots at `0x0E0000`) and sector 8 (the checksum words `0x9598`/`0x95A0`
+move every time). Bytes changed don't matter — one flash is one cycle on each. As
+of 2026-12-28 **about 20 flashes are on record** (`tune_revisions.yaml` is the
+count; 11 of them in the 2026-12-25…28 push), so sectors 8 and 15 are ~20 cycles
+into ~100. Not near a cliff, but the recent pace would reach it in weeks of daily
+flashing, and the budget is worth spending deliberately.
+
+**Spend fewer cycles, not fewer changes.** One change per flash is the right tuning
+discipline — it keeps results attributable — so the wear fix is not to batch changes
+but to stop using flash as the iteration mechanism:
+
+- **Load several calibrations per flash and switch while driving.** Levels 1–2 put
+  up to five candidates in the slots in one flash and switch among them out of boost
+  — ~5× fewer flashes per tuning question, and it cancels drive-to-drive drift (Path
+  step 2). Blank space at `0x0E2800`–`0x0FFF7F` holds ~58 more slots behind a patch.
+- **Develop the self-flasher on the bench ECU, never the truck** — brick/recover,
+  resident-kernel and diff-writer work cost the bench's flash, not the truck's.
+
+**Speed, when a flash is unavoidable.** UpRev re-uploads its 4,224-byte loader
+(6.7 s on K-line at ~630 B/s) and resets on every flash, and writes 8 fixed 8 KB
+pages. Measured on our own consecutive tunes, a typical change differs in only
+**3 of those 8 KB pages (6 of ~64 128-byte blocks)**. A host of our own could:
+
+- **Keep the kernel resident** across writes — upload once, then erase/write/verify
+  several calibrations with no re-upload and no reset between them (npkern's model).
+- **Write only the pages that differ** — fewer writes, and less wear per flash.
+- **Raise the K-line upload divisor** (npkern `SID_CONF` SETSPEED, ~5.4 kB/s) — ~10×
+  on the one-time upload; moot once the kernel stays resident.
+
+The wear win and the speed win point the same way: upload once, write only what
+changed, and prefer slot-switching over flashing for anything still being decided.
+
 ## Design rules
 
 - **Map 1 must be safe everywhere on its own.** The Pi can crash, lose power or lose
