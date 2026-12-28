@@ -475,7 +475,7 @@ the rich direction and has been driven before. Cause not known: fuel film on the
 
 By rpm at full pedal: 1.00 at 3,200-4,000, 0.97 to 4,800, 0.94 above (6 reads). So the top is already 3-6 % richer than asked.
 
-## Revised `ZS44A-Tuned-20261227-3` (flashed 2026-12-27T18:05:14Z, not yet scored)
+## Revised `ZS44A-Tuned-20261227-3` (flashed 2026-12-27T18:05:14Z, one city drive, both changes still untested)
 
 SHA-256 `fbf07acc…7274`, image `52a51743…3ea6`, from `-2`, 46 bytes. Operator: "review and make updates to -3 as needed". Two changes that
 act in different places, so one drive can still tell them apart:
@@ -506,3 +506,16 @@ above 4,400 rpm: it could go leaner toward 11.1, but the rich side is the safe o
 4. Knock retard 0 to -1°. *Failing:* two reads in a row at -2° or lower: back to `-2`.
 
 **Lift if** it pings, or if the pull goes flat or stumbles above 5,500 rpm. `build_rom_27_3b.py`, `sim_27_3.py`, `score_27_2.py`, `lag_by_start.py`.
+
+### First drive: city only (`_capture-tuning-2026-12-28T160946`, inlet 3-7 degC, 1,163 warm reads)
+
+| # | Prediction | Result |
+|---|---|---|
+| 1 | Full pedal from under 2,300 rpm: lambda 0.78-0.82 | **Not tested:** the three hard pulls started at 2,900-3,500 rpm |
+| 2 | Full pedal held at 2,000-2,800 rpm: 10.5-11.0:1 | **Not tested** |
+| 3 | 5,500-6,000 rpm | **Not tested:** 4,350 rpm at most |
+| 4 | Knock retard 0 to -1° | **Held:** 0 on 1,156 reads |
+
+What it did show: settled lambda 0.755 median, 0.807 at most (8 reads); the full-pedal target reads as the new table says (median -0.1 %);
+timing +1.0° over the table (5 steady reads, 2,400-4,000 rpm). Peak 160 g/s at 4,290 rpm, 4.8 psi, BFS 49,322, duty 34 %. No codes, no
+dropped records. `score_27_3.py`.
