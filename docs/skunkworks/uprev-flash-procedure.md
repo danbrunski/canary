@@ -93,8 +93,10 @@ capture when handed the wrong image.
 ## What CANary would still need to flash by itself
 
 Everything UpRev sends is now on record, on both buses. What is missing is
-understanding, not observation. One of the three understanding gaps — the
-security unlock — is now closed; the other two stand:
+understanding, not observation. Most of it is now closed: the security unlock,
+UpRev's loader (reconstructed and verified) and the loader's command protocol
+(including the `65` handshake). What is left is narrower — which flash sectors a
+non-map edit touches, and the loader's exact internals if we want to rewrite it:
 
 - **The security key — worked out (2026-12-28).** SID `0x27` level 3/4 on
   K-line uses the public **NPT_DDL** algorithm (`genkey1` → `enc1`;
@@ -109,12 +111,38 @@ security unlock — is now closed; the other two stand:
   `~/code/nissutils` and `~/code/nisprog` — none of it committed here. A bench
   ECU may carry a different scode: read it from that ECU's own ROM at the same
   offset, or with nissutils' keyfinder, then validate against one real exchange.
-- **The loader.** The 4,224 bytes UpRev uploads are UpRev's program. Running
-  the same sequence means either sending their loader or writing one.
-- **One command nobody has explained:** the loader's `65`. K-line
-  `A0 84 D8 F0 0D` (an EEPROM marker write) and `BF 00` / `BF 01` (start the
-  uploaded code) are read from the ECM's handlers (`0x0314E8`, `0x03557C`,
-  `0x035784`).
+- **The loader — reconstructed and verified (2026-12-28).** The 4,224 bytes
+  UpRev uploads are its own RAM program, and we now have them: the K-line upload
+  frame is `24 36 <block#, 16-bit> <b> <32 data> <cksum>`, and the 32-byte data
+  of all 132 blocks concatenates to a 4,224-byte image whose sha256 is
+  `ca8f06a0…f959406c` — the hash recorded across every flash. It is SH-2 code
+  (all 256 byte values present, not fill). Saved locally at
+  `~/canary-data/ecu-seedkey/loader-20261228/uprev_loader.bin`, **not committed**.
+  To flash ourselves we can now either (a) replay this loader with our own host,
+  or (b) use/port `npkern` (`~/code/npkern`), which already implements a flash
+  kernel for the SH7058 — its `platf_7055`/`pl_flash_705x_180nm` erase/write
+  primitives are the brick-prone part, already solved. Running UpRev's own loader
+  is fine for personal bench use but stays non-distributed.
+- **The loader's command protocol — now legible.** On CAN the loader takes a
+  tiny fixed command set (request on `0x742`, reply on `0x762`, bulk data on
+  `0x743`), constant across all recorded flashes:
+
+  | Cmd | Meaning | Request → reply |
+  |---|---|---|
+  | `04` | identify / hello | `04` → `04 00 00 26 1C` (constant id) |
+  | `65` | **enter reflash mode / ready** — a no-arg handshake | `65` → `65` (bare echo) |
+  | `20` | CRC a memory range (verify) | `20 <addr3> <len3>` → `20 <crc32>` |
+  | *(erase)* | erase a sector | sectors 8 and 15 only, so far |
+  | `64`/`22`/`55` | program a page | `64` begin, 8 KiB on `0x743`, `22 <crc32>` of what was received, `55 <addr>` programmed |
+  | `67` | whole-image CRC | `67 <crc32>` → `67 00 00 00 00` on success |
+  | `66` | exit / done | sent last, no reply |
+
+  **`65` is the one that was unexplained**: it carries no argument, the loader
+  echoes it unchanged, and it always sits between the identify (`04`) and the
+  first range-CRC (`20`) — i.e. "host is ready, enter the reflash command loop."
+  Its exact internal effect is the one thing still pending a disassembly of the
+  now-recovered loader (owner-session Ghidra); the observed behaviour is enough
+  to reproduce it.
 - **Which sectors a different edit needs.** Every flash so far touched sectors
   8 and 15 only, because every edit was in the map slots (0xE0000) and moved
   the checksum words (0x9598, 0x95A0). An edit anywhere else has never been
