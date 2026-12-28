@@ -477,7 +477,7 @@ the rich direction and has been driven before. Cause not known: fuel film on the
 
 By rpm at full pedal: 1.00 at 3,200-4,000, 0.97 to 4,800, 0.94 above (6 reads). So the top is already 3-6 % richer than asked.
 
-## Revised `ZS44A-Tuned-20261227-3` (flashed 2026-12-27T18:05:14Z, one city drive, both changes still untested)
+## Revised `ZS44A-Tuned-20261227-3` (flashed 2026-12-27T18:05:14Z, scored on its second drive)
 
 SHA-256 `fbf07acc…7274`, image `52a51743…3ea6`, from `-2`, 46 bytes. Operator: "review and make updates to -3 as needed". Two changes that
 act in different places, so one drive can still tell them apart:
@@ -522,6 +522,24 @@ What it did show: settled lambda 0.755 median, 0.807 at most (8 reads); the full
 timing +1.0° over the table (5 steady reads, 2,400-4,000 rpm). Peak 160 g/s at 4,290 rpm, 4.8 psi, BFS 49,322, duty 34 %. No codes, no
 dropped records. `score_27_3.py`.
 
+### Second drive (`_capture-tuning-2026-12-28T171819` and `...T173231`, inlet 5-20 degC, 1,722 warm reads)
+
+Full pedal from 2,325 to 4,900 rpm in one pull, and from 3,700 to about 5,700 rpm in another (5,812 rpm at most, just after the lift).
+
+| # | Prediction | Result |
+|---|---|---|
+| 1 | Full pedal from under 2,300 rpm: lambda 0.78-0.82 at 1.5-3 s | **Better than asked for:** 0.753-0.773 (11.1-11.4:1) from 2,325 rpm, against 12.4:1 on `-2` |
+| 2 | Held at 2,000-2,800 rpm: 10.5-11.0:1 | **Missed, lean side, harmless:** 11.3-11.4 |
+| 3 | 5,500-6,000 rpm: lambda 0.68-0.76, duty under 55 %, timing 18-20°, cut at 6,000 | **Held on one read** (5,525 rpm: 0.705, 45 %, 19°). The cut was not reached |
+| 4 | Knock retard 0 to -1° | **Held:** 0 on 1,705 reads |
+
+Peak 206 g/s, 4.8 psi, BFS 48,816. No codes, no dropped records. Two settled reads crossed lambda 0.82 and neither is a lean mixture:
+0.928 one second after a lift at 5,800 rpm, and 0.863 at 27 % throttle with 0.84 asked and the sensor still catching up.
+
+**No sign of the fuel supply running out.** From 5,090 to 5,525 rpm PID `0x24` went 0.685, 0.685, 0.705, which looks like the rise the
+failing rule names. 0.685 is the richest it can report. The sensor voltages say: bank 1 0.325 to 0.355 V, bank 2 0.195 to 0 V, so one
+bank flat and the other going richer.
+
 ## The boost target is 11.5:1 (operator, 2026-12-28)
 
 Lambda 0.78 *delivered* and settled, in place of 11.1. The ordinary range for a low-boost blower on pump gas is about 11.3-11.8, and this
@@ -538,3 +556,45 @@ truck makes 4.5-5 psi at 80 kPa. Delivered now: about 11.1 to 4,400 rpm, 10.2-10
 - The lean limit used so far (settled lambda above 0.82, 12.05:1) was set for an 11.1 target. Restate it with each file's predictions.
 - Why steps: the factory sensors are good to about 5 % at full throttle, every clean drive had cold inlet air, and rail pressure in boost
   is unmeasured.
+
+## Next file: `ZS44A-Tuned-20261228-1` (placed 2026-12-28, not flashed)
+
+SHA-256 `2e923220…3d0b`, image `839ca1e0…b050`, from `20261227-3`, 68 bytes. **One change:** Fuel Targets from 4,000 rpm up, 12 cells in
+each map slot. Timing, rev cut (6,000), throttle limit (off) and injector words are unchanged.
+
+Delivered over asked, settled boost at X 112 and up, five drives on the same upper table, by bank (`delivery_by_rpm.py`):
+
+| rpm | Reads per bank | Asked | Bank 1 | Bank 2 | Delivered / asked |
+|---|---|---|---|---|---|
+| 2,000-2,800 | 73 | 11.4 | 11.3 | 11.3 | 0.99 |
+| 2,800-3,400 | 18 | 11.3 | 11.9 | 11.7 | 1.05 |
+| 3,400-3,800 | 22 | 11.1 | 11.2 | 11.1 | 1.01 |
+| 3,800-4,200 | 21 | 11.1 | 11.2 | 11.1 | 1.01 |
+| 4,200-4,600 | 21 | 11.0 | 10.8 | 10.7 | 0.98 |
+| 4,600-5,000 | 16 | 10.9 | 10.5 | 10.5 | 0.97 |
+| 5,000-5,900 | 10 | 10.8 | 10.4 | 10.0 | 0.965 / 0.92 |
+
+So the rows to 3,600 rpm stay: they already deliver 11.1-11.9.
+
+| rpm, X 110 and up | Was asked | Now asked | Expected, bank 1 / bank 2 |
+|---|---|---|---|
+| 4,000 | 11.00 | 11.13 | 11.3 / 11.2 |
+| 4,400 | 10.88 | 11.20 | 11.1 / 10.9 |
+| 5,200 and up | 10.63 | 11.33 | 10.9 / 10.5 |
+
+The top asks 6.6 % less fuel, not the 9 % that would put 11.0 on both banks. Part of the "richer than asked" may be the sensor: exhaust
+back pressure makes a wideband read a rich mixture richer than it is, and nothing here measures it. If all of it were, the engine would
+get 11.3. *Known answer:* the same lookup with `-3`'s file matches the recorded full-pedal target at a median of 0.0 % (26 reads).
+
+### Predictions, frozen before the flash
+
+Both banks' mean, 1.5 s or more into a pull. Two reads in a row are needed to fail.
+
+1. 3,600-4,400 rpm: 10.9-11.5:1. 4,600-5,000: 10.6-11.2. Above 5,000: 10.4-11.3.
+2. *Failing lean:* above 12.05:1 (lambda 0.82) from 3,400 rpm up, or either bank's sensor voltage climbing by more than 0.25 V from 4,600 rpm to
+   the top of a pull: back to `20261227-3`.
+3. Knock retard 0 to -1°. *Failing:* two reads in a row at -2° or lower: back to `20261227-3`.
+4. Below 3,600 rpm, timing, airflow and boost as on `20261227-3`.
+
+**Lift if** it pings, goes flat or stumbles. A clean drive opens the second step, 11.5 on both banks; read rail pressure in boost first if the
+gauge adapter is in. Scripts: `~/canary-data/analysis-scripts/2026-12-28/`.
