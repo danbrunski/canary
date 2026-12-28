@@ -171,12 +171,25 @@ hand if desired — never by automation.
   `cdec70b9` dump, and resets to stock (SID 11). Still to add: the write/verify
   path (erase/program via the kernel) — that is M4. Read-back-verify and
   bench-only interface guard carry into that.
-- [ ] **M7 — The CANary bridge (the actual novel bit).** Offline:
+- [x] **M7 — The CANary bridge (the actual novel bit).** Offline:
   take a correction surface from `engine-tuning-support.md` Phase 2,
   map its RPM×load / MAF-voltage cells onto the ROM tables from M3,
   emit a proposed modified ROM. Human reviews the diff; `canary-rw`
   flashes the bench ECU; re-dump confirms. Closed loop, entirely on
   the bench.
+  - *Done on the bench ECU (2026-12-28).* `canary-rw/kbridge.py` consumed a
+    desired-AFR correction surface (`surface.yaml`) and emitted a candidate ROM:
+    **33 `fuel_targets` cell edits at `0xA169`** (the live table on the stock
+    1ZS02C ROM — the map slots at `0xE0220` are blank `0xFF`, so the ECM reads
+    the sector-8 cal copy), checksum recomputed, with a guard that refuses if
+    any byte beyond the edited cells and the two checksum words would move.
+    `kflash.py write` then flashed `tuned8` to block 8 over CANary's own K-line
+    stack + npkern, read it back == `tuned8` (**every surface-derived cell
+    landed exactly**), reverted to stock and read back == stock, reset — ECM
+    healthy. Surface → table edits → flash → verify, no UpRev in the path. The
+    surface was a representative `+0.3 AFR` enrichment rule (the bench has no
+    engine); on the truck the input would be a real Phase-2 surface, and its
+    live targets sit in a populated map slot (sector 15), not the cal copy.
 
 ## Explicitly out of scope
 
