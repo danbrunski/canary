@@ -559,6 +559,8 @@ truck makes 4.5-5 psi at 80 kPa. Delivered now: about 11.1 to 4,400 rpm, 10.2-10
 
 ## Next file: `ZS44A-Tuned-20261228-1` (placed 2026-12-28, not flashed)
 
+**Kept as the milder fallback;** the operator asked for leaner everywhere the same day, see `-2` below.
+
 SHA-256 `2e923220…3d0b`, image `839ca1e0…b050`, from `20261227-3`, 68 bytes. **One change:** Fuel Targets from 4,000 rpm up, 12 cells in
 each map slot. Timing, rev cut (6,000), throttle limit (off) and injector words are unchanged.
 
@@ -598,3 +600,35 @@ Both banks' mean, 1.5 s or more into a pull. Two reads in a row are needed to fa
 
 **Lift if** it pings, goes flat or stumbles. A clean drive opens the second step, 11.5 on both banks; read rail pressure in boost first if the
 gauge adapter is in. Scripts: `~/canary-data/analysis-scripts/2026-12-28/`.
+
+## Leaner everywhere: `ZS44A-Tuned-20261228-2` (placed 2026-12-28, not flashed)
+
+Operator, 2026-12-28: "I think we can lean it out a bit everywhere. if we get knock we'll enrich as needed". SHA-256 `c364dca0…bf0e`, image
+`a9a02423…40cc`, from `20261228-1`. **One category of change:** Fuel Targets, all five slots. Against `20261227-3`, on the truck now:
+
+| rpm | Full pedal asks | was | Should get | was |
+|---|---|---|---|---|
+| 2,000 | 11.0 | 10.8 | 10.9 | 10.7 |
+| 2,800 | 10.9 | 10.75 | 11.2 | 11.0 |
+| 3,600 | 11.3 | 11.1 | 11.4 | 11.2 |
+| 4,000 | 11.4 | 11.0 | 11.5 | 11.1 |
+| 4,400 | 11.5 | 10.9 | 11.3 | 10.7 |
+| 5,200 and up | 11.5 | 10.6 | 11.0 | 10.1 |
+
+- Full pedal from about 2,300 rpm should start at 11.5-11.9 (11.3 on `-3`, 12.4 on `20261227-2`): half of what `-3` added comes out.
+- Part throttle in boost asks up to 2 % less fuel at 1,600-2,000 rpm. The 2,800 rpm row stays: it already gets 11.5-11.9.
+- No cell at X 110 and up asks for leaner than 11.6. That is the bound if the "richer than asked" at high rpm is all sensor error.
+- It skips the planned stop at 11.0 for the top, so it goes ahead of a rail pressure reading. Operator's choice.
+
+### Predictions, frozen before the flash
+
+Both banks' mean, warm. Two reads in a row are needed to fail.
+
+1. 1.5 s or more into a pull: 10.7-11.9:1 to 3,400 rpm, 11.1-11.8 to 4,400, 10.8-11.6 above. First 1.5 s after flooring it from under 2,500 rpm: up to 12.1.
+2. *Failing lean:* above 12.25:1 (lambda 0.833) at 1.5 s or more, or either bank's sensor voltage climbing by more than 0.25 V from 4,600 rpm to the
+   top of a pull: back to `20261227-3`.
+3. Knock retard 0 to -1°. *Failing:* two reads in a row at -2° or lower: back to `20261227-3`, then enrich where it knocked.
+4. Timing, airflow and boost as on `20261227-3`.
+
+**What knock control can and cannot show.** The sensors read healthy, but they have never had a knock to react to over this blower, so zero
+retard is not proof of margin. An audible ping counts as knock whatever the log says. Every drive so far had inlet air under 26 degC.
