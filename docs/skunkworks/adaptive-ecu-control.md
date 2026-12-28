@@ -237,12 +237,21 @@ Stop at any step that doesn't pay for the next one.
    Replay it over stored drives first. No writes. Drop any condition that would have
    changed nothing.
 5. **Patch on a bench ECU.** The receiver, clamps, timeout and fallback, tested with
-   the Pi unplugged mid-command, bad values, resets and a full bus.
+   the Pi unplugged mid-command, bad values, resets and a full bus. The bench unit
+   must run the **same `ZS44A` program** as the truck for the patch's offsets
+   (`0xFFFFB040`, the hook site, the `0x095F1` receive table) to carry over; any
+   other SH705x teaches the method but not the addresses.
 6. **Level 2 on the truck**, between maps that have each been driven on their own.
 7. **Level 3**, torque ceiling and retard only. **Level 4**, if the tuning loop still
    needs it by then.
 
-Steps 1–4 need no new ECM code. Step 2 needs an ordinary flash.
+Steps 1–4 need no new ECM code. Step 2 needs an ordinary flash. **Step 5 needs our
+own flasher first**, not just UpRev: UpRev's flow only erases sectors 8 and 15, and
+the patch's hook almost certainly lands in another (program) sector, so installing
+it means erasing a sector UpRev never touches. That makes the bench read /
+brick-and-recover / write work ([bench research](ecu-rw-bench-research.md),
+M1–M6) a prerequisite for step 5, not a parallel track — the only escape is fitting
+the whole patch *and its hook* into sector 15's blank space, unlikely for the hook.
 
 ## Rules this would need
 
@@ -267,7 +276,9 @@ These are the operator's to decide. Until then the current rules stand.
   isn't traced.
 - How should a patch receive messages: a new diagnostic service, or one of the ten
   empty CAN receive slots in the table at `0x095F1`?
-- Will UpRev flash a program-sector edit, or does this wait for our own flasher?
+- Will UpRev flash a program-sector edit? Likely not usefully — its flow only
+  erases sectors 8 and 15, so a hook elsewhere waits for our own flasher (Path,
+  step 5). Confirm on the bench before relying on either way.
 - What varies fuel delivery by 14 % between drives? Rail pressure under boost is still
   unread.
 - Can the charge-temperature sensor feed both the HAT and the ECM, and what else in the

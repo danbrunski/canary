@@ -102,7 +102,10 @@ hand if desired — never by automation.
   VQ40DE-era Hitachi unit (or any SH705x unit to learn on). Bench
   harness: 12V, ground, switched ignition, K-line (and CAN) breakout.
   Confirm it powers up and responds to a basic Consult/diagnostic
-  hello. *No reading/writing yet — just a live bench target.*
+  hello. *No reading/writing yet — just a live bench target.* Any SH705x
+  teaches the method; the **adaptive-control patch** (`adaptive-ecu-control.md`)
+  needs a unit running the truck's own `ZS44A` program, or its offsets won't
+  transfer.
 - [ ] **M1 — Read the ROM (boot mode, no security needed).** Put the
   MCU in boot mode; dump the calibration flash with nisprog/npkern.
   Deliverable: a byte-exact ROM image on disk, re-dumpable
