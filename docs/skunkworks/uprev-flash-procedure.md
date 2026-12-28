@@ -93,10 +93,22 @@ capture when handed the wrong image.
 ## What CANary would still need to flash by itself
 
 Everything UpRev sends is now on record, on both buses. What is missing is
-understanding, not observation:
+understanding, not observation. One of the three understanding gaps — the
+security unlock — is now closed; the other two stand:
 
-- **The security key.** One seed and key pair per flash has been seen. The
-  algorithm that turns a seed into a key has not been worked out.
+- **The security key — worked out (2026-12-28).** SID `0x27` level 3/4 on
+  K-line uses the public **NPT_DDL** algorithm (`genkey1` → `enc1`;
+  fenugrec/nissutils and nisprog, GPLv3). This ECM's scramble code (`scode`) is
+  one of the 91 published keysets in that project's `keysets.csv`, stored
+  big-endian in the program at ROM `0x35BD4`. It was recovered independently
+  from the four recorded seed/key exchanges by a split 16-bit search
+  (`mess1` fixes the scode's high word, `mess2` its low word) and reproduces all
+  four, 4/4; the same value is the one found in the ROM image. A seed→key helper
+  (`unlock.py`), the recovered pairs and the scode live **outside the repo** in
+  `~/canary-data/ecu-seedkey/`, and the GPL reference tools are cloned at
+  `~/code/nissutils` and `~/code/nisprog` — none of it committed here. A bench
+  ECU may carry a different scode: read it from that ECU's own ROM at the same
+  offset, or with nissutils' keyfinder, then validate against one real exchange.
 - **The loader.** The 4,224 bytes UpRev uploads are UpRev's program. Running
   the same sequence means either sending their loader or writing one.
 - **One command nobody has explained:** the loader's `65`. K-line
@@ -108,8 +120,9 @@ understanding, not observation:
   the checksum words (0x9598, 0x95A0). An edit anywhere else has never been
   watched.
 
-The seed, the key and the loader bytes are deliberately not in this repo. They
-are in the session and capture files on the Pi and the laptop.
+The seeds, the keys, the recovered `scode` and the loader bytes are deliberately
+not in this repo. They are in the session and capture files on the Pi and the
+laptop, and under `~/canary-data/ecu-seedkey/`.
 
 ## Evidence
 

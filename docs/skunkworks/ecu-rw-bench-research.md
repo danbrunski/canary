@@ -127,6 +127,14 @@ hand if desired — never by automation.
   routine from the firmware via static analysis; validate against the
   bench ECU dynamically. Skippable if boot-mode flashing suffices for
   the research goal.
+  - *Done for the vehicle ECM (2026-12-28), ahead of the bench.* SID `0x27`
+    level 3/4 is the public NPT_DDL algorithm; the truck's `scode` was recovered
+    from four recorded seed/key exchanges (4/4) and is a published keyset at ROM
+    `0x35BD4`. Tooling and the recovered value are under
+    `~/canary-data/ecu-seedkey/` (not committed). For the bench ECU, read its
+    own `scode` from its ROM at the same offset and validate against one live
+    exchange before trusting it — a different part or region may differ. Method
+    and evidence: `uprev-flash-procedure.md` → "What CANary would still need".
 - [ ] **M6 — `canary-rw` skeleton.** A standalone tool/package
   (separate entry point, separate hardware target) that wraps the
   read/dump/write/verify flow against the bench ECU. Explicitly NOT
