@@ -138,11 +138,21 @@ hand if desired — never by automation.
     own `scode` from its ROM at the same offset and validate against one live
     exchange before trusting it — a different part or region may differ. Method
     and evidence: `uprev-flash-procedure.md` → "What CANary would still need".
-- [ ] **M6 — `canary-rw` skeleton.** A standalone tool/package
-  (separate entry point, separate hardware target) that wraps the
-  read/dump/write/verify flow against the bench ECU. Explicitly NOT
-  linked into the `canary` daemon. Read-back-verify after every write;
-  refuse to run against anything but the configured bench interface.
+  - *Validated live on the bench ECU `canary-0750` (2026-12-28), zero writes.*
+    Its base K-line session exposes SecurityAccess at **level 01/02** (not
+    UpRev's 3/4); `27 01`→seed, `unlock.key` with the ROM-read scode `0x3621E84E`,
+    `27 02`→`67 02`. No `A0 84` EEPROM write needed — that is UpRev bookkeeping,
+    confirmed from the firmware (`FUN_00034398` gates on RAM conditions only).
+- [x] **M6 — `canary-rw` skeleton.** *Substantially done (2026-12-28):* a
+  standalone tool off-git on the Pi at `/home/canary/canary-rw/` (reuses
+  `src.collection.kline` as a library, NOT linked into the daemon) that, over
+  CANary's own K-line transport and zero flash writes, unlocks, uploads the
+  trusted precompiled **npkern** `npk_SH7058.bin` to RAM (`34 80` → genkey1-
+  encrypted `36` blocks → `37` → `BF` RAMjump), runs it (self-relocating kernel,
+  62500 baud), reads flash back through the kernel (SID 23) matching the
+  `cdec70b9` dump, and resets to stock (SID 11). Still to add: the write/verify
+  path (erase/program via the kernel) — that is M4. Read-back-verify and
+  bench-only interface guard carry into that.
 - [ ] **M7 — The CANary bridge (the actual novel bit).** Offline:
   take a correction surface from `engine-tuning-support.md` Phase 2,
   map its RPM×load / MAF-voltage cells onto the ROM tables from M3,
