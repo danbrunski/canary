@@ -135,6 +135,14 @@ loader's exact internals if we want to rewrite it:
   `~/code/nissutils` and `~/code/nisprog` — none of it committed here. A bench
   ECU may carry a different scode: read it from that ECU's own ROM at the same
   offset, or with nissutils' keyfinder, then validate against one real exchange.
+  **Validated live on the bench ECU `canary-0750` (2026-12-28), zero writes.**
+  Its base K-line session (after plain StartCommunication, no `A0 84`) exposes
+  SecurityAccess at **level 01/02** — *not* UpRev's 3/4, which the base session
+  refuses as `7F 27 11`. `27 01` → seed, `unlock.key(seed)` with the ROM-read
+  scode `0x3621E84E`, `27 02` → `67 02` (unlocked). `0x10` StartDiagnosticSession
+  stays `7F 10 11` even unlocked, but the flash path is unlock → `0x34`
+  RequestDownload → `0x36` upload → run, never `0x10`. So the K-line unlock needs
+  no EEPROM write at all; `A0 84` is purely UpRev's own marker.
 - **The loader — reconstructed and verified (2026-12-28).** The 4,224 bytes
   UpRev uploads are its own RAM program, and we now have them: the K-line upload
   frame is `24 36 <block#, 16-bit> <b> <32 data> <cksum>`, and the 32-byte data
