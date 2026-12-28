@@ -121,12 +121,17 @@ hand if desired — never by automation.
   where defs are missing). Identify at minimum: fuel/AFR-target table,
   MAF transfer curve, timing table, and their axes. Deliverable: a
   definition file that reads sensible values out of the dump.
-- [ ] **M4 — Round-trip a no-op write.** Modify one benign cell, flash
+- [x] **M4 — Round-trip a no-op write.** Modify one benign cell, flash
   it, re-dump, diff — confirm the change landed exactly and only where
   intended, ECU still boots/responds. First real write; still bench,
   still recoverable.
-  - *Erase, program and verify proven on the bench ECU (2026-12-28); the edit
-    itself is still owed.* `canary-rw/kflash.py write` erased block 8
+  - *Done on the bench ECU (2026-12-28).* `canary-rw/kflash.py write` ran the
+    full round-trip over CANary's own K-line transport + npkern: pre-flight
+    (block 8 == stock8), erase block 8 (`0x08000-0x1FFFF`), write the edited
+    image, read back == edited8 (**the 3-byte edit `0xA169` 80->81 plus the two
+    recomputed checksum words landed in flash**), then erase + write stock8 and
+    read back == stock8, then reset -- ECM healthy (`ignition_only`). First
+    getting there needed two fixes.* `canary-rw/kflash.py write` erased block 8
     (`0x08000-0x1FFFF`) and stalled on the first page, because of two tool bugs:
     npkern wants a two-byte length header (`00 <len>`) on any frame over 63
     bytes, and its page check byte is an 8-bit sum with end-around carry. With
