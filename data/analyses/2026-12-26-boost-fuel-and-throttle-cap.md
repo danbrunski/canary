@@ -283,6 +283,8 @@ Warm, `tuning` capture, steady reads 1.5 s or more into a stretch.
 
 ### Where the mixture goes next (operator, 2026-12-26: 11.1:1 or leaner in boost)
 
+**Superseded 2026-12-28: the target is 11.5:1.** See "The boost target is 11.5:1" at the end.
+
 `-4` should deliver this at X 119 and up, taking `-2` and `-3`'s delivery ratio at each engine speed (82 reads):
 
 | rpm | asked, `-3` | asked, `-4` | delivered / asked | expected, `-4` |
@@ -519,3 +521,20 @@ above 4,400 rpm: it could go leaner toward 11.1, but the rich side is the safe o
 What it did show: settled lambda 0.755 median, 0.807 at most (8 reads); the full-pedal target reads as the new table says (median -0.1 %);
 timing +1.0° over the table (5 steady reads, 2,400-4,000 rpm). Peak 160 g/s at 4,290 rpm, 4.8 psi, BFS 49,322, duty 34 %. No codes, no
 dropped records. `score_27_3.py`.
+
+## The boost target is 11.5:1 (operator, 2026-12-28)
+
+Lambda 0.78 *delivered* and settled, in place of 11.1. The ordinary range for a low-boost blower on pump gas is about 11.3-11.8, and this
+truck makes 4.5-5 psi at 80 kPa. Delivered now: about 11.1 to 4,400 rpm, 10.2-10.5 above 4,800 (asked 10.6).
+
+| Step | 2,800-4,400 rpm | 4,400 rpm and up | Waits on |
+|---|---|---|---|
+| next file | 11.3 | 11.0 | a clean pull to 6,000 rpm on `20261227-3` |
+| the one after | 11.5 | 11.5 | that file clean, and preferably rail pressure read in boost |
+
+- The full-pedal column at 1,200-2,800 rpm stays as `20261227-3` has it until a full-pedal pull from about 2,000 rpm is recorded: `-2` ran
+  12.4:1 there for 1.5 s.
+- Size the table from delivered over asked at each rpm, not from the asked number: the top runs 3-6 % richer than asked.
+- The lean limit used so far (settled lambda above 0.82, 12.05:1) was set for an 11.1 target. Restate it with each file's predictions.
+- Why steps: the factory sensors are good to about 5 % at full throttle, every clean drive had cold inlet air, and rail pressure in boost
+  is unmeasured.
