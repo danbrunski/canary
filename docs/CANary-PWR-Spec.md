@@ -280,6 +280,19 @@ RS lists its 4-way plug as discontinued.
 | 3 | `CANH` (OBD 6) | 20 AWG |
 | 4 | `CANL` (OBD 14) | 20 AWG |
 
+**Wire colors** (yellow and green are the SAE J1939 CAN pair; K-line's blue is the operator's choice, 2026-12-27):
+
+| Wire | Color | OBD pin | *Vehicle in* | *HAT out* | HAT J2 (rev 2.1) |
+|---|---|---|---|---|---|
+| +12 V | Red | 16 | 1 | 1 | 1 |
+| Ground | Black | 4 | 2 | 2 | 2 |
+| CAN High | Yellow | 6 | 3 | 3 | 5 |
+| CAN Low | Green | 14 | 4 | 6 | 6 |
+| K-line | Blue | 7 | none | none | 7 |
+
+K-line runs straight to the HAT. A bought OBD pigtail uses its vendor's own colors, so meter each wire to its
+OBD pin before landing it.
+
 **HAT out: Molex Micro-Fit 3.0, 2 × 3, right-angle (43045-0600)** (2026-10-13,
 replacing a 5-way Phoenix MC). Every wire in the jumper is light-duty — 12 V at
 ≤ 0.5 A behind the polyfuse and CAN — so 20 AWG on
