@@ -95,8 +95,8 @@ capture when handed the wrong image.
 Everything UpRev sends is now on record, on both buses. What is missing is
 understanding, not observation. Most of it is now closed: the security unlock,
 UpRev's loader (reconstructed and verified) and the loader's command protocol
-(including the `65` handshake). What is left is narrower — what the `A0 84`
-entry gate actually does, which flash sectors a non-map edit touches, and the
+(including the `65` handshake) and, as of 2026-12-28, the `A0 84` entry step.
+What is left is narrower — which flash sectors a non-map edit touches, and the
 loader's exact internals if we want to rewrite it:
 
 - **The entry gate — service 0xA0, and there is no CAN route (2026-12-28,
@@ -110,11 +110,18 @@ loader's exact internals if we want to rewrite it:
   01/03/05) and `0x34` return `7F .. 11` even physically addressed (7E0/7E8) in
   the `10 85` session — so SecurityAccess and RequestDownload live **only on
   K-line**, and the 0x742/0x743 CAN channel is live only after the loader is
-  already uploaded there. A CANary flasher must therefore start on K-line. What
-  `A0 84` actually does is still inferred (an EEPROM word write) rather than read
-  from the firmware; confirming the 0xA0/sub-0x84 handler in the ROM is the one
-  open question before issuing it, since if it is a non-volatile write it needs
-  the operator's explicit per-operation permission.
+  already uploaded there. A CANary flasher must therefore start on K-line.
+  Confirmed from the firmware (`~/ecu-re` NOTES F01.11 `[V]`, dispatcher
+  `FUN_00030714`, 0x27 handler `FUN_00034398`): `A0 84 <rec> <hi> <lo>` is a
+  single-word write to the external SPI serial EEPROM (handler `0xD986A`), and
+  UpRev's `A0 84 D8 F0 0D` writes scratch record `0xD8 = 0xF00D`, which no in-ROM
+  code reads — not the program/calibration flash, not a mode bit, and not any
+  learned record. So it *is* a non-volatile write (hence needs the operator's
+  explicit per-operation OK), but a benign marker one. The 0x27 seed handler
+  gates on RAM conditions only (battery voltage, attempt counter/delay, status
+  bits), not on that EEPROM write, so `A0 84` is UpRev's bookkeeping rather than
+  the unlock gate; the live `7F 27 11` is session-state routing in the base
+  session's service table.
 - **The security key — worked out (2026-12-28).** SID `0x27` level 3/4 on
   K-line uses the public **NPT_DDL** algorithm (`genkey1` → `enc1`;
   fenugrec/nissutils and nisprog, GPLv3). This ECM's scramble code (`scode`) is
