@@ -95,9 +95,26 @@ capture when handed the wrong image.
 Everything UpRev sends is now on record, on both buses. What is missing is
 understanding, not observation. Most of it is now closed: the security unlock,
 UpRev's loader (reconstructed and verified) and the loader's command protocol
-(including the `65` handshake). What is left is narrower — which flash sectors a
-non-map edit touches, and the loader's exact internals if we want to rewrite it:
+(including the `65` handshake). What is left is narrower — what the `A0 84`
+entry gate actually does, which flash sectors a non-map edit touches, and the
+loader's exact internals if we want to rewrite it:
 
+- **The entry gate — service 0xA0, and there is no CAN route (2026-12-28,
+  bench ECU `canary-0750`).** Probed live and non-destructively: after a plain
+  K-line StartCommunication the ECM answers reads but refuses both `0x10`
+  (StartDiagnosticSession, every form — `10 85`, `10 85 14`, `10 C0`, `10 FB`)
+  and `0x27` with `7F .. 11` *serviceNotSupported*. The only thing between
+  connect and `27 03` in the recorded flashes is the `A0 84 D8 F0 0D` step, so
+  **service 0xA0 is what unlocks the extended set** (`0x10`/`0x27`/`0x34`). Over
+  **CAN** the ECM takes `10 85` (→`50 85`) and memory reads, but `0x27` (levels
+  01/03/05) and `0x34` return `7F .. 11` even physically addressed (7E0/7E8) in
+  the `10 85` session — so SecurityAccess and RequestDownload live **only on
+  K-line**, and the 0x742/0x743 CAN channel is live only after the loader is
+  already uploaded there. A CANary flasher must therefore start on K-line. What
+  `A0 84` actually does is still inferred (an EEPROM word write) rather than read
+  from the firmware; confirming the 0xA0/sub-0x84 handler in the ROM is the one
+  open question before issuing it, since if it is a non-volatile write it needs
+  the operator's explicit per-operation permission.
 - **The security key — worked out (2026-12-28).** SID `0x27` level 3/4 on
   K-line uses the public **NPT_DDL** algorithm (`genkey1` → `enc1`;
   fenugrec/nissutils and nisprog, GPLv3). This ECM's scramble code (`scode`) is
