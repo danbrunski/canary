@@ -1,0 +1,9 @@
+{
+  "source": "K-line sniffed by the CANary-HAT during UpRev's connect to the truck, session 2026-11-11T173212, 10:37:45-10:37:51 local (key on, engine off). The same three exchanges recur at each UpRev flash recorded 2026-11-11 to 2026-12-27.",
+  "format": "whole length-byte frames: length, payload, checksum",
+  "exchanges": [
+    {"request": "02a100a3", "reply": "037fa11235", "meaning": "function 00: refused"},
+    {"request": "06a10100000000a8", "reply": "21e10000261cffff7ffc0000261cffff7ffc0000261c0000261c0000261c0000261c80", "meaning": "function 01: 32 bytes from address 0, the boot vectors"},
+    {"request": "03a10300a7", "reply": "21e15550525600000002ffffff0101ffffffffffffffffffffffffffffa14f5352532a", "meaning": "function 03: the patch's identity"}
+  ]
+}

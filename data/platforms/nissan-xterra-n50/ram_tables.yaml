@@ -1,0 +1,104 @@
+schema_version: 1
+# W11: changing the tuning tables an UpRev-patched ECM runs from RAM, without a
+# flash. Loaded and checked against rom_map.yaml by src.analysis.ram_tables;
+# src.control.ram_table_writer sends it. Volatile: nothing here can reach flash
+# or EEPROM, and a restart loads the flashed slot again.
+#
+# These are facts about UpRev's patch in one ECM *program*, so they hold for the
+# calibration ids below and no other. The factory program has none of it: it
+# reads its tables from flash and answers this service 7F A1 11.
+calibration_ids: [1ZS44A00000]
+
+window:
+  address: 0xFFFFB040
+  size: 0x800
+  # The map slot start-up copies here.
+  slot: 1
+  evidence: >-
+    UpRev's start-up routine (0x0DE1A4) copies slot 1 from 0x0E0000 to this
+    address, 2 KiB, and every reader of a switchable table takes it from here.
+    fuel_targets' slot offset added to it is the map selector's patched pointer,
+    which the loader checks.
+
+restart_marker:
+  address: 0xFFFFB004
+  loaded_value: 0xAA5555AA
+  evidence: >-
+    The start-up routine skips the copy from flash while this word still holds
+    the value, so a table left in RAM could outlive a restart. 0x0DE1A4 is its
+    only reader and writer. It is cleared before the first table byte is sent,
+    so any restart loads the flashed slot. Read from the program and run through
+    an SH-2 interpreter (tests/test_ram_table_firmware.py); not yet seen on an ECM.
+
+service:
+  # K-line, length-byte frames, after StartCommunication. No SecurityAccess.
+  sid: 0xA1
+  # A1 01 <addr32> -> E1 <32 bytes>
+  read_function: 0x01
+  # A1 02 <addr32> <data> -> E1
+  write_function: 0x02
+  # A1 03 <n> -> E1 <32 bytes>
+  identify_function: 0x03
+  read_size: 32
+  # 36-byte payloads (30 of data after sid, function and address) are the longest
+  # this ECM is known to accept: UpRev's upload blocks. The length field allows 57.
+  max_write_bytes: 30
+  # The reply to A1 03 00, whole.
+  identity: "55505256 00000002 ffffff01 01ffffff ffffffff ffffffff ffffffa1 4f535253"
+  evidence: >-
+    UpRev's patch points the K-line dispatcher's service-not-supported exit
+    (literal 0x030934) at its own code, 0x0DE1FE. UpRev itself sends functions 01
+    and 03 to this truck before a flash (sniffed 2026-11-11, 12-26 and 12-27; the
+    exchanges are in tests/fixtures/kline/uprev_a1_exchanges.json), and the
+    interpreter returns those replies byte for byte. Function 02 has never been
+    seen on a wire: that it writes exactly the bytes it is given, and refuses
+    nothing by address, engine speed or road speed, is read from the program.
+
+# Every table a change may touch, and how far. Anything else in the window is
+# refused. The ECM checks none of this, so these limits are the only ones.
+#
+# minimum/maximum are raw cells inside rom_map's decode mask, and are the span of
+# all 16 images flashed to the truck up to 2026-12-28. Bits outside the mask (the
+# timing trims' bit 7 flag) may never change. max_increase/max_decrease are
+# measured from the FLASHED cell, so small steps cannot add up past them. They
+# were proposed on 2026-12-29, not measured, and are tighter toward lean and
+# toward advance: this engine is supercharged.
+tables:
+  - table: fuel_targets
+    minimum: 128
+    maximum: 189
+    max_increase: 24
+    max_decrease: 8
+    evidence: >-
+      AFR is 1881.6 / raw, so more counts is richer: 14.7 to 9.95 AFR, never
+      leaner than stoichiometric. From an 11.5 cell the steps reach 10.0 rich and
+      12.1 lean.
+  - table: timing_trim_a
+    minimum: 43
+    maximum: 68
+    max_increase: 2
+    max_decrease: 6
+    evidence: >-
+      More counts is more advance. No cell has moved more than 10 counts between
+      flashes.
+  - table: timing_trim_b
+    minimum: 43
+    maximum: 68
+    max_increase: 2
+    max_decrease: 6
+    evidence: As timing_trim_a. This is the table the ECM uses after heavy knock.
+  - table: fuel_compensation
+    minimum: 125
+    maximum: 139
+    max_increase: 8
+    max_decrease: 3
+    evidence: >-
+      128 is 100 % and a count is 0.78 %, so more counts is richer. No cell has
+      moved more than 9 counts between flashes.
+
+# Named so that refusing them says why. Any other byte is refused as unlisted.
+refused:
+  - table: k_constant
+    reason: >-
+      K also scales the load the fuel and timing tables are looked up with, so
+      changing it moves spark as well as fuel.

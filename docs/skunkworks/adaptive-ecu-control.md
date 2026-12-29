@@ -4,9 +4,11 @@
 > standing as [the bench ECU research](ecu-rw-bench-research.md): operator-driven,
 > by hand, on the operator's own schedule. No unattended run may start any of it.
 
-Status: **idea, written down 2026-12-26.** Nothing here is built. On 2026-12-29 the
-operator chose the first use ("First use: tune parked, flash once") and lifted the
-rule against adaptive writes, for RAM only (see "Rules").
+Status: **idea, written down 2026-12-26.** On 2026-12-29 the operator chose the first
+use ("First use: tune parked, flash once"), lifted the rule against adaptive writes for
+RAM only (see "Rules"), and asked for it to be built. That part is now roadmap work:
+[`W11-ram-table-tuning.md`](../roadmap/tasks/W11-ram-table-tuning.md). The rest of this
+note is still an idea.
 
 ## The idea
 
@@ -40,7 +42,16 @@ four words.)
 times, release, and slot N is copied in. The inputs look like cruise-control buttons
 (inferred). No switch has ever been observed on this truck.
 
-**There is no general RAM write.** Checked 2026-12-26 in both dispatchers:
+**UpRev's patch has a RAM write, on the K-line only.** (Corrected 2026-12-29: this note
+said there was none. The K-line dispatcher's "service not supported" exit leads to
+UpRev's own service `A1` in the patched program, and the 2026-12-26 check missed it.)
+`A1 01` reads 32 bytes, `A1 02` writes up to 57 bytes to any address, and `A1 03`
+identifies the patch. It asks for no SecurityAccess and checks nothing: not the
+address, the engine or the road speed. UpRev uses `01` and `03` on this truck before
+each flash; `02` has never been seen on a wire. The factory program doesn't have it.
+Details: [firmware analysis](../ecu-firmware-analysis.md#diagnostic-service-handlers).
+
+Nothing else can change the running tune:
 
 | Path | Services | Can it change the running tune? |
 |---|---|---|
@@ -56,8 +67,9 @@ collide. The automatic's torque-down frames (`0x253`/`0x255`) have no sender on 
 manual, but enabling them tells the ECM it has an automatic, which also wakes its
 shift and limp-cap logic.
 
-**So anything beyond the five slots needs a small patch to the ECM's program**, put
-there by one deliberate flash. There is room for it: `0x0E2800`–`0x0FFF7F` is blank,
+**So the 2 KB live table can be changed with the program already on the truck.** What
+needs our own patch, put there by one deliberate flash, is what `A1` can't do: limits
+the ECM enforces itself, a timeout, or a path over CAN. There is room for it: `0x0E2800`–`0x0FFF7F` is blank,
 enough for 58 more 2 KB maps, in a sector UpRev already rewrites every time.
 
 ## Four levels of control
@@ -106,7 +118,14 @@ engine torque map. K is in the slot too, but stays out (see "Design rules"). Tor
 (`0x8EBC`, `0x9308`), injector constants, MAF curve and the hold limit (`0x8794`) still
 need a flash.
 
-**What the receiver must do**, in the ECM, so that a CANary bug can't get past it:
+**How it is sent (2026-12-29).** The first version uses UpRev's `A1 02`, so the truck
+needs no new program and going back to the factory program would remove the only write
+path. The difference from the plan below is where the limits live: CANary enforces them
+(`data/platforms/nissan-xterra-n50/ram_tables.yaml`), because `A1` checks nothing. The
+list below is what a receiver of our own would add, and what changes while moving would
+need first.
+
+**What our own receiver must do**, in the ECM, so that a CANary bug can't get past it:
 
 - Refuse unless road speed is zero and the engine is at idle. The boost cells aren't
   being read at idle, so changing them there can't disturb the running engine.
@@ -120,8 +139,8 @@ need a flash.
 - Leave two ways back that don't need CANary: restarting the engine, and selecting map 1
   with the buttons, which copies slot 1 from flash. Neither has been seen to work yet.
 
-At the 117 requests/s measured on the truck, a 256-cell table should take well under a
-second to send (estimated, not measured).
+Over the K-line at 10,400 baud, a 256-cell table should take about a second to send and
+reading back all 2 KB about 6 seconds (estimated, not measured).
 
 **Keep the engine running between runs.** Whether a changed table survives a key-off is
 unknown: start-up copies slot 1 from flash only when its marker (`0xFFFFB004`) is gone
@@ -270,7 +289,9 @@ changed, and prefer slot-switching over flashing for anything still being decide
   the bus at any moment. Adaptation may add performance or margin; it is never the
   only thing protecting the engine.
 - **The ECM enforces the limits, not the Pi.** Clamps, allowed range and timeout live
-  in the patch, so a CANary bug can't ask for more than the patch allows.
+  in the patch, so a CANary bug can't ask for more than the patch allows. The parked,
+  approved changes of "First use" don't meet this rule: UpRev's service has no limits.
+  Whether that is acceptable there is the operator's decision (open, W11).
 - **Silence returns to map 1.** Trims fade out. A map change waits until the engine is
   out of boost. A table the operator approved while parked is the exception ("First
   use").
@@ -329,12 +350,12 @@ Stop at any step that doesn't pay for the next one.
 
 Steps 1–4 need no new ECM code. Step 2 needs an ordinary flash. **Step 5 needs our
 own flasher**, not just UpRev: UpRev's flow only erases sectors 8 and 15, and the
-patch goes in 9 and 14. That flasher exists since 2026-12-28 (W10). It has written
-sectors 8 and 15 on the bench unit; its `whole_image` operation, which writes 9, 10,
-11 and 14 as well, has not run on hardware yet. The bench unit has no boot-mode
-recovery.
+patch goes in 9 and 14. That flasher exists since 2026-12-28 (W10), and on 2026-12-29
+its `whole_image` operation took the bench unit from stock to UpRev and back, sectors
+9, 10, 11 and 14 included. The bench unit has no boot-mode recovery.
 
-"First use" above is steps 5 and 7 with the engine idling and level 4 before level 3.
+"First use" above is level 4 before level 3, with the engine idling, through UpRev's own
+service instead of the step 5 patch.
 On the truck it still comes after the bench has passed: writes land, limits hold, a
 restart returns to the flashed tune, and pulling CANary's plug mid-write is harmless.
 

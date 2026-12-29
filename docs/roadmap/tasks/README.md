@@ -1,5 +1,13 @@
 # Implementation task index
 
+**Status 2026-12-29: W11, tuning in the ECM's RAM, flashing once.**
+[`W11-ram-table-tuning.md`](W11-ram-table-tuning.md) builds the loop the operator asked
+for: change the fuel, Fuel Comp and timing tables in RAM while parked, drive, analyze,
+change them again with the engine running, and flash only the winner. The truck's UpRev
+program already has a RAM write on the K-line, so no new ECM program is needed. The
+planner, limits and writer are built and tested against the real program in an
+interpreter; nothing has been written to an ECM, and the daemon job is next.
+
 **Status 2026-12-29: H10, a Rust sensor reader and the daemon's stalls.**
 [`H10-rust-sensor-reader.md`](H10-rust-sensor-reader.md) plans three things: stopping
 the daemon's ~270 ms stalls (probably Python's garbage collector, not yet confirmed on

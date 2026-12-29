@@ -1,0 +1,122 @@
+# W11 — Tune in the ECM's RAM, flash once
+
+The loop the operator asked for (2026-12-29): write fuel target, Fuel Comp and timing
+trim tables to RAM, drive and record, park and analyze, update the tables with the
+engine running, drive again, and repeat until the result is right. Then write that tune
+to flash once. Design and reasoning:
+[`adaptive-ecu-control.md`](../../skunkworks/adaptive-ecu-control.md), "First use".
+
+**These are volatile writes.** They need no flash permission, and a restart loads the
+flashed tune again. The final flash is W10's operation, with its own explicit
+permission. **No unattended run may send anything to an ECM from this checklist.**
+
+**Status (2026-12-29).** The planner, limits and writer are built (A, B). Nothing has
+been written to any ECM's RAM. Next is the daemon job (C), then the bench (D).
+
+## What makes it possible
+
+The truck's UpRev program already contains a memory write on the K-line, service
+`A1 02`, and already runs these tables from a 2 KB RAM copy of map slot 1 at
+`0xFFFFB040`. So:
+
+- **The truck keeps its current program.** Going back to the factory program would
+  remove both: it reads its tables from flash and refuses `A1`.
+- **Our own program is not needed for this loop.** It would be needed for limits the
+  ECM enforces itself, changes while moving, or a path over CAN (section G).
+
+| Fact | Evidence |
+|---|---|
+| `A1 01` (read) and `A1 03` (identity) answer on the truck | Sniffed at UpRev's connects, 2026-11-11 to 12-27 |
+| `A1 02` writes exactly the bytes sent and answers `E1` | The real program run in an interpreter; **not seen on hardware** |
+| `A1` answers with the engine running | The program has no check against it; **not seen on hardware** |
+| Clearing `0xFFFFB004` makes a restart load the flashed slot | The real start-up routine, same interpreter; **not seen on hardware** |
+| 30 data bytes per request | UpRev's 36-byte upload blocks are the longest this ECM is known to take |
+
+## Decisions for the operator
+
+- [ ] **Are limits enforced by CANary, not by the ECM, acceptable for this use?** The
+  design rule says the ECM enforces them; `A1` enforces nothing. Recommended: yes, while
+  every change is approved by the operator and made parked. Changes while moving would
+  still need the ECM's own limits (G).
+- [ ] **The step limits** in `data/platforms/nissan-xterra-n50/ram_tables.yaml`, each
+  measured from the flashed cell. Proposed, not measured: fuel targets 24 counts richer
+  or 8 leaner (an 11.5 cell can reach 10.0 to 12.1); timing trims 2 counts of advance or
+  6 of retard; Fuel Comp 8 counts richer or 3 leaner (+6.3 % / −2.3 %).
+
+## A. Which changes are allowed
+
+- [x] **A1. The platform file and its schema.** `ram_tables.yaml` holds the window, the
+  restart marker, the service, and the limits per table. It loads only against a ROM map
+  of the same program: `fuel_targets` must land on the map selector's own pointer.
+  `src/analysis/ram_tables.py`, `tests/test_ram_tables.py`.
+- [x] **A2. The planner.** `plan_table_change` compares the flashed, live and wanted
+  tables and returns the writes, or refuses and names the cell. K, the rev limiter, the
+  engine torque map and unidentified bytes are refused. Limits are measured from the
+  flashed cell, so small steps can't add up past them.
+- [x] **A3. The winner becomes ROM Editor edits.** `flash_edits` returns them for
+  `rom_editor.export_edits`, so what is flashed is what was driven.
+
+## B. Sending a change
+
+- [x] **B1. The K-line link.** `KlineTableLink` in `src/control/ram_table_writer.py`
+  writes only inside the table window, and clears the marker as its one other write.
+- [x] **B2. The sequence.** Parked and at idle (or engine off) → identity → live table
+  equals the one planned from → clear the marker and confirm it → write → read back all
+  2 KB. A failure part-way puts the old table back and confirms it. If it can't, the
+  outcome is `unknown`, and it tells the operator not to drive and to restart the ECM.
+- [x] **B3. The fake ECM is held to the real program.** `tests/test_ram_table_firmware.py`
+  runs the dispatcher and start-up routine out of the operator's image and compares.
+  Skips where that image is absent.
+
+## C. The daemon job (next)
+
+- [ ] **C1. Claims.** A `ram_tables` ECM-session holder that also takes the K-line, so
+  the K-line collector neither talks nor listens during a change. Refused during a
+  flash, a repair, a ROM backup or passive mode, and while another tester is active.
+- [ ] **C2. The job.** Read the live table; preview a change; send the previewed change,
+  confirmed by its target id; go back to the flashed table. The flashed image comes from
+  the ROM library by the vehicle's current tune revision.
+- [ ] **C3. HTTP routes, MCP tools and docs** (`docs/headless-api.md`,
+  `docs/mcp-server.md`).
+- [ ] **C4. Each session records the tune it ran.** The table id, and the 2 KB itself,
+  as read from the ECM: at session start, after each change, and at the end. Analysis
+  matches sessions to a tune by flash time today, so a RAM tune would be credited to the
+  flashed one.
+- [ ] **C5. After an engine restart, say so.** The flashed tune is back. Read the table,
+  record it, and offer to send the last approved change again. Never send it unasked.
+- [ ] **C6. A Tuning page panel:** the cells that differ from flash, the preview, send,
+  and go back.
+
+## D. The bench ECM
+
+It runs the factory program, so it needs W10's `whole_image` flash to the truck's
+program first (six sectors, about 52 s on 2026-12-29). That flash needs the operator's
+explicit permission.
+
+- [ ] **D1.** A write of the bytes already there answers `E1`, and the 2 KB is unchanged.
+- [ ] **D2.** A one-cell change reads back, and nothing else in the 2 KB moved.
+- [ ] **D3.** A full 256-cell change, timed.
+- [ ] **D4.** A key cycle, a quick key blip and an ECM reset each end on the flashed table.
+- [ ] **D5.** The K-line pulled mid-change ends `restored` or `unknown`, never `applied`.
+- [ ] **D6.** CAN polling at the drive's usual rate runs beside it, or the pause is measured.
+
+## E. The truck
+
+- [ ] **E1.** Key on, engine off: read the live table; it equals the flashed slot.
+- [ ] **E2.** Key on, engine off: D1, D2 and a key cycle.
+- [ ] **E3.** Engine idling: read, then a one-cell change in a cell idle doesn't use.
+- [ ] **E4.** The first real loop: change, drive, analyze, change, drive. Go back to the
+  flashed table now and then: delivery has moved about 14 % between drives on its own.
+
+## F. Closing the loop
+
+- [ ] **F1. Analysis per tune id** (needs C4), not per flash.
+- [ ] **F2. Flash the winner** through W10, then check that the flashed slot equals the
+  RAM table that won, byte for byte. Confirm with one drive: a flash clears the learned
+  trims.
+
+## G. Later: a receiver of our own
+
+Only if the loop shows a need for limits inside the ECM, a timeout, CAN instead of
+K-line, or changes while moving. The requirements and the place for the code are in the
+design note.
