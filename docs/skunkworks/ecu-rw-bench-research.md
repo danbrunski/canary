@@ -293,6 +293,32 @@ Either way the write boundary is unchanged (non-volatile write → explicit
 per-operation permission, bench in `ignition_only`). Flash stays on the proven
 K-line path until a CAN loader is built and verified on the bench.
 
+### Route 1 progress — CAN comms proven on the bench (2026-12-28)
+
+Taking route 1 (clean-room npkern-on-CAN). Done:
+
+- **Toolchain.** `sh-elf-gcc 13.2.0` + `binutils-sh-elf` (apt) build npkern; the
+  stock `npk_SH7058` reproduces byte-for-byte at the entry/vectors and is
+  reproducible. Source at `~/code/npkern` (GPLv3 working tree).
+- **HCAN1 driver (`can_7058.c`, `can_comms.h`).** It *inherits* the
+  stock-initialised HCAN1 controller (`0xFFFFD800`) rather than re-initialising:
+  RX mailbox 27 (id `0x7DF`, which the tester already addresses), TX mailbox 28
+  (id `0x7E8`), stock 500 k timing and `MBC` untouched. The disassembly placed
+  those mailboxes (writes to `0xFFFFDC60`=`0x7DF`, `0xFFFFDC80`=`0x7E8`; `MB[]`
+  at base+`0x100`, 32 B each). Pending bits updated by masked WORD write (MB27
+  = `0x0800`, MB28 = `0x1000` in the MB16–31 register), never read-modify-write.
+- **Echo kernel + bench test.** A `NPK_CANECHO` build (CMake target
+  `npk_SH7058_canecho`) calls `can_poll_echo()` inside the normal `cmd_loop`, so
+  K-line `StartComm` still confirms boot. Bench run 2026-12-28: GCC-13 kernel
+  bootstrapped over K-line, block 8 read back == stock8 (no flash), and **5/5
+  CAN frames sent to `0x7DF` echoed byte-perfect on `0x7E8`**; SID 11 reset
+  cleanly, ECM healthy (`ignition_only`, 12.1 V). This validates the toolchain
+  and the in-kernel CAN TX/RX on real hardware.
+
+Next: carry npkern's whole byte-stream protocol over CAN (byte-pipe framing) so
+`kflash` can read/erase/program over `can0` after the K-line entry; prove a CAN
+*read* first, then — with explicit per-operation permission — a CAN flash.
+
 ## Remaining gap, needing the truck
 
 - **Decode verification** for the tables still `confidence: inferred` that UpRev
