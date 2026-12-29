@@ -652,6 +652,14 @@
     {
       "auth": "control",
       "body": false,
+      "method": "POST",
+      "path": "/control/ecu/format",
+      "query": [],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": false,
       "method": "GET",
       "path": "/control/feedback",
       "query": [],
