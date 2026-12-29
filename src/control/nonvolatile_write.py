@@ -281,6 +281,13 @@ class PreEntryEvidence:
     signals: NonvolatileWriteSignals
     taken_monotonic: float
     _guard: NonvolatileWriteGuard = field(repr=False, compare=False)
+    #: The operator's own words, when *stationary* was attested rather than
+    #: measured because the module could not answer OBD. ``None`` means every
+    #: rule was measured, which is the only evidence an ordinary write accepts:
+    #: :meth:`NonvolatileWriteGuard.authorize` refuses an attested one unless
+    #: the request is a repair, so attesting cannot stand in for the engine-off
+    #: check on a flash that could have made it.
+    attested_by: str | None = None
 
 
 @dataclass(frozen=True)
@@ -304,6 +311,11 @@ class NonvolatileWriteRequest:
     #: Set when the module already runs a kernel. ``None`` keeps the full rule
     #: set, which such a module cannot pass.
     kernel_window: KernelWindow | None = None
+    #: This write repairs a module an earlier write left unverified. The only
+    #: request that may carry attested evidence, because it is the only one
+    #: whose target may be unable to answer OBD at all -- and refusing it is
+    #: not the safe default, since it leaves the module half-written.
+    repair: bool = False
 
 
 @dataclass(frozen=True)
@@ -378,6 +390,65 @@ class NonvolatileWriteGuard:
         self.audit.record(action="nonvolatile_write.pre_entry", result="ok", payload=payload)
         return PreEntryEvidence(signals=signals, taken_monotonic=taken, _guard=self)
 
+    def attest_before_entry(
+        self, read_signals: SignalReader, *, stationary_attested_by: str
+    ) -> PreEntryEvidence:
+        """Evidence for a repair, whose target module may not answer OBD at all.
+
+        A write that stopped part-way leaves the ECM in the RAM kernel or with
+        an erased calibration, and either way it reports no rpm, no speed and
+        no calibration id. :meth:`check_before_entry` therefore refuses every
+        repair -- not because the vehicle is unsafe, but because the one module
+        that would say so is the broken one. Refusing is not the safe default
+        here: it leaves the module half-written, which is the state this
+        operation exists to end (operator decision, 2026-12-29).
+
+        So *stationary* is attested by the operator, in their own words, and
+        everything else is still measured: the engine must not be running on
+        any evidence available (:meth:`_check_no_engine` reads the broadcast,
+        which does not depend on the module being flashed), any speed ever
+        heard must be zero, and the battery must be above the floor from the
+        HAT's own 12 V sense.
+
+        **Attestation only counts when measurement is impossible.** If OBD is
+        fresh the module is answering, so the full rule set runs and the
+        attestation is ignored -- an unverified write can sit on an ECM that
+        still runs its engine, for example one that wrote every block and only
+        failed to read them back. The returned evidence is then a measured one,
+        and carries no ``attested_by``.
+        """
+        signals = read_signals()
+        taken = self._monotonic()
+        state = signals.vehicle_state
+        measurable = state.obd_freshness_seconds is not None and (
+            state.obd_freshness_seconds <= self.policy.max_signal_age_seconds
+        )
+        payload: dict[str, Any] = {
+            "signals": signals.to_audit_dict(),
+            "stationary_attested_by": stationary_attested_by,
+            "stationary_measured": measurable,
+        }
+        try:
+            if measurable:
+                self._check_pre_entry(signals)
+            else:
+                self._check_attested(signals, stationary_attested_by=stationary_attested_by)
+        except AuthorizationRefusedError as exc:
+            payload.update({"reason_code": exc.code, "reason": exc.detail})
+            self.audit.record(
+                action="nonvolatile_write.pre_entry_attested", result="refused", payload=payload
+            )
+            raise
+        self.audit.record(
+            action="nonvolatile_write.pre_entry_attested", result="ok", payload=payload
+        )
+        return PreEntryEvidence(
+            signals=signals,
+            taken_monotonic=taken,
+            _guard=self,
+            attested_by=None if measurable else stationary_attested_by,
+        )
+
     def pre_entry_problem(self, read_signals: SignalReader) -> str | None:
         """What :meth:`check_before_entry` would refuse now, or ``None``.
 
@@ -411,6 +482,17 @@ class NonvolatileWriteGuard:
                 self._check_signals(signals)
             else:
                 payload["pre_entry"] = self._evidence_audit(window.evidence, signals)
+                # Enforced here rather than at the call site: a caller holding
+                # attested evidence must not be able to spend it on an ordinary
+                # write by leaving ``repair`` unset, which would turn the
+                # engine-off check into a sentence anyone can type.
+                if window.evidence.attested_by is not None and not request.repair:
+                    raise AuthorizationRefusedError(
+                        "attested_evidence_for_a_normal_write",
+                        "this evidence attests that the vehicle is stationary instead of "
+                        "measuring it, which only a repair may rely on. An ordinary write "
+                        "needs the module to answer OBD and show it",
+                    )
                 self._check_evidence(window.evidence)
                 self._check_in_kernel(signals, window)
         except AuthorizationRefusedError as exc:
@@ -523,6 +605,10 @@ class NonvolatileWriteGuard:
             "age_seconds": round(self._monotonic() - evidence.taken_monotonic, 1),
             "signals": evidence.signals.to_audit_dict(),
             "speed_rechecked": self._speed_since(evidence, now) is not None,
+            # So a later reader of this record cannot mistake an attested
+            # window for a measured one.
+            "stationary_measured": evidence.attested_by is None,
+            "stationary_attested_by": evidence.attested_by,
         }
 
     def _speed_since(
@@ -548,6 +634,44 @@ class NonvolatileWriteGuard:
                 f"battery voltage is only available from {source}, the ECM's own answer, which "
                 "stops once the flash kernel runs. A flash needs the HAT's 12 V sense, enabled "
                 "and calibrated",
+            )
+
+    def _check_attested(
+        self, signals: NonvolatileWriteSignals, *, stationary_attested_by: str
+    ) -> None:
+        """Every rule a module that cannot answer OBD can still be held to.
+
+        Deliberately not :meth:`_check_signals` minus the OBD rules: the engine
+        and speed checks here read sources the broken module does not feed, so
+        they are measurements and not concessions. What is *not* measured is
+        exactly one thing -- that the vehicle is stationary -- and that is why
+        it has to be said out loud.
+
+        A speed heard at any time refuses if it is nonzero, with no age limit.
+        A real failed flash began from a stationary vehicle, so a nonzero
+        reading of any age says something is wrong; and after a daemon restart
+        there is no reading at all, which must not block a genuine repair.
+        """
+        if not stationary_attested_by.strip():
+            raise AuthorizationRefusedError(
+                "stationary_not_attested",
+                "the module being repaired cannot answer OBD, so nothing measures whether the "
+                "vehicle is stationary. A repair needs the operator to state that it is, with "
+                "the key on, in their own words",
+            )
+        self._check_no_engine(signals.vehicle_state)
+        speed = signals.vehicle_speed_kph
+        if speed is not None:
+            # No freshness test on purpose; see the docstring.
+            self._check_stationary(speed)
+        self._check_supply(signals)
+        source = signals.battery_voltage.source
+        if source not in VOLTAGE_SOURCES_DURING_A_WRITE:
+            raise AuthorizationRefusedError(
+                "battery_unreadable_during_write",
+                f"battery voltage is only available from {source}, the ECM's own answer, which "
+                "a module in the flash kernel does not give. A repair needs the HAT's 12 V "
+                "sense, enabled and calibrated",
             )
 
     def _check_evidence(self, evidence: PreEntryEvidence) -> None:

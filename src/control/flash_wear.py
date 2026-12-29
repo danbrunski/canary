@@ -157,6 +157,17 @@ class FlashWearLedger:
                 "ledger without refusing."
             )
 
+    def exhausted(self, indexes: list[int]) -> list[int]:
+        """Which of ``indexes`` are out of budget, instead of refusing them.
+
+        For a repair, the one write whose refusal is worse than its risk: the
+        module is already half-written, so declining to touch a worn sector
+        makes that permanent rather than preventing anything (operator
+        decision, 2026-12-29). The caller records the overrun and says so in
+        the outcome. Every other write uses :meth:`check`.
+        """
+        return [index for index in indexes if self.wear(index).exhausted]
+
     def record_erase(self, index: int, *, image_sha256: str, when: datetime | None = None) -> None:
         """Count one erase of ``index``. Called after the erase, not before."""
         state = self._load()
