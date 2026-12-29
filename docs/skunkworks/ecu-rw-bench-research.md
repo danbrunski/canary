@@ -214,12 +214,32 @@ CANary, as UpRev does. Two steps done on the bench:
   faster reader** (240 B/request via npkern's extended-length reply frame).
 
 Both blocks UpRev touches (8 and 15) are now provably flashable and every mapped
-table is editable. Remaining parity gaps, both needing more than the bench:
+table is editable.
 
-- **Map-slot semantics** — which of the five slots (or the block-8 cal copy) the
-  ECM actually reads live, and how the active slot is selected, so a slot edit
-  *takes effect*. Populating a slot is not activating it. A firmware (Ghidra)
-  question first.
+- **Step 3 — map-slot semantics (resolved, verified on both ROMs).** UpRev's
+  map-switching is a *firmware patch*, not stock behaviour (RE workspace
+  `~/ecu-re`, `FUN_000de1a4/de3e4/de358`): it copies the active 2 KB slot
+  (`0xE0000 + 0x800·(n−1)`, five slots) into RAM `0xFFFFB040`, selects the slot
+  from a dash switch (discrete input `0xFFFF2EE0`, DID 0x130D; default slot 1 at
+  boot), and **redirects Nissan's fuel-target pointer at literal `0x55EC4`** to
+  the RAM copy `0xFFFFB260`. So the live-read target is decided by `0x55EC4`:
+  `0x00A169` → **stock, ECM reads the block-8 cal copy**; `0xFFFFB260` →
+  **patched, ECM reads the active map slot (block 15)**. Verified directly: the
+  bench 1ZS02C reads `0x00A169` (switcher blank), the truck ZS44A reads
+  `0xFFFFB260` with all five slots populated at stride `0x800`.
+  `romedit.live_read_target()` encodes this rule, so an edit auto-targets the
+  location the ECM actually reads (demoed both ways). Consequence: tuning a
+  **stock** ROM edits the block-8 cal copies (what M7 did); tuning the
+  **patched truck** edits the map slot(s) in block 15 (what kflash15 proved it
+  can flash).
+
+Remaining gaps, needing more than the bench:
+
+- **Stock cal-copy offsets for the other switchable tables.** Only
+  `fuel_targets_calibration` (0xA169) is mapped; `timing_trim`, `fuel_compensation`
+  and `k_constant` need their stock-read locations mapped the same way (bench RE)
+  before the resolver can target them on a stock ROM. On the patched truck they
+  already resolve to their map slots.
 - **Decode verification** for the tables still `confidence: inferred` that UpRev
   exposes (cam, idle targets, base-timing maps, enrichment-retard): each needs a
   verified scale/offset and a known-answer check before the editor may write it.
