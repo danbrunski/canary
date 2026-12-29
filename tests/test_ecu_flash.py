@@ -47,6 +47,7 @@ from tests.ecu_flash_builders import (
     FakeTransport,
     blank_image,
     erase_sectors,
+    populated_image,
 )
 from tests.rom_fixtures import PROFILE
 
@@ -122,7 +123,7 @@ def test_kernel_present_and_reset() -> None:
 def test_resolve_stock_pointer_flashes_the_calibration_sector() -> None:
     rom_map = load_rom_map(PROFILE)
     image = blank_image()
-    image[SELECTOR.offset : SELECTOR.offset + 4] = SELECTOR.stock_pointer.to_bytes(4, "big")
+    image = populated_image()
     link = FakeLink(FakeEcu(bytes(image), erase_sectors()))
     plan = resolve_flash_plan(link, rom_map=rom_map, image=bytes(image))
     assert [s.index for s in plan] == [8]
@@ -132,8 +133,7 @@ def test_resolve_stock_pointer_flashes_the_calibration_sector() -> None:
 
 def test_resolve_patched_pointer_flashes_map_slot_then_calibration() -> None:
     rom_map = load_rom_map(PROFILE)
-    image = blank_image()
-    image[SELECTOR.offset : SELECTOR.offset + 4] = SELECTOR.patched_pointer.to_bytes(4, "big")
+    image = populated_image(patched=True)
     link = FakeLink(FakeEcu(bytes(image), erase_sectors()))
     plan = resolve_flash_plan(link, rom_map=rom_map, image=bytes(image))
     assert [s.index for s in plan] == [15, 8]  # map slot first, then checksum sector
@@ -523,3 +523,61 @@ def test_the_shipped_map_selector_matches_what_the_bench_reported() -> None:
         0xFFFFB260,
     )
     assert selector.confidence == "verified"
+
+
+# --- the image must be built for the ECM in front of you (W10 D) -------------
+
+
+def test_a_stock_layout_image_is_refused_on_a_patched_ecm() -> None:
+    """The quiet, bad one: the ECM would come up reading erased flash as its map.
+
+    A calibration flash does not write the selector, so a patched ECM keeps
+    reading the block-15 map slot. Flashing a stock-layout image writes that
+    slot from bytes the image never populated.
+    """
+    rom_map = load_rom_map(PROFILE)
+    image = populated_image()  # stock layout
+    ecu_image = bytearray(image)
+    ecu_image[SELECTOR.offset : SELECTOR.offset + 4] = SELECTOR.patched_pointer.to_bytes(4, "big")
+    link = FakeLink(FakeEcu(bytes(ecu_image), erase_sectors()))
+    with pytest.raises(KernelFlashError, match="built for a stock ECM"):
+        resolve_flash_plan(link, rom_map=rom_map, image=bytes(image))
+    assert not any(entry[0] == 0xBC for entry in link.log)  # nothing was erased
+
+
+def test_a_patched_image_is_refused_on_a_stock_ecm() -> None:
+    """The useless direction: the tune would sit in a slot the ECM never reads."""
+    rom_map = load_rom_map(PROFILE)
+    image = populated_image(patched=True)
+    ecu_image = bytearray(image)
+    ecu_image[SELECTOR.offset : SELECTOR.offset + 4] = SELECTOR.stock_pointer.to_bytes(4, "big")
+    link = FakeLink(FakeEcu(bytes(ecu_image), erase_sectors()))
+    with pytest.raises(KernelFlashError, match="built for a patched ECM"):
+        resolve_flash_plan(link, rom_map=rom_map, image=bytes(image))
+
+
+def test_an_image_whose_block_was_never_populated_is_refused() -> None:
+    # Independent of the layout check: an image can carry the right selector and
+    # still have never had that block written.
+    rom_map = load_rom_map(PROFILE)
+    image = populated_image(patched=True)
+    start, end = erase_sectors()[15]
+    image[start : end + 1] = b"\xff" * (end + 1 - start)
+    link = FakeLink(FakeEcu(bytes(image), erase_sectors()))
+    with pytest.raises(KernelFlashError, match="erase block 15 .* are entirely erased"):
+        resolve_flash_plan(link, rom_map=rom_map, image=bytes(image))
+
+
+def test_the_selector_is_in_neither_block_a_calibration_flash_writes() -> None:
+    """Why the image's own selector word is trustworthy as a layout statement.
+
+    If a flash could rewrite the selector, the image's copy would be what the
+    ECM reads *next*, not a statement about what it reads now, and the whole
+    comparison above would be backwards.
+    """
+    rom_map = load_rom_map(PROFILE)
+    selector = rom_map.map_selector
+    assert selector is not None
+    for index in (8, 15):
+        start, end = erase_sectors()[index]
+        assert not (start <= selector.offset <= end), index

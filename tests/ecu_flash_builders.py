@@ -38,6 +38,31 @@ def blank_image() -> bytearray:
     return bytearray(b"\xff" * load_rom_map(PROFILE).image_size)
 
 
+def populated_image(*, patched: bool = False) -> bytearray:
+    """An image whose flashable blocks actually hold bytes, selector set to match.
+
+    ``blank_image`` is erased everywhere, which ``resolve_flash_plan`` now
+    refuses: programming an all-0xFF block would leave the ECM reading blank
+    flash where that block's tables belong. Anything testing a *successful* plan
+    wants this.
+    """
+    rom_map = load_rom_map(PROFILE)
+    image = blank_image()
+    selector = rom_map.map_selector
+    assert selector is not None
+    pointer = selector.patched_pointer if patched else selector.stock_pointer
+    image[selector.offset : selector.offset + 4] = pointer.to_bytes(4, "big")
+    spans = erase_sectors()
+    wanted = [8, 15] if patched else [8]
+    for index in wanted:
+        start, end = spans[index]
+        image[start : end + 1] = bytes((i * 7 + index) & 0xFF for i in range(end + 1 - start))
+    # Re-stamp the selector in case a block covered it (it does not on the N50,
+    # but a map that placed it differently must not silently disagree).
+    image[selector.offset : selector.offset + 4] = pointer.to_bytes(4, "big")
+    return image
+
+
 class FakeEcu:
     """A 1 MiB flash answering the npkern/entry command subset."""
 

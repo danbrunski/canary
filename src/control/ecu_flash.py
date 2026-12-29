@@ -38,7 +38,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from src.analysis.rom_map import EraseSector, RomMap
+from src.analysis.rom_map import EraseSector, MapSelectorSpec, RomMap
 from src.collection.kline import protocol as kp
 
 if TYPE_CHECKING:  # hardware-only; never needed to import or unit-test this module
@@ -397,6 +397,44 @@ def _sector_work(rom_map: RomMap, sector: EraseSector, image: bytes) -> FlashSec
     return FlashSector(index=sector.index, start=sector.start, data=image[sector.start : end])
 
 
+def _check_image_layout(
+    rom_map: RomMap, selector: MapSelectorSpec, image: bytes, pointer: int
+) -> None:
+    """Refuse an image built for a different calibration layout than the ECM has.
+
+    The selector word lives in the *program* area, in neither erase sector a
+    calibration flash writes, so a flash never moves it: the ECM keeps reading
+    whichever copy it read before. That makes the same word inside the image a
+    statement of which layout the image was built for, and the two must agree.
+
+    The failure this stops is quiet and bad. Flashing a stock-layout image onto
+    a patched ECM writes the map-slot sector from the image's bytes at the slot
+    base -- which in a stock-layout ROM were never populated, so the ECM would
+    come up reading erased flash as its fuel map. The other direction is merely
+    useless (the tune sits in a slot the ECM does not read), but it is the same
+    mistake and gets the same refusal.
+
+    Both pointers are checked against ``image``'s own word rather than inferred
+    from where its tune happens to be, because "which calibration does this ECM
+    read" and "where did the tuner put the tables" are two questions.
+    """
+    end = selector.offset + 4
+    if end > len(image):
+        return  # the size check above already rejected a short image
+    in_image = int.from_bytes(image[selector.offset : end], "big")
+    if in_image == pointer:
+        return
+    names = {selector.stock_pointer: "stock", selector.patched_pointer: "patched"}
+    raise KernelFlashError(
+        f"this image was built for a {names.get(in_image, 'unrecognised')} ECM "
+        f"(selector 0x{in_image:08X}) but the one on the bus reads "
+        f"{names.get(pointer, 'unrecognised')} (0x{pointer:08X}). A calibration flash does not "
+        "write the selector, so the ECM would keep reading the copy it reads now: flashing this "
+        "image would leave it reading a calibration this image never wrote. Build the image for "
+        "the ECM in front of you, or change which copy the ECM reads first."
+    )
+
+
 def resolve_flash_plan(
     link: KernelLink,
     *,
@@ -425,6 +463,7 @@ def resolve_flash_plan(
             "unknown; refusing to flash"
         )
     pointer = read_pointer_be32(link, selector.offset)
+    _check_image_layout(rom_map, selector, image, pointer)
     calibration = _sector_containing(rom_map, rom_map.checksums.sum_offset)
     if pointer == selector.stock_pointer:
         sectors = [calibration]
@@ -441,7 +480,17 @@ def resolve_flash_plan(
             f"(0x{selector.stock_pointer:08X}) nor patched (0x{selector.patched_pointer:08X}) "
             "pointer; refusing to flash an unclassified ECU state"
         )
-    return [_sector_work(rom_map, sector, image) for sector in sectors]
+    work = [_sector_work(rom_map, sector, image) for sector in sectors]
+    for piece in work:
+        if piece.data.count(0xFF) == len(piece.data):
+            raise KernelFlashError(
+                f"the image's bytes for erase block {piece.index} (0x{piece.start:06X} "
+                f"+0x{piece.length:X}) are entirely erased. Programming them would leave the ECM "
+                "reading blank flash where this block's tables belong. An independent check on "
+                "the layout agreeing, because an image can carry the right selector and still "
+                "have never had that block populated."
+            )
+    return work
 
 
 # ----------------------------------------------------------------------- the writer
