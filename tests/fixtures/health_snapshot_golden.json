@@ -143,6 +143,7 @@
     "buffer_high_water": 40,
     "buffer_capacity": 512,
     "queue_dropped": 5,
+    "socket_dropped": null,
     "batches": 90,
     "reconnects": 1
    },
@@ -167,6 +168,7 @@
     "buffer_high_water": 7,
     "buffer_capacity": 128,
     "queue_dropped": 2,
+    "socket_dropped": null,
     "batches": 60,
     "reconnects": 0,
     "raw_responses": null,
@@ -346,6 +348,7 @@
     "buffer_high_water": 40,
     "buffer_capacity": 512,
     "queue_dropped": 5,
+    "socket_dropped": null,
     "batches": 90,
     "reconnects": 1
    },
@@ -362,6 +365,7 @@
     "buffer_high_water": 7,
     "buffer_capacity": 128,
     "queue_dropped": 2,
+    "socket_dropped": null,
     "batches": 60,
     "reconnects": 0,
     "raw_responses": null,
@@ -443,6 +447,7 @@
     "buffer_high_water": 40,
     "buffer_capacity": 512,
     "queue_dropped": 5,
+    "socket_dropped": null,
     "batches": 90,
     "reconnects": 1
    },
@@ -467,6 +472,7 @@
     "buffer_high_water": 7,
     "buffer_capacity": 128,
     "queue_dropped": 2,
+    "socket_dropped": null,
     "batches": 60,
     "reconnects": 0,
     "raw_responses": null,
@@ -620,6 +626,7 @@
     "buffer_high_water": 40,
     "buffer_capacity": 512,
     "queue_dropped": 5,
+    "socket_dropped": null,
     "batches": 90,
     "reconnects": 1
    },
@@ -644,6 +651,7 @@
     "buffer_high_water": 7,
     "buffer_capacity": 128,
     "queue_dropped": 2,
+    "socket_dropped": null,
     "batches": 60,
     "reconnects": 0,
     "raw_responses": null,

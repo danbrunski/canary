@@ -247,6 +247,9 @@ export interface StatusResponse {
   /** Seconds from process start to each startup stage (S01.1); `null` when no
    *  health monitor is wired. */
   startup?: StatusStartup | null;
+  /** How long garbage collection stopped the daemon (H10.1); `null` when no
+   *  health monitor is wired, absent on an older daemon. */
+  gc?: StatusGc | null;
   last_capture?: {
     name: string;
     session_dir: string;
@@ -318,6 +321,18 @@ export interface StatusStartup {
   skipped: Record<string, string>;
   pending: string[];
   complete: boolean;
+}
+
+/** `/status.gc` — `GcPauses.snapshot()`. `passes` is keyed by generation;
+ *  generation "2" is a full pass, the one that can stop the daemon. */
+export interface StatusGc {
+  timing: boolean;
+  passes: Record<string, { count: number; total_ms: number; max_ms: number; last_ms: number }>;
+  long_pause_ms: number;
+  long_pauses_total: number;
+  long_pauses: { at: string; ms: number; generation: number }[];
+  /** `null` until startup has finished and its objects are frozen. */
+  frozen: { at: string; objects: number; collect_ms: number; longest_ms_since: number } | null;
 }
 
 /** Response from `GET /status?view=compact` (`compact_status`): the pollable

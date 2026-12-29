@@ -31,7 +31,7 @@ from collections.abc import Callable
 
 import can
 
-from src.collection.can_bus import broadcast_tap, bus_factory
+from src.collection.can_bus import add_drops, broadcast_tap, bus_factory, socket_drops
 from src.collection.can_obd_loop import run_can_obd_loop
 from src.collection.obd_reading import (
     JsonlReadingWriter,
@@ -210,6 +210,10 @@ async def collect_can_obd_from_config(
     #: Handoff counters from attempts that already ended; the live attempt's
     #: are added on each report so the total is cumulative across reconnects.
     finished_handoffs = HandoffStats(0, 0, 0, 0, 0, 0)
+    #: The same for frames the kernel dropped: one count per socket, and a
+    #: reconnect opens a new one. ``live_bus`` is the attempt's while it is up.
+    finished_drops: int | None = None
+    live_bus: can.BusABC | None = None
     attempts = 0
 
     async def _mirror_stop() -> None:
@@ -229,6 +233,11 @@ async def collect_can_obd_from_config(
                 derived_records=metrics.readings_emitted,
                 raw_responses=raw,
                 reconnects=max(0, attempts - 1),
+                socket_dropped=(
+                    finished_drops
+                    if live_bus is None
+                    else add_drops(finished_drops, socket_drops(live_bus))
+                ),
             )
         )
 
@@ -239,18 +248,25 @@ async def collect_can_obd_from_config(
         # receives the broadcast bus, so it stays open and read while asleep
         # (2026-10-08: closing it stopped all capture and left nothing to hear
         # the engine start; the truck read ``parked`` while running).
-        bus: can.BusABC | None = None
+        nonlocal finished_drops, live_bus
         slept_at: float | None = None
-        while True:
-            await wait_off_the_bench(stop_event, power)
-            if stop_event.is_set():
-                return
-            if bus is None:
-                bus = factory(spec.can)
-                capture(bus)
-            slept_at = await _cycle(bus, slept_at)
-            if slept_at is None:
-                return
+        try:
+            while True:
+                await wait_off_the_bench(stop_event, power)
+                if stop_event.is_set():
+                    return
+                if live_bus is None:
+                    live_bus = factory(spec.can)
+                    capture(live_bus)
+                slept_at = await _cycle(live_bus, slept_at)
+                if slept_at is None:
+                    return
+        finally:
+            # Read before ``run_with_reconnect`` closes the socket and its
+            # count with it.
+            if live_bus is not None:
+                finished_drops = add_drops(finished_drops, socket_drops(live_bus))
+                live_bus = None
 
     async def _cycle(bus: can.BusABC, slept_at: float | None) -> float | None:
         """Listen while the vehicle is asleep (with ``sleeps_with_bus``), then

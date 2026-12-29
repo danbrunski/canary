@@ -199,6 +199,12 @@ done
 install -m 0644 "${CANARY_HOME}/systemd/canary-modules.conf" \
   "${ROOT}/etc/modules-load.d/canary.conf"
 modprobe i2c-dev 2>/dev/null || true
+# The CAN sockets ask for a receive buffer that outlasts a stalled daemon
+# (src/collection/can_bus.py); the kernel's default limit would cap it.
+install -D -m 0644 "${CANARY_HOME}/systemd/sysctl-canary.conf" \
+  "${ROOT}/etc/sysctl.d/60-canary.conf"
+sysctl -q -p "${ROOT}/etc/sysctl.d/60-canary.conf" ||
+  echo "WARNING: kernel settings not applied now; they take effect at the next boot." >&2
 
 # /run/canary — shared runtime dir between the canary daemon and the root
 # ups-shutdown watchdog (UPS keep-alive request + status heartbeat). tmpfs

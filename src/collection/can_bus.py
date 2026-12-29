@@ -15,6 +15,9 @@ Also here: :func:`receive_frame`, the one place a frame is taken off a bus
 
 from __future__ import annotations
 
+import logging
+import socket
+import struct
 from collections.abc import Callable
 from typing import Any
 
@@ -27,6 +30,8 @@ from src.collection.vehicle_power import VehiclePower, is_tester_request
 from src.config import CanBusConfig
 from src.telemetry import CanFrameKind, TelemetryRecord
 
+log = logging.getLogger(__name__)
+
 FrameTap = Callable[[can.Message], None]
 ParseErrorTap = Callable[[Exception], None]
 
@@ -36,6 +41,26 @@ FRAME_PARSE_ERRORS: tuple[type[Exception], ...] = (ValueError, IndexError)
 
 #: Parse-error log throttle identity for a receiver that does not name one.
 DEFAULT_PARSE_ERROR_OWNER = "can-obd-client"
+
+
+#: Asked of the kernel for every CAN socket (H10.3). The default 208 KiB holds
+#: about 135 ms of the Xterra's bus, and in the 2026-12-26 to 12-28 captures the
+#: daemon stalled for twice that about once a minute, so frames were lost. The
+#: kernel grants double what is asked: 3 MiB at just under 1 KiB a frame is about
+#: 2 s at 1,600 frames/s, and 0.7 s of a saturated 500 kbit/s bus. It is only
+#: used while frames wait. ``net.core.rmem_max`` caps the request, so
+#: ``systemd/sysctl-canary.conf`` raises that to match.
+RECEIVE_BUFFER_BYTES = 1536 * 1024
+
+#: ``SO_MEMINFO`` (Linux 4.12): the socket's memory counters as nine ``__u32``,
+#: the last of which counts frames the kernel dropped because the receive buffer
+#: was full. Neither ``can0``'s ``rx_dropped`` nor ``rx_over_errors`` includes
+#: them. ``SO_RXQ_OVFL`` reports the same number, but as a second ancillary
+#: message, and python-can asserts there is exactly one: every read after the
+#: first drop would raise.
+_SO_MEMINFO = 55
+_MEMINFO = struct.Struct("=9I")
+_MEMINFO_DROPS = 8
 
 
 def bus_kwargs(interface: str, channel: str, bitrate: int) -> dict[str, Any]:
@@ -63,7 +88,74 @@ def bus_factory(spec: CanBusConfig) -> can.BusABC:
     out-of-band via ``ip link set ... listen-only on`` (see
     docs/can-setup.md).
     """
-    return can.Bus(**bus_kwargs(spec.interface, spec.channel, spec.bitrate))
+    return open_bus(**bus_kwargs(spec.interface, spec.channel, spec.bitrate))
+
+
+def open_bus(**kwargs: Any) -> can.BusABC:
+    """``can.Bus``, with a receive buffer that outlasts a stall (H10.3).
+
+    The one constructor for the vehicle bus and the add-on sensor bus, so
+    neither can be opened with the kernel's default buffer.
+    """
+    bus = can.Bus(**kwargs)
+    sock = _kernel_socket(bus)
+    if sock is not None:
+        _widen_receive_buffer(sock, channel=str(kwargs.get("channel")))
+    return bus
+
+
+def _kernel_socket(bus: can.BusABC) -> socket.socket | None:
+    """The SocketCAN socket behind ``bus``; ``None`` for slcan, virtual and fakes."""
+    sock = getattr(bus, "socket", None)
+    return sock if isinstance(sock, socket.socket) else None
+
+
+def _widen_receive_buffer(sock: socket.socket, *, channel: str) -> None:
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, RECEIVE_BUFFER_BYTES)
+        granted = sock.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF)
+    except OSError as exc:
+        log.warning("CAN receive buffer not changed", extra={"channel": channel, "error": str(exc)})
+        return
+    # Linux grants, and reports, double what was asked.
+    if granted < 2 * RECEIVE_BUFFER_BYTES:
+        log.warning(
+            "the kernel capped the CAN receive buffer: a stalled daemon will lose frames "
+            "sooner (net.core.rmem_max; scripts/install_pi.sh sets it)",
+            extra={
+                "channel": channel,
+                "granted_bytes": granted,
+                "wanted_bytes": 2 * RECEIVE_BUFFER_BYTES,
+            },
+        )
+
+
+def socket_drops(bus: can.BusABC) -> int | None:
+    """Frames the kernel dropped on ``bus`` because nobody read them in time.
+
+    Counted since this bus was opened. ``None`` where there is no kernel socket
+    to ask (slcan, a virtual bus) or it is already closed: unknown, not zero.
+    """
+    sock = _kernel_socket(bus)
+    if sock is None:
+        return None
+    try:
+        raw = sock.getsockopt(socket.SOL_SOCKET, _SO_MEMINFO, _MEMINFO.size)
+    except OSError:
+        return None
+    if len(raw) < _MEMINFO.size:
+        return None
+    return int(_MEMINFO.unpack(raw)[_MEMINFO_DROPS])
+
+
+def add_drops(first: int | None, second: int | None) -> int | None:
+    """Two :func:`socket_drops` readings of different sockets, summed.
+
+    ``None`` only when both are unknown.
+    """
+    if first is None:
+        return second
+    return first if second is None else first + second
 
 
 def frame_to_record(msg: can.Message) -> TelemetryRecord:
@@ -155,11 +247,15 @@ def receive_frame(
 __all__ = [
     "DEFAULT_PARSE_ERROR_OWNER",
     "FRAME_PARSE_ERRORS",
+    "RECEIVE_BUFFER_BYTES",
     "FrameTap",
     "ParseErrorTap",
+    "add_drops",
     "broadcast_tap",
     "bus_factory",
     "bus_kwargs",
     "frame_to_record",
+    "open_bus",
     "receive_frame",
+    "socket_drops",
 ]

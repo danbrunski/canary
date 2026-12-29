@@ -355,7 +355,9 @@ class CollectorHandoffStats:
     loop emitted as telemetry (one batched Mode 01 response -> N readings ->
     N records); ``raw_responses`` is the ECU responses behind them, when the
     loop reports them, so a derived expansion is never mistaken for a raw
-    count. All cumulative across reconnect attempts.
+    count. ``socket_dropped`` is the frames the kernel threw away before the
+    poll thread read them (H10.3), ``None`` where the adapter has no kernel
+    socket. All cumulative across reconnect attempts.
     """
 
     handoff: HandoffStats
@@ -363,6 +365,7 @@ class CollectorHandoffStats:
     derived_records: int
     raw_responses: int | None
     reconnects: int = 0
+    socket_dropped: int | None = None
 
     def to_dict(self) -> dict[str, int | None]:
         return {
@@ -375,6 +378,7 @@ class CollectorHandoffStats:
             "derived_records": self.derived_records,
             "raw_responses": self.raw_responses,
             "reconnects": self.reconnects,
+            "socket_dropped": self.socket_dropped,
         }
 
 

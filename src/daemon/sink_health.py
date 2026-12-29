@@ -158,16 +158,19 @@ class SinkHealth:
         queue_dropped: int,
         batches: int,
         reconnects: int = 0,
+        socket_dropped: int | None = None,
     ) -> None:
         """Record a collector receive path's producer-buffer pressure (C07.5).
 
         A named entry under ``telemetry_sinks`` (e.g. ``can_receive``) so
         loss *before* the ingest queue is attributable on its own, never
         folded into ``storage``. ``dropped_records`` is the total explicit
-        loss at this stage; ``buffer_dropped`` (loop too slow to drain the
-        thread handoff) and ``queue_dropped`` (ingest queue full) break it
-        down by cause. Values are cumulative counters from the collector,
-        so they are assigned, not summed.
+        loss at this stage; ``socket_dropped`` (the whole daemon stalled and
+        the kernel's receive buffer filled, H10.3), ``buffer_dropped`` (loop
+        too slow to drain the thread handoff) and ``queue_dropped`` (ingest
+        queue full) break it down by cause. ``socket_dropped`` is ``None``
+        where the adapter has no kernel socket. Values are cumulative counters
+        from the collector, so they are assigned, not summed.
         """
         state = self._sink_state(name)
         state["records_processed"] = received
@@ -176,7 +179,8 @@ class SinkHealth:
         state["buffer_high_water"] = buffer_high_water
         state["buffer_capacity"] = buffer_capacity
         state["queue_dropped"] = queue_dropped
-        state["dropped_records"] = buffer_dropped + queue_dropped
+        state["socket_dropped"] = socket_dropped
+        state["dropped_records"] = buffer_dropped + queue_dropped + (socket_dropped or 0)
         state["batches"] = batches
         state["reconnects"] = reconnects
 
@@ -193,6 +197,7 @@ class SinkHealth:
         raw_responses: int | None,
         derived_records: int,
         reconnects: int = 0,
+        socket_dropped: int | None = None,
     ) -> None:
         """Record a polling collector's thread handoff (C03.6, ``obd_collect``).
 
@@ -214,6 +219,7 @@ class SinkHealth:
             queue_dropped=queue_dropped,
             batches=batches,
             reconnects=reconnects,
+            socket_dropped=socket_dropped,
         )
         state = self._sink_state(name)
         state["raw_responses"] = raw_responses

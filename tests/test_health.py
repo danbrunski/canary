@@ -510,6 +510,37 @@ def test_collector_handoff_lands_under_its_own_sink_with_raw_and_derived_apart()
     assert sink["derived_records"] == 1004
     assert "storage" not in mon.snapshot(now_epoch=0.0)["telemetry_sinks"]
     assert mon.loss_counters()["obd_collect.dropped_records"] == 10
+    assert sink["socket_dropped"] is None  # an adapter with no kernel socket
+
+
+def test_frames_the_kernel_dropped_count_as_recording_loss() -> None:
+    """H10.3: a stall used to lose frames that no counter saw, so a capture that
+    had lost some could still be called clean."""
+    from src.storage.capture_losses import RECORDING, reconcile_losses, summarize_losses
+
+    mon = HealthMonitor()
+
+    def observe(socket_dropped: int) -> None:
+        mon.observe_collector_handoff(
+            "obd_collect",
+            accepted=1000,
+            buffer_dropped=0,
+            buffer_high_water=300,
+            buffer_capacity=4096,
+            queue_dropped=0,
+            batches=50,
+            raw_responses=200,
+            derived_records=1000,
+            socket_dropped=socket_dropped,
+        )
+
+    observe(5)
+    start = mon.loss_epoch(now=0.0)
+    observe(212)
+    stop = mon.loss_epoch(now=300.0)
+    counters = summarize_losses(reconcile_losses(start, stop))[RECORDING]["counters"]
+    assert counters["obd_collect.dropped_records"]["delta"] == 207
+    assert mon.snapshot(now_epoch=0.0)["telemetry_sinks"]["obd_collect"]["socket_dropped"] == 212
 
 
 async def test_wait_for_queues_idle_drains_reports_timeouts_and_unobserved() -> None:

@@ -113,10 +113,16 @@ is callable).
   `default_collectors(can_receive_stats_callback=...)` to
   `HealthMonitor.observe_receive_path("can_receive", ...)`. It appears in
   `/status` under `telemetry_sinks.can_receive` with `dropped_records`
-  (= `buffer_dropped + queue_dropped`), `buffer_high_water`,
+  (= `socket_dropped + buffer_dropped + queue_dropped`), `buffer_high_water`,
   `buffer_capacity`, `parse_errors`, `batches`, `reconnects` — a named
   counter, never folded into `storage`, so C03 can attribute loss before
   the ingest queue.
+- `socket_dropped` (H10.3) is the frames the kernel threw away because the
+  daemon was stalled and its receive buffer had filled. Neither of `can0`'s own
+  counters includes them. It is read from the socket (`can_bus.socket_drops`),
+  and is `null` for an adapter with no kernel socket. Every CAN socket opens
+  through `can_bus.open_bus`, which asks for a buffer of about 2 s of this bus;
+  `systemd/sysctl-canary.conf` raises the kernel limit that would cap it.
 
 ## Fanout (C07.6 / C07.7)
 

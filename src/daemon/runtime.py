@@ -31,6 +31,7 @@ from src.telemetry import TelemetryRecord
 
 from .components import CaptureLifecycle, DaemonComponents, build_components, canary_config_path
 from .drain import PipelineBarrier
+from .gc_pauses import watch_gc_pauses
 from .ingress import LiveIngress
 from .online_training import run_online_training_scheduler
 from .pipeline import DrainWiring, start_pipeline
@@ -372,6 +373,7 @@ def obd_handoff_stats_observer(
             raw_responses=stats.raw_responses,
             derived_records=stats.derived_records,
             reconnects=stats.reconnects,
+            socket_dropped=stats.socket_dropped,
         )
 
     return _observe
@@ -395,6 +397,7 @@ def can_receive_stats_observer(health: HealthMonitor) -> Callable[[CanReceiveSta
             queue_dropped=stats.queue_dropped,
             batches=stats.handoff.drains,
             reconnects=stats.reconnects,
+            socket_dropped=stats.socket_dropped,
         )
 
     return _observe
@@ -674,6 +677,10 @@ async def run_daemon(
     )
     tasks.spawn("passive_ttl", poll_passive_ttl(stop_event))
     tasks.spawn("bus_budget_ttl", poll_bus_budget_ttl(stop_event))
+    tasks.spawn(
+        "gc_pauses",
+        watch_gc_pauses(components.health_monitor.gc_pauses, timeline, stop_event),
+    )
     tasks.spawn(
         "retention",
         run_retention_sweeper(

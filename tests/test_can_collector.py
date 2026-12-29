@@ -956,7 +956,7 @@ async def test_collect_can_stop_during_receive_joins_reader_before_returning() -
 
 @pytest.mark.asyncio
 async def test_collect_can_from_config_reconnect_replaces_reader_and_never_reads_closed_bus(
-    caplog: pytest.LogCaptureFixture,
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """C07.3/C07.8 — bus failure: the reader is joined, the bus shut down,
     a fresh bus gets a fresh reader thread, and the dead bus is never read
@@ -971,6 +971,11 @@ async def test_collect_can_from_config_reconnect_replaces_reader_and_never_reads
     first = _DyingBus(_frames(3))
     second = _SnifferBus(_frames(3, start=3))
     buses = [first, second]
+    # H10.3: the kernel counts per socket, and a reconnect opens a new one.
+    kernel_drops = {id(first): 4, id(second): 3}
+    monkeypatch.setattr(
+        "src.collection.can_collector.socket_drops", lambda bus: kernel_drops[id(bus)]
+    )
 
     def factory(_spec: CanBusConfig) -> _SnifferBus:
         return buses.pop(0)
@@ -1007,6 +1012,7 @@ async def test_collect_can_from_config_reconnect_replaces_reader_and_never_reads
     assert reports[-1].frames == 6
     assert reports[-1].reconnects == 1
     assert reports[-1].handoff.accepted == 6
+    assert reports[-1].socket_dropped == 7
 
 
 @pytest.mark.asyncio

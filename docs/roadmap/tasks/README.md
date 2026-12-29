@@ -1,5 +1,13 @@
 # Implementation task index
 
+**Status 2026-12-29: H10, a Rust sensor reader and the daemon's stalls.**
+[`H10-rust-sensor-reader.md`](H10-rust-sensor-reader.md) plans three things: stopping
+the daemon's ~270 ms stalls (probably Python's garbage collector, not yet confirmed on
+the Pi), a separate Rust process that reads the TMAP on time, and whether rev 3.0's
+coprocessor link should share SPI0 with the CAN controller. The stall fix, a larger CAN
+buffer with a loss counter, and a stall-counting tool are built and need a drive on the
+Pi to confirm; the Rust reader is not started.
+
 **Status 2026-12-29: W10, flashing the ECU from CANary.**
 [`W10-ecu-flash.md`](W10-ecu-flash.md) takes the bench-proven reflash into the
 product: a gated job that writes a tuning ROM, converts an ECM between stock and

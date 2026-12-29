@@ -22,7 +22,7 @@ from typing import Any
 
 import can
 
-from src.collection.can_bus import bus_kwargs, receive_frame
+from src.collection.can_bus import bus_kwargs, open_bus, receive_frame
 from src.collection.frame_time import frame_arrival
 from src.collection.queueing import QueueDropCounter, put_nowait_or_drop
 from src.collection.reconnect import DEFAULT_RECONNECT_POLICY, ReconnectPolicy, run_with_reconnect
@@ -60,7 +60,7 @@ def sensor_bus_factory(config: SensorCanConfig, catalog: SensorCanCatalog) -> ca
         }
         for signal in catalog.signals
     ]
-    return can.Bus(
+    return open_bus(
         **bus_kwargs(config.interface, config.channel, config.bitrate), can_filters=filters
     )
 

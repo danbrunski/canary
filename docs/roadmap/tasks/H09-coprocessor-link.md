@@ -29,6 +29,9 @@ record: `docs/CANary-HAT-Revisions.md` §13.3. The decisions below were made
 - **Settle before schematic entry:** a proposed CAN transmit path for the MCU,
   footprints only (`docs/CANary-HAT-Revisions.md` §13.3.15, 2026-12-26). It is
   undecided, so decision 4 below stands and no firmware item here covers it.
+- **Also settle before schematic entry:** whether the link stays on SPI0 beside the
+  CAN controller or gets its own bus, SPI1 (`H10-rust-sensor-reader.md` Part E,
+  2026-12-29). Undecided. Moving it changes the header map and link spec §2.
 
 ## Operator decisions (2026-10-14/15 — do not re-open)
 

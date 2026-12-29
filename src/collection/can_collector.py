@@ -23,7 +23,7 @@ import can
 
 # Bus construction and the shared frame primitives moved to can_bus
 # (R02.12); these names stay importable from here.
-from src.collection.can_bus import FRAME_PARSE_ERRORS, broadcast_tap
+from src.collection.can_bus import FRAME_PARSE_ERRORS, add_drops, broadcast_tap, socket_drops
 from src.collection.can_bus import bus_factory as bus_factory
 from src.collection.can_bus import frame_to_record as frame_to_record
 from src.collection.queueing import (
@@ -62,7 +62,9 @@ class CanReceiveStats:
     ``handoff.accepted`` or ``handoff.dropped`` (buffer full / after close),
     and every accepted one either reached the queue or is in
     ``queue_dropped`` (asyncio queue full). ``parse_errors`` never became a
-    record at all. Cumulative across reconnect attempts when reported through
+    record at all. ``socket_dropped`` is what the kernel threw away before the
+    reader saw it, because the reader was stalled (H10.3); ``None`` where the
+    adapter has no kernel socket. Cumulative across reconnect attempts when reported through
     :func:`collect_can_from_config`.
     """
 
@@ -71,6 +73,7 @@ class CanReceiveStats:
     queue_dropped: int
     handoff: HandoffStats
     reconnects: int = 0
+    socket_dropped: int | None = None
 
     def __add__(self, other: CanReceiveStats) -> CanReceiveStats:
         return CanReceiveStats(
@@ -79,6 +82,7 @@ class CanReceiveStats:
             queue_dropped=self.queue_dropped + other.queue_dropped,
             handoff=self.handoff + other.handoff,
             reconnects=self.reconnects + other.reconnects,
+            socket_dropped=add_drops(self.socket_dropped, other.socket_dropped),
         )
 
 
@@ -218,6 +222,7 @@ async def collect_can(
             parse_errors=reader.parse_errors,
             queue_dropped=on_drop.dropped,
             handoff=handoff.stats(),
+            socket_dropped=socket_drops(bus),
         )
 
     def _report() -> None:
@@ -298,12 +303,7 @@ async def collect_can_from_config(
 
         def _on_stats(stats: CanReceiveStats) -> None:
             nonlocal latest
-            latest = CanReceiveStats(
-                frames=stats.frames,
-                parse_errors=stats.parse_errors,
-                queue_dropped=stats.queue_dropped - base_queue_dropped,
-                handoff=stats.handoff,
-            )
+            latest = replace(stats, queue_dropped=stats.queue_dropped - base_queue_dropped)
             if on_receive_stats is not None:
                 on_receive_stats(replace(completed + latest, reconnects=attempts - 1))
 

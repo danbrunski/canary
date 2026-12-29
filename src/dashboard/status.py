@@ -148,6 +148,8 @@ class StatusSnapshot:
     #: (:func:`src.collection.hat_revision.hat_status`). ``None`` only on a
     #: snapshot built without a config.
     hat: dict[str, Any] | None = None
+    #: H10.1 — ``GcPauses.snapshot()``, or ``None`` with no health monitor.
+    gc: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         calibration = self.calibration or {}
@@ -184,6 +186,7 @@ class StatusSnapshot:
             "calibration_alert_reason": calibration.get("calibration_alert_reason"),
             "tuning_readiness": self.tuning_readiness,
             "startup": self.startup,
+            "gc": self.gc,
             "hat": self.hat,
         }
 
@@ -445,6 +448,9 @@ class StatusSources:
     #: H02.5 — the IMU collector's counters (:func:`imu_status`), or ``None``
     #: when no IMU is configured. Full view only, like GPS.
     imu: dict[str, Any] | None = None
+    #: H10.1 — ``GcPauses.snapshot()``: how long each garbage collection
+    #: stopped the daemon, or ``None`` when no monitor is wired.
+    gc: dict[str, Any] | None = None
 
 
 def imu_status(health: ImuHealth, *, now: float | None = None) -> dict[str, Any]:
@@ -499,6 +505,7 @@ def gather_status_sources(
         capture_profile=_capture_snapshot(storage_writer),
         bus_budget=bus_budget_gate.snapshot(),
         startup=health_monitor.startup.snapshot() if health_monitor is not None else None,
+        gc=health_monitor.gc_pauses.snapshot() if health_monitor is not None else None,
         imu=(
             imu_status(imu_health)
             if imu_health is not None and config.hardware.imu.enabled
@@ -592,6 +599,12 @@ def compact_status(sources: StatusSources) -> dict[str, Any]:
         "health": None if health is None else _compact_health(health),
         # A dozen scalars, and the answer to "when did recording start".
         "startup": sources.startup,
+        # The counters, without the list of recent long pauses.
+        "gc": (
+            None
+            if sources.gc is None
+            else {name: value for name, value in sources.gc.items() if name != "long_pauses"}
+        ),
         "detectors": (
             None
             if sources.inference is None
@@ -718,6 +731,7 @@ def build_status(
         calibration=calibration,
         tuning_readiness=tuning_readiness,
         startup=sources.startup,
+        gc=sources.gc,
         hat=hat_status(config.hardware),
     )
 

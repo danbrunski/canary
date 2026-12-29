@@ -48,6 +48,7 @@ from typing import Any, Literal
 from src.cgroup_memory import CGROUP_ROOT as CGROUP_ROOT
 from src.cgroup_memory import memory_limit_status as memory_limit_status
 from src.collection import capture_lifetime
+from src.daemon.gc_pauses import GcPauses
 from src.daemon.host_metrics import DEFAULT_CAN0_STATS_PATH as DEFAULT_CAN0_STATS_PATH
 from src.daemon.host_metrics import HostCpuSampler as HostCpuSampler
 from src.daemon.host_metrics import HostMetrics
@@ -259,6 +260,9 @@ class HealthMonitor:
         #: ``startup`` block. Replaced by ``run_daemon(startup=...)`` with the
         #: timeline ``src.main`` began before the daemon existed.
         self.startup = StartupTimeline()
+        #: H10.1 — how long each garbage collection stopped the process, served
+        #: as ``/status``'s ``gc`` block. ``watch_gc_pauses`` starts and stops it.
+        self.gc_pauses = GcPauses()
 
     # -- host -------------------------------------------------------------
 
@@ -470,6 +474,7 @@ class HealthMonitor:
         queue_dropped: int,
         batches: int,
         reconnects: int = 0,
+        socket_dropped: int | None = None,
     ) -> None:
         """Record a collector receive path's producer-buffer pressure (C07.5)."""
         self._sinks.observe_receive_path(
@@ -482,6 +487,7 @@ class HealthMonitor:
             queue_dropped=queue_dropped,
             batches=batches,
             reconnects=reconnects,
+            socket_dropped=socket_dropped,
         )
 
     def observe_collector_handoff(  # noqa: PLR0913
@@ -497,6 +503,7 @@ class HealthMonitor:
         raw_responses: int | None,
         derived_records: int,
         reconnects: int = 0,
+        socket_dropped: int | None = None,
     ) -> None:
         """Record a polling collector's thread handoff (C03.6, ``obd_collect``)."""
         self._sinks.observe_collector_handoff(
@@ -510,6 +517,7 @@ class HealthMonitor:
             raw_responses=raw_responses,
             derived_records=derived_records,
             reconnects=reconnects,
+            socket_dropped=socket_dropped,
         )
 
     def observe_telemetry_write(

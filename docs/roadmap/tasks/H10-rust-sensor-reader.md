@@ -1,0 +1,280 @@
+# H10 — A Rust sensor reader, the daemon's stalls, and SPI0 on rev 3.0
+
+Part of [H00](H00-hat-integration-README.md). Opened 2026-12-29 from the operator's
+question: could CANary on the Pi send the TMAP's pressure to the ECM quickly enough
+to be useful?
+
+**Status: Part A's first four items are built (2026-12-29) and need one drive on the Pi to
+confirm. Nothing else here is built.** The ECM patch that would use the reading is
+separate and stays in [adaptive ECU control](../../skunkworks/adaptive-ecu-control.md).
+
+## The short version
+
+1. **The daemon stalls for about 270 ms, roughly once a minute.** The Pi keeps running;
+   only the daemon stops. The likely cause is Python's garbage collector, and the likely
+   fix is a few lines of Python (Part A). Do that first, whatever happens to the rest.
+2. **A small Rust program should read the ADC**, so that no daemon stall can delay a
+   reading (Part C). This is the experiment.
+3. **Most of the daemon should not move to Rust.** The one other good candidate is
+   receiving and storing CAN frames (Part B). Decide after Part A.
+4. **Rev 3.0 should give the coprocessor its own SPI bus.** Its link shares SPI0 with the
+   CAN controller today, and it holds the bus about 11 times longer than the ADC does now
+   (Part E). This has to be settled before schematic entry.
+
+## What was measured (2026-12-29, laptop, stored drives)
+
+### How late can a reading be?
+
+Fuel error from using a pressure reading that is late, in or near boost. Fourteen `tuning`
+captures from 2026-12-26 to 12-28, Bosch's curve (`charge_air_sensor.yaml`), 80 kPa baro and
+a fixed 350 kPa rail:
+
+| Late by | 99 % of samples within | Worst lean error |
+|---|---|---|
+| 20 ms | 1.0 % | 2.3 % |
+| 50 ms | 2.4 % | 5.0 % |
+| 100 ms | 5.6 % | 9.1 % |
+| 200 ms | 9.2 % | 12.1 % |
+
+The stock vacuum estimate is about 8 % off at 5.5 psi. The ECM recomputes this correction
+about every 20 ms (`0x053B8C`, every second main cycle). **So the target is 20 ms.** This is
+arithmetic on recorded pressure, not a measured fuel error.
+
+### What stalls today
+
+Every capture from those three days with TMAP data, 4.3 hours:
+
+- **268 stalls over 60 ms; 228 of them over 200 ms.** The typical length was 257–286 ms in
+  every session that had any. A stall is a hole in `PORT_V1_VOLTAGE`; holes less than 0.1 s
+  apart count as one.
+- **The whole daemon stops, not just the ADC reader.** GPS and OBD rows stop as well.
+- **The Pi does not stop.** CAN frames sent every 10 ms carry kernel timestamps right
+  through the stall.
+- **CAN frames are lost, and nothing reports it.** They run out about 135 ms in, when the
+  socket's default buffer is full, and resume when the daemon wakes. `can0.rx_dropped` and
+  `rx_over_errors` stay at zero, because neither counts socket overflow. CAN is silent for
+  0.37 % of recorded time.
+- **Two captures on 12-28 are worse at the start:** about 20 stalls in the first 20 s, up
+  to 1.6 s. That is a different pattern with no known cause.
+
+### Why: probably the garbage collector
+
+| Evidence | Value |
+|---|---|
+| Objects the running pipeline keeps alive (laptop, synthetic bus) | about 400,000 |
+| One full collection over them (laptop) | 155–230 ms once running, with every thread stopped |
+| When Python starts a full collection | when new surviving objects pass a quarter of the old ones: about 100,000 |
+| Rows the truck stores | about 1,560/s, so about 64 s per collection |
+| Stall spacing seen on the later 12-27 drives | mostly 30–60 s |
+| Full collections after `gc.freeze()` (laptop, smaller heap, simulated rows) | 0.6 ms typical, 2.0 ms worst, against 101 ms and 122 ms without it |
+
+This fits the fixed length, the irregular spacing and the whole-process stop. **It is not
+proven on the Pi.** H10.1 does that.
+
+## Part A — Stop the stalls (daemon, Python)
+
+- [~] **H10.1 Time the collector on the Pi.** Built 2026-12-29: `src/daemon/gc_pauses.py` times
+  every collection and `/status` serves it as `gc` (counts and lengths per generation, and the
+  last 64 pauses of 20 ms or more with the time each began). Each long pause is also logged.
+  **Owed (Pi, one drive):** each stall over 100 ms matched to a collection, or shown not to be.
+  Save the full `/status` at the end of the drive and run H10.4's tool with `--status`. H10.2
+  shipped with this, so there should be few stalls left to match. The other evidence is
+  `gc.frozen.collect_ms`, the length of one full pass on the Pi: if it is not near 270 ms, the
+  collector was not the cause. If stalls remain that no collection explains, use `py-spy`.
+- [~] **H10.2 Freeze the startup objects.** Built 2026-12-29: 5 s after startup finishes, the
+  daemon collects once and calls `gc.freeze()`. It does not wait for a first stored record,
+  because a parked truck stores none. Laptop, the real `run_daemon` replaying the 12-27 15:11
+  drive at real speed for a minute, both arms at once:
+
+  | | Longest full pass after startup | Stalls over 60 ms |
+  |---|---|---|
+  | Without the freeze | 172 ms, and a pass every 10–15 s | 3 (longest 183 ms), one per pass |
+  | With it | 19 ms | 0 (longest 38 ms) |
+
+  At 4× speed, without live inference: 18 stalls over 60 ms became 0. Passes still reached
+  43 ms there, because more rows were waiting to be written.
+  **Owed (Pi):** `gc.frozen.longest_ms_since` under 20 ms over a drive, and memory flat over two
+  hours and after a model swap and a profile change.
+- [~] **H10.3 A CAN socket buffer that outlasts a stall, and a counter.** Built 2026-12-29. Every
+  CAN socket asks for 1.5 MiB (the kernel grants double, about 2 s of this bus) through one
+  constructor, `can_bus.open_bus`, and a test refuses a bus built anywhere else.
+  `systemd/sysctl-canary.conf` raises the kernel's limit; `install_pi.sh` installs it, and
+  `canary-update` runs that by itself because `systemd/` changed. If the limit is still low, the
+  daemon logs a warning. Lost frames are `telemetry_sinks.<sink>.socket_dropped` in `/status`, and
+  count in `dropped_records`, **so a capture that lost CAN frames now fails its verdict** instead
+  of passing unnoticed.
+  The counter is `SO_MEMINFO`, not the `SO_RXQ_OVFL` first planned here: python-can asserts one
+  ancillary message per frame, so with that option on, every read after the first loss would
+  raise. On a UDP socket the two report the same number, and read plus dropped equals sent.
+  **Owed (Pi):** no warning at startup, a forced 500 ms stall loses no frames, and a forced 5 s
+  stall is counted.
+- [x] **H10.4 A tracked stall counter.** `python -m tools.daemon_stalls <sessions…>` (method:
+  `src/analysis/daemon_stalls.py`). It reproduces the baseline: 268 stalls, 228 over 200 ms,
+  56.9 s of CAN silence. It refuses a session that cannot show a stall instead of reporting 0,
+  and with `--status` it separates the stalls a collection explains from the ones it does not.
+- [ ] **H10.5 The 12-28 start-up stalls (Pi).** `py-spy` through a capture's first 30 s.
+
+## Part B — What is worth moving to Rust
+
+| Part of the daemon | Share of the load | Verdict |
+|---|---|---|
+| **CAN receive and store** | about 1,150 of 1,560 rows/s (73 %) | **Best candidate.** Most of the garbage comes from here |
+| **ADC reader** | 330 rows/s with the other sensors | **Yes, Part C.** It is small and time-critical |
+| OBD poller | about 70 rows/s | No. Large, still changing, and mostly waiting on the ECM |
+| Parquet writer | 29 ms per 10,000 rows (laptop) | Not alone. The file writing is already C++; it would move with CAN |
+| Live features and scoring | — | No. Already in separate processes |
+| ECU twin | 13 µs p99 on the Pi | No. Deferred in [E06](E06-rust-twin-core-trial.md) |
+| Dashboard and API | — | No. If it ever causes stalls, a separate process is the fix, not a new language |
+
+**Rust would not fix the stalls by itself.** A Rust library inside the daemon still waits when
+it hands data to Python. What helps is a separate process, or not creating the Python objects.
+
+- [ ] **H10.6 Decide on a Rust CAN recorder, after a drive with Part A in place.** It would be
+  its own process: read `can0`, apply the change-only rule, write the session's CAN chunks, and
+  pass the daemon only the frames it decodes live. Raw CAN would then survive a daemon restart.
+  **Do it if** stalls over 30 ms remain, or the daemon needs the CPU time. **The cost:** the
+  change-only rule, capture modes, the arming gate and session rotation all have to behave
+  exactly as they do now, proven on stored sessions.
+
+## Part C — The experiment: a Rust ADC reader
+
+**Question:** on the stock kernel, in a real drive with the daemon recording, can a separate
+Rust process read the TMAP on time, every time?
+
+### Design
+
+- **`rust/canary_adc`**, a new binary in the existing workspace. No async runtime.
+- **It does what the reader thread does now** (`src/collection/hat_adc_collector.py`): all five
+  inputs in one SPI message at 500 Hz, numbered slots, late slots skipped rather than caught up,
+  a register checked in every burst, and all of them once a second.
+- **Two threads.** The timing thread sleeps to absolute deadlines and never allocates, logs or
+  touches a file. A normal-priority thread sends its results on.
+- **It sends raw codes to the daemon** over a Unix socket: slot, timestamp, codes, how late the
+  burst started and how long the SPI call took. Scaling stays in Python and in
+  `hat_adc_rev2_1.yaml`, so recorded channels don't change. If the daemon stalls, bursts wait in
+  the socket; if that fills, they are dropped and counted.
+- **Real-time priority 40**, below the CAN driver's interrupt thread (normally 50), so CAN
+  reception still wins.
+- **One owner of the chip, enforced.** Two readers would corrupt each other's channel
+  selection. Both the Rust program and `LinuxSpiBus` take an exclusive lock on
+  `/dev/spidev0.1`, and the second one is refused by name.
+
+Three things open the chip today besides the collector, and each has to cope with that lock:
+the start-up 12 V reading (`read_supply_once`), the bring-up tools, and the revision probe. The
+probe matters most: this Pi's HAT is recognized by its ADC because the ID EEPROM is blank, so a
+refused probe would read as "no HAT".
+
+### Items
+
+- [ ] **H10.7 The Rust ADS8688A driver (desk).** Shares test vectors with `tests/ads8688a_fake.py`.
+  **Accept:** the same bytes on the wire and the same codes back as the Python driver, including
+  the lost-configuration case.
+- [ ] **H10.8 The daemon side (desk).** `hardware.hat_adc.reader: thread | process`, default
+  `thread`. If the process is missing, `/status` says so; it never switches back silently.
+  **Accept:** the same bursts give the same stored records by either path.
+- [ ] **H10.9 Service and install (desk).** A systemd unit with the priority, locked memory and
+  `spi`/`gpio` groups. Built on the Pi, which already has Rust 1.93.1.
+- [ ] **H10.10 Parked runs (truck, key on, engine off).** The bus carries its normal ~1,500
+  frames/s there. Ten minutes each with a `tuning` capture running:
+
+  | Run | Reader | Shows |
+  |---|---|---|
+  | 1 | Python thread, after Part A | what Part A alone achieves |
+  | 2 | Rust, normal priority | the gain from a separate process |
+  | 3 | Rust, real-time priority | the gain from priority |
+  | 4 | Rust, real-time, on reserved core 3 | whether reserving a core is worth it |
+  | 5 | run 3 at 1,000 and 2,000 Hz | what the ADC costs CAN (closes H08.9) |
+  | 6 | run 1 again | whether conditions drifted |
+
+- [ ] **H10.11 One drive (truck)** of 30 minutes or more, with boost, on the simplest setup that
+  passed. This also closes H08.10.
+
+**Pass, on the drive:**
+- no burst more than 20 ms late, and 99.9 % within 2 ms;
+- no SPI call over 2 ms;
+- no more CAN loss than run 1.
+
+**If it fails, the two timings say why.** A long SPI call means waiting for the bus: go to Part
+E. A late start with a normal SPI call means scheduling: that is the only case where trying a
+real-time kernel makes sense. It needs no patch, since the option has been in mainline since
+6.12, but it does need a different kernel build and a re-check of the HAT's drivers.
+
+## Part D — Sending it over CAN
+
+After Part C passes.
+
+- [ ] **H10.12 Send from the Rust process.** Pressure ratio, charge temperature, a counter and a
+  status, every 10 ms, on an ID that no capture has ever shown on this truck. Off by default and
+  armed by the operator.
+- [ ] **H10.13 Measure the age of each frame.** From the ADC timestamp to the kernel's own
+  timestamp for the sent frame. The bench ECM is enough to acknowledge frames, but its Pi has a
+  rev 2.0 HAT with no such ADC, so use made-up readings there and the truck for the full path.
+  **Accept:** 99.9 % under 20 ms and none over 50 ms.
+
+Nothing in the ECM listens yet, so these frames change nothing on the truck. When a patch does
+listen, it must cope alone: on a missed deadline it uses a boost table in flash (rpm × load),
+never the stock vacuum estimate, which would run about 8 % lean once the fuel tables are tuned
+around measured pressure.
+
+## Part E — SPI0 and the rev 3.0 design
+
+### On rev 2.1, contention should be small
+
+The ADC and the CAN controller share SPI0. One ADC burst holds it for about 75 µs, 500 times a
+second, or just under 4 % of the time. Either device should therefore wait well under a
+millisecond for the other. That is arithmetic; H10.10 measures it. **It can't explain the
+270 ms stalls.**
+
+### On rev 3.0, it gets worse in two ways
+
+Moving the ADC behind the coprocessor is already decided, partly to give the CAN controller its
+bus back (`docs/CANary-HAT-Revisions.md` §13.3.9 item 2). But the coprocessor's own link also sits on SPI0:
+
+1. **It holds the bus longer.** Its largest transfer is 1,052 bytes: 0.84 ms at 10 MHz, or
+   0.42 ms at 20 MHz, against 75 µs for an ADC burst. The boot-gap dump is up to 512 KB of these
+   back to back, just as the daemon starts.
+2. **A reading sent by the Pi crosses SPI0 twice,** once from the coprocessor and once to the
+   CAN controller. ADC blocks are also batched, and are the link's lowest-priority stream. As
+   drawn, rev 3.0 would deliver a Pi-sent TMAP reading later than rev 2.1 does.
+
+### Options
+
+| Option | Cost | Effect |
+|---|---|---|
+| **A. Stay on SPI0**, 20 MHz, transfers capped at 256 bytes | Link spec change only | Holds of about 0.1 ms. Still two crossings |
+| **B. Give the link its own bus, SPI1** (GPIO18–21) | GNSS PPS (20) and SWCLK (21) move to GPIO4 and 5 | No sharing at all |
+| **C. The coprocessor sends CAN itself** (§13.3.15, proposed) | A second transceiver's footprint, about 60 mm² | No SPI0 crossings, and it keeps working when Linux doesn't |
+
+**Recommended: B, and keep C's footprints.**
+
+- **B costs no parts.** It frees GPIO7 and leaves 7 and 17 spare, one of which C needs. It also
+  removes the reason for the MISO buffer (§13.3.0): a faulty coprocessor could no longer corrupt
+  CAN reads. The buffer's pull-down stays, because the link uses it to detect a missing
+  coprocessor.
+- **SPI3 won't do.** It needs GPIO5–7, and GPIO6 is CANary-PWR's `~PWR_FAIL`.
+- **Check first** that the Pi 5 offers SPI1 on those pins as a separate controller, and that the
+  PPS and SWCLK moves can be routed. Neither has been checked.
+- **C is for the truck depending on it.** Parts C and D of this plan show whether Linux is good
+  enough. If it is, leave C's parts off the board.
+
+- [ ] **H10.14 Imitate the rev 3.0 link on rev 2.1 (truck, key on, engine off).** Send
+  1,052-byte all-zero frames to the ADC's chip select, at the rate the link would use. The ADC
+  should read them as "no operation" (check SBAS680 for frames this long first), so the CAN
+  controller sees the same bus holds it would on rev 3.0. Compare CAN loss and delay with run 1.
+  Not during a recording worth keeping.
+- [ ] **H10.15 Decide A, B or C before schematic entry (operator).**
+
+  | Result | Decision |
+  |---|---|
+  | H10.14 shows CAN loss, or waits over 1 ms | B is required, not just preferred |
+  | H10.14 is clean, but B can't be routed | A |
+  | H10.13 passes | Keep C's footprints, leave the parts off |
+  | H10.13 fails because of Linux | Fit C |
+
+## Order
+
+1. **H10.1–H10.4**, then an ordinary drive. This helps every recording, even if the rest never happens.
+2. **H10.7–H10.11**, the experiment.
+3. **H10.14 and H10.15.** These depend only on the Rust driver, and rev 3.0's schematic waits on them.
+4. **H10.12 and H10.13**, sending over CAN.
+5. **H10.6**, only if its trigger is met.
