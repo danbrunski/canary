@@ -416,6 +416,15 @@ The missing piece is the **authorized flash transport** that plugs into
     1ZS44A00000` (the module reports the truck's calibration by then). Erase
     cost of the round trip: one cycle on each of six sectors, against a ~100
     budget.
+  - **Two practical numbers for the bench run** (computed from the shipped
+    estimates, 2026-12-29). The authorized window a conversion asks the gate
+    for is **~7.3 min** (6 sectors, 753,664 B) against **~1.8 min** for an
+    ordinary calibration flash, and the gate checks the UPS runtime against
+    it -- so a conversion can be refused on UPS margin where a calibration
+    flash passes. And the pre-flight full read, which happens before any
+    permission exists, is **~191 s over K-line against ~53 s over CAN** at the
+    measured rates, so prefer `transport: can` for a conversion. The K-line
+    entry is unchanged either way.
   - **Unverified on hardware.** Every refusal and plan above is tested against
     the fake ECU and the real image bytes; none of it has run against a module.
     The conversion itself is a separate, separately-permissioned event -- bench
