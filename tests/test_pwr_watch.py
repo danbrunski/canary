@@ -11,6 +11,7 @@ import asyncio
 import importlib.util
 import json
 import os
+import re
 import struct
 from collections.abc import Callable
 from pathlib import Path
@@ -23,8 +24,10 @@ from scripts import pwr_supervisor as pwr
 from src.collection.collectors import _pwr_board_collectors
 from src.collection.pwr_board_collector import PwrRecords, collect_pwr_board
 from src.config import CanaryConfig
+from src.config.auxiliary import NonvolatileWriteConfig
 from src.paths import REPO_ROOT
 from src.telemetry import TelemetryRecord
+from src.yaml_load import load_yaml
 from tests.configs import EXAMPLE_YAML
 
 TOOL = pwr.load_tool()
@@ -70,6 +73,12 @@ def flag(name: str) -> int:
 
 def block(**values: Any) -> dict[str, Any]:
     return pwr.pwr_block(TOOL.summarize(registers(**values), REGMAP))
+
+
+def battery(volts: float) -> dict[str, Any]:
+    """A board that has flagged the battery, which now reads ``volts``."""
+    at_2040 = block(adc_vin=2040)["battery_volts"]
+    return registers(flags=flag("BATTERY_LOW"), adc_vin=round(2040 * volts / at_2040))
 
 
 class FakeBoard:
@@ -233,7 +242,7 @@ def test_a_dead_current_sensor_is_not_a_usb_c_supply(pi: Pi) -> None:
 
 
 def test_a_low_battery_powers_off_after_the_grace_unless_held(pi: Pi) -> None:
-    pi.board.values = registers(flags=flag("BATTERY_LOW"))
+    pi.board.values = battery(11.2)
     pi.hold = 1.0
     pi.run(900)
     assert pi.off_at is None
@@ -244,13 +253,68 @@ def test_a_low_battery_powers_off_after_the_grace_unless_held(pi: Pi) -> None:
 
 
 def test_a_missed_read_does_not_restart_the_low_battery_countdown(pi: Pi) -> None:
-    low = registers(flags=flag("BATTERY_LOW"))
+    low = battery(11.2)
 
     def flaky(t: float) -> None:
         pi.board.values = None if int(t) % 7 == 0 else low
 
     pi.run(900, flaky)
     assert pi.off_at == pytest.approx(300, abs=10)
+
+
+def test_the_boards_flag_alone_does_not_power_the_pi_off(pi: Pi) -> None:
+    """Key on, engine off: 2026-12-29, 11.7 V, and the Pi went in the driveway."""
+    pi.board.values = battery(11.7)
+    pi.run(3600)
+    assert pi.off_at is None
+    assert pi.records[-1]["pwr"]["battery_low"]
+    assert pi.records[-1]["shutdown_state"] == "input_present"
+    assert pi.records[-1]["countdown_reason"] is None
+
+
+def test_a_reading_that_wobbles_across_the_limit_still_counts(pi: Pi) -> None:
+    def wobble(t: float) -> None:
+        pi.board.values = battery(11.5 if int(t) % 5 == 0 else 11.35)
+
+    pi.board.values = battery(11.35)
+    pi.run(900, wobble)
+    assert pi.off_at == pytest.approx(300, abs=2)
+
+
+def test_a_battery_that_comes_back_stops_the_countdown(pi: Pi) -> None:
+    def recover(t: float) -> None:
+        pi.board.values = battery(11.2 if t < 200 else 11.7)
+
+    pi.board.values = battery(11.2)
+    pi.run(900, recover)
+    assert pi.off_at is None and pi.records[-1]["seconds_lost"] == 0.0
+
+
+def test_the_limit_is_a_setting(pi: Pi) -> None:
+    pi.board.values = battery(11.6)
+    pi.run(900, low_battery_volts=11.65)
+    assert pi.off_at == pytest.approx(300, abs=2)
+
+
+def test_a_flag_with_no_voltage_reading_is_obeyed() -> None:
+    watch = pwr.PowerWatch(low_battery_grace_s=300.0)
+    board = {**block(flags=flag("BATTERY_LOW")), "battery_volts": None}
+
+    def look(now: float) -> str | None:
+        return watch.update(line_low=False, board=board, keepalive_s=0.0, requested=False, now=now)
+
+    assert look(0.0) is None and look(299.0) is None
+    assert look(301.0) == "the vehicle battery is low"
+
+
+def test_the_pi_outlasts_the_voltage_an_ecu_flash_may_run_at() -> None:
+    """The Pi must not power itself off in the middle of a flash it allowed."""
+    unit = (REPO_ROOT / "systemd/ups-shutdown.service").read_text()
+    shipped = re.findall(r"^Environment=PWR_LOW_BATTERY_VOLTS=([\d.]+)$", unit, re.MULTILINE)
+    assert [float(volts) for volts in shipped] == [pwr.LOW_BATTERY_VOLTS]
+    example = load_yaml(EXAMPLE_YAML.read_text())["nonvolatile_write"]["min_battery_voltage"]
+    floors = (NonvolatileWriteConfig().min_battery_voltage, float(example))
+    assert all(pwr.LOW_BATTERY_VOLTS < floor for floor in floors)
 
 
 def test_the_daemons_request_is_carried_out_once(pi: Pi) -> None:

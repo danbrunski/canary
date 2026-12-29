@@ -37,7 +37,11 @@ Environment=UPS_KEEPALIVE_FILE=/run/canary/ups_keepalive
 # CANary-PWR (scripts/pwr_supervisor.py). The board power-cycles the Pi when
 # heartbeats stop for this many seconds; 0 = off, until it has been bench-tested.
 Environment=PWR_WATCHDOG_S=0
-# Seconds from the board's low-battery flag to a clean power-off.
+# The Pi powers off when the vehicle battery stays below this. The board flags a
+# battery under 11.8 V for five minutes first, so a higher value here changes
+# nothing. Keep it below the 11.5 V an ECU flash is allowed at.
+Environment=PWR_LOW_BATTERY_VOLTS=11.4
+# ... for this many seconds. The power-off is a clean one.
 Environment=PWR_LOW_BATTERY_GRACE=300
 # Where the daemon asks for a power-off (idle shutdown); it cannot do it itself.
 Environment=PWR_POWEROFF_REQUEST=/run/canary/poweroff_request

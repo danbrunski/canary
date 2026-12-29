@@ -638,6 +638,8 @@ outline below in four ways:
 - **Watchdog.** Heartbeat over I²C; on timeout, power-cycle the Pi.
 - **Low-battery refusal.** Do not power the Pi from a resting VIN below
   ~11.8 V. A no-start is the one failure this rig could inflict on the truck.
+  A Pi that is already running stays up to 11.4 V (`PWR_LOW_BATTERY_VOLTS`,
+  2026-12-29): key on and engine off is a loaded reading, not a resting one.
 - **No bank** (a flag, not a state; §P4). The NTC comes through the cap-bank
   lead, so an unplugged bank reads as an open thermistor: GPI pulled to the bias
   rail, colder than anything real. Two checks confirm it: a capacitance test

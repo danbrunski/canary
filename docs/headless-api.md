@@ -377,7 +377,7 @@ false` beside a falling or critical SoC is a normal reading, not a contradiction
 same heartbeat. `source` is `canary-pwr` (`x1202` otherwise), every field about a
 state of charge is `null`, and three more values appear in `countdown_reason`:
 `power_fail` (the vehicle's 12 V is gone: off at once, a hold does not stop it),
-`battery_low` (off after `grace_s`, a hold stops it) and `requested` (idle
+`battery_low` (off after `grace_s` below `PWR_LOW_BATTERY_VOLTS`, 11.4 V; a hold stops it) and `requested` (idle
 shutdown). `held_external_power` means the board sees no current into the Pi, so
 the Pi is on its own USB-C. `pwr` carries the board's readings, `null` without one:
 
@@ -386,7 +386,7 @@ the Pi is on its own USB-C. `pwr` carries the board's readings, `null` without o
 | `firmware`, `build_id`, `can_wake_pi` | `can_wake_pi` is false on firmware 0.1, which switches nothing: idle shutdown then refuses, since the Pi would stay off. |
 | `battery_volts` | the vehicle's battery at the OBD port, ahead of the hold-up bank (`sensor:SUPPLY_VOLTAGE` is behind it). |
 | `pi_volts`, `pi_amps`, `bank_volts` | the Pi's 5 V supply and the hold-up bank; `null` when its chip does not answer. |
-| `battery_low`, `input_gone` | the board's own verdicts. |
+| `battery_low`, `input_gone` | the board's own verdicts. `battery_low` means under 11.8 V for five minutes; the Pi powers off only below 11.4 V. |
 | `supervisor` | state, wake source, last off cause, crank records (newest first), the last park's battery history; `null` on firmware 0.1. |
 
 **Keep-alive vs the SoC floors** (operator, 2026-12-10). Above the hard floor

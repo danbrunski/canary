@@ -635,6 +635,7 @@ class WatchedRig(Rig):
         board = {
             "pi_amps": 0.9,
             "battery_low": self.flag("BATTERY_LOW"),
+            "battery_volts": self.vin / 1000,
             "input_gone": self.flag("INPUT_GONE"),
         }
         why = self.watch.update(
@@ -678,8 +679,12 @@ def test_a_day_with_the_truck(lib: Any) -> None:
     rig.vin = 12600
     rig.run(10_000)
     assert wake(rig) == "INPUT" and rig.pi == "up"
-    # Left with the lights on: the battery sags, the Pi goes before the starter does.
+    # Key on, engine off: under the wake limit, and the Pi stays up all the same.
     rig.traffic = lambda ms: False
     rig.vin = 11600
+    rig.run(640_000)
+    assert rig.pi == "up" and not rig.off and rig.flag("BATTERY_LOW")
+    # Left like that the battery sags on, and the Pi goes before the starter does.
+    rig.vin = 11300
     rig.run(640_000)
     assert rig.off and [why.split()[-1] for why in rig.why] == ["(parked)", "gone", "low"]

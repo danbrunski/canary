@@ -9,8 +9,9 @@ It does four things:
   already judged crank dips, so there is no grace: about 25 s of bank is left.
   A keep-alive hold does not stop it, since the bank ends either way. What does
   is the Pi running from its own USB-C, seen as no current from the board.
-* **Powers off on a low battery**, once the board has flagged it and
-  ``PWR_LOW_BATTERY_GRACE`` has passed. A keep-alive hold stops this one.
+* **Powers off on a low battery**: the board has flagged it (under 11.8 V for
+  five minutes) and it has then stayed under ``PWR_LOW_BATTERY_VOLTS`` for
+  ``PWR_LOW_BATTERY_GRACE``. A keep-alive hold stops this one.
 * **Carries out the daemon's power-off requests** (idle shutdown). The daemon
   runs as ``canary`` and may not power the machine off itself.
 * **Sends heartbeats** when ``PWR_WATCHDOG_S`` is set; the board power-cycles a
@@ -21,7 +22,8 @@ The last step of a shutdown is announced to the board by
 unmounted is it safe to cut the 5 V.
 
 Environment (systemd/ups-shutdown.service): PWR_WATCHDOG_S=0,
-PWR_LOW_BATTERY_GRACE=300, PWR_POWEROFF_REQUEST=/run/canary/poweroff_request.
+PWR_LOW_BATTERY_VOLTS=11.4, PWR_LOW_BATTERY_GRACE=300,
+PWR_POWEROFF_REQUEST=/run/canary/poweroff_request.
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -48,6 +51,16 @@ POLL_S = 0.2
 LOW_SAMPLES = 2
 #: Below this the Pi is not running from the board (it idles above 0.5 A).
 EXTERNAL_AMPS = 0.15
+#: The Pi powers off below this. The board's own 11.8 V limit is the right one
+#: for *starting* the Pi from a resting battery, and too high for a running one:
+#: with the key on and the engine off the truck reads 11.8-12.4 V, and the Pi
+#: shut down in the driveway at 11.7 (2026-12-29). It must stay below the 11.5 V
+#: an ECU flash is allowed at (``min_battery_voltage``), or the Pi could power
+#: off in the middle of one; tests/test_pwr_watch.py compares the two.
+LOW_BATTERY_VOLTS = 11.4
+#: Once counting, the battery must come back this far to stop the countdown, so
+#: a reading that wobbles across the limit neither restarts nor cancels it.
+LOW_BATTERY_CLEAR_VOLTS = 0.2
 #: A request older than this is left over, not meant for now.
 REQUEST_FRESH_S = 60.0
 
@@ -96,6 +109,7 @@ class PowerWatch:
     """When to power off, and what to say about it. No hardware."""
 
     low_battery_grace_s: float = 300.0
+    low_battery_volts: float = LOW_BATTERY_VOLTS
     _low: int = field(default=0, init=False)
     _external: bool = field(default=False, init=False)
     _battery_low_at: float | None = field(default=None, init=False)
@@ -104,6 +118,16 @@ class PowerWatch:
 
     def seconds_lost(self, now: float) -> float:
         return 0.0 if self._battery_low_at is None else max(0.0, now - self._battery_low_at)
+
+    def _battery_is_low(self, board: dict[str, Any]) -> bool:
+        if not board["battery_low"] or board["input_gone"]:
+            return False
+        volts = board["battery_volts"]
+        if volts is None:
+            return True  # the flag is then all there is
+        counting = self._battery_low_at is not None
+        limit = self.low_battery_volts + (LOW_BATTERY_CLEAR_VOLTS if counting else 0.0)
+        return bool(volts < limit)
 
     def update(
         self,
@@ -143,7 +167,7 @@ class PowerWatch:
 
         if board is None:
             return None  # one missed read neither starts nor clears a countdown
-        if not board["battery_low"] or board["input_gone"]:
+        if not self._battery_is_low(board):
             self._battery_low_at = None
             return None
         if keepalive_s > 0:
@@ -255,6 +279,7 @@ def run(
     stopping: Callable[[], bool],
     request_file: Path,
     low_battery_grace_s: float = 300.0,
+    low_battery_volts: float = LOW_BATTERY_VOLTS,
     watchdog_s: int = 0,
     keep_running: bool = False,
     clock: Callable[[], float] = time.monotonic,
@@ -262,7 +287,12 @@ def run(
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     tool = load_tool()
-    watch = PowerWatch(low_battery_grace_s=low_battery_grace_s)
+    new_watch = partial(
+        PowerWatch,
+        low_battery_grace_s=low_battery_grace_s,
+        low_battery_volts=low_battery_volts,
+    )
+    watch = new_watch()
     take_request(request_file, now_wall=wall())  # none from before this start counts
     block: dict[str, Any] | None = None
     next_read = clock()
@@ -304,7 +334,7 @@ def run(
                 poweroff()
                 if not keep_running:
                     return 0
-                watch = PowerWatch(low_battery_grace_s=low_battery_grace_s)
+                watch = new_watch()
             sleep(POLL_S)
     finally:
         # A stopped watcher is not a hung Pi. During a shutdown too: the rest
@@ -360,6 +390,7 @@ def main_from_watchdog(
                 os.environ.get("PWR_POWEROFF_REQUEST", "/run/canary/poweroff_request")
             ),
             low_battery_grace_s=setting("PWR_LOW_BATTERY_GRACE", 300.0),
+            low_battery_volts=setting("PWR_LOW_BATTERY_VOLTS", LOW_BATTERY_VOLTS),
             watchdog_s=watchdog_s,
             keep_running=dry_run,
         )
