@@ -139,6 +139,7 @@ def _job(
         vehicle=vehicle_reading,
         capture_active=lambda: None,
         ecu_calibration_id=calibration_id,
+        forget_calibration=lambda: None,
         sidecar_dir=tmp_path / "flash_jobs",
         store_image=library.store,
     )

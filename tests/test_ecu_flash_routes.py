@@ -19,6 +19,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from src.collection import tuning_profile
 from src.config import CanaryConfig, EcuFlashConfig
 from src.control.audit import ControlAuditLogger
 from src.control.ecu_flash_job import EcuFlashJob
@@ -441,6 +442,7 @@ def test_the_status_warns_when_the_library_holds_no_backup(
     app, _config = _app(tmp_path, **_enterable(tmp_path, monkeypatch, []))
     job = app.state.ecu_flash_job
     assert job._backup_for == app.state.rom_library.backup_for
+    assert job._forget_calibration is tuning_profile.forget_ecu_calibration_id
     job._ecu_calibration_id = lambda: "1ZS44A00000"
     status = TestClient(app).get("/control/ecu/flash", headers=auth_headers()).json()
     (warning,) = status["warnings"]

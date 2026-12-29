@@ -609,8 +609,19 @@ The missing piece is the **authorized flash transport** that plugs into
     nothing written, the ECM back on OBD with no key cycle, 12 of 12 checks green
     again. Inside the daemon the entry took 9.8 s, against 7.4 to 8.7 with the
     daemon stopped.
-  - [ ] **On the bench: the round trip.** ZS44A-Tuned-20261228-2 onto the ECM,
-    verified, then back to stock. Each write asked for by the operator.
+  - [x] **On the bench: stock to UpRev** (canary-0750, 2026-12-29 19:55Z, asked
+    for by the operator): ZS44A-Tuned-20261228-2 (`a9a02423...`), CANary's first
+    flash through the daemon. **51.5 s**: bring-up 8.9, compare and plan 0.7,
+    write 40.4 (736 KiB erased, 551 KiB programmed), whole-flash compare 1.5. The ECM reset
+    itself, answers `1ZS44A00000` to Mode 09 04 with no key cycle, and sends the
+    same seven broadcast ids at the same rate. Wear 1 of 100 on each of the six.
+  - [x] **The old calibration id outlived the flash.** The daemon kept
+    `1ZS02C00000` from before the write until its next refresh, up to five minutes
+    later, and the next flash takes its map and `confirm_ecu` from that id. A
+    run that attempted a write now forgets it before polling resumes, and the poll
+    loop reads it again at its next window. A repair never used it.
+  - [ ] **On the bench: back to stock** (`cdec70b9...`), verified. Asked for by
+    the operator before it starts.
   - [x] **A repair operation finishes a write that stopped part-way**
     (`operation: repair`, 2026-12-29). It refuses unless
     `unverified_write.json` exists, takes its target from the image that record

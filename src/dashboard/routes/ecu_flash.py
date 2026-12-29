@@ -362,6 +362,7 @@ def build_flash_job(app: FastAPI, ctx: AppContext) -> EcuFlashJob | None:
         ),
         capture_active=lambda: capture_activity(ctx.capture_controller),
         ecu_calibration_id=live_calibration_id,
+        forget_calibration=tuning_profile.forget_ecu_calibration_id,
         sidecar_dir=config.daemon.flash_jobs_dir,
         wear=wear,
         record_revision=lambda revision: _record(config, revision),

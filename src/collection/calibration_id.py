@@ -79,9 +79,13 @@ class CalibrationIdSchedule:
         self.next_read_at = now
         self.reads_sent = 0
         self.answers = 0
+        self._answered = False
 
-    def due(self, now: float) -> bool:
-        return now >= self.next_read_at
+    def due(self, now: float, *, known: bool) -> bool:
+        """``known`` is whether the last answer still stands. A flash forgets it,
+        and waiting out the refresh interval would leave the id unknown for
+        minutes; an unanswered read still waits its retry."""
+        return now >= self.next_read_at or (self._answered and not known)
 
     def phase_allows(self, phase: str) -> bool:
         """``phase`` is the session controller's (``none`` without one).
@@ -95,6 +99,7 @@ class CalibrationIdSchedule:
 
     def on_result(self, calibration_id: str | None, *, now: float) -> None:
         self.reads_sent += 1
+        self._answered = calibration_id is not None
         if calibration_id is None:
             self.next_read_at = now + self.spec.retry_seconds
         else:

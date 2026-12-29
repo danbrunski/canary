@@ -254,12 +254,19 @@ def test_decode_calibration_id_strips_padding_and_refuses_binary() -> None:
 def test_schedule_retries_unanswered_and_refreshes_answered() -> None:
     spec = CalibrationIdSpec(local_identifier=0x10, request_id=0x7E0, needs_session=True)
     schedule = CalibrationIdSchedule(spec, now=100.0)
-    assert schedule.due(100.0)
+    assert schedule.due(100.0, known=False)
     assert schedule.phase_allows("window") and not schedule.phase_allows("mode01")
     schedule.on_result(None, now=100.0)
     assert schedule.next_read_at == pytest.approx(100.0 + spec.retry_seconds)
     schedule.on_result(CAL_ID, now=200.0)
     assert schedule.next_read_at == pytest.approx(200.0 + spec.refresh_seconds)
+    # An answer that still stands waits out the refresh; one a flash forgot is
+    # owed at once, and a read that then goes unanswered waits its retry.
+    assert not schedule.due(201.0, known=True)
+    assert schedule.due(201.0, known=False)
+    schedule.on_result(None, now=201.0)
+    assert not schedule.due(202.0, known=False)
+    assert schedule.due(201.0 + spec.retry_seconds, known=False)
     bare = CalibrationIdSchedule(
         CalibrationIdSpec(local_identifier=0x10, request_id=0x7E0, needs_session=False), now=0.0
     )
@@ -286,6 +293,27 @@ def test_session_read_rides_a_window_and_is_cached(clock: FakeClock) -> None:
     snap = tuning_profile.calibration_snapshot()
     assert snap["ecu_calibration_id"] == CAL_ID
     assert snap["ecu_calibration_read_at"] is not None
+
+
+def test_an_id_forgotten_after_a_flash_is_read_again_at_the_next_window(
+    clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not at the next refresh: that is minutes of the ECU's id being unknown."""
+    record = tuning_profile.record_ecu_calibration_id
+    answers: list[str | None] = []
+
+    def record_then_flash(calibration_id: str | None) -> None:
+        record(calibration_id)
+        answers.append(calibration_id)
+        if len(answers) == 1:
+            tuning_profile.forget_ecu_calibration_id()
+
+    monkeypatch.setattr(tuning_profile, "record_ecu_calibration_id", record_then_flash)
+    bus = _IdentifyingEcu(clock, id_session="session", calibration_id=CAL_ID)
+    _run(clock, bus, _spec(needs_session=True), seconds=4.0)
+
+    assert answers == [CAL_ID, CAL_ID]
+    assert tuning_profile.calibration_snapshot()["ecu_calibration_id"] == CAL_ID
 
 
 def test_default_session_read_goes_out_at_connect_before_any_window(clock: FakeClock) -> None:

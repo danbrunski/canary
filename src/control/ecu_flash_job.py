@@ -348,6 +348,7 @@ class EcuFlashJob:
         vehicle: Callable[[], VehicleReading],
         capture_active: Callable[[], str | None],
         ecu_calibration_id: Callable[[], str | None],
+        forget_calibration: Callable[[], None],
         sidecar_dir: Path,
         backup_for: Callable[[str, str | None], Mapping[str, Any] | None] | None = None,
         store_image: Callable[[bytes], str] | None = None,
@@ -374,6 +375,8 @@ class EcuFlashJob:
         self._vehicle = vehicle
         self._capture_active = capture_active
         self._ecu_calibration_id = ecu_calibration_id
+        #: Drops the id above, which the ECU reported before it was rewritten.
+        self._forget_calibration = forget_calibration
         self._sidecar_dir = sidecar_dir
         self._unverified_write = UnverifiedWrite(sidecar_dir)
         #: The library's backup for a calibration id, leaving out one image (the
@@ -868,6 +871,12 @@ class EcuFlashJob:
         except Exception as exc:  # noqa: BLE001 - the sidecar must record any ending
             outcome = self._stopped(progress, f"unexpected {type(exc).__name__}: {exc}")
         finally:
+            if progress.write_attempted:
+                # Before polling can resume, so the next id is one read from what
+                # is there now. The bench kept the replaced program's id after its
+                # first flash (2026-12-29), and the next flash's map and
+                # ``confirm_ecu`` both come from it.
+                self._forget_calibration()
             if not progress.at_risk:
                 tx_gate.release_ecm_session(REPAIR_HOLDER)
             elif progress.entry_started:

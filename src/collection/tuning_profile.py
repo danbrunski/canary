@@ -190,6 +190,23 @@ def record_ecu_calibration_id(calibration_id: str | None) -> None:
             _ecu_calibration_mismatch_logged = None
 
 
+def forget_ecu_calibration_id() -> None:
+    """Drop the cached id: something just rewrote the ECU's flash.
+
+    What the ECU reported before is then not what it holds, and a flash is
+    checked against this id. The poll loop reads it again at its next chance.
+    """
+    global _ecu_calibration_id, _ecu_calibration_read_at
+    with _lock:
+        _ecu_calibration_id = None
+        _ecu_calibration_read_at = None
+
+
+def ecu_calibration_known() -> bool:
+    with _lock:
+        return _ecu_calibration_id is not None
+
+
 def calibration_snapshot() -> dict[str, Any]:
     with _lock:
         return {
@@ -575,6 +592,8 @@ __all__ = [
     "configure_did_aliases",
     "configure_running_tune_revision",
     "calibration_snapshot",
+    "ecu_calibration_known",
+    "forget_ecu_calibration_id",
     "record_ecu_calibration_id",
     "reset_ecu_calibration",
     "is_active",

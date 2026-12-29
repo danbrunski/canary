@@ -858,7 +858,7 @@ class _CanObdLoop:
         schedule = self.calibration_schedule
         if (
             schedule is None
-            or not schedule.due(now)
+            or not schedule.due(now, known=tuning_profile.ecu_calibration_known())
             or now < self.next_budget_at
             or tuning_profile.is_paused()
             or not schedule.phase_allows(

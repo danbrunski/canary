@@ -84,6 +84,8 @@ class Recorder:
     def __init__(self, image: bytes) -> None:
         self.ecu = FakeEcu(image, erase_sectors())
         self.events: list[str] = []
+        #: One entry per time the job forgot the ECU's id: was the session held?
+        self.forgotten: list[bool] = []
 
     @property
     def touched(self) -> list[str]:
@@ -157,6 +159,7 @@ def _job(
         vehicle=lambda: vehicle or _vehicle(),
         capture_active=lambda: None,
         ecu_calibration_id=lambda: ECU,
+        forget_calibration=lambda: recorder.forgotten.append(tx_gate.claim_held(HOLDER)),
         sidecar_dir=tmp_path / "flash_jobs",
         backup_for=backup_for,
         store_image=None if stored is None else _store(stored, fails=store_fails),
@@ -717,6 +720,23 @@ def test_a_conversion_ends_by_comparing_every_sector(tmp_path: Path) -> None:
     assert "reset" not in recorder.events
     owed = job.repair_owed()
     assert owed is not None and owed["whole_flash"], "so the repair may write sector 12"
+
+
+@pytest.mark.parametrize("ending", ["written", "failed", "rehearsed", "refused"])
+def test_a_flash_that_wrote_forgets_what_the_ecu_said_before(tmp_path: Path, ending: str) -> None:
+    """The next flash takes its map and its ``confirm_ecu`` from that id. Dropped
+    while the session is still held, so a poll cannot bring the old one back."""
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    if ending == "failed":
+        recorder.ecu.corrupt[0x8200] = 0x5A
+    volts = _kernel_signals(volts=11.1) if ending == "refused" else None
+    job = _job(tmp_path, recorder, image=image, kernel_signals=volts)
+    sha = hashlib.sha256(image).hexdigest()
+    state = _run(job, image_sha256=sha, rehearsal=ending == "rehearsed")
+    assert (state["status"] == "ok") is (ending in ("written", "rehearsed")), state["detail"]
+    assert recorder.forgotten == ([True] if ending in ("written", "failed") else [])
 
 
 # --- the backup: advised, never required --------------------------------------
