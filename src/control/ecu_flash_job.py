@@ -57,7 +57,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -76,7 +76,11 @@ from src.collection.kline.profile import KlineProfile
 from src.config import EcuFlashConfig, NonvolatileWriteConfig
 from src.control import ecu_flash as ef
 from src.control.audit import ControlAuditLogger
-from src.control.flash_wear import FlashWearExhaustedError, FlashWearLedger
+from src.control.flash_wear import (
+    FlashWearExhaustedError,
+    FlashWearLedger,
+    FlashWearUnreadableError,
+)
 from src.control.nonvolatile_write import (
     AuthorizationRefusedError,
     KernelWindow,
@@ -89,6 +93,7 @@ from src.control.nonvolatile_write import (
 )
 from src.control.rom_backup import VehicleReading
 from src.control.rom_flash_recipe import FlashRecipe
+from src.control.unverified_write import REPAIR_HOLDER, UnverifiedWrite
 from src.jsonable import jsonable
 from src.vehicle.tune_revisions import TuneRevision
 
@@ -96,12 +101,6 @@ log = logging.getLogger(__name__)
 
 #: The ECM session holder a flash transmits as.
 HOLDER: tx_gate.EcmSessionHolder = "ecu_flash"
-#: Held between a flash that failed part-way and the repair it needs. Not
-#: :data:`HOLDER`, which says a flash is *running* and so refuses every restart
-#: and update. In memory only: a daemon restart drops it, and polling then shows
-#: whether the ECM answers after all (reflashed with another tool, say).
-REPAIR_HOLDER: tx_gate.EcmSessionHolder = "ecu_repair"
-
 #: Tries before a kernel that does not answer counts as silent. A refusal
 #: between blocks leaves the ECU half-written, so one lost reply must not be one.
 KERNEL_ANSWER_ATTEMPTS = 3
@@ -139,98 +138,6 @@ class FlashOutcome:
     kernel_left_running: bool = False
 
 
-class UnverifiedWrite:
-    """The erase sectors a write put at risk and nothing has verified since.
-
-    One small file beside the sidecars. Written before the first erase, so a
-    daemon that dies mid-flash leaves it behind, which its sidecar (written at
-    the end) cannot.
-    """
-
-    FILENAME = "unverified_write.json"
-
-    def __init__(self, directory: Path) -> None:
-        self._path = directory / self.FILENAME
-
-    def at_risk(self) -> frozenset[int] | None:
-        """The sectors, empty when none are; ``None`` if the file is there but
-        cannot be read, which means *some* are and which is unknown."""
-        try:
-            raw = json.loads(self._path.read_text())
-            return frozenset(int(index) for index in raw["sectors"])
-        except FileNotFoundError:
-            return frozenset()
-        except (OSError, ValueError, KeyError, TypeError):
-            return None
-
-    def target(self) -> str | None:
-        """The sha256 of the image the unverified write was writing.
-
-        What a repair must finish writing, so it is read from the record and
-        never taken from the request. ``None`` when there is no record, or when
-        it cannot be read -- the same corruption that loses the sector list
-        loses this, and then the operator has to name the image.
-        """
-        try:
-            raw = json.loads(self._path.read_text())
-            recorded = raw["image_sha256"]
-            return str(recorded) if recorded else None
-        except (OSError, ValueError, KeyError, TypeError):
-            return None
-
-    def repair_scope(self) -> frozenset[int] | None:
-        """The erase sectors a repair may write; ``None`` for the whole flash.
-
-        A repair finishes the write that failed, so it owns the sectors that
-        write owned. A calibration flash owned two, and says nothing about the
-        rest: a program sector that differs from the image differed before it
-        ran, and rewriting it would be a conversion nobody asked for. A
-        whole-image flash owned them all, and so does a record that cannot be
-        read, where nothing narrower is known.
-        """
-        at_risk = self.at_risk()
-        if at_risk is None or self._whole_flash():
-            return None
-        return at_risk
-
-    def _whole_flash(self) -> bool:
-        """Whether a write this record covers was making the whole flash the image."""
-        try:
-            return json.loads(self._path.read_text()).get("whole_flash") is True
-        except (OSError, ValueError, AttributeError):
-            return False
-
-    def mark(
-        self, sectors: tuple[int, ...], *, image_sha256: str, at: str, whole_flash: bool
-    ) -> None:
-        """Add ``sectors``. Raises if it cannot be written, before any erase."""
-        known = self.at_risk()
-        if known is None:
-            return  # already says "unknown", which covers these too
-        record = {
-            "sectors": sorted(known | set(sectors)),
-            "image_sha256": image_sha256,
-            # Kept once set: a later calibration flash does not finish an
-            # earlier whole-image one.
-            "whole_flash": whole_flash or self._whole_flash(),
-            "at": at,
-        }
-        atomic_write_text(self._path, json.dumps(record, indent=2) + "\n", mkdir=True)
-
-    def verified(self, sectors: tuple[int, ...], *, whole_flash: bool) -> bool:
-        """Clear what a verified write covers; whether nothing is left at risk.
-
-        ``whole_flash`` is a write planned from a compare of the whole flash:
-        every sector it did not write already equaled the image, so all of them
-        are known good.
-        """
-        known = self.at_risk()
-        if not whole_flash and (known is None or not known <= set(sectors)):
-            return False
-        self._path.unlink(missing_ok=True)
-        return True
-
-
 @dataclass
 class _Progress:
     """How far one run got: the facts its ending is decided from.
@@ -256,6 +163,9 @@ class _Progress:
     #: Sectors are at risk (:class:`UnverifiedWrite`), from this run or an
     #: earlier one. Nothing restarts the ECM while this is set.
     at_risk: bool = False
+    #: Erases the wear ledger could not count, and why (the last cause).
+    uncounted_erases: int = 0
+    uncounted_cause: str = ""
 
     @property
     def kernel_left_running(self) -> bool:
@@ -325,7 +235,15 @@ class _AttemptWatcher:
         # failed still spent the cycle, and a ledger that undercounts wear is
         # the direction that ends in a dead module.
         if self._record_erase is not None:
-            self._record_erase(block.index)
+            try:
+                self._record_erase(block.index)
+            except Exception as exc:  # noqa: BLE001 - see below
+                # Not a reason to stop: earlier blocks may already be written,
+                # and a flash that stops half way is worse than a miscount. The
+                # outcome says so, and an unreadable ledger refuses the next one.
+                log.exception("erase of sector %d was not counted", block.index)
+                self._progress.uncounted_erases += 1
+                self._progress.uncounted_cause = f"{type(exc).__name__}: {exc}"
         self._inner(authorization, position, block)
 
 
@@ -561,11 +479,17 @@ class EcuFlashJob:
             # exhausted sector here is still a refusal: every calibration flash
             # erases the block holding the checksum words, so a worn-out sector
             # on record is almost certainly in any plan.
-            snapshot = self._wear.snapshot()
-            sectors = snapshot["sectors"]
+            unreadable: str | None = None
+            sectors: list[dict[str, Any]] = []
+            try:
+                sectors = self._wear.snapshot()["sectors"]
+            except FlashWearUnreadableError as exc:
+                unreadable = str(exc)
             spent = [s for s in sectors if s["exhausted"]]
             worn = [s for s in sectors if s["worn"] and not s["exhausted"]]
-            if spent:
+            if unreadable is not None:
+                check("flash_wear", unreadable, "")
+            elif spent:
                 check(
                     "flash_wear",
                     "erase budget reached on "
@@ -865,12 +789,19 @@ class EcuFlashJob:
             FlashRefusedError,
             AuthorizationRefusedError,
             FlashWearExhaustedError,
+            FlashWearUnreadableError,
             ef.KernelFlashError,
         ) as exc:
             outcome = self._stopped(progress, f"{type(exc).__name__}: {exc}")
         except Exception as exc:  # noqa: BLE001 - the sidecar must record any ending
             outcome = self._stopped(progress, f"unexpected {type(exc).__name__}: {exc}")
         finally:
+            if progress.uncounted_erases:
+                outcome = replace(
+                    outcome,
+                    detail=f"{outcome.detail}; {progress.uncounted_erases} erase(s) could not be "
+                    f"counted ({progress.uncounted_cause})",
+                )
             if progress.write_attempted:
                 # Before polling can resume, so the next id is one read from what
                 # is there now. The bench kept the replaced program's id after its
@@ -1307,7 +1238,7 @@ class EcuFlashJob:
                     # got as far as.
                     progress.at_risk = not self._unverified_write.verified((), whole_flash=True)
                     progress.reset = self._restart(link)
-                    self._record(image_sha256, live_ecu, live_ecu, revision, notes)
+                    self._record(image_sha256, live_ecu, live_ecu, revision, notes, counted=True)
                     return FlashOutcome(
                         True,
                         "every sector the failed write owned already equals the image: it had "
@@ -1358,7 +1289,12 @@ class EcuFlashJob:
                     # sector permanent (operator decision, 2026-12-29). The
                     # overrun is recorded and named in the outcome instead, and
                     # only for the sectors this repair actually needs.
-                    overrun = self._wear.exhausted(list(blocks))
+                    # A ledger that cannot be read is the same choice: the
+                    # erases below go uncounted, and the outcome says so.
+                    try:
+                        overrun = self._wear.exhausted(list(blocks))
+                    except FlashWearUnreadableError as exc:
+                        log.warning("repairing without a wear count: %s", exc)
                     if overrun:
                         self._emit(
                             "ecu_flash.wear_overrun",
@@ -1484,7 +1420,12 @@ class EcuFlashJob:
                 )
             progress.reset = self._restart(link)
             self._record(
-                image_sha256, live_ecu, read_calibration_id(image, rom_map), revision, notes
+                image_sha256,
+                live_ecu,
+                read_calibration_id(image, rom_map),
+                revision,
+                notes,
+                counted=not progress.uncounted_erases,
             )
             return FlashOutcome(
                 True,
@@ -1553,12 +1494,18 @@ class EcuFlashJob:
         calibration_id: str | None,
         revision: str | None,
         notes: str,
+        *,
+        counted: bool,
     ) -> None:
         """Record the new calibration in the revision history, if asked to.
 
         ``calibration_id`` is the written image's own. The id the daemon holds
         was read before the flash, so after a conversion it names the program
         that was just replaced.
+
+        ``counted`` is whether the wear ledger saw this flash's erases. When it
+        did not, the ledger is not told about the revision either, so the next
+        start counts the flash from the history.
         """
         if self._record_revision is None or revision is None:
             return
@@ -1573,7 +1520,7 @@ class EcuFlashJob:
                     notes=notes,
                 )
             )
-            if self._wear is not None:
+            if self._wear is not None and counted:
                 self._wear.note_revision(revision)
         except Exception as exc:  # noqa: BLE001 - the flash itself succeeded
             self._emit(

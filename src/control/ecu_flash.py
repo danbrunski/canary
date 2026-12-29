@@ -240,6 +240,18 @@ CAN_INTER_FRAME_S = 0.0002
 CAN_QUEUE_FULL_WAIT_S = 0.0005
 CAN_QUEUE_FULL_TRIES = 400
 
+#: What :meth:`CanKernelLink.resync` sends. ``55`` cannot begin a message (the
+#: kernel drops a first byte of ``01xxxxxx``), so whatever is left over once the
+#: broken message ends is thrown away.
+CAN_RESYNC_BYTE = 0x55
+#: More than the longest message can still be waiting for: a 4-byte header, 255
+#: bytes of data and the checksum.
+CAN_RESYNC_LENGTH = 266
+#: How long the kernel is then deaf. It sits out 10 ms after each byte it drops,
+#: and up to two frames (14 bytes) are still queued when the last is sent. 80 of
+#: 80 broken messages cleared at 0.15 s and 22 of 25 at 0.05 (bench, 2026-12-29).
+CAN_RESYNC_SETTLE_S = 0.3
+
 
 class CanKernelLink:
     """The running kernel over the HCAN byte-pipe on can0.
@@ -266,6 +278,35 @@ class CanKernelLink:
         self._clock = clock
         self._sleep = sleep
 
+    def _send_bytes(self, data: bytes) -> None:
+        import can  # local: only the CAN path needs python-can
+
+        for chunk in _chunks(data):
+            self._send(
+                can.Message(
+                    arbitration_id=CAN_REQUEST_ID,
+                    data=bytes([len(chunk)]) + chunk,
+                    is_extended_id=False,
+                )
+            )
+            self._sleep(self._gap)
+
+    def resync(self) -> None:
+        """End a message the kernel is still waiting for the rest of.
+
+        The kernel has no timeout: half a message, from a program that died while
+        sending it or from anything else that transmits on its id, leaves it
+        waiting for the rest and answering nothing. Filler runs that message out,
+        its checksum does not match, and the kernel drops it.
+
+        One in 256 will match. What then runs is the command that was cut off,
+        with filler for its missing bytes. An erase fits in one frame, so it is
+        never cut; a page program can be, and it lands in the page it was already
+        aimed at, in a sector that is on record as unverified.
+        """
+        self._send_bytes(bytes([CAN_RESYNC_BYTE]) * CAN_RESYNC_LENGTH)
+        self._sleep(CAN_RESYNC_SETTLE_S)
+
     def _send(self, message: can.Message) -> None:
         """Queue one frame, waiting while the interface's queue is full."""
         for _ in range(CAN_QUEUE_FULL_TRIES):
@@ -283,19 +324,9 @@ class CanKernelLink:
         )
 
     def xfer(self, payload: bytes, timeout: float = 0.8) -> bytes:
-        import can  # local: only the CAN path needs python-can
-
         while self._bus.recv(timeout=0):  # drop stale frames
             pass
-        for chunk in _chunks(encode_frame(payload)):
-            self._send(
-                can.Message(
-                    arbitration_id=CAN_REQUEST_ID,
-                    data=bytes([len(chunk)]) + chunk,
-                    is_extended_id=False,
-                )
-            )
-            self._sleep(self._gap)
+        self._send_bytes(encode_frame(payload))
         buf = bytearray()
         need: int | None = None
         pending_until = self._clock() + RESPONSE_PENDING_MAX_S
@@ -1017,12 +1048,21 @@ def open_can_kernel_link(
     clock: Callable[[], float] = time.monotonic,
 ) -> CanKernelLink:
     """The running CAN-build kernel over the can0 byte-pipe, confirmed by
-    StartCommunication. The bus stays the caller's to shut down."""
+    StartCommunication. The bus stays the caller's to shut down.
+
+    A kernel left running by an earlier process may be stuck part-way through a
+    message, so silence gets one :meth:`CanKernelLink.resync` before it counts as
+    "no kernel". An ECM running its own program ignores that: ``55`` is no
+    service it has.
+    """
     sleep(settle_s)
     # Every other module's broadcast would otherwise be read and thrown away here.
     bus.set_filters([{"can_id": CAN_RESPONSE_ID, "can_mask": 0x7FF, "extended": False}])
     link = CanKernelLink(bus, sleep=sleep, clock=clock)
-    if not kernel_present(link):
+    if kernel_present(link):
+        return link
+    link.resync()
+    if not kernel_present(link, timeout=CAN_RESYNC_SETTLE_S):
         raise KernelFlashError("no CAN kernel answered StartCommunication on the byte-pipe")
     return link
 

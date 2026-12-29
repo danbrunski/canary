@@ -211,36 +211,49 @@ class FakeLink:
 
 
 class FakeBus:
-    """A socketcan-shaped bus running the byte-pipe through a :class:`FakeEcu`."""
+    """A socketcan-shaped bus running the byte-pipe through a :class:`FakeEcu`.
+
+    Bytes are assembled into messages as npkern does it (``iso_parserx``,
+    cmd_parser.c), with no timeout: whatever is sent on the kernel's id is
+    message bytes, and half a message leaves it waiting.
+    """
 
     def __init__(self, ecu: FakeEcu) -> None:
         self.ecu = ecu
         self._rx: deque[SimpleNamespace] = deque()
         self._inbuf = bytearray()
-        self._need: int | None = None
         self.filters: list[dict[str, Any]] | None = None
 
     def set_filters(self, filters: list[dict[str, Any]]) -> None:
         self.filters = filters
 
     def send(self, message: Any) -> None:
-        count = message.data[0]
-        self._inbuf += bytes(message.data[1 : 1 + count])
-        if self._need is None and self._inbuf:
-            self._need = (
-                (2 + self._inbuf[1] + 1) if self._inbuf[0] == 0 else (1 + self._inbuf[0] + 1)
-            )
-        if self._need is not None and len(self._inbuf) >= self._need:
-            frame = bytes(self._inbuf[: self._need])
-            self._inbuf = bytearray()
-            self._need = None
-            for reply in self.ecu.replies(decode_frame(frame)):
-                for chunk in _chunks(encode_frame(reply)):
-                    self._rx.append(
-                        SimpleNamespace(
-                            arbitration_id=CAN_RESPONSE_ID, data=bytes([len(chunk)]) + chunk
-                        )
+        # The kernel never reads past the frame's own length.
+        count = min(message.data[0], len(message.data) - 1)
+        for byte in bytes(message.data[1 : 1 + count]):
+            self._take(byte)
+
+    def _take(self, byte: int) -> None:
+        if not self._inbuf and byte & 0xC0 == 0x40:
+            return  # "CARB mode, not supported": it cannot begin a message
+        self._inbuf.append(byte)
+        fmt = self._inbuf[0]
+        header = 1 + (2 if fmt & 0x80 else 0) + (0 if fmt & 0x3F else 1)
+        if len(self._inbuf) < header:
+            return
+        length = fmt & 0x3F or self._inbuf[header - 1]
+        if len(self._inbuf) < header + length + 1:
+            return
+        message, self._inbuf = bytes(self._inbuf), bytearray()
+        if sum(message[:-1]) & 0xFF != message[-1]:
+            return  # dropped, and nothing is said about it
+        for reply in self.ecu.replies(message[header:-1]):
+            for chunk in _chunks(encode_frame(reply)):
+                self._rx.append(
+                    SimpleNamespace(
+                        arbitration_id=CAN_RESPONSE_ID, data=bytes([len(chunk)]) + chunk
                     )
+                )
 
     def recv(self, timeout: float = 0) -> SimpleNamespace | None:
         return self._rx.popleft() if self._rx else None

@@ -16,6 +16,14 @@ The count is a **lower bound**: flashes made before CANary existed, by UpRev or
 at the factory, are not all recorded. :func:`seed_from_revisions` takes the tune
 history as the starting point for exactly that reason, and the ledger says which
 part of its count was seeded rather than observed.
+
+**A ledger that cannot be read is not an empty one.** Until 2026-12-29 it read as
+zero erases, so a damaged file quietly handed every sector its whole budget back,
+and the next erase overwrote what was left of the real count. Now only a *missing*
+file is empty. A damaged one raises :class:`FlashWearUnreadableError` and is never
+written to, so an ordinary flash is refused until somebody deals with it. The two
+callers that must carry on, a repair and a write already under way, say so
+themselves.
 """
 
 from __future__ import annotations
@@ -35,6 +43,17 @@ WARN_FRACTION = 0.8
 
 class FlashWearExhaustedError(RuntimeError):
     """A sector has reached its erase-cycle budget."""
+
+
+class FlashWearUnreadableError(RuntimeError):
+    """The ledger is there and cannot be read, so how worn the flash is is unknown."""
+
+    def __init__(self, path: Path, cause: object) -> None:
+        super().__init__(
+            f"the erase-cycle ledger {path} cannot be read ({cause}), so how worn the ECU's "
+            "flash is is unknown. Restore it from a copy, or move it aside to start counting "
+            "again from the tune history"
+        )
 
 
 @dataclass(frozen=True)
@@ -94,17 +113,37 @@ class FlashWearLedger:
         return self._path
 
     def _load(self) -> dict[str, Any]:
+        """The whole record, empty when there is no file yet.
+
+        Every reader and writer comes through here, so none of them can take a
+        damaged file for an empty one: :class:`FlashWearUnreadableError`.
+        """
         try:
             raw = json.loads(self._path.read_text())
-        except (OSError, ValueError):
-            return {"observed": {}, "seeded": {}, "events": [], "revisions": []}
+        except FileNotFoundError:
+            raw = {}
+        except (OSError, ValueError) as exc:
+            raise FlashWearUnreadableError(self._path, exc) from exc
         if not isinstance(raw, dict):
-            return {"observed": {}, "seeded": {}, "events": [], "revisions": []}
-        raw.setdefault("observed", {})
-        raw.setdefault("seeded", {})
-        raw.setdefault("events", [])
-        raw.setdefault("revisions", [])
-        return raw
+            raise FlashWearUnreadableError(self._path, "it does not hold a JSON object")
+        state = {
+            "observed": raw.get("observed", {}),
+            "seeded": raw.get("seeded", {}),
+            "events": raw.get("events", []),
+            "revisions": raw.get("revisions", []),
+        }
+        for name in ("observed", "seeded"):
+            counts = state[name]
+            if not isinstance(counts, dict) or not all(
+                key.isdigit() and type(count) is int and count >= 0 for key, count in counts.items()
+            ):
+                raise FlashWearUnreadableError(
+                    self._path, f"{name!r} is not a count of erases for each sector"
+                )
+        for name in ("events", "revisions"):
+            if not isinstance(state[name], list):
+                raise FlashWearUnreadableError(self._path, f"{name!r} is not a list")
+        return state
 
     def _save(self, state: dict[str, Any]) -> None:
         atomic_write_text(
@@ -115,8 +154,8 @@ class FlashWearLedger:
         state = self._load()
         return SectorWear(
             index=index,
-            observed=int(state["observed"].get(str(index), 0)),
-            seeded=int(state["seeded"].get(str(index), 0)),
+            observed=state["observed"].get(str(index), 0),
+            seeded=state["seeded"].get(str(index), 0),
             budget=self._budget,
         )
 
@@ -172,7 +211,7 @@ class FlashWearLedger:
         """Count one erase of ``index``. Called after the erase, not before."""
         state = self._load()
         key = str(index)
-        state["observed"][key] = int(state["observed"].get(key, 0)) + 1
+        state["observed"][key] = state["observed"].get(key, 0) + 1
         state["events"].append(
             {
                 "sector": index,
@@ -210,7 +249,7 @@ class FlashWearLedger:
         changed = False
         for index in sectors:
             key = str(index)
-            if int(state["seeded"].get(key, 0)) < flashes:
+            if state["seeded"].get(key, 0) < flashes:
                 state["seeded"][key] = flashes
                 changed = True
         if changed:
@@ -221,5 +260,6 @@ __all__ = [
     "WARN_FRACTION",
     "FlashWearExhaustedError",
     "FlashWearLedger",
+    "FlashWearUnreadableError",
     "SectorWear",
 ]

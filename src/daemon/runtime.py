@@ -20,6 +20,7 @@ from src.control.profile_capture import (
     ProfileCaptureSession,
 )
 from src.control.replay_control import ReplayController
+from src.control.unverified_write import hold_for_repair
 from src.decode.bindings import load_bindings
 from src.paths import BINDINGS_YAML as DEFAULT_BINDINGS_PATH
 from src.storage.async_writer import AsyncParquetTelemetryWriter, ensure_async_writer
@@ -514,12 +515,19 @@ async def run_daemon(
     :func:`src.collection.tx_gate.passive_state_path` over ``config``), and
     every later arm is written there.
 
+    **So does an owed repair (W10).** A vehicle whose last ECU flash never
+    verified starts with the ECM held (:func:`hold_for_repair`): nothing polls it
+    until the repair has run.
+
     Returns the components so a caller can inspect counters / model
     versions for diagnostics or tests.
     """
     restore_passive_state(
         tx_gate.passive_state_path(config) if passive_state is None else passive_state
     )
+    # Before any collector, for the same reason: the ECM may still be in the RAM
+    # kernel a flash left running, and polling goes out on the id it listens to.
+    hold_for_repair(config.daemon.flash_jobs_dir)
     components = components or build_components(config, load_models=False)
     if startup is not None:
         components.health_monitor.startup = startup

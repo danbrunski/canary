@@ -1908,6 +1908,20 @@
       "type": "object"
     }
   },
+  "read_ecu_format": {
+    "description": "Read which format the ECU on the bus is in. **Writes nothing.**\n\n    ``format`` is ``stock``, ``patched`` (UpRev's program) or ``unrecognised``,\n    from four bytes of the ECU's own flash (``pointer`` at ``offset``) read over\n    ordinary diagnostics: no flash session and no kernel. Ask this before\n    talking about a flash, since a whole-image flash between two formats changes\n    which program the ECU runs. ``unrecognised`` means nothing here knows what\n    the ECU is running; it is not a synonym for either.\n\n    It pauses polling for about a second, so it needs what a ROM backup needs:\n    key on, engine off, no capture running and no other tester. A 409 names\n    every one that is missing, and nothing was sent.\n    ",
+    "inputSchema": {
+      "properties": {},
+      "title": "read_ecu_formatArguments",
+      "type": "object"
+    },
+    "name": "read_ecu_format",
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "read_ecu_formatDictOutput",
+      "type": "object"
+    }
+  },
   "record_feedback": {
     "description": "Record a true_positive/false_positive/ignored/needs_review verdict on an anomaly.\n\n    Pass the whole `event` dict straight through from\n    `get_recent_anomalies` \u2014 the store keys on the event, and these\n    events have no id field.\n    ",
     "inputSchema": {

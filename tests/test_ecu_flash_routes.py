@@ -449,3 +449,19 @@ def test_the_status_warns_when_the_library_holds_no_backup(
     assert "no intact backup of an ECU reporting 1ZS44A00000" in warning
     assert status["backup"]["sha256"] is None
     assert not any("backup" in check["detail"] for check in status["preconditions"])
+
+
+def test_an_unreadable_wear_ledger_does_not_take_the_dashboard_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ledger is read while the app is built. The flash row says what is wrong."""
+    path = daemon_test_config(tmp_path).daemon.flash_jobs_dir / "erase_cycles.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{ torn")
+
+    client, _config = _client(tmp_path, **_enterable(tmp_path, monkeypatch, []))
+
+    body = client.get("/control/ecu/flash", headers=auth_headers()).json()
+    row = {c["id"]: c for c in body["preconditions"]}["flash_wear"]
+    assert row["ok"] is False and str(path) in row["detail"]
+    assert path.read_text() == "{ torn"

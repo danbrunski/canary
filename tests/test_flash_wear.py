@@ -7,9 +7,9 @@ repeatedly learned nobody is stopped by: here it refuses.
 
 from __future__ import annotations
 
-import json
 import sys
 import types
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -22,6 +22,7 @@ from src.control.flash_wear import (
     WARN_FRACTION,
     FlashWearExhaustedError,
     FlashWearLedger,
+    FlashWearUnreadableError,
 )
 from tests.configs import daemon_test_config
 
@@ -115,16 +116,46 @@ def test_the_snapshot_says_its_counts_are_a_lower_bound(tmp_path: Path) -> None:
     assert "lower bound" in ledger.snapshot()["note"]
 
 
-def test_an_unreadable_ledger_reads_as_empty_rather_than_crashing(tmp_path: Path) -> None:
-    # A corrupt ledger must not make the flash surface unanswerable; it
-    # undercounts, and the budget check is the backstop either way.
+@pytest.mark.parametrize(
+    "content",
+    [
+        "{ not json",
+        "[]",
+        '{"observed": [1, 2]}',
+        '{"observed": {"8": "many"}}',
+        '{"observed": {"8": -4}}',
+        '{"seeded": {"eight": 4}}',
+        '{"events": {}}',
+        '{"revisions": "none"}',
+    ],
+)
+def test_a_damaged_ledger_is_refused_and_never_written_over(tmp_path: Path, content: str) -> None:
+    """Until 2026-12-29 it read as zero erases, which handed every sector its
+    whole budget back, and the next erase replaced what was left of the count."""
     path = tmp_path / "erase_cycles.json"
-    path.write_text("{ not json")
+    path.write_text(content)
     ledger = FlashWearLedger(path, budget=100)
-    assert ledger.wear(8).total == 0
-    ledger.record_erase(8, image_sha256=IMAGE)
-    assert ledger.wear(8).total == 1
-    assert json.loads(path.read_text())["observed"] == {"8": 1}
+    uses: list[Callable[[], object]] = [
+        lambda: ledger.wear(8),
+        ledger.snapshot,
+        lambda: ledger.check([8]),
+        lambda: ledger.exhausted([8]),
+        lambda: ledger.record_erase(8, image_sha256=IMAGE),
+        lambda: ledger.note_revision("rev-1"),
+        ledger.noted_revisions,
+        lambda: ledger.seed_from_revisions(sectors=[8], flashes=5),
+    ]
+    for use in uses:
+        with pytest.raises(FlashWearUnreadableError, match="erase_cycles.json"):
+            use()
+    assert path.read_text() == content
+
+
+def test_a_ledger_that_cannot_be_opened_is_not_an_empty_one(tmp_path: Path) -> None:
+    path = tmp_path / "erase_cycles.json"
+    path.mkdir()
+    with pytest.raises(FlashWearUnreadableError, match="move it aside"):
+        FlashWearLedger(path).snapshot()
 
 
 def test_events_carry_the_image_and_the_time(tmp_path: Path) -> None:

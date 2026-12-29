@@ -482,6 +482,7 @@ def test_only_the_named_flash_route_mutates_and_the_mcp_path_is_the_declared_one
 
     tools = {d.delegate.__name__ for d in mcp_srv.READ_DELEGATIONS + mcp_srv.WRITE_DELEGATIONS}
     assert "start_ecu_flash" in tools
+    assert "read_ecu_format" in tools
 
     # Its confirmations are required of its caller too: no defaults, so an
     # agent can transcribe them wrongly but cannot leave them out.

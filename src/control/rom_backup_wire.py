@@ -115,6 +115,8 @@ class MemoryReader:
         #: The first request id another tester was heard on, or ``None``.
         self.foreign_can: int | None = None
         self.ecm_heard_at: float | None = None
+        #: The read's own frames kept out of telemetry, set when it releases them.
+        self.frames_excluded = 0
 
     # -- the bus ------------------------------------------------------------
 
@@ -300,7 +302,7 @@ class MemoryReader:
 
     # -- the read -----------------------------------------------------------
 
-    def _read_block(self, client: CanObdClient, address: int, length: int) -> bytes:
+    def read_block(self, client: CanObdClient, address: int, length: int) -> bytes:
         recipe = self.recipe
         last: _Failure | None = None
         timeout = recipe.pacing.request_timeout_seconds
@@ -357,7 +359,7 @@ class MemoryReader:
             if wait > 0:
                 self._cancel.wait(wait)  # a cancel or shutdown ends the pause
             last_cycle = time.monotonic()
-            data = self._read_block(client, address, length)
+            data = self.read_block(client, address, length)
             offset = address - recipe.read.start
             image[offset : offset + length] = data
             done_bytes += length
@@ -392,7 +394,7 @@ class MemoryReader:
                 raise ReadAbortedError(problem)
             tx_gate.claim_ecm_session(HOLDER, ttl_seconds=CLAIM_TTL_SECONDS)
             address, length = blocks[index]
-            data = self._read_block(client, address, length)
+            data = self.read_block(client, address, length)
             offset = address - recipe.read.start
             if bytes(image[offset : offset + length]) != data:
                 mismatches.append(f"0x{address:06X}")

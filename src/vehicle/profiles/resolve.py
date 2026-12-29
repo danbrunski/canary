@@ -12,7 +12,7 @@ the package and nothing imports it.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -194,6 +194,7 @@ def _resolve_active_profile(
     *,
     probe: VehicleInfoProber,
     override_slug: str | None = None,
+    unverified_flash: Sequence[str] = (),
 ) -> VehicleProfile:
     """Determine which vehicle this is and return its profile.
 
@@ -202,6 +203,10 @@ def _resolve_active_profile(
     * else read the VIN with ``probe``; a registry hit returns that profile;
       an unknown VIN is registered with a blank display name for the operator
       to fill in.
+    * no VIN, and ``unverified_flash`` names profiles whose last ECU flash never
+      verified (newest first) → that vehicle. An ECM left in the flash kernel
+      answers no VIN request, so the flash is the best evidence there is of what
+      is on the bus, and only its own profile shows the repair it is owed.
     * no VIN (disabled / virtual / probe failed) → the default profile: the
       registry entry under the ``vehicle:`` block's slug, else one built from it.
 
@@ -239,6 +244,14 @@ def _resolve_active_profile(
 
     vin_probe = probe(config)
     vin = vin_probe.vin
+    if vin is None and unverified_flash:
+        slug = fallback if fallback in unverified_flash else unverified_flash[0]
+        profile = by_slug.get(slug) or _default_profile(config, slug=slug)
+        record_resolution(ProfileResolution(slug, "unverified_flash", None, fallback))
+        _restore_if_hidden(config, profiles, profile, how="its last ECU flash never verified")
+        _maybe_persist(config, profiles, profile)
+        return profile
+
     if vin is None:
         profile = _registered_default(config, by_slug)
         record_resolution(ProfileResolution(profile.slug, "no_vin_read", None, fallback))
@@ -285,6 +298,7 @@ def resolve_active_profile(
     *,
     probe: VehicleInfoProber,
     override_slug: str | None = None,
+    unverified_flash: Sequence[str] = (),
 ) -> VehicleProfile:
     """Determine which vehicle this is and return its profile (the daemon's path).
 
@@ -293,7 +307,17 @@ def resolve_active_profile(
     profile owns it (:func:`migrate_legacy_calibration`). A migration failure
     is logged, never fatal: the read-only fallback still finds the files.
     """
-    profile = _resolve_active_profile(config, probe=probe, override_slug=override_slug)
+    profile = _resolve_active_profile(
+        config, probe=probe, override_slug=override_slug, unverified_flash=unverified_flash
+    )
+    others = [slug for slug in unverified_flash if slug != profile.slug]
+    if others:
+        log.warning(
+            "an ECU flash never verified on another vehicle (%s); this start is on %r, so its "
+            "repair is not offered here",
+            ", ".join(others),
+            profile.slug,
+        )
     scoped = scope_config(config, profile)
     try:
         migrate_legacy_calibration(scoped)

@@ -125,6 +125,7 @@ from src.mcp_server.write_tools import charge_air as charge_air_write_tool
 from src.mcp_server.write_tools import (
     classification as classification_write_tool,
 )
+from src.mcp_server.write_tools import ecu_format as ecu_format_write_tool
 from src.mcp_server.write_tools import (
     feedback as feedback_tool,
 )
@@ -251,6 +252,7 @@ WRITE_DELEGATIONS: tuple[Delegation, ...] = (
     # Non-volatile. See src/mcp_server/write_tools/flash.py for what the
     # operator's confirmation does and does not mean on this surface.
     Delegation(flash_write_tool.start_ecu_flash, needs_audit=True),
+    Delegation(ecu_format_write_tool.read_ecu_format, needs_audit=True),
     Delegation(jobs_write_tool.cancel_job, needs_audit=True),
     Delegation(charge_air_write_tool.set_charge_air_scale, needs_audit=True),
     Delegation(charge_air_write_tool.revert_charge_air_scale, needs_audit=True),

@@ -31,7 +31,6 @@ BackupStateName = Literal["idle", "refused", "running", "done", "failed", "cance
 def store_image(
     image: bytes,
     recipe: BackupRecipe,
-    rom_map: RomMap | None,
     summary: dict[str, Any],
     reread_mismatches: list[str],
     *,
@@ -50,9 +49,16 @@ def store_image(
     revision match cannot raise (a broken flash history reads ``unknown``
     with its reason), so a bad registry or a callback error can no longer
     lose a ten-minute read. ``update`` publishes the outcome to the job state.
+
+    The map is the one that describes *these bytes* (:meth:`RomLibrary.map_for`),
+    looked up here rather than passed in. A module converted to another program
+    carries that program's calibration, which the active profile's map does not
+    name: the bench ECM's backup was marked unverified after its first conversion
+    (2026-12-29) though every byte was right.
     """
     unchecked: list[str] = []
     try:
+        rom_map = library.map_for(image).rom_map
         integrity_payload, failures, unchecked = integrity(
             image, recipe, rom_map, reread_mismatches, ecu_calibration_id
         )

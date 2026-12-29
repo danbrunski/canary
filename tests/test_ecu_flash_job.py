@@ -570,6 +570,49 @@ def test_the_erase_is_counted_even_when_the_write_then_fails(tmp_path: Path) -> 
     assert wear.wear(8).observed == 1
 
 
+def test_an_unreadable_wear_ledger_refuses_a_flash_before_the_ecm_is_touched(
+    tmp_path: Path,
+) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    path = tmp_path / "wear.json"
+    path.write_text("{ torn")
+    job = _job(tmp_path, recorder, image=image, wear=FlashWearLedger(path))
+
+    row = {c["id"]: c for c in job.preconditions()}["flash_wear"]
+    assert row["ok"] is False and str(path) in row["detail"]
+    with pytest.raises(FlashRefusedError, match="flash_wear: the erase-cycle ledger"):
+        _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+    assert not any(e.startswith("bringup") for e in recorder.events)
+    assert path.read_text() == "{ torn"
+
+
+def test_a_ledger_that_fails_mid_write_does_not_stop_the_write(tmp_path: Path) -> None:
+    """By then a block may already be erased, and stopping there is worse than a
+    miscount. The outcome says so, and so does the next start: the history entry
+    is not marked as counted, so the flash is counted from there."""
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    wear = FlashWearLedger(tmp_path / "wear.json", budget=100)
+
+    def full(*_a: Any, **_k: Any) -> None:
+        raise OSError(28, "No space left on device")
+
+    wear.record_erase = full  # type: ignore[method-assign]
+    revisions: list[TuneRevision] = []
+    job = _job(tmp_path, recorder, image=image, wear=wear, revisions=revisions)
+
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest(), revision="r-1")
+
+    assert state["status"] == "ok", state["detail"]
+    assert "1 erase(s) could not be counted" in state["detail"]
+    assert "No space left" in state["detail"]
+    assert bytes(recorder.ecu.mem) == image
+    assert [r.revision for r in revisions] == ["r-1"]
+    assert wear.noted_revisions() == frozenset()
+
+
 def test_a_worn_sector_is_reported_but_does_not_refuse(tmp_path: Path) -> None:
     image = _edited_image()
     recorder = Recorder(image)
@@ -1534,6 +1577,31 @@ def test_a_repair_erases_past_the_wear_budget_rather_than_leave_it_half_written(
     assert state["status"] == "ok", state["detail"]
     assert "past their budget" in state["detail"]
     assert bytes(recorder.ecu.mem) == target
+
+
+def test_a_repair_goes_ahead_without_a_readable_wear_ledger(tmp_path: Path) -> None:
+    """Refusing would leave the ECM half-written over a counter. The file stays as
+    it was, so the next ordinary flash is still refused."""
+    _current, target = _whole_image_pair()
+    sha = hashlib.sha256(target).hexdigest()
+    path = tmp_path / "wear.json"
+    path.write_text("{ torn")
+    recorder = Recorder(_half_written(target, (8,)))
+    job = _job(tmp_path, recorder, image=target, wear=FlashWearLedger(path))
+    _marked(job, tmp_path, sha, (8,))
+
+    state = _run(
+        job,
+        image_sha256=sha,
+        operation="repair",
+        confirmed_ecu=_image_ecu(target),
+        stationary_attested_by="parked, key on",
+    )
+
+    assert state["status"] == "ok", state["detail"]
+    assert "could not be counted" in state["detail"]
+    assert bytes(recorder.ecu.mem) == target
+    assert path.read_text() == "{ torn"
 
 
 def test_an_ordinary_flash_still_refuses_an_exhausted_sector(tmp_path: Path) -> None:

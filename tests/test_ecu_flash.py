@@ -11,12 +11,16 @@ the K-line entry are all exercised with no serial port, CAN controller or ECU.
 from __future__ import annotations
 
 import errno
+import itertools
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from src.analysis.rom_map import MapSelectorSpec, load_rom_map
 from src.control.ecu_flash import (
+    CAN_RESYNC_BYTE,
+    CAN_RESYNC_LENGTH,
     KERNEL_INTER_REQUEST_S,
     NPKERN_PAGE_SIZE,
     SCI_KERNEL_BAUD,
@@ -530,6 +534,56 @@ def test_the_can_link_asks_only_for_the_kernels_frames() -> None:
     bus: Any = FakeBus(FakeEcu(bytes(blank_image()), erase_sectors()))
     open_can_kernel_link(bus, sleep=lambda _: None)
     assert bus.filters == [{"can_id": 0x7E8, "can_mask": 0x7FF, "extended": False}]
+
+
+#: What the daemon put on the kernel's id after a restart, in the order the bench
+#: heard it (2026-12-29): the VIN request, then Mode 01 polls.
+POLLING = ("0209020000000000", "0206000000000000", "0201110000000000", "07010C040D0E1015")
+
+
+@pytest.mark.parametrize(
+    "stuck_on",
+    [
+        pytest.param([bytes.fromhex(f) for f in POLLING], id="polling"),
+        pytest.param([b"\x02\x09\x02"], id="one VIN request"),
+        # The longest header the parser knows, then the longest data.
+        pytest.param([b"\x04\x80\x10\xfc\xff"], id="the longest message there is"),
+        pytest.param([b"\x07" + encode_frame(b"\x3e" + bytes(133))[:7]], id="a cut-off request"),
+    ],
+)
+def test_a_kernel_stuck_in_half_a_message_is_freed(stuck_on: list[bytes]) -> None:
+    """It has no timeout, so on the bench eight tries at StartCommunication all
+    went unanswered until filler ended the message it was waiting for."""
+    bus: Any = FakeBus(FakeEcu(bytes(blank_image()), erase_sectors()))
+    for data in stuck_on:
+        bus.send(SimpleNamespace(data=data))
+    before = bytes(bus.ecu.mem)
+    stuck = CanKernelLink(bus, sleep=lambda _: None, clock=itertools.count(0, 0.001).__next__)
+    assert kernel_present(stuck) is False
+
+    link = open_can_kernel_link(bus, sleep=lambda _: None, clock=itertools.count(0, 0.001).__next__)
+
+    assert read_region(link, 0x8000, 4) == b"\xff\xff\xff\xff"
+    assert bytes(bus.ecu.mem) == before and not bus.ecu.unprotected
+
+
+def test_a_kernel_that_answers_is_sent_no_filler() -> None:
+    bus: Any = FakeBus(FakeEcu(bytes(blank_image()), erase_sectors()))
+    sent: list[bytes] = []
+    send = bus.send
+
+    def recorded(message: Any) -> None:
+        sent.append(bytes(message.data))
+        send(message)
+
+    bus.send = recorded
+    open_can_kernel_link(bus, sleep=lambda _: None)
+    assert sent == [b"\x03\x01\x81\x82"]
+
+
+def test_the_filler_outlasts_any_message_and_cannot_begin_one() -> None:
+    assert CAN_RESYNC_LENGTH >= 4 + 255 + 1
+    assert CAN_RESYNC_BYTE & 0xC0 == 0x40
 
 
 def test_open_can_link_raises_when_no_kernel_answers() -> None:

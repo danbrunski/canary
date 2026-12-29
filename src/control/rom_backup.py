@@ -76,7 +76,8 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -86,13 +87,14 @@ import yaml
 
 from src.analysis.rom_map import RomMap
 from src.collection import private_traffic, tx_gate
+from src.collection.can_obd_client import CanObdClient
 from src.control.rom_backup_recipe import (
     ROM_BACKUP_FILE,
     BackupRecipe,
     load_backup_recipe,
     recipe_extent,
 )
-from src.control.rom_backup_store import BackupStateName, integrity, store_image
+from src.control.rom_backup_store import BackupStateName, store_image
 from src.control.rom_backup_wire import (
     CLAIM_TTL_SECONDS,
     HOLDER,
@@ -235,6 +237,9 @@ class RomBackupJob:
         self._thread: threading.Thread | None = None
         self._cancel = threading.Event()
         self._shutting_down = threading.Event()
+        #: Clear while :meth:`read_memory` is on the bus.
+        self._short_read_over = threading.Event()
+        self._short_read_over.set()
         #: The running (or last) read's wire side: its frame tap and counters.
         self._reader: MemoryReader | None = None
         self._started_mono = 0.0
@@ -244,11 +249,16 @@ class RomBackupJob:
     # -- public -------------------------------------------------------------
 
     def running(self) -> bool:
-        """A read in progress, or a finished one still releasing and waiting
-        for polling to resume. ``state`` turns ``running`` under the lock in
-        :meth:`start`, before the worker exists, so two starts cannot race."""
+        """A read in progress (:meth:`read_memory` included), or a finished one
+        still releasing and waiting for polling to resume. ``state`` turns
+        ``running`` under the lock in :meth:`start`, before the worker exists,
+        so two starts cannot race."""
         thread = self._thread
-        return self._state["state"] == "running" or (thread is not None and thread.is_alive())
+        return (
+            self._state["state"] == "running"
+            or (thread is not None and thread.is_alive())
+            or not self._short_read_over.is_set()
+        )
 
     def state(self) -> dict[str, Any]:
         """The job's state; while not running, the live preconditions too."""
@@ -272,9 +282,17 @@ class RomBackupJob:
 
         ``FileNotFoundError``: no recipe. ``ValueError``: an invalid recipe,
         platform or map; a broken map is refused, only a missing one is fine.
+        So is a calibration two profiles' maps both name: the library will not
+        store an image it cannot place, and without this that came out only
+        after the ten-minute read, which was then lost.
         """
         source = self._recipe_file()
         rom_map = self.library.rom_map_or_none()
+        try:
+            reported = self._ecu_calibration_id()
+        except Exception:  # noqa: BLE001 - the integrity check reports it, with the image kept
+            reported = None
+        self.library.map_for_calibration(reported)
         return load_backup_recipe(source.path, rom_map), source, rom_map
 
     def preconditions(self) -> list[dict[str, Any]]:
@@ -397,7 +415,7 @@ class RomBackupJob:
             }
             worker = threading.Thread(
                 target=self._run,
-                args=(recipe, rom_map, wall),
+                args=(recipe, wall),
                 name="rom-backup",
                 daemon=True,
             )
@@ -418,6 +436,47 @@ class RomBackupJob:
         worker.start()
         return self.state()
 
+    def read_memory(self, address: int, length: int) -> bytes:
+        """``length`` bytes at ``address`` from the ECU, now; nothing is stored.
+
+        The backup's own read, of one block: the same preconditions, the same
+        recipe session, the same release on every exit path. It takes about a
+        second, so it runs in the caller's thread and leaves the last backup's
+        state alone. Raises :class:`BackupRefusedError` before anything is sent
+        and :class:`~src.control.rom_backup_wire.ReadAbortedError` after.
+        """
+        with self._lock:
+            if self._shutting_down.is_set():
+                raise BackupRefusedError("the daemon is shutting down")
+            failed = [c["detail"] for c in self.preconditions() if not c["ok"]]
+            if failed:
+                raise BackupRefusedError("; ".join(failed))
+            recipe, _source, _map = self._definitions()
+            last = address + length - 1
+            if not (
+                recipe.read.start <= address <= last <= recipe.read.end
+                and length <= recipe.read.block_size
+            ):
+                raise BackupRefusedError(
+                    f"{length} bytes at 0x{address:06X} are not one block of what the recipe "
+                    f"reads (0x{recipe.read.start:06X}-0x{recipe.read.end:06X}, at most "
+                    f"{recipe.read.block_size} at a time)"
+                )
+            self._cancel.clear()
+            self._short_read_over.clear()
+
+        def unreported(**_progress: Any) -> None:
+            """The job state describes the last backup, not this."""
+
+        try:
+            reader = self._new_reader(recipe, unreported)
+            with self._session(reader, unreported) as client:
+                return reader.read_block(client, address, length)
+        except ReadCancelledError as exc:
+            raise ReadAbortedError(self._cancelled_by()) from exc
+        finally:
+            self._short_read_over.set()
+
     def cancel(self) -> dict[str, Any]:
         """Ask a running read to stop. ``BackupRefusedError`` when none runs."""
         with self._lock:
@@ -437,12 +496,13 @@ class RomBackupJob:
         return self.wait(timeout)
 
     def wait(self, timeout: float | None = None) -> bool:
-        """Join the worker (tests). True when it has finished."""
+        """Wait for whatever is reading to finish. True when nothing is."""
         thread = self._thread
-        if thread is None:
-            return True
-        thread.join(timeout)
-        return not thread.is_alive()
+        if thread is not None:
+            thread.join(timeout)
+            if thread.is_alive():
+                return False
+        return self._short_read_over.wait(timeout)
 
     # -- worker -------------------------------------------------------------
 
@@ -497,25 +557,18 @@ class RomBackupJob:
             )
         return None
 
-    def _run(self, recipe: BackupRecipe, rom_map: RomMap | None, started_wall: float) -> None:
-        started = time.monotonic()
-        self._started_mono = started
-        reader = MemoryReader(
-            recipe,
-            midread_problem=self._midread_problem,
-            update=self._update,
-            cancel=self._cancel,
-            listen_seconds=self._listen_seconds,
-            recheck_seconds=self._recheck_seconds,
-        )
-        self._reader = reader
-        image: bytearray | None = None
-        result: BackupStateName = "failed"
-        reason: str | None = None
-        reread_mismatches: list[str] | None = None
+    @contextmanager
+    def _session(self, reader: MemoryReader, update: Callable[..., None]) -> Iterator[CanObdClient]:
+        """The ECM held, its own bus open and the recipe's session entered.
+
+        Everything that puts a read on the bus runs inside this, so there is one
+        way in and one way out: whatever ends the body, the exit sequence goes
+        out (when a session was entered), the bus closes, and the
+        private-traffic hold and the claim are released.
+        """
+        recipe = reader.recipe
         bus: can.BusABC | None = None
         entered = False
-        frames_excluded = 0
         try:
             tx_gate.claim_ecm_session(HOLDER, ttl_seconds=CLAIM_TTL_SECONDS)
             private_traffic.hold(HOLDER, {recipe.request_id, recipe.response_id})
@@ -524,47 +577,74 @@ class RomBackupJob:
             except (OSError, can.CanError) as exc:
                 raise ReadAbortedError(f"could not open the CAN bus: {exc}") from exc
             client = reader.attach(bus)
-            self._update(phase="listening")
+            update(phase="listening")
             reader.listen(bus)
             problem = self._midread_problem(check_vehicle=True)
             if problem:
                 raise ReadAbortedError(problem)
-            self._update(phase="entering session")
+            update(phase="entering session")
             entered = True
             for sub in recipe.session.enter_once:
                 reader.enter_session(client, sub)
-            self._update(phase="reading")
-            image = reader.read_all(client, started)
-            if recipe.verify.reread_blocks:
-                self._update(phase="verifying")
-                reread_mismatches = reader.reread(client, image)
-            result = "done"
-        except ReadCancelledError:
-            result = "cancelled"
-            reason = (
-                "cancelled: the daemon is shutting down"
-                if self._shutting_down.is_set()
-                else "cancelled by the operator"
-            )
-            image = None
-        except ReadAbortedError as exc:
-            result, reason = "failed", str(exc)
-            image = None
-        except Exception as exc:  # noqa: BLE001 - every exit path still releases the bus
-            log.exception("ROM backup failed unexpectedly")
-            result, reason = "failed", f"unexpected error: {type(exc).__name__}: {exc}"
-            image = None
+            yield client
         finally:
             if bus is not None:
                 if entered:
-                    self._update(phase="exiting session")
+                    update(phase="exiting session")
                     reader.exit_session(bus)
                 try:
                     bus.shutdown()
                 except Exception:  # noqa: BLE001 - the release below must still run
                     log.exception("closing the ROM backup bus failed")
-            frames_excluded = private_traffic.release(HOLDER)
+            reader.frames_excluded = private_traffic.release(HOLDER)
             tx_gate.release_ecm_session(HOLDER)
+
+    def _new_reader(self, recipe: BackupRecipe, update: Callable[..., None]) -> MemoryReader:
+        """The reader for a read starting now, which the mid-read checks watch."""
+        self._started_mono = time.monotonic()
+        self._reader = MemoryReader(
+            recipe,
+            midread_problem=self._midread_problem,
+            update=update,
+            cancel=self._cancel,
+            listen_seconds=self._listen_seconds,
+            recheck_seconds=self._recheck_seconds,
+        )
+        return self._reader
+
+    def _cancelled_by(self) -> str:
+        return (
+            "cancelled: the daemon is shutting down"
+            if self._shutting_down.is_set()
+            else "cancelled by the operator"
+        )
+
+    def _run(self, recipe: BackupRecipe, started_wall: float) -> None:
+        reader = self._new_reader(recipe, self._update)
+        started = self._started_mono
+        image: bytearray | None = None
+        result: BackupStateName = "failed"
+        reason: str | None = None
+        reread_mismatches: list[str] | None = None
+        try:
+            with self._session(reader, self._update) as client:
+                self._update(phase="reading")
+                image = reader.read_all(client, started)
+                if recipe.verify.reread_blocks:
+                    self._update(phase="verifying")
+                    reread_mismatches = reader.reread(client, image)
+            result = "done"
+        except ReadCancelledError:
+            result = "cancelled"
+            reason = self._cancelled_by()
+            image = None
+        except ReadAbortedError as exc:
+            result, reason = "failed", str(exc)
+            image = None
+        except Exception as exc:  # noqa: BLE001 - the job must end, never stay "running"
+            log.exception("ROM backup failed unexpectedly")
+            result, reason = "failed", f"unexpected error: {type(exc).__name__}: {exc}"
+            image = None
         released = time.monotonic()
         ended_wall = time.time()
         summary: dict[str, Any] = {
@@ -572,15 +652,13 @@ class RomBackupJob:
             "ended_at": _now_iso(ended_wall),
             "duration_s": round(released - started, 2),
             **counters_summary(reader.counters),
-            "frames_excluded": frames_excluded,
+            "frames_excluded": reader.frames_excluded,
         }
         resumed: float | None = None
         note: str | None = None
         try:
             if result == "done" and image is not None:
-                result, reason = self._store(
-                    bytes(image), recipe, rom_map, summary, reread_mismatches or []
-                )
+                result, reason = self._store(bytes(image), recipe, summary, reread_mismatches or [])
         except Exception as exc:  # noqa: BLE001 - the job must end, never stay "running"
             log.exception("ROM backup: storing the image failed")
             result = "failed"
@@ -623,7 +701,6 @@ class RomBackupJob:
         self,
         image: bytes,
         recipe: BackupRecipe,
-        rom_map: RomMap | None,
         summary: dict[str, Any],
         reread_mismatches: list[str],
     ) -> tuple[BackupStateName, str | None]:
@@ -632,7 +709,6 @@ class RomBackupJob:
         return store_image(
             image,
             recipe,
-            rom_map,
             summary,
             reread_mismatches,
             library=self.library,
@@ -640,16 +716,6 @@ class RomBackupJob:
             ecu_calibration_id=self._ecu_calibration_id,
             update=self._update,
         )
-
-    def _integrity(
-        self,
-        image: bytes,
-        recipe: BackupRecipe,
-        rom_map: RomMap | None,
-        reread_mismatches: list[str],
-    ) -> tuple[dict[str, Any], list[str], list[str]]:
-        """:func:`src.control.rom_backup_store.integrity` against this job's ECM."""
-        return integrity(image, recipe, rom_map, reread_mismatches, self._ecu_calibration_id)
 
     def _wait_for_polling(self, released: float) -> tuple[float | None, str]:
         """Seconds until an OBD observation newer than the release, or why none came.

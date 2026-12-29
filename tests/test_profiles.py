@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,7 @@ from src.vehicle.profiles import (
     slugify,
     update_profile_name,
 )
+from src.vehicle.profiles.edit import last_resolution
 from src.vehicle.profiles.scope import _scope_file
 from src.vehicle.vehicle_ledger import VehicleLedgerStore
 from src.yaml_load import load_yaml
@@ -444,6 +446,54 @@ def test_resolve_override_unknown_slug_synthesizes(tmp_path: Path) -> None:
     profile = resolve_active_profile(config, probe=_must_not_probe, override_slug="brand-new")
     assert profile.slug == "brand-new"
     assert any(p.slug == "brand-new" for p in load_registry(config.profiles))
+
+
+def _no_vin(_config: CanaryConfig) -> VehicleInfoProbe:
+    return VehicleInfoProbe(vin=None, calibration_id=None, cvn=None)
+
+
+def _bench_and_truck(tmp_path: Path) -> CanaryConfig:
+    """The bench Pi: its ``vehicle:`` block names the truck, not the ECU on the bench."""
+    config = _base_config(tmp_path)
+    fallback = resolve_active_profile(config, probe=_no_vin)
+    save_registry(
+        config.profiles, [fallback, VehicleProfile(slug="bench", vin="VINBENCH", name="Bench")]
+    )
+    return config
+
+
+def test_an_unverified_flash_names_the_vehicle_when_no_vin_is_read(tmp_path: Path) -> None:
+    """An ECM left in the flash kernel answers no VIN request (bench, 2026-12-29)."""
+    config = _bench_and_truck(tmp_path)
+    assert resolve_active_profile(config, probe=_no_vin).slug != "bench"
+
+    profile = resolve_active_profile(config, probe=_no_vin, unverified_flash=("bench",))
+
+    assert (profile.slug, profile.vin) == ("bench", "VINBENCH")
+    resolution = last_resolution()
+    assert resolution is not None and resolution.how == "unverified_flash"
+
+
+def test_the_fallback_vehicle_wins_when_it_has_an_unverified_flash_too(tmp_path: Path) -> None:
+    config = _bench_and_truck(tmp_path)
+    fallback = resolve_active_profile(config, probe=_no_vin).slug
+    profile = resolve_active_profile(config, probe=_no_vin, unverified_flash=("bench", fallback))
+    assert profile.slug == fallback
+
+
+def test_a_vin_that_was_read_beats_another_vehicles_unverified_flash(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The Pi was moved to a vehicle that answers. It is served, and the log says
+    whose repair is still waiting."""
+    config = _bench_and_truck(tmp_path)
+    probe = VehicleInfoProbe(vin="VINBENCH", calibration_id=None, cvn=None)
+    with caplog.at_level(logging.WARNING):
+        profile = resolve_active_profile(
+            config, probe=lambda _config: probe, unverified_flash=("elsewhere",)
+        )
+    assert profile.slug == "bench"
+    assert "never verified on another vehicle (elsewhere)" in caplog.text
 
 
 def test_resolve_disabled_does_not_write(tmp_path: Path) -> None:

@@ -930,6 +930,42 @@ async def test_run_daemon_capture_autostart_sees_the_live_replay_controller(
         await settle(daemon_task)
 
 
+async def test_run_daemon_holds_the_ecm_before_any_collector_when_a_repair_is_owed(
+    config: CanaryConfig,
+) -> None:
+    """W10: the ECM may still be in the RAM kernel an interrupted flash left
+    running, and OBD polling goes out on the id that kernel listens to."""
+    from src.collection import tx_gate
+    from src.control.unverified_write import REPAIR_HOLDER, UnverifiedWrite
+    from src.daemon import run_daemon
+
+    UnverifiedWrite(config.daemon.flash_jobs_dir).mark(
+        (8,), image_sha256="a" * 64, at="2026-12-29T00:00Z", whole_flash=False
+    )
+    held: list[bool] = []
+    stop = asyncio.Event()
+
+    async def _collector(*_args: object, **_kwargs: object) -> None:
+        held.append(tx_gate.claim_held(REPAIR_HOLDER) and tx_gate.is_passive())
+        await stop.wait()
+
+    daemon_task = asyncio.ensure_future(
+        run_daemon(
+            config,
+            stop,
+            collectors=[_collector],
+            components=build_components(config),
+            enable_live_inference=False,
+        )
+    )
+    try:
+        await wait_until(lambda: bool(held), what="the collector starting")
+    finally:
+        stop.set()
+        await settle(daemon_task)
+    assert held == [True]
+
+
 async def test_run_daemon_fires_trip_end_fallback_on_shutdown(
     config: CanaryConfig,
     no_trip_end_digest_child: list[Path],

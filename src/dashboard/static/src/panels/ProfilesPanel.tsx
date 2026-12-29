@@ -40,6 +40,8 @@ const RESOLUTION_TEXT: Record<string, (r: ProfileResolution) => string> = {
     `this start read VIN ${r.vin_read ?? ""}, found no profile for it, and registered this one`,
   no_vin_read: () =>
     "this start read no VIN (key off, parked or bench) and fell back to the vehicle: block's profile",
+  unverified_flash: () =>
+    "this start read no VIN, and this vehicle's last ECU flash never verified, so it is owed a repair",
   override: () => "this start was told the profile on the command line (--profile)",
   profiles_disabled: () => "profiles are disabled; the vehicle: block is used",
 };

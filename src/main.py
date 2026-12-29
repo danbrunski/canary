@@ -12,6 +12,7 @@ from pathlib import Path
 from src.collection import tx_gate
 from src.collection.vehicle_probe import probe_vehicle_info
 from src.config import CanaryConfig
+from src.control.unverified_write import profiles_with_unverified_write
 from src.log import configure_logging
 from src.startup import StartupTimeline
 from src.vehicle.profiles import resolve_active_profile, scope_config
@@ -118,7 +119,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         # Identify the vehicle (by VIN) and scope every vehicle-specific path
         # under its profile slug, so two vehicles never share a corpus/models.
         profile = resolve_active_profile(
-            config, probe=probe_vehicle_info, override_slug=args.profile
+            config,
+            probe=probe_vehicle_info,
+            override_slug=args.profile,
+            unverified_flash=profiles_with_unverified_write(config.daemon.flash_jobs_dir),
         )
         config = scope_config(config, profile)
         log.info(

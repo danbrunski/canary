@@ -39,7 +39,7 @@ from src.config import CanaryConfig
 from src.control.calibration import append_flash
 from src.control.ecu_flash_entry import load_entry_provider
 from src.control.ecu_flash_job import EcuFlashJob, FlashOperation, FlashRefusedError
-from src.control.flash_wear import FlashWearLedger
+from src.control.flash_wear import FlashWearLedger, FlashWearUnreadableError
 from src.control.nonvolatile_write import (
     SUPPLY_VOLTAGE_SOURCES,
     NonvolatileWriteSignals,
@@ -287,7 +287,14 @@ def build_flash_job(app: FastAPI, ctx: AppContext) -> EcuFlashJob | None:
     # ledger existed still spent cycles. A lower bound, and the ledger says so.
     # Revisions this job recorded are left out: the ledger saw those erases.
     registry = active_registry(config)
-    noted = wear.noted_revisions()
+    try:
+        noted = wear.noted_revisions()
+    except FlashWearUnreadableError as exc:
+        # The job's ``flash_wear`` precondition refuses every flash with this
+        # reason. Raising here would take the whole dashboard down instead.
+        log.error("%s", exc)
+        registry = None
+        noted = frozenset()
     recorded = (
         0
         if registry is None

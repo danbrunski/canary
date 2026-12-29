@@ -241,3 +241,29 @@ async def test_default_collectors_legacy_elm327_starts_passive_can_and_obd(
     obd_spec, obd_queue = started["obd"]
     assert obd_spec.port == config.hardware.elm327_port
     assert obd_queue is queue
+
+
+def test_main_tells_the_vehicle_choice_about_an_unverified_flash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Looked for under the unscoped directory: which vehicle this is comes after."""
+    import src.main as main_mod
+    from src.control.unverified_write import UnverifiedWrite
+    from tests.configs import isolated_config
+
+    config = isolated_config(tmp_path, profiles={"enabled": True})
+    UnverifiedWrite(config.daemon.flash_jobs_dir / "bench").mark(
+        (8,), image_sha256="a" * 64, at="2026-12-29T00:00Z", whole_flash=False
+    )
+    seen: dict[str, object] = {}
+
+    def _resolve(_config: CanaryConfig, **kwargs: object) -> object:
+        seen.update(kwargs)
+        raise SystemExit(0)
+
+    monkeypatch.setattr(main_mod, "configure_logging", lambda _level: None)
+    monkeypatch.setattr(CanaryConfig, "from_yaml", classmethod(lambda cls, _p: config))
+    monkeypatch.setattr(main_mod, "resolve_active_profile", _resolve)
+    with pytest.raises(SystemExit):
+        main_mod.main(["--config", str(tmp_path / "canary.yaml")])
+    assert seen["unverified_flash"] == ("bench",)

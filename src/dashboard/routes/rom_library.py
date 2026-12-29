@@ -4,8 +4,9 @@ Every route requires the control token, like ``/control/rom/inspect``. The
 library stores plain images per vehicle under ``daemon.rom_library_dir``
 (outside the checkout); the backup job reads the ECU's flash with the
 vehicle's recipe (its profile's, else its platform's) and stores the result as
-``source: ecu_read``, whether or not the vehicle has a ROM map yet. Nothing
-here writes the ECU.
+``source: ecu_read``, whether or not the vehicle has a ROM map yet. The same
+read, four bytes long, answers which format the live ECU is in. Nothing here
+writes the ECU.
 """
 
 from __future__ import annotations
@@ -22,12 +23,14 @@ from starlette.concurrency import run_in_threadpool
 from src.collection import tuning_profile
 from src.collection.can_bus import bus_factory
 from src.control.capture import CaptureController
+from src.control.ecu_format import read_ecu_format
 from src.control.rom_backup import (
     ROM_BACKUP_FILE,
     BackupRefusedError,
     RomBackupJob,
     recipe_extent,
 )
+from src.control.rom_backup_wire import ReadAbortedError
 from src.control.rom_library import (
     RomLibrary,
     RomLibraryError,
@@ -108,6 +111,13 @@ def register_rom_library_routes(app: FastAPI, ctx: AppContext) -> RomBackupJob:
     )
     app.state.rom_library = library
     app.state.rom_backup_job = job
+
+    def ecu_format() -> dict[str, Any]:
+        return read_ecu_format(
+            read_memory=job.read_memory,
+            library=library,
+            ecu_calibration_id=lambda: tuning_profile.calibration_snapshot()["ecu_calibration_id"],
+        )
 
     # Daemon shutdown (or restart) mid-read: cancel the job so it sends the
     # recipe's exit sequence, releases the ECM and records its end event
@@ -234,6 +244,23 @@ def register_rom_library_routes(app: FastAPI, ctx: AppContext) -> RomBackupJob:
         except BackupRefusedError as exc:
             raise HTTPException(409, str(exc)) from exc
         return result
+
+    @router.post("/control/ecu/format")
+    async def post_ecu_format() -> dict[str, Any]:
+        """Read which format (stock or patched) the ECU on the bus is in.
+
+        A ``POST`` because it transmits: polling pauses for about a second while
+        four bytes are read. 409 names what refused it before anything was sent;
+        502 is a read that started and failed. Writes nothing.
+        """
+        try:
+            verdict: dict[str, Any] = await run_in_threadpool(ecu_format)
+        except BackupRefusedError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ReadAbortedError as exc:
+            raise HTTPException(502, f"the ECU's format could not be read: {exc}") from exc
+        ctx.publish_control_event("ecu_format.read", "ok", verdict)
+        return verdict
 
     mount_router(app, router)
     return job

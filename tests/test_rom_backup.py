@@ -33,6 +33,7 @@ from src.collection import private_traffic, tuning_profile, tx_gate
 from src.collection.can_collector import CanReader
 from src.collection.capture_profiles import CaptureProfile
 from src.config import CanBusConfig
+from src.control.ecu_format import read_ecu_format
 from src.control.rom_backup import (
     HOLDER,
     ROM_BACKUP_FILE,
@@ -42,6 +43,8 @@ from src.control.rom_backup import (
     load_backup_recipe,
     recipe_extent,
 )
+from src.control.rom_backup_store import integrity
+from src.control.rom_backup_wire import ReadAbortedError
 from src.control.rom_library import RomLibrary
 from src.dashboard.readers import read_vehicle_reading
 from src.dashboard.routes.rom_library import capture_activity, register_rom_library_routes
@@ -70,8 +73,20 @@ REQUEST_ID, RESPONSE_ID = 0x7E0, 0x7E8
 # -- a small vehicle profile and image ---------------------------------------
 
 
+#: Where the synthetic vehicle's map selector sits (outside the checksummed
+#: range), and its two known values.
+SELECTOR_AT, STOCK_WORD, PATCHED_WORD = 0x80, 0x0000A169, 0xFFFFB260
+
+
 def _rom_map_data() -> dict[str, Any]:
     return {
+        "map_selector": {
+            "offset": SELECTOR_AT,
+            "stock_pointer": STOCK_WORD,
+            "patched_pointer": PATCHED_WORD,
+            "confidence": "verified",
+            "evidence": "synthetic",
+        },
         "schema_version": 1,
         "image_size": SMALL_SIZE,
         "calibration_ids": [CAL_ID.decode()],
@@ -1217,13 +1232,13 @@ def test_a_finished_image_pointing_past_its_end_fails(rig_factory: Callable[...,
     rig = rig_factory(rom_map=False, extent=EXTENT)
     recipe = load_backup_recipe(rig.library.profile_dir / ROM_BACKUP_FILE, None)
     image = _small_image(vectors=(0x400, STACK, 0x1000, STACK))
-    integrity, failures, unchecked = rig.job._integrity(image, recipe, None, [])
+    payload, failures, unchecked = integrity(image, recipe, None, [], lambda: None)
     assert failures == [
         "the image points past its end (0x0007FF): the vector table at 0x000040 to "
         "0x00001000, so the flash is larger than the 2,048 bytes read"
     ]
     assert not any("whole flash" in item for item in unchecked)
-    assert integrity["extent"]["tables"][0]["beyond"] == ["0x00001000"]
+    assert payload["extent"]["tables"][0]["beyond"] == ["0x00001000"]
 
 
 def test_without_an_extent_the_integrity_payload_says_so(rig_factory: Callable[..., Rig]) -> None:
@@ -1774,3 +1789,176 @@ def test_the_split_job_sends_and_reports_exactly_what_the_single_class_did(
     assert json.dumps(observed, indent=1) == json.dumps(golden, indent=1)
     services = {query.split()[0] for run in observed.values() for query in run["queries"]}
     assert services == {"0x10", "0x23"}
+
+
+# -- a converted module, and the four-byte read (W10) ---------------------------
+
+
+def test_a_backup_is_checked_against_the_map_that_describes_the_image(
+    rig_factory: Callable[..., Rig], tmp_path: Path
+) -> None:
+    """The bench ECM carries the truck's calibration once it is converted, which
+    its own profile's map does not name. Its backup was marked unverified though
+    every byte was right (2026-12-29)."""
+    other = b"1ZS99Z00000"
+    rig = rig_factory(_small_image(cal=other))
+    rig.truck.ecu_id = other.decode()
+    truck = rig.library.profile_dir.parent / "truck"
+    truck.mkdir()
+    data = {**_rom_map_data(), "calibration_ids": [other.decode()]}
+    (truck / "rom_map.yaml").write_text(yaml.safe_dump(data))
+
+    alone = rig.run()
+    assert alone["verified"] is False and "checksums not checked" in alone["reason"]
+
+    rig.library.map_lookup = "calibration_id"
+    state = rig.run()
+    assert state["verified"] is True, state["reason"]
+    assert state["integrity"]["checksum"]["ok"] is True
+
+
+def test_a_calibration_in_two_maps_is_refused_before_the_read(
+    rig_factory: Callable[..., Rig],
+) -> None:
+    """The library will not store such an image, and that used to come out only
+    once ten minutes of reading were done."""
+    rig = rig_factory()
+    twin = rig.library.profile_dir.parent / "twin"
+    twin.mkdir()
+    (twin / "rom_map.yaml").write_text(yaml.safe_dump(_rom_map_data()))
+    rig.library.map_lookup = "calibration_id"
+    with pytest.raises(BackupRefusedError, match="in more than one map"):
+        rig.job.start()
+    assert rig.ecu.log == []
+
+
+def _with_selector(word: int) -> bytes:
+    image = bytearray(_small_image())
+    struct.pack_into(">I", image, SELECTOR_AT, word)
+    return bytes(image)
+
+
+def _format(rig: Rig) -> dict[str, Any]:
+    return read_ecu_format(
+        read_memory=rig.job.read_memory,
+        library=rig.library,
+        ecu_calibration_id=lambda: rig.truck.ecu_id,
+    )
+
+
+@pytest.mark.parametrize(
+    ("word", "expected"),
+    [(STOCK_WORD, "stock"), (PATCHED_WORD, "patched"), (0x12345678, "unrecognised")],
+)
+def test_the_live_format_is_four_bytes_read_from_the_ecu(
+    rig_factory: Callable[..., Rig], word: int, expected: str
+) -> None:
+    rig = rig_factory(_with_selector(word))
+    verdict = _format(rig)
+    assert verdict["format"] == expected and verdict["source"] == "ecu"
+    assert (verdict["pointer"], verdict["offset"]) == (f"0x{word:08X}", "0x000080")
+    assert verdict["calibration_id"] == CAL_ID.decode()
+    # Entered, read once, left: nothing else went out and nothing was stored.
+    assert rig.ecu.reads == [SELECTOR_AT]
+    assert rig.ecu.sessions == [0x85, 0xFB, 0x81]
+    assert rig.library.entries() == []
+    assert rig.job.state()["state"] == "idle"
+    _assert_released()
+
+
+def test_the_format_check_refuses_before_it_sends_anything(
+    rig_factory: Callable[..., Rig],
+) -> None:
+    rig = rig_factory(_with_selector(STOCK_WORD))
+    rig.truck.ecu_id = None
+    with pytest.raises(BackupRefusedError, match="not reported a calibration id"):
+        _format(rig)
+    # The active profile's address would read some four bytes of another program.
+    rig.truck.ecu_id = "1ZZ00000000"
+    with pytest.raises(BackupRefusedError, match="no ROM map on this install describes"):
+        _format(rig)
+    rig.truck.ecu_id = CAL_ID.decode()
+    rig.truck.reading = VehicleReading(state="engine_running", rpm=800.0, broadcast_rpm=800.0)
+    with pytest.raises(BackupRefusedError, match="engine"):
+        _format(rig)
+    assert rig.ecu.log == []
+    _assert_released()
+
+
+def test_a_short_read_that_fails_leaves_the_session_and_lets_go(
+    rig_factory: Callable[..., Rig],
+) -> None:
+    rig = rig_factory(_with_selector(STOCK_WORD), retries=0, timeout=0.05)
+    rig.ecu.drop_reads = {SELECTOR_AT}
+    with pytest.raises(ReadAbortedError, match="read at 0x000080"):
+        _format(rig)
+    assert rig.ecu.sessions[-1] == 0x81
+    assert not rig.job.running()
+    _assert_released()
+
+
+def test_a_short_read_and_a_backup_exclude_each_other(rig_factory: Callable[..., Rig]) -> None:
+    rig = rig_factory(_with_selector(STOCK_WORD))
+    refused: list[str] = []
+
+    def start_a_backup(_address: int, _count: int) -> None:
+        try:
+            rig.job.start()
+        except BackupRefusedError as exc:
+            refused.append(str(exc))
+
+    rig.ecu.on_read = start_a_backup
+    assert _format(rig)["format"] == "stock"
+    assert refused == ["another backup is running"]
+    rig.ecu.on_read = None
+
+    seen: list[str] = []
+
+    def ask_mid_backup(address: int, _count: int) -> None:
+        if address == 0:
+            try:
+                rig.job.read_memory(SELECTOR_AT, 4)
+            except BackupRefusedError as exc:
+                seen.append(str(exc))
+
+    rig.ecu.on_read = ask_mid_backup
+    state = rig.run()
+    assert state["state"] == "done", state["reason"]
+    # Block 0 is read twice: once in the read, once in the re-read that checks it.
+    assert seen == ["another backup is running"] * 2
+
+
+@pytest.mark.parametrize(("address", "length"), [(SMALL_SIZE - 2, 4), (0, 64), (0, 0)])
+def test_a_short_read_is_one_block_of_the_recipes_range(
+    rig_factory: Callable[..., Rig], address: int, length: int
+) -> None:
+    rig = rig_factory()
+    with pytest.raises(BackupRefusedError, match="not one block"):
+        rig.job.read_memory(address, length)
+    assert rig.ecu.log == []
+
+
+def test_a_shutdown_ends_a_short_read(rig_factory: Callable[..., Rig]) -> None:
+    rig = rig_factory(_with_selector(STOCK_WORD), retries=5, timeout=0.05)
+    rig.ecu.drop_reads = {SELECTOR_AT}
+
+    def stop_the_daemon(_address: int, _count: int) -> None:
+        rig.job._shutting_down.set()
+        rig.job._cancel.set()
+
+    rig.ecu.on_read = stop_the_daemon
+    with pytest.raises(ReadAbortedError, match="the daemon is shutting down"):
+        _format(rig)
+    assert rig.job.shutdown(timeout=1.0) is True
+    _assert_released()
+
+
+def test_format_route_names_what_refused_it(tmp_path: Path) -> None:
+    config = isolated_config(tmp_path, daemon={"afr_calibration": PROFILE / "afr_calibration.yaml"})
+    app = FastAPI()
+    register_rom_library_routes(app, bare_context(config))
+    with TestClient(app) as client:
+        assert client.post("/control/ecu/format").status_code == 401
+        refused = client.post("/control/ecu/format", headers=auth_headers())
+    assert refused.status_code == 409
+    assert "not reported a calibration id" in refused.json()["detail"]
