@@ -160,3 +160,20 @@ def test_the_gate_snapshot_during_a_backup_trips_the_refusal(run_script: Any) ->
     result = run_script({"passive": tx_gate.snapshot()}, "--check")
     assert result.returncode == 3
     assert "ECU backup (ROM read) is running" in result.stderr
+
+
+@pytest.mark.parametrize("args", [(), ("--check",), ("--force",)])
+def test_a_running_ecu_flash_refuses_even_with_force(
+    run_script: Any, args: tuple[str, ...]
+) -> None:
+    from src.collection import tx_gate
+
+    tx_gate.claim_ecm_session("ecu_flash")
+    try:
+        status = {"passive": tx_gate.snapshot()}
+    finally:
+        tx_gate.release_ecm_session("ecu_flash")
+    result = run_script(status, *args)
+    assert result.returncode == 3
+    assert "refusing: an ECU flash is running" in result.stderr
+    assert not run_script.log.exists()

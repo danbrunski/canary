@@ -868,6 +868,28 @@ async def test_a_backup_that_starts_after_the_plan_resolves_still_wins() -> None
     assert tx_gate.snapshot()["ecm_session_claims"].keys() == {"rom_backup"}
 
 
+@pytest.mark.parametrize("module", ["ecm", "abs"])
+@pytest.mark.parametrize("sniff", [False, True])
+async def test_an_ecu_flash_holds_the_whole_line(module: str, sniff: bool) -> None:
+    """W10: a flash talks over this wire, so unlike a backup it holds up every
+    module, and the sniffer closes the port too."""
+    collector = (
+        _collector([ENTRIES]) if module == "ecm" else _abs_collector([("ABS:ENGINE_SPEED",)])
+    )
+    collector.config = collector.config.model_copy(update={"sniff": sniff})
+    FakeTransport.instances.clear()
+    tx_gate.claim_ecm_session("ecu_flash")
+    stop = asyncio.Event()
+    try:
+        task = asyncio.create_task(collector.run(asyncio.Queue(), stop))
+        await asyncio.sleep(0.1)
+        stop.set()
+        await task
+    finally:
+        tx_gate.release_ecm_session("ecu_flash")
+    assert FakeTransport.instances == []
+
+
 async def test_an_abs_read_is_not_held_up_by_the_ecu_backup() -> None:
     """W08.7 holds the ECM's session only: the ABS shares the wire, not that
     session, so its reads go on while the backup runs."""

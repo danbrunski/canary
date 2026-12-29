@@ -20,9 +20,14 @@ set -euo pipefail
 # With --force the daemon cancels it on the way down (the ECM is sent back to
 # its default session and the end event is recorded).
 #
-#   scripts/restart_canary.sh            refuse if a capture or backup is active
+# An ECU flash (W10, the `ecu_flash` holder) is refused even with --force: a
+# restart kills it between an erase and its program, and an ECU left with a
+# blank sector may not be recoverable.
+#
+#   scripts/restart_canary.sh            refuse if a capture, backup or flash is active
 #   scripts/restart_canary.sh --check    check whether a restart is safe
-#   scripts/restart_canary.sh --force    restart anyway (says what it killed)
+#   scripts/restart_canary.sh --force    restart anyway (says what it killed);
+#                                        still refuses during an ECU flash
 
 STATUS_URL="${CANARY_STATUS_URL:-http://localhost:8000/status}"
 FORCE=0
@@ -42,6 +47,7 @@ status_json="$(curl -fsS --max-time 5 "${STATUS_URL}" 2>/dev/null || true)"
 
 # One line per fact: `capture<TAB>name<TAB>session_dir` for an active capture,
 # `backup<TAB>holder` for an ECU backup holding the ECM session,
+# `flash<TAB>holder` for an ECU flash holding it,
 # `passive<TAB>source<TAB>ttl_left<TAB>survives_restart` for an armed passive.
 facts="$(printf '%s' "${status_json}" | python3 -c '
 import json, sys
@@ -55,6 +61,8 @@ if profile.get("active"):
 passive = status.get("passive") or {}
 if "rom_backup" in (passive.get("ecm_session_claims") or {}):
     print("backup", "rom_backup", sep="\t")
+if "ecu_flash" in (passive.get("ecm_session_claims") or {}):
+    print("flash", "ecu_flash", sep="\t")
 if passive.get("enabled"):
     ttl = passive.get("ttl_remaining_seconds")
     print(
@@ -68,6 +76,7 @@ if passive.get("enabled"):
 
 active="$(printf '%s\n' "${facts}" | sed -n 's/^capture\t//p')"
 backup="$(printf '%s\n' "${facts}" | sed -n 's/^backup\t//p')"
+flash="$(printf '%s\n' "${facts}" | sed -n 's/^flash\t//p')"
 passive="$(printf '%s\n' "${facts}" | sed -n 's/^passive\t//p')"
 
 # Passive mode (D03.30) is named, never refused: an armed passive is the
@@ -88,6 +97,13 @@ if [[ -n "${passive}" ]]; then
     echo "the restarted daemon comes up TRANSMITTING. Re-arm it immediately (POST /control/passive)" >&2
     echo "or wait until the other tool is off the bus." >&2
   fi
+fi
+
+if [[ -n "${flash}" ]]; then
+  echo "refusing: an ECU flash is running. A restart would cut it off part-way, which can" >&2
+  echo "leave the ECU unrecoverable, so --force does not override this. Wait for it to" >&2
+  echo "finish (GET /control/ecu/flash)." >&2
+  exit 3
 fi
 
 if [[ -n "${active}" ]]; then

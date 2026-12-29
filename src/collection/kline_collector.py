@@ -233,6 +233,13 @@ def _observe_for_capture(
 _ECM_EXCLUSIVE_HOLDERS: tuple[tx_gate.EcmSessionHolder, ...] = ("rom_backup", "memory_verify")
 
 
+def _flash_holds_line() -> bool:
+    """An ECU flash (W10) is running. It enters over this wire and may run the
+    whole kernel conversation on it, so it takes the *line*, not only the ECM:
+    nothing here transmits, to any module, or keeps the port open to listen."""
+    return tx_gate.claim_held("ecu_flash")
+
+
 def _holder_words(holder: str) -> str:
     return "the RAM verifier" if holder == "memory_verify" else "the ECU backup"
 
@@ -306,6 +313,13 @@ class KlineCollector:
             )
             return None
         self._said.discard("passive-wait")
+        if _flash_holds_line():
+            self._say_once(
+                "flash-wait",
+                "K-line requested by the capture profile; an ECU flash holds the line, so it waits",
+            )
+            return None
+        self._said.discard("flash-wait")
         if MODULE_SESSIONS.foreign_active() or tx_gate.ecm_session_owner() == "foreign":
             self._say_once(
                 "foreign-wait",
@@ -355,9 +369,11 @@ class KlineCollector:
 
     @staticmethod
     def _line_is_theirs() -> bool:
-        """Passive armed, or another tester on the line (any module)."""
+        """Passive armed, an ECU flash running, or another tester on the line
+        (any module)."""
         return (
             tx_gate.passive_armed()
+            or _flash_holds_line()
             or MODULE_SESSIONS.foreign_active()
             or tx_gate.ecm_session_owner() == "foreign"
         )
@@ -371,6 +387,7 @@ class KlineCollector:
             not stop.is_set()
             and self._entries() == entries
             and not tx_gate.passive_armed()
+            and not _flash_holds_line()
             and not self._actions.pending()
         )
 
@@ -393,7 +410,7 @@ class KlineCollector:
                 continue
             entries = self._wants_command()
             if entries is None:
-                if not self.config.sniff:
+                if not self.config.sniff or _flash_holds_line():
                     await wait_for_stop_or_timeout(stop, IDLE_CHECK_SECONDS)
                     continue
                 try:
@@ -509,8 +526,8 @@ class KlineCollector:
         Claims the module (and, for the ECM, the ECM session, so CAN
         diagnostics step aside), opens the transceiver, wakes the module and
         yields ``(transport, start reply)``. A clean exit from the block ends
-        the session with StopCommunication, unless passive mode was armed
-        meanwhile: that hands the wire to another tool, a late ``82`` could
+        the session with StopCommunication, unless passive mode was armed (or
+        an ECU flash started) meanwhile: that hands the wire to another tool, a late ``82`` could
         garble its wake-up, so the module times out at P3max instead (the
         transport refuses it anyway). A module that refuses the stop is not a
         failure; the session ends either way. However the block ends, the
@@ -527,7 +544,7 @@ class KlineCollector:
             try:
                 reply = await asyncio.to_thread(transport.start_communication, address)
                 yield transport, reply
-                if not tx_gate.passive_armed():
+                if not tx_gate.passive_armed() and not _flash_holds_line():
                     try:
                         await asyncio.to_thread(transport.stop_communication)
                     except (KlineTransportError, kp.KlineProtocolError, kp.NegativeResponseError):
@@ -566,7 +583,11 @@ class KlineCollector:
             action.finish(
                 ok=False,
                 started=started,
-                detail="refused: passive mode is armed or another tester holds the line",
+                detail=(
+                    "refused: an ECU flash holds the line"
+                    if _flash_holds_line()
+                    else "refused: passive mode is armed or another tester holds the line"
+                ),
             )
             return
         try:
@@ -791,7 +812,10 @@ class KlineCollector:
         )
         try:
             while (
-                not stop.is_set() and self._wants_command() is None and not self._actions.pending()
+                not stop.is_set()
+                and self._wants_command() is None
+                and not self._actions.pending()
+                and not _flash_holds_line()
             ):
                 await wait_for_stop_or_timeout(stop, SNIFF_DRAIN_SECONDS)
                 to_epoch = time.time() - time.monotonic()

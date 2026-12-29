@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from src.collection import tuning_profile, tx_gate
+from src.control.ecu_flash_job import HOLDER as ECU_FLASH_HOLDER
 from src.control.rom_backup import HOLDER as ROM_BACKUP_HOLDER
 
 RUN_DIR = Path("/run/canary")
@@ -383,9 +384,9 @@ def _flags(text: str) -> int:
 
 
 def active_work() -> list[str]:
-    """What an update would end, with the same two facts
+    """What an update would end, with the same facts
     ``restart_canary.sh --check`` reads from ``/status``: an active capture
-    profile and an ECU backup holding the ECM session. Empty when an update
+    profile, and an ECU backup or an ECU flash holding the ECM session. Empty when an update
     may start."""
     blockers: list[str] = []
     capture = tuning_profile.snapshot()
@@ -399,6 +400,11 @@ def active_work() -> list[str]:
         blockers.append(
             "an ECU backup (ROM read) is running and holds the ECM session; an update "
             "restarts CANary and throws the read away. Wait for it or cancel it first."
+        )
+    if tx_gate.claim_held(ECU_FLASH_HOLDER):
+        blockers.append(
+            "an ECU flash is running; an update restarts CANary, and a flash cut off "
+            "part-way can leave the ECU unrecoverable. Wait for it to finish."
         )
     return blockers
 

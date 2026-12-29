@@ -245,6 +245,16 @@ def test_active_work_names_a_capture_and_an_ecu_backup(monkeypatch: pytest.Monke
     assert "ECU backup" in blockers[1]
 
 
+def test_active_work_names_an_ecu_flash() -> None:
+    tx_gate.claim_ecm_session("ecu_flash")
+    try:
+        blockers = active_work()
+    finally:
+        tx_gate.release_ecm_session("ecu_flash")
+    assert len(blockers) == 1
+    assert "ECU flash is running" in blockers[0]
+
+
 # -- the exit codes stay canary-update's -------------------------------------
 
 
