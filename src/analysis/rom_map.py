@@ -134,6 +134,41 @@ class MapSlots(StrictModel):
         return self.base + self.count * self.stride - 1
 
 
+class MapSelectorSpec(StrictModel):
+    """Where the ECM reads its live calibration pointer from, and what it means.
+
+    UpRev's map switching is a *firmware patch*, not stock behaviour: it
+    redirects Nissan's fuel-target pointer at a literal in the application to a
+    RAM copy of the active map slot. So one word decides which calibration the
+    running ECM actually reads, and a flash must follow it rather than assume:
+    ``stock_pointer`` means the ECM reads the calibration's own copy (the one in
+    the block the checksum words live in), ``patched_pointer`` means it reads the
+    active map slot. Any other value is an ECU state nothing here has
+    classified, and :mod:`src.control.ecu_flash` refuses to flash it.
+
+    Geometry, so it is stated here once rather than as a literal in whatever
+    tool happens to need it.
+    """
+
+    #: Image offset of the pointer word (big-endian, 4 bytes).
+    offset: int = Field(ge=0)
+    #: Its value on a stock ROM.
+    stock_pointer: int = Field(ge=0, le=0xFFFFFFFF)
+    #: Its value on a map-switching (patched) ROM.
+    patched_pointer: int = Field(ge=0, le=0xFFFFFFFF)
+    confidence: Confidence
+    evidence: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _distinct(self) -> MapSelectorSpec:
+        if self.stock_pointer == self.patched_pointer:
+            raise ValueError(
+                "stock_pointer and patched_pointer are the same value, so the selector "
+                "could not tell a stock ROM from a patched one"
+            )
+        return self
+
+
 class Decode(StrictModel):
     """How a raw cell becomes an engineering value.
 
@@ -401,6 +436,9 @@ class RomMap(StrictModel):
     erase_sectors: list[EraseSector] = Field(default_factory=list)
     regions: list[Region] = Field(default_factory=list)
     map_slots: MapSlots | None = None
+    #: The live-calibration pointer. Required to flash: without it
+    #: ``src.control.ecu_flash`` cannot tell which calibration the ECM reads.
+    map_selector: MapSelectorSpec | None = None
     tables: list[Table] = Field(default_factory=list)
     program_constants: list[ProgramConstant] = Field(default_factory=list)
 
@@ -436,6 +474,10 @@ class RomMap(StrictModel):
         for region in self.regions:
             inside(f"region {region.name!r}", region.start, region.end)
         _refuse_overlaps([(r.name, r.start, r.end) for r in self.regions], nesting=True)
+
+        selector = self.map_selector
+        if selector is not None:
+            inside("map_selector", selector.offset, selector.offset + 3)
 
         slots = self.map_slots
         if slots is not None:

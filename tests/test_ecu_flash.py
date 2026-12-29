@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from src.analysis.rom_map import load_rom_map
+from src.analysis.rom_map import MapSelectorSpec, load_rom_map
 from src.control.ecu_flash import (
     CAN_RESPONSE_ID,
     KERNEL_INTER_REQUEST_S,
@@ -27,7 +27,6 @@ from src.control.ecu_flash import (
     FlashSector,
     FlashWriter,
     KernelFlashError,
-    MapSelector,
     SciKernelLink,
     _chunks,
     cks_add8,
@@ -46,8 +45,15 @@ from src.control.ecu_flash import (
 from src.control.nonvolatile_write import AuthorizedBlockWriter
 from tests.rom_fixtures import PROFILE
 
-# The N50 map selector (ECU geometry; step C sources it from vehicle data).
-SELECTOR = MapSelector(offset=0x055EC4, stock_pointer=0x00A169, patched_pointer=0xFFFFB260)
+
+def _shipped_selector() -> MapSelectorSpec:
+    """The N50 map selector, from the vehicle's rom_map rather than a literal here."""
+    selector = load_rom_map(PROFILE).map_selector
+    assert selector is not None, "the shipped rom_map must declare a map_selector"
+    return selector
+
+
+SELECTOR = _shipped_selector()
 SEED = b"\x11\x22\x33\x44"
 KEY = b"\xaa\xbb\xcc\xdd"
 
@@ -299,7 +305,7 @@ def test_resolve_stock_pointer_flashes_the_calibration_sector() -> None:
     image = _blank_image()
     image[SELECTOR.offset : SELECTOR.offset + 4] = SELECTOR.stock_pointer.to_bytes(4, "big")
     link = FakeLink(FakeEcu(bytes(image), _sectors()))
-    plan = resolve_flash_plan(link, rom_map=rom_map, selector=SELECTOR, image=bytes(image))
+    plan = resolve_flash_plan(link, rom_map=rom_map, image=bytes(image))
     assert [s.index for s in plan] == [8]
     assert plan[0].start == 0x08000
     assert plan[0].length == 0x18000
@@ -310,7 +316,7 @@ def test_resolve_patched_pointer_flashes_map_slot_then_calibration() -> None:
     image = _blank_image()
     image[SELECTOR.offset : SELECTOR.offset + 4] = SELECTOR.patched_pointer.to_bytes(4, "big")
     link = FakeLink(FakeEcu(bytes(image), _sectors()))
-    plan = resolve_flash_plan(link, rom_map=rom_map, selector=SELECTOR, image=bytes(image))
+    plan = resolve_flash_plan(link, rom_map=rom_map, image=bytes(image))
     assert [s.index for s in plan] == [15, 8]  # map slot first, then checksum sector
 
 
@@ -320,14 +326,14 @@ def test_resolve_refuses_an_unclassified_selector() -> None:
     image[SELECTOR.offset : SELECTOR.offset + 4] = (0x00DEAD00).to_bytes(4, "big")
     link = FakeLink(FakeEcu(bytes(image), _sectors()))
     with pytest.raises(KernelFlashError, match="unclassified"):
-        resolve_flash_plan(link, rom_map=rom_map, selector=SELECTOR, image=bytes(image))
+        resolve_flash_plan(link, rom_map=rom_map, image=bytes(image))
 
 
 def test_resolve_refuses_a_mismatched_image_size() -> None:
     rom_map = load_rom_map(PROFILE)
     link = FakeLink(FakeEcu(bytes(_blank_image()), _sectors()))
     with pytest.raises(KernelFlashError, match="bytes"):
-        resolve_flash_plan(link, rom_map=rom_map, selector=SELECTOR, image=b"\x00" * 16)
+        resolve_flash_plan(link, rom_map=rom_map, image=b"\x00" * 16)
 
 
 # --------------------------------------------------------------------------- the writer
@@ -675,3 +681,26 @@ def test_the_entry_does_pay_the_stock_applications_gap() -> None:
 def test_a_kernel_link_cannot_be_built_without_saying_which_side_it_talks_to() -> None:
     with pytest.raises(TypeError, match="inter_request_s"):
         SciKernelLink(FakeTransport(FakeEcu(bytes(_blank_image()), _sectors())))  # type: ignore[call-arg,arg-type]
+
+
+def test_a_rom_map_without_a_selector_cannot_be_flashed() -> None:
+    # The selector is geometry and comes from vehicle data. A map that does not
+    # state it cannot say which calibration the ECM reads, so it is refused
+    # rather than flashed against an address typed into a tool.
+    rom_map = load_rom_map(PROFILE).model_copy(update={"map_selector": None})
+    link = FakeLink(FakeEcu(bytes(_blank_image()), _sectors()))
+    with pytest.raises(KernelFlashError, match="no map_selector"):
+        resolve_flash_plan(link, rom_map=rom_map, image=bytes(_blank_image()))
+    assert link.log == []  # refused before reading anything
+
+
+def test_the_shipped_map_selector_matches_what_the_bench_reported() -> None:
+    # Pins the geometry the bench run resolved against (2026-12-28).
+    selector = load_rom_map(PROFILE).map_selector
+    assert selector is not None
+    assert (selector.offset, selector.stock_pointer, selector.patched_pointer) == (
+        0x055EC4,
+        0x00A169,
+        0xFFFFB260,
+    )
+    assert selector.confidence == "verified"

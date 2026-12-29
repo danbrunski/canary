@@ -2379,6 +2379,24 @@
     },
     {
      "alias": null,
+     "annotation": "EcuFlashConfig",
+     "constraints": [],
+     "default": {
+      "kernel_path": null,
+      "kernel_sha256": null,
+      "transport": "kline"
+     },
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "ecu_flash",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    },
+    {
+     "alias": null,
      "annotation": "TuningReadinessConfig",
      "constraints": [],
      "default": {
@@ -4025,6 +4043,85 @@
    },
    "mro": [
     "DetectorRolesConfig"
+   ],
+   "private": {}
+  },
+  "EcuFlashConfig": {
+   "decorators": {
+    "computed_fields": [],
+    "field_serializers": [],
+    "field_validators": [],
+    "model_serializers": [],
+    "model_validators": [
+     [
+      "_paired",
+      "after"
+     ]
+    ]
+   },
+   "defaults": {
+    "ok": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
+    }
+   },
+   "doc": "The out-of-band RAM flash kernel, and which bus the flasher talks it over.\n\nThe stock ECU exposes no standard-UDS programming path for the calibration\nblocks, so :mod:`src.control.ecu_flash` uploads a small kernel to RAM. That\nbinary is **not** in Git (it is GPLv3, and it is not ours to ship): it is\ncopied to the Pi out of band, and this is where the operator names it and\npins its sha256. The flasher verifies the file against ``kernel_sha256``\nbefore upload and refuses on any difference, so a swapped or truncated\nkernel cannot be run on an ECU.\n\nUnset (the default) means this vehicle cannot be flashed by CANary at all,\nwhich is the right default for every install that has not deliberately set\nit up. The interlocks that decide whether a write may *start* are\n``nonvolatile_write``, not this.",
+   "fields": [
+    {
+     "alias": null,
+     "annotation": "Path | None",
+     "constraints": [],
+     "default": null,
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "kernel_path",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    },
+    {
+     "alias": null,
+     "annotation": "str | None",
+     "constraints": [
+      "_PydanticGeneralMetadata(pattern='^[0-9a-f]{64}$')"
+     ],
+     "default": null,
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "kernel_sha256",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    },
+    {
+     "alias": null,
+     "annotation": "Literal['kline', 'can']",
+     "constraints": [],
+     "default": "kline",
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "transport",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    }
+   ],
+   "methods": [
+    "_paired",
+    "available"
+   ],
+   "model_config": {
+    "extra": "forbid"
+   },
+   "mro": [
+    "EcuFlashConfig"
    ],
    "private": {}
   },
@@ -8963,6 +9060,11 @@
      "host": "127.0.0.1",
      "port": 0
     },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
+    },
     "hardware": {
      "can": {
       "bitrate": 500000,
@@ -9246,6 +9348,7 @@
      "host",
      "port"
     ],
+    "ecu_flash": [],
     "hardware": [
      "can",
      "elm327_port"
@@ -9472,6 +9575,11 @@
     "dashboard": {
      "host": "127.0.0.1",
      "port": 0
+    },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
     },
     "hardware": {
      "can": {
@@ -9741,6 +9849,7 @@
      "companion",
      "daemon",
      "dashboard",
+     "ecu_flash",
      "hardware",
      "llm_assist",
      "models",
@@ -9864,6 +9973,11 @@
     "dashboard": [
      "host",
      "port"
+    ],
+    "ecu_flash": [
+     "kernel_path",
+     "kernel_sha256",
+     "transport"
     ],
     "hardware": [
      "can",
@@ -10100,6 +10214,11 @@
     "dashboard": {
      "host": "127.0.0.1",
      "port": 0
+    },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
     },
     "hardware": {
      "can": {
@@ -10495,6 +10614,11 @@
      "host": "127.0.0.1",
      "port": 0
     },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
+    },
     "hardware": {
      "can": {
       "bitrate": 500000,
@@ -10763,6 +10887,7 @@
      "companion",
      "daemon",
      "dashboard",
+     "ecu_flash",
      "hardware",
      "llm_assist",
      "models",
@@ -10886,6 +11011,11 @@
     "dashboard": [
      "host",
      "port"
+    ],
+    "ecu_flash": [
+     "kernel_path",
+     "kernel_sha256",
+     "transport"
     ],
     "hardware": [
      "can",
@@ -11122,6 +11252,11 @@
     "dashboard": {
      "host": "127.0.0.1",
      "port": 0
+    },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
     },
     "hardware": {
      "can": {
@@ -11531,6 +11666,11 @@
      "host": "0.0.0.0",
      "port": 8000
     },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
+    },
     "hardware": {
      "can": {
       "bitrate": 500000,
@@ -11897,6 +12037,7 @@
      "host",
      "port"
     ],
+    "ecu_flash": [],
     "hardware": [
      "can",
      "elm327_port"
@@ -12192,6 +12333,11 @@
     "dashboard": {
      "host": "0.0.0.0",
      "port": 8000
+    },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
     },
     "hardware": {
      "can": {
@@ -12601,6 +12747,7 @@
      "alerts",
      "collection",
      "dashboard",
+     "ecu_flash",
      "hardware",
      "models",
      "nonvolatile_write",
@@ -12645,6 +12792,11 @@
     "dashboard": [
      "host",
      "port"
+    ],
+    "ecu_flash": [
+     "kernel_path",
+     "kernel_sha256",
+     "transport"
     ],
     "hardware": [
      "can",
@@ -12743,6 +12895,11 @@
     "dashboard": {
      "host": "0.0.0.0",
      "port": 8000
+    },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
     },
     "hardware": {
      "can": {
@@ -13081,6 +13238,11 @@
     "dashboard": {
      "host": "0.0.0.0",
      "port": 8000
+    },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
     },
     "hardware": {
      "can": {
@@ -13491,6 +13653,7 @@
      "collection",
      "daemon",
      "dashboard",
+     "ecu_flash",
      "hardware",
      "models",
      "nonvolatile_write",
@@ -13563,6 +13726,11 @@
     "dashboard": [
      "host",
      "port"
+    ],
+    "ecu_flash": [
+     "kernel_path",
+     "kernel_sha256",
+     "transport"
     ],
     "hardware": [
      "can",
@@ -13691,6 +13859,11 @@
     "dashboard": {
      "host": "0.0.0.0",
      "port": 8000
+    },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
     },
     "hardware": {
      "can": {
@@ -14027,6 +14200,11 @@
     "dashboard": {
      "host": "0.0.0.0",
      "port": 8000
+    },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
     },
     "hardware": {
      "can": {
@@ -14436,6 +14614,7 @@
      "alerts",
      "collection",
      "dashboard",
+     "ecu_flash",
      "hardware",
      "models",
      "nonvolatile_write",
@@ -14481,6 +14660,11 @@
     "dashboard": [
      "host",
      "port"
+    ],
+    "ecu_flash": [
+     "kernel_path",
+     "kernel_sha256",
+     "transport"
     ],
     "hardware": [
      "can",
@@ -14581,6 +14765,11 @@
     "dashboard": {
      "host": "0.0.0.0",
      "port": 8000
+    },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
     },
     "hardware": {
      "can": {
@@ -14914,6 +15103,11 @@
      "host": "127.0.0.1",
      "port": 0
     },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
+    },
     "hardware": {
      "can": {
       "bitrate": 500000,
@@ -15182,6 +15376,7 @@
      "companion",
      "daemon",
      "dashboard",
+     "ecu_flash",
      "hardware",
      "llm_assist",
      "models",
@@ -15305,6 +15500,11 @@
     "dashboard": [
      "host",
      "port"
+    ],
+    "ecu_flash": [
+     "kernel_path",
+     "kernel_sha256",
+     "transport"
     ],
     "hardware": [
      "can",
@@ -15541,6 +15741,11 @@
     "dashboard": {
      "host": "127.0.0.1",
      "port": 0
+    },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
     },
     "hardware": {
      "can": {
@@ -15959,6 +16164,11 @@
      "host": "0.0.0.0",
      "port": 8000
     },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
+    },
     "hardware": {
      "can": {
       "bitrate": 500000,
@@ -16371,6 +16581,7 @@
      "companion",
      "daemon",
      "dashboard",
+     "ecu_flash",
      "hardware",
      "llm_assist",
      "models",
@@ -16494,6 +16705,11 @@
     "dashboard": [
      "host",
      "port"
+    ],
+    "ecu_flash": [
+     "kernel_path",
+     "kernel_sha256",
+     "transport"
     ],
     "hardware": [
      "can",
@@ -16739,6 +16955,11 @@
     "dashboard": {
      "host": "0.0.0.0",
      "port": 8000
+    },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
     },
     "hardware": {
      "can": {
@@ -17292,6 +17513,11 @@
      "host": "127.0.0.1",
      "port": 8000
     },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
+    },
     "hardware": {
      "can": {
       "bitrate": 500000,
@@ -17543,6 +17769,7 @@
      "companion",
      "daemon",
      "dashboard",
+     "ecu_flash",
      "hardware",
      "llm_assist",
      "models",
@@ -17666,6 +17893,11 @@
     "dashboard": [
      "host",
      "port"
+    ],
+    "ecu_flash": [
+     "kernel_path",
+     "kernel_sha256",
+     "transport"
     ],
     "hardware": [
      "can",
@@ -17902,6 +18134,11 @@
     "dashboard": {
      "host": "127.0.0.1",
      "port": 8000
+    },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
     },
     "hardware": {
      "can": {
@@ -18294,6 +18531,11 @@
      "host": "127.0.0.1",
      "port": 8000
     },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
+    },
     "hardware": {
      "can": {
       "bitrate": 500000,
@@ -18560,6 +18802,7 @@
      "host",
      "port"
     ],
+    "ecu_flash": [],
     "hardware": [
      "can",
      "elm327_port"
@@ -18789,6 +19032,11 @@
     "dashboard": {
      "host": "0.0.0.0",
      "port": 8000
+    },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
     },
     "hardware": {
      "can": {
@@ -19215,6 +19463,7 @@
      "host",
      "port"
     ],
+    "ecu_flash": [],
     "hardware": [
      "can",
      "elm327_port",
@@ -19584,6 +19833,11 @@
     "dashboard": {
      "host": "0.0.0.0",
      "port": 8000
+    },
+    "ecu_flash": {
+     "kernel_path": null,
+     "kernel_sha256": null,
+     "transport": "kline"
     },
     "hardware": {
      "can": {
@@ -19961,6 +20215,7 @@
      "host",
      "port"
     ],
+    "ecu_flash": [],
     "hardware": [
      "can",
      "elm327_port"
@@ -20603,6 +20858,7 @@
        "collection",
        "daemon",
        "dashboard",
+       "ecu_flash",
        "hardware",
        "llm_assist",
        "models",
@@ -20672,6 +20928,11 @@
       "dashboard": [
        "host",
        "port"
+      ],
+      "ecu_flash": [
+       "kernel_path",
+       "kernel_sha256",
+       "transport"
       ],
       "hardware": [
        "can",
@@ -20781,6 +21042,7 @@
        "collection",
        "daemon",
        "dashboard",
+       "ecu_flash",
        "hardware",
        "llm_assist",
        "models",
@@ -20850,6 +21112,11 @@
       "dashboard": [
        "host",
        "port"
+      ],
+      "ecu_flash": [
+       "kernel_path",
+       "kernel_sha256",
+       "transport"
       ],
       "hardware": [
        "can",
@@ -20959,6 +21226,7 @@
        "collection",
        "daemon",
        "dashboard",
+       "ecu_flash",
        "hardware",
        "llm_assist",
        "models",
@@ -21028,6 +21296,11 @@
       "dashboard": [
        "host",
        "port"
+      ],
+      "ecu_flash": [
+       "kernel_path",
+       "kernel_sha256",
+       "transport"
       ],
       "hardware": [
        "can",
@@ -21137,6 +21410,7 @@
        "collection",
        "daemon",
        "dashboard",
+       "ecu_flash",
        "hardware",
        "llm_assist",
        "models",
@@ -21206,6 +21480,11 @@
       "dashboard": [
        "host",
        "port"
+      ],
+      "ecu_flash": [
+       "kernel_path",
+       "kernel_sha256",
+       "transport"
       ],
       "hardware": [
        "can",
@@ -21315,6 +21594,7 @@
        "collection",
        "daemon",
        "dashboard",
+       "ecu_flash",
        "hardware",
        "llm_assist",
        "models",
@@ -21385,6 +21665,11 @@
       "dashboard": [
        "host",
        "port"
+      ],
+      "ecu_flash": [
+       "kernel_path",
+       "kernel_sha256",
+       "transport"
       ],
       "hardware": [
        "can",
@@ -21494,6 +21779,7 @@
        "collection",
        "daemon",
        "dashboard",
+       "ecu_flash",
        "hardware",
        "models",
        "nonvolatile_write",
@@ -21540,6 +21826,11 @@
       "dashboard": [
        "host",
        "port"
+      ],
+      "ecu_flash": [
+       "kernel_path",
+       "kernel_sha256",
+       "transport"
       ],
       "hardware": [
        "can",
@@ -21645,6 +21936,7 @@
        "collection",
        "daemon",
        "dashboard",
+       "ecu_flash",
        "hardware",
        "models",
        "nonvolatile_write",
@@ -21689,6 +21981,11 @@
       "dashboard": [
        "host",
        "port"
+      ],
+      "ecu_flash": [
+       "kernel_path",
+       "kernel_sha256",
+       "transport"
       ],
       "hardware": [
        "can",
@@ -21794,6 +22091,7 @@
        "collection",
        "daemon",
        "dashboard",
+       "ecu_flash",
        "hardware",
        "llm_assist",
        "models",
@@ -21863,6 +22161,11 @@
       "dashboard": [
        "host",
        "port"
+      ],
+      "ecu_flash": [
+       "kernel_path",
+       "kernel_sha256",
+       "transport"
       ],
       "hardware": [
        "can",
@@ -21975,6 +22278,7 @@
        "companion",
        "daemon",
        "dashboard",
+       "ecu_flash",
        "hardware",
        "llm_assist",
        "models",
@@ -22098,6 +22402,11 @@
       "dashboard": [
        "host",
        "port"
+      ],
+      "ecu_flash": [
+       "kernel_path",
+       "kernel_sha256",
+       "transport"
       ],
       "hardware": [
        "can",
@@ -22241,6 +22550,7 @@
        "collection",
        "daemon",
        "dashboard",
+       "ecu_flash",
        "hardware",
        "models",
        "nonvolatile_write",
@@ -22287,6 +22597,11 @@
       "dashboard": [
        "host",
        "port"
+      ],
+      "ecu_flash": [
+       "kernel_path",
+       "kernel_sha256",
+       "transport"
       ],
       "hardware": [
        "can",
@@ -22392,6 +22707,7 @@
        "collection",
        "daemon",
        "dashboard",
+       "ecu_flash",
        "hardware",
        "llm_assist",
        "models",
@@ -22461,6 +22777,11 @@
       "dashboard": [
        "host",
        "port"
+      ],
+      "ecu_flash": [
+       "kernel_path",
+       "kernel_sha256",
+       "transport"
       ],
       "hardware": [
        "can",
@@ -22534,13 +22855,14 @@
    "AlertsConfig": "40d2a25efded30311c3a2781c21f2d566f7c0c729af3e365be5c783a60281588",
    "AutoTagConfig": "854532402701043c94e3fbcbeabfcb4c55bf4dbe98e490628def8a6eddbf6879",
    "CanBusConfig": "bd87c3879adcff6ddc4a06b2ed1ae7f1a20625abca1fa40bf2b60e631c36053f",
-   "CanaryConfig": "58aa2f6d2074ad0f547723216f5eb146a09f054e1175d6e807f48292de0faca3",
+   "CanaryConfig": "584193e887618a941608e7068f85e5412fbe891b4a314545012dd93869bec90f",
    "CollectionConfig": "68761c8c1f58cf521444cf2ac6d7aeddb216f9fae1f877b56a6bd7c615bbb7cf",
    "CommitteesConfig": "9eb7046514943dd0444615e211830127965478958085f3db5e1691964eab8cbc",
    "CompanionConfig": "8002ff2c0312e9cc9801f7b06f1928332bfec8e3df86d0e4cebded3ea1f5f9f9",
    "DaemonConfig": "6af1b284b7170466fdae9ecba3d1f921782b23970ec45e99f297967cabc9ca68",
    "DashboardConfig": "b81240a5ff753fcedaad5833098b29b139bfcee08a7ae19b20ea5839f14c88cf",
    "DetectorRolesConfig": "80deb54664d9d9d899849465171c0cac85d06427c5c9839a53118cec8885ea75",
+   "EcuFlashConfig": "cc14c7bcf0cdfdfeaf31f78fcea56a6269d3ee656635f3fa1ec4d1850d3a9c6e",
    "FusionConfig": "64ff6779ffadcdd5a69151de887585f0b81a3b618c5f33d405c487724e6848ec",
    "GpsConfig": "f6fb1ecdfeda60fd1f9e36aa57d14068fa3ae74bc973b69fcad0815d2f19e0d7",
    "HardwareConfig": "c5fc5808913e9d7a47093b36653a7b9bc83e0974ee97ca038796367f9062fb82",
@@ -23374,6 +23696,49 @@
       }
      },
      "title": "DetectorRolesConfig",
+     "type": "object"
+    },
+    "EcuFlashConfig": {
+     "additionalProperties": false,
+     "description": "The out-of-band RAM flash kernel, and which bus the flasher talks it over.\n\nThe stock ECU exposes no standard-UDS programming path for the calibration\nblocks, so :mod:`src.control.ecu_flash` uploads a small kernel to RAM. That\nbinary is **not** in Git (it is GPLv3, and it is not ours to ship): it is\ncopied to the Pi out of band, and this is where the operator names it and\npins its sha256. The flasher verifies the file against ``kernel_sha256``\nbefore upload and refuses on any difference, so a swapped or truncated\nkernel cannot be run on an ECU.\n\nUnset (the default) means this vehicle cannot be flashed by CANary at all,\nwhich is the right default for every install that has not deliberately set\nit up. The interlocks that decide whether a write may *start* are\n``nonvolatile_write``, not this.",
+     "properties": {
+      "kernel_path": {
+       "anyOf": [
+        {
+         "format": "path",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Kernel Path"
+      },
+      "kernel_sha256": {
+       "anyOf": [
+        {
+         "pattern": "^[0-9a-f]{64}$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Kernel Sha256"
+      },
+      "transport": {
+       "default": "kline",
+       "enum": [
+        "kline",
+        "can"
+       ],
+       "title": "Transport",
+       "type": "string"
+      }
+     },
+     "title": "EcuFlashConfig",
      "type": "object"
     },
     "FusionConfig": {
@@ -25261,6 +25626,14 @@
     },
     "dashboard": {
      "$ref": "#/$defs/DashboardConfig"
+    },
+    "ecu_flash": {
+     "$ref": "#/$defs/EcuFlashConfig",
+     "default": {
+      "kernel_path": null,
+      "kernel_sha256": null,
+      "transport": "kline"
+     }
     },
     "hardware": {
      "$ref": "#/$defs/HardwareConfig"
@@ -26165,6 +26538,49 @@
      "title": "DetectorRolesConfig",
      "type": "object"
     },
+    "EcuFlashConfig": {
+     "additionalProperties": false,
+     "description": "The out-of-band RAM flash kernel, and which bus the flasher talks it over.\n\nThe stock ECU exposes no standard-UDS programming path for the calibration\nblocks, so :mod:`src.control.ecu_flash` uploads a small kernel to RAM. That\nbinary is **not** in Git (it is GPLv3, and it is not ours to ship): it is\ncopied to the Pi out of band, and this is where the operator names it and\npins its sha256. The flasher verifies the file against ``kernel_sha256``\nbefore upload and refuses on any difference, so a swapped or truncated\nkernel cannot be run on an ECU.\n\nUnset (the default) means this vehicle cannot be flashed by CANary at all,\nwhich is the right default for every install that has not deliberately set\nit up. The interlocks that decide whether a write may *start* are\n``nonvolatile_write``, not this.",
+     "properties": {
+      "kernel_path": {
+       "anyOf": [
+        {
+         "format": "path",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Kernel Path"
+      },
+      "kernel_sha256": {
+       "anyOf": [
+        {
+         "pattern": "^[0-9a-f]{64}$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Kernel Sha256"
+      },
+      "transport": {
+       "default": "kline",
+       "enum": [
+        "kline",
+        "can"
+       ],
+       "title": "Transport",
+       "type": "string"
+      }
+     },
+     "title": "EcuFlashConfig",
+     "type": "object"
+    },
     "FusionConfig": {
      "additionalProperties": false,
      "description": "Phase 7.2 \u2014 per-tick fusion of IF + LSTM + behavior residuals into one\nagreement-aware calibrated severity. All defaulted so configs predating\n7.2 keep loading with fusion on.",
@@ -28051,6 +28467,14 @@
     "dashboard": {
      "$ref": "#/$defs/DashboardConfig"
     },
+    "ecu_flash": {
+     "$ref": "#/$defs/EcuFlashConfig",
+     "default": {
+      "kernel_path": null,
+      "kernel_sha256": null,
+      "transport": "kline"
+     }
+    },
     "hardware": {
      "$ref": "#/$defs/HardwareConfig"
     },
@@ -28757,6 +29181,18 @@
     }
    ]
   },
+  "class:EcuFlashConfig": {
+   "error": "ValidationError",
+   "errors": [
+    {
+     "loc": [
+      "zz_typo"
+     ],
+     "msg": "Extra inputs are not permitted",
+     "type": "extra_forbidden"
+    }
+   ]
+  },
   "class:FusionConfig": {
    "error": "ValidationError",
    "errors": [
@@ -29250,6 +29686,19 @@
     }
    ]
   },
+  "ecu_flash": {
+   "error": "ValidationError",
+   "errors": [
+    {
+     "loc": [
+      "ecu_flash",
+      "zz_typo"
+     ],
+     "msg": "Extra inputs are not permitted",
+     "type": "extra_forbidden"
+    }
+   ]
+  },
   "hardware": {
    "error": "ValidationError",
    "errors": [
@@ -29365,6 +29814,7 @@
     "alerts",
     "collection",
     "dashboard",
+    "ecu_flash",
     "hardware",
     "models",
     "nonvolatile_write",

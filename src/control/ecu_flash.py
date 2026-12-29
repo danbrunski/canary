@@ -385,22 +385,6 @@ class FlashSector:
         return len(self.data)
 
 
-@dataclass(frozen=True)
-class MapSelector:
-    """The ECM's map-selector pointer: where it lives and what its two states mean.
-
-    ``offset`` is the literal the application reads the live fuel-target pointer
-    from; it holds ``stock_pointer`` on a stock ROM (the ECM reads the block-8
-    calibration copy) or ``patched_pointer`` on a map-switching (UpRev-patched)
-    ROM (the ECM reads the active map slot). This is ECU geometry; step C sources
-    it from vehicle data rather than hard-coding it in shared code.
-    """
-
-    offset: int
-    stock_pointer: int
-    patched_pointer: int
-
-
 def _sector_containing(rom_map: RomMap, address: int) -> EraseSector:
     for sector in rom_map.erase_sectors:
         if sector.start <= address <= sector.end:
@@ -417,19 +401,29 @@ def resolve_flash_plan(
     link: KernelLink,
     *,
     rom_map: RomMap,
-    selector: MapSelector,
     image: bytes,
 ) -> list[FlashSector]:
     """The erase sectors to program for ``active_calibration``, read live.
 
-    Reads the selector pointer and classifies the ROM. A stock ROM flashes only
-    the calibration sector (the one holding the checksum words). A patched ROM
-    flashes the map-slot sector and then the calibration sector (the checksum
-    words move with it). A pointer that is neither known value is refused rather
-    than guessed -- an unclassified ECU state never gets a write.
+    Reads the map selector the ``rom_map`` declares and classifies the ROM. A
+    stock ROM flashes only the calibration sector (the one holding the checksum
+    words). A patched ROM flashes the map-slot sector and then the calibration
+    sector (the checksum words move with it). A pointer that is neither known
+    value is refused rather than guessed -- an unclassified ECU state never gets
+    a write.
+
+    The selector comes from the vehicle's ``rom_map``, never from the caller: a
+    map that does not declare one cannot be flashed, instead of being flashed
+    against an address somebody typed into a tool.
     """
     if len(image) != rom_map.image_size:
         raise KernelFlashError(f"image is {len(image)} bytes; rom_map says {rom_map.image_size}")
+    selector = rom_map.map_selector
+    if selector is None:
+        raise KernelFlashError(
+            "the rom_map declares no map_selector, so which calibration the ECM reads is "
+            "unknown; refusing to flash"
+        )
     pointer = read_pointer_be32(link, selector.offset)
     calibration = _sector_containing(rom_map, rom_map.checksums.sum_offset)
     if pointer == selector.stock_pointer:
@@ -711,7 +705,6 @@ __all__ = [
     "FlashWriter",
     "KernelFlashError",
     "KernelLink",
-    "MapSelector",
     "NPKERN_MAX_READ_STEP",
     "NPKERN_PAGE_SIZE",
     "KERNEL_INTER_REQUEST_S",

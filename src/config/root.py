@@ -18,6 +18,7 @@ from src.config.auxiliary import (
     AutoTagConfig,
     CommitteesConfig,
     CompanionConfig,
+    EcuFlashConfig,
     LLMAssistConfig,
     NonvolatileWriteConfig,
     NotificationsConfig,
@@ -52,6 +53,8 @@ class CanaryConfig(StrictModel):
     notifications: NotificationsConfig = NotificationsConfig()
     online_training: OnlineTrainingConfig = OnlineTrainingConfig()
     nonvolatile_write: NonvolatileWriteConfig = NonvolatileWriteConfig()
+    #: The out-of-band RAM flash kernel. Unset: this install cannot flash.
+    ecu_flash: EcuFlashConfig = EcuFlashConfig()
     tuning_readiness: TuningReadinessConfig = TuningReadinessConfig()
     autotag: AutoTagConfig = AutoTagConfig()
     llm_assist: LLMAssistConfig = LLMAssistConfig()

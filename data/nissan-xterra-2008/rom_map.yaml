@@ -279,6 +279,23 @@ map_slots:
         512 bytes between the 16-bit map and Fuel Compensation, none of them
         0xFF in the 2026-10-04 image. One literal reference reaches its RAM
         copy (0xFFFFB4A0, at 0x065FB4). Shape and meaning are not decoded.
+# Which calibration the running ECM actually reads. UpRev's map switching is a
+# firmware patch, so this one word decides it, and a flash follows it rather
+# than assuming (src.control.ecu_flash.resolve_flash_plan).
+map_selector:
+  offset: 0x055EC4
+  stock_pointer: 0x00A169
+  patched_pointer: 0xFFFFB260
+  confidence: verified
+  evidence: >-
+    UpRev's patch (RE workspace ~/ecu-re, FUN_000de1a4/de3e4/de358) copies the
+    active 2 KiB slot into RAM at 0xFFFFB040 and redirects Nissan's fuel-target
+    pointer at literal 0x055EC4 to the RAM copy 0xFFFFB260 (= 0xFFFFB040 +
+    0x220). Read from the bytes on both ROMs: the stock bench 1ZS02C holds
+    0x00A169, its calibration's own Fuel Targets copy, with the switcher blank;
+    the patched truck ZS44A holds 0xFFFFB260 with all five slots populated at
+    stride 0x800. Re-read live through src.control.ecu_flash on the bench ECU
+    2026-12-28, which classified it stock and resolved the flash to block 8.
 tables:
   - id: fuel_targets
     kind: fuel_targets

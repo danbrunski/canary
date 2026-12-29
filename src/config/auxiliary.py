@@ -6,8 +6,9 @@ LLM assist, plausibility, committees and the live twin (R21).
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from src.paths import ANALYSES_DIR, CONTROL_DIR
 from src.strict_model import StrictModel
@@ -130,6 +131,49 @@ class NonvolatileWriteConfig(StrictModel):
     min_battery_voltage: float = Field(default=12.0, gt=0.0)
     min_ups_soc_percent: float = Field(default=40.0, ge=0.0, le=100.0)
     ups_runtime_margin_seconds: float = Field(default=120.0, ge=0.0)
+
+
+class EcuFlashConfig(StrictModel):
+    """The out-of-band RAM flash kernel, and which bus the flasher talks it over.
+
+    The stock ECU exposes no standard-UDS programming path for the calibration
+    blocks, so :mod:`src.control.ecu_flash` uploads a small kernel to RAM. That
+    binary is **not** in Git (it is GPLv3, and it is not ours to ship): it is
+    copied to the Pi out of band, and this is where the operator names it and
+    pins its sha256. The flasher verifies the file against ``kernel_sha256``
+    before upload and refuses on any difference, so a swapped or truncated
+    kernel cannot be run on an ECU.
+
+    Unset (the default) means this vehicle cannot be flashed by CANary at all,
+    which is the right default for every install that has not deliberately set
+    it up. The interlocks that decide whether a write may *start* are
+    ``nonvolatile_write``, not this.
+    """
+
+    #: Absolute path to the kernel binary on the Pi, or ``None``: no flashing.
+    kernel_path: Path | None = None
+    #: Its expected sha256, lower-case hex. Required with ``kernel_path``.
+    kernel_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    #: Which bus carries the conversation with the *running* kernel. The entry
+    #: (SecurityAccess + upload) is always K-line. Must be one the vehicle's
+    #: ``rom_flash.yaml`` allows, and must match the kernel build named above:
+    #: the CAN build is a different binary with a different sha.
+    transport: Literal["kline", "can"] = "kline"
+
+    @model_validator(mode="after")
+    def _paired(self) -> EcuFlashConfig:
+        if (self.kernel_path is None) != (self.kernel_sha256 is None):
+            raise ValueError(
+                "kernel_path and kernel_sha256 go together: a kernel with no pinned sha256 "
+                "could not be verified before being run on an ECU, and a sha256 with no path "
+                "names nothing"
+            )
+        return self
+
+    @property
+    def available(self) -> bool:
+        """Whether a kernel is configured at all."""
+        return self.kernel_path is not None
 
 
 class TuningReadinessConfig(StrictModel):
