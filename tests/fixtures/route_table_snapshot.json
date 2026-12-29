@@ -629,6 +629,30 @@
       "auth": "control",
       "body": false,
       "method": "GET",
+      "path": "/control/ecu/flash",
+      "query": [],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": true,
+      "method": "POST",
+      "path": "/control/ecu/flash",
+      "query": [],
+      "status_code": 202
+    },
+    {
+      "auth": "control",
+      "body": false,
+      "method": "GET",
+      "path": "/control/ecu/flash/history",
+      "query": [],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": false,
+      "method": "GET",
       "path": "/control/feedback",
       "query": [],
       "status_code": null

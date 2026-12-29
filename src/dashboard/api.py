@@ -70,6 +70,7 @@ from src.dashboard.routes import (
 )
 from src.dashboard.routes.calibration import register_calibration_routes
 from src.dashboard.routes.companion_link import register_companion_link_routes
+from src.dashboard.routes.ecu_flash import register_ecu_flash_routes
 from src.dashboard.routes.pairing import register_pairing_routes
 from src.dashboard.routes.rom_editor import register_rom_editor_routes
 from src.dashboard.routes.rom_library import register_rom_library_routes
@@ -338,6 +339,12 @@ def create_app(
     register_control_routes(app, ctx)
     register_rom_routes(app, ctx)
     register_rom_library_routes(app, ctx)
+    # The flash surface (W10). No job is built here: entering the bootloader
+    # needs the GPL kernel's encryption and the ECU's SecurityAccess keyset,
+    # neither of which is in this repository. The routes answer with that
+    # reason rather than 404, so "cannot flash" is distinguishable from
+    # "feature missing".
+    register_ecu_flash_routes(app, ctx)
     # After the library: the editor's images are its (app.state.rom_library).
     register_rom_editor_routes(app, ctx)
     if config.companion.enabled:

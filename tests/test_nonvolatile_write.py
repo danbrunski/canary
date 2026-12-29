@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from pydantic import ValidationError
 
 from src.config import CanaryConfig, NonvolatileWriteConfig
 from src.control.audit import ControlAuditLogger
@@ -397,7 +398,18 @@ def test_every_authorization_request_is_audited(
     assert entries[-1]["payload"]["reason_code"] == "ups_soc_low"
 
 
-def test_no_http_or_mcp_route_can_mint_authorization(tmp_path: Path) -> None:
+def test_only_the_named_flash_route_mutates_and_no_mcp_tool_does(tmp_path: Path) -> None:
+    """W10 C3 replaces "no flash route exists" with a tighter claim.
+
+    The route now exists, so this pins what matters instead: the *only* routes
+    that can start a non-volatile write are the ones
+    :mod:`src.dashboard.routes.ecu_flash` declares, they require the operator's
+    two confirmations as fields with no defaults, and nothing in the MCP server
+    can start one at all. The last part is the point -- an agent that could call
+    a flash tool would be supplying both the request and the confirmations that
+    exist to check it, and the read side (``/control/rom/backup``) already set
+    the precedent of being HTTP-only.
+    """
     from src.dashboard.api import create_app
     from src.mcp_server import server as mcp_server
 
@@ -441,8 +453,26 @@ def test_no_http_or_mcp_route_can_mint_authorization(tmp_path: Path) -> None:
         for route in app.routes
         if getattr(route, "methods", set()) & {"POST", "PUT", "PATCH"}
     }
-    assert not any("nonvolatile" in path or "flash" in path for path in mutation_routes)
-    assert "authorize_nonvolatile_write" not in Path(mcp_server.__file__).read_text()
+    from src.dashboard.routes.ecu_flash import FLASH_MUTATION_ROUTES, EcuFlashRequest
+
+    assert not any("nonvolatile" in path for path in mutation_routes)
+    assert {p for p in mutation_routes if "flash" in p} == set(FLASH_MUTATION_ROUTES)
+
+    # Both confirmations are required of the caller: no default, and not
+    # derivable from the rest of the body.
+    fields = EcuFlashRequest.model_fields
+    for name in ("confirm_image_sha256", "confirm_ecu"):
+        assert fields[name].is_required(), name
+    with pytest.raises(ValidationError):
+        EcuFlashRequest(image_sha256="a" * 64)  # type: ignore[call-arg]
+
+    # Nothing on the MCP surface can start a flash or mint an authorization.
+    mcp_dir = Path(mcp_server.__file__).parent
+    for module in sorted(mcp_dir.rglob("*.py")):
+        text = module.read_text()
+        assert "authorize_nonvolatile_write" not in text, module
+        assert "EcuFlashJob" not in text, module
+        assert "/control/ecu/flash" not in text, module
 
 
 # --- H03.2: the production supply-voltage reader ---------------------------

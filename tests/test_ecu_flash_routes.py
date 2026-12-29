@@ -1,0 +1,139 @@
+"""W10 C3: the flash control surface.
+
+What the routes must do is mostly about what they refuse. The job itself is
+tested in ``tests/test_ecu_flash_job.py``; here the claims are that an install
+which cannot flash says *why* rather than 404ing, that the operator's two
+confirmations cannot be omitted, and that a refusal names every cause.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from src.config import CanaryConfig, EcuFlashConfig
+from src.dashboard.api import create_app
+from src.dashboard.routes.ecu_flash import (
+    FLASH_MUTATION_ROUTES,
+    flash_unavailable_reason,
+)
+from tests.app import TOKEN, auth_headers
+from tests.configs import daemon_test_config
+
+SHA = "a" * 64
+
+
+def _app(tmp_path: Path, **flash: Any) -> tuple[FastAPI, CanaryConfig]:
+    config = daemon_test_config(tmp_path)
+    config.collection.storage_path.mkdir(parents=True, exist_ok=True)
+    if flash:
+        config.ecu_flash = EcuFlashConfig(**flash)
+    app = create_app(config, anomalies_dir=tmp_path / "anomalies", control_token=TOKEN)
+    return app, config
+
+
+def _client(tmp_path: Path, **flash: Any) -> tuple[TestClient, CanaryConfig]:
+    app, config = _app(tmp_path, **flash)
+    return TestClient(app), config
+
+
+def test_an_install_with_no_kernel_says_so_instead_of_404ing(tmp_path: Path) -> None:
+    client, _config = _client(tmp_path)
+    reply = client.get("/control/ecu/flash", headers=auth_headers())
+    assert reply.status_code == 200
+    body = reply.json()
+    assert body["status"] == "unavailable"
+    assert "ecu_flash.kernel_path" in body["detail"]
+    assert body["preconditions"] == []
+
+
+def test_starting_a_flash_on_such_an_install_is_refused_with_the_reason(
+    tmp_path: Path,
+) -> None:
+    client, _config = _client(tmp_path)
+    reply = client.post(
+        "/control/ecu/flash",
+        headers=auth_headers(),
+        json={"image_sha256": SHA, "confirm_image_sha256": SHA, "confirm_ecu": "1ZS02C"},
+    )
+    assert reply.status_code == 409
+    assert "cannot flash" in reply.json()["detail"]
+
+
+def test_a_configured_install_with_no_entry_provider_names_that_instead(tmp_path: Path) -> None:
+    # Two different reasons an install cannot flash, and they need different
+    # fixes: an unconfigured kernel versus the bootloader entry that needs the
+    # GPL kernel's encryption and the ECU keyset, neither of which is in the
+    # repository.
+    kernel = tmp_path / "npk.bin"
+    kernel.write_bytes(b"\x00" * 16)
+    import hashlib
+
+    config = daemon_test_config(tmp_path)
+    config.ecu_flash = EcuFlashConfig(
+        kernel_path=kernel, kernel_sha256=hashlib.sha256(kernel.read_bytes()).hexdigest()
+    )
+    reason = flash_unavailable_reason(config, None)
+    assert reason is not None
+    assert "kernel-entry provider" in reason
+    assert "SecurityAccess" in reason
+    assert flash_unavailable_reason(config, object()) is None  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"image_sha256": SHA},  # neither confirmation
+        {"image_sha256": SHA, "confirm_image_sha256": SHA},  # no ECU
+        {"image_sha256": SHA, "confirm_ecu": "1ZS02C"},  # no image confirmation
+        {"image_sha256": SHA, "confirm_image_sha256": SHA, "confirm_ecu": ""},  # empty ECU
+        {"image_sha256": "nope", "confirm_image_sha256": SHA, "confirm_ecu": "x"},  # not a sha
+    ],
+)
+def test_the_operator_confirmations_cannot_be_omitted(tmp_path: Path, body: dict[str, Any]) -> None:
+    client, _config = _client(tmp_path)
+    reply = client.post("/control/ecu/flash", headers=auth_headers(), json=body)
+    assert reply.status_code == 422, reply.text
+
+
+def test_the_flash_routes_need_the_control_token(tmp_path: Path) -> None:
+    client, _config = _client(tmp_path)
+    assert client.get("/control/ecu/flash").status_code in {401, 403}
+    assert client.post("/control/ecu/flash", json={}).status_code in {401, 403}
+    assert client.get("/control/ecu/flash/history").status_code in {401, 403}
+
+
+def test_the_history_reads_the_sidecars_newest_first(tmp_path: Path) -> None:
+    client, config = _client(tmp_path)
+    directory = config.daemon.flash_jobs_dir
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "flash-20261227T100000Z.json").write_text(json.dumps({"ok": True, "n": 1}))
+    (directory / "flash-20261228T100000Z.json").write_text(json.dumps({"ok": False, "n": 2}))
+    (directory / "flash-20261228T110000Z.json").write_text("{ not json")
+
+    attempts = client.get("/control/ecu/flash/history", headers=auth_headers()).json()["attempts"]
+    assert [a.get("n", a.get("detail")) for a in attempts] == [
+        "unreadable sidecar flash-20261228T110000Z.json",
+        2,
+        1,
+    ]
+
+
+def test_the_history_of_an_install_that_never_flashed_is_empty(tmp_path: Path) -> None:
+    client, _config = _client(tmp_path)
+    assert client.get("/control/ecu/flash/history", headers=auth_headers()).json() == {
+        "attempts": []
+    }
+
+
+def test_there_is_no_cancel_route(tmp_path: Path) -> None:
+    """A flash is interruptible only in the way that bricks an ECU."""
+    app, _config = _app(tmp_path)
+    paths = {getattr(route, "path", "") for route in app.routes}
+    assert "/control/ecu/flash/cancel" not in paths
+    assert set(FLASH_MUTATION_ROUTES) <= paths
