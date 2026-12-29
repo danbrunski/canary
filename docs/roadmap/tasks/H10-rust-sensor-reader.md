@@ -73,14 +73,12 @@ proven on the Pi.** H10.1 does that.
 
 ## Part A — Stop the stalls (daemon, Python)
 
-- [~] **H10.1 Time the collector on the Pi.** Built 2026-12-29: `src/daemon/gc_pauses.py` times
+- [x] **H10.1 Time the collector on the Pi.** Built 2026-12-29: `src/daemon/gc_pauses.py` times
   every collection and `/status` serves it as `gc` (counts and lengths per generation, and the
   last 64 pauses of 20 ms or more with the time each began). Each long pause is also logged.
-  **Owed (Pi, one drive):** each stall over 100 ms matched to a collection, or shown not to be.
-  Save the full `/status` at the end of the drive and run H10.4's tool with `--status`. H10.2
-  shipped with this, so there should be few stalls left to match. The other evidence is
-  `gc.frozen.collect_ms`, the length of one full pass on the Pi: if it is not near 270 ms, the
-  collector was not the cause. If stalls remain that no collection explains, use `py-spy`.
+  **Measured on the truck, 2026-12-29: garbage collection was the cause.** One full pass took
+  236, 247 and 241 ms on three starts (`gc.frozen.collect_ms`), against stalls of typically
+  272 ms, and with those passes gone so are the stalls (H10.2). None was left to match one by one.
 - [~] **H10.2 Freeze the startup objects.** Built 2026-12-29: 5 s after startup finishes, the
   daemon collects once and calls `gc.freeze()`. It does not wait for a first stored record,
   because a parked truck stores none. Laptop, the real `run_daemon` replaying the 12-27 15:11
@@ -93,8 +91,19 @@ proven on the Pi.** H10.1 does that.
 
   At 4× speed, without live inference: 18 stalls over 60 ms became 0. Passes still reached
   43 ms there, because more rows were waiting to be written.
-  **Owed (Pi):** `gc.frozen.longest_ms_since` under 20 ms over a drive, and memory flat over two
-  hours and after a model swap and a profile change.
+  **On the truck, 2026-12-29** (`_capture-tuning-2026-12-29T220313`, 18 min, up to at least
+  4,950 rpm, live inference on, one `/ws/telemetry` client; `python -m tools.daemon_stalls`):
+
+  | | Stalls | Per hour | CAN silent |
+  |---|---|---|---|
+  | 12-26 to 12-28, 17 captures, 4.3 h | 268 | 62 | 56.9 s (0.37 %) |
+  | With the freeze | **0** | 0 | 0 |
+
+  At the old rate 18 minutes would hold about 18. The longest gap between any two of 1,238,492
+  CAN records was 11 ms, and between sensor records 48 ms. The longest collection after the
+  freeze was 16.0 ms, a generation-1 pass. The tool still finds the stalls it should: the same
+  day's first capture, opened during start-up, is full of them.
+  **Owed (Pi):** memory flat over two hours, and after a model swap and a profile change.
 - [~] **H10.3 A CAN socket buffer that outlasts a stall, and a counter.** Built 2026-12-29. Every
   CAN socket asks for 1.5 MiB (the kernel grants double, about 2 s of this bus) through one
   constructor, `can_bus.open_bus`, and a test refuses a bus built anywhere else.
@@ -106,13 +115,18 @@ proven on the Pi.** H10.1 does that.
   The counter is `SO_MEMINFO`, not the `SO_RXQ_OVFL` first planned here: python-can asserts one
   ancillary message per frame, so with that option on, every read after the first loss would
   raise. On a UDP socket the two report the same number, and read plus dropped equals sent.
-  **Owed (Pi):** no warning at startup, a forced 500 ms stall loses no frames, and a forced 5 s
-  stall is counted.
+  **On the truck, 2026-12-29:** no warning at startup, and nothing lost after startup on any of
+  three starts. Startup itself loses frames, which nothing reported before: 2,700 and 4,739 on a
+  warm restart, 35,757 on a cold boot (H10.5). A capture that opens before startup ends therefore
+  fails its verdict.
+  **Owed (Pi):** a forced 500 ms stall loses no frames, and a forced 5 s stall is counted.
 - [x] **H10.4 A tracked stall counter.** `python -m tools.daemon_stalls <sessions…>` (method:
   `src/analysis/daemon_stalls.py`). It reproduces the baseline: 268 stalls, 228 over 200 ms,
   56.9 s of CAN silence. It refuses a session that cannot show a stall instead of reporting 0,
   and with `--status` it separates the stalls a collection explains from the ones it does not.
-- [ ] **H10.5 The 12-28 start-up stalls (Pi).** `py-spy` through a capture's first 30 s.
+- [ ] **H10.5 The start-up stalls (Pi).** Autostart opened a capture 50 s before a cold boot was
+  finished (2026-12-29) and it lost about 20 s of the bus. Either start-up stops blocking the CAN
+  reader, or autostart waits for `startup.pending` to be empty. `py-spy` through a capture's first 30 s.
 
 ## Part B — What is worth moving to Rust
 
