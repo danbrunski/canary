@@ -13,6 +13,10 @@ makes it truck-*ready*; **flashing the truck is a separate, later,
 separately-permissioned milestone** (step D). The bench ECU (`canary-0750`,
 1ZS02C) is where the mechanics were proven (`docs/skunkworks/ecu-rw-bench-research.md`).
 
+**Status (2026-12-29).** The bench ECU went stock to UpRev to stock through the
+daemon, 51.5 and 52.0 s, each flash compared whole in the kernel (step F). The
+truck has not been flashed by CANary. Still open: the unticked boxes in E and F.
+
 ## What already existed (W07/W08/W09)
 
 - **ROM build**: `src/analysis/rom_editor.py::export_edits` → a checksummed
@@ -216,7 +220,7 @@ The missing piece is the **authorized flash transport** that plugs into
     architecture decision, not a wiring detail. Also: `canary-rw/flash_dryrun.py`
     on the bench Pi still references the deleted `ef.MapSelector` and must read
     `rom_map.map_selector` before the next bench run.
-- [~] **D. Reachable, budgeted, and honest about which ECU it is for.**
+- [x] **D. Reachable, budgeted, and honest about which ECU it is for.**
   (a41acc10, 028a491a, 9c8d4e4b, 27d82cff, fd314150; 2026-12-28.) Done:
   - **The job is built, so a flash can actually start.**
     `config.ecu_flash.entry_provider` names the out-of-tree callable that enters
@@ -261,7 +265,13 @@ The missing piece is the **authorized flash transport** that plugs into
     3. *A map that does not describe the ECU on the bus.* The job reads the
        ECU's calibration id and refuses unless `rom_map.calibration_ids` lists
        it.
-- [ ] **D-remaining: what still stands between this and a bench flash.**
+- [x] **D-remaining: what still stands between this and a bench flash.** Closed
+  by the bench flashes of 2026-12-29 (step F): the `1ZS02C` map, the entry
+  provider and the bench Pi's config all exist, and `rehearsal: true` on the real
+  route is the read-only dry run, so the off-git `flash_dryrun.py` (items 4 and
+  5) is retired rather than repaired. What follows is what was open on 12-28; a
+  conversion (step E) then made flashing a truck ROM onto the bench the right
+  task after all.
   The goal is to flash one of the recent tuning ROMs onto the bench ECU
   (canary-0750) and ultimately the truck. Checking the path found that this is
   **not only a tooling gap**:
@@ -380,58 +390,27 @@ The missing piece is the **authorized flash transport** that plugs into
     module reports -- bench map going out, truck map coming back -- which is
     what `map_for_calibration` is for. Skips where the operator's files are
     not on the machine.
-  - [ ] **E-remaining: what the bench test needs that is not in this repo.**
-    1. **The entry provider** (D-remaining item 2), off git on the bench Pi.
-       Still the only reason `can_enter` is false on every install, and now the
-       only code-shaped thing between here and a bench conversion.
-    2. **`daemon.rom_map_lookup: calibration_id` on the bench Pi.** The default
-       (`active_profile`) offers one map; a converted module reports a
-       different calibration before and after, so the Pi that converts must see
-       both. Without this the revert is refused after the conversion succeeds,
-       which is the worst moment to find out. (The *upload* is fine either way
-       -- checked 2026-12-29: a bench-scoped library stores a ZS44A Osiris
-       container under both settings, unmapped under `active_profile`.)
-    3. **Both images in that Pi's ROM library**: the tune to write, and -- as a
-       belt-and-braces second copy of the way back -- the 2026-12-28 stock read
-       `1ZS02C-bench-cdec70b9.bin`. The conversion stores its own return image
-       before planning, so the revert does not depend on this; it depends on it
-       only if the conversion's own store is lost.
-    4. **A read-only format check on the live bus.** Detection is kernel-free
-       by design, and `rom_backup.yaml` proves the selector is readable with
-       plain `10 85` / `10 FB` / `23` reads and no SecurityAccess -- but
-       nothing calls it that way yet, so today the ECU-side verdict comes from
-       the pre-flight full read, which means a kernel. A small probe over
-       `MemoryReader` would answer "what format is this ECU in?" without a
-       flash session. Not required for the conversion; required before anyone
-       calls detection cheap.
-    5. **`canary-rw/flash_dryrun.py` still references the deleted
-       `ef.MapSelector`** and must read `rom_map.map_selector`.
-  - **Blocked on step F's two open items** as well as the list above.
-  - **The bench test, once the above is in place** (superseded in part: the full
-    read and its library entry are gone, see step F), in order: `GET
-    /control/ecu/flash` green (it will report the bench map and `stock`); then
-    `POST /control/ecu/flash` with `operation: whole_image`,
-    `confirm_operation: whole_image`, the tune's sha and `confirm_ecu:
-    1ZS02C00000`. Expect a ~4-minute full read first, a library entry for the
-    stock image, six sectors written and read back, and the ECM reset. Then
-    the revert: the same call with the stored stock sha and `confirm_ecu:
-    1ZS44A00000` (the module reports the truck's calibration by then). Erase
-    cost of the round trip: one cycle on each of six sectors, against a ~100
-    budget.
-  - **Two practical numbers for the bench run** (computed from the shipped
-    estimates, 2026-12-29). A conversion's write takes
-    **~7.3 min** (6 sectors, 753,664 B) against **~1.8 min** for an ordinary
-    calibration flash. And the pre-flight full read, which happens before any
-    permission exists, is **~191 s over K-line against ~53 s over CAN** at the
-    measured rates, so prefer `transport: can` for a conversion. The K-line
-    entry is unchanged either way.
-  - **Unverified on hardware.** Every refusal and plan above is tested against
-    the fake ECU and the real image bytes; none of it has run against a module.
-    The conversion itself is a separate, separately-permissioned event -- bench
-    first, truck after, each asked for in those words at that time.
+  - [x] **E-remaining: what the bench test needed that is not in this repo.** On
+    canary-0750 since 2026-12-29: the entry provider (`bench_entry.py`, off git),
+    `daemon.rom_map_lookup: calibration_id` (without it the revert is refused
+    after the conversion succeeds, because the module then reports the other
+    program's calibration) and both images in its ROM library.
+  - [x] **The conversion and the revert, on hardware** (2026-12-29, step F). One
+    erase on each of six sectors per direction. The request is `POST
+    /control/ecu/flash` with `operation` and `confirm_operation: whole_image`, the
+    image's sha twice, and `confirm_ecu` naming what the module reports *now*:
+    `1ZS02C00000` going out, `1ZS44A00000` coming back. `rehearsal: true` stops it
+    before the first erase.
+  - [ ] **A kernel-free format check on the live bus.** Detection is kernel-free by
+    design and `rom_backup.yaml` proves the selector is readable with plain
+    `10 85` / `10 FB` / `23` reads, but nothing calls it that way: the ECU-side
+    verdict still needs the kernel up. A small probe over `MemoryReader` would
+    answer "what format is this ECU in?" without a flash session. Not required for
+    a flash.
 
 - [~] **F. Review of steps A-E (2026-12-29).** Everything below was reproduced
-  against the fake ECU or the production gate class; nothing ran on hardware.
+  against the fake ECU or the production gate class before anything ran on
+  hardware; the bench items below say where they did.
   - [x] **A link failure during a write was reported as "nothing written".**
     Only `KernelFlashError` was treated as a failed write, and a K-line timeout
     is a plain `RuntimeError`: cut after one erase and 5 of 1,792 pages, the job
@@ -628,8 +607,17 @@ The missing piece is the **authorized flash transport** that plugs into
     01. `rom_flash.yaml` now lists both (`security_levels`) and the entry asks the
     next one on that refusal alone. The truck runs the patched program, so this
     would have stopped its first CANary flash too.
-  - [ ] **On the bench: back to stock** (`cdec70b9...`), verified. Asked for by
-    the operator before it starts.
+  - [x] **On the bench: back to stock** (2026-12-29 20:15Z, `0f12e062`, asked for
+    by the operator once the tuned flash verified). **52.0 s**: bring-up 9.8, plan
+    0.7, write 40.1, whole-flash compare 1.5. The ECM reset itself, answers
+    `1ZS02C` to Mode 09 04, sends the same seven ids at the same rate and stores
+    only the bench's baseline codes. The daemon had the new id 18 ms after the
+    flash ended. Wear 2 of 100 on each of the six by the ledger, which does not
+    count the erases of sectors 8 and 15 made by hand on 12-28.
+  - [ ] **A backup of a converted ECM is stored as unverified.** Its integrity check
+    uses the active profile's ROM map, which does not list the other program's
+    calibration (`no map definition for calibration 1ZS44A00000`), where the flash
+    asks the library for the map that does. The bytes were right.
   - [x] **A repair operation finishes a write that stopped part-way**
     (`operation: repair`, 2026-12-29). It refuses unless
     `unverified_write.json` exists, takes its target from the image that record
@@ -690,9 +678,7 @@ The missing piece is the **authorized flash transport** that plugs into
       names the operation.
   - [ ] **On the bench: rejoin a CAN kernel after a daemon restart.** The restart
     drops the hold, so polling resumes on the bus the kernel listens to, and
-    whether it still answers `81` after that is untested. Also note the evidence
-    age at authorize over K-line: the full read (~191 s) and the re-read of the
-    planned sectors leave it under the 600 s limit on paper only.
+    whether it still answers `81` after that is untested.
   - [ ] **An unreadable wear ledger reads as zero erases** and the next save
     replaces it. Deliberate and pinned by a test ("must not make the flash
     surface unanswerable"), but it undercounts, which is the direction the

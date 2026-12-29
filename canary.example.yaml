@@ -457,8 +457,6 @@ nonvolatile_write:
   # program; after that the kernel answering stands in for it.
   max_pre_entry_age_seconds: 600.0
 
-# Engine Tuning context-bar readiness chips (/status.tuning_readiness).
-# Status only -- nothing refuses an action on these.
 # The out-of-band RAM flash kernel (W10). Unset means this install cannot
 # reflash the ECU, which is the right default anywhere it has not been set up
 # deliberately. The binary is GPLv3 and is NOT in this repo: copy it to the Pi
@@ -467,7 +465,9 @@ nonvolatile_write:
 # refused rather than run on an ECU. `transport` is the bus the *running*
 # kernel talks over (the entry is always K-line) and must both be allowed by
 # the vehicle's rom_flash.yaml and match the kernel build named here -- the CAN
-# build is a different binary with a different sha.
+# build is a different binary with a different sha. Changing `transport` therefore
+# means changing the kernel path and hash with it. `can` is the faster one: a
+# stock <-> UpRev conversion took 52 s on the bench ECM, entry included.
 #
 # Whether a write may START is decided by nonvolatile_write above (explicit
 # per-operation operator permission, engine off, stationary), never by this.
@@ -491,6 +491,9 @@ ecu_flash:
   transport: kline
   entry_provider: null
   erase_cycle_budget: 100
+
+# Engine Tuning context-bar readiness chips (/status.tuning_readiness).
+# Status only -- nothing refuses an action on these.
 tuning_readiness:
   min_ups_soc_percent: 40.0
 

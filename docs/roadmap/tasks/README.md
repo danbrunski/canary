@@ -1,5 +1,15 @@
 # Implementation task index
 
+**Status 2026-12-29: W10, flashing the ECU from CANary.**
+[`W10-ecu-flash.md`](W10-ecu-flash.md) takes the bench-proven reflash into the
+product: a gated job that writes a tuning ROM, converts an ECM between stock and
+UpRev, repairs a write that stopped part-way, and rehearses any of them without
+writing. The bench ECU went stock to UpRev to stock through it on 2026-12-29,
+about 52 s each way. The truck has not been flashed by CANary; that is its own
+operation, asked for at the time. (The archived
+[`W10-navigation-areas-and-rom-editor-layout.md`](archive/W10-navigation-areas-and-rom-editor-layout.md)
+is a different task that had the number first.)
+
 **Status 2026-11-12: R22, the third codebase review (refactor, physics, skills).**
 [`R22-refactor-README.md`](R22-refactor-README.md) indexes ten new checklists,
 none implemented: R23 (collection and storage hot path), R24 (helpers written

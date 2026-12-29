@@ -9,7 +9,10 @@
 > the operator's own schedule. "Challenging" or "not worth it" is not
 > a reason to descope anything — the point is the doing.
 
-Status: **exploratory / parked** (2026-07-20). Hand-run only.
+Status: **graduated** (2026-12-29). What this page proved by hand is now CANary's
+own flash path, `docs/roadmap/tasks/W10-ecu-flash.md`: the bench ECU has gone
+stock to UpRev to stock through the daemon in about 52 s each way. What follows is
+the bench log as it was written; where the two disagree, W10 is current.
 
 ## What this is
 
@@ -158,7 +161,8 @@ hand if desired — never by automation.
     and evidence: `uprev-flash-procedure.md` → "What CANary would still need".
   - *Validated live on the bench ECU `canary-0750` (2026-12-28), zero writes.*
     Its base K-line session exposes SecurityAccess at **level 01/02** (not
-    UpRev's 3/4); `27 01`→seed, `unlock.key` with the ROM-read scode `0x3621E84E`,
+    UpRev's 3/4, which belong to its patched program: a converted ECM serves only
+    those, see `uprev-flash-procedure.md`); `27 01`→seed, `unlock.key` with the ROM-read scode `0x3621E84E`,
     `27 02`→`67 02`. No `A0 84` EEPROM write needed — that is UpRev bookkeeping,
     confirmed from the firmware (`FUN_00034398` gates on RAM conditions only).
 - [x] **M6 — `canary-rw` skeleton.** *Substantially done (2026-12-28):* a
@@ -274,7 +278,7 @@ not use that endpoint — it uses the **loader's** ids `0x742`/`0x762`/`0x743`,
 which exist only after the K-line entry. So "no stock CAN reflash path" is true
 and irrelevant to CAN-flash parity.
 
-**CANary's flash is K-line-only today** (npkern/nisprog have no CAN mode; the
+**CANary's flash was K-line-only when this was written** (npkern/nisprog have no CAN mode; the
 kernel's comms is SCI, `platf_7050.c init_sci()`; the SH7058's HCAN2 controllers
 at `0xFFFFD000` are defined but unused by the command loop). **CAN-flash parity
 with UpRev is therefore achievable**, and it is UpRev's own architecture, not a
