@@ -33,8 +33,8 @@ from src.control.rom_flash_recipe import load_flash_recipe
 from src.vehicle.platforms import vehicle_data_file
 from src.vehicle.tune_revisions import TuneRevision
 from src.vehicle_state import VehicleState
+from tests.ecu_flash_builders import FakeEcu, FakeLink, blank_image, erase_sectors
 from tests.rom_fixtures import PROFILE
-from tests.test_ecu_flash import FakeEcu, FakeLink, _blank_image, _sectors
 
 KERNEL = b"\xde\xad\xbe\xef" * 8
 KERNEL_SHA = hashlib.sha256(KERNEL).hexdigest()
@@ -80,7 +80,7 @@ class Recorder:
     """The ECU plus the order of everything that happened to it."""
 
     def __init__(self, image: bytes) -> None:
-        self.ecu = FakeEcu(image, _sectors())
+        self.ecu = FakeEcu(image, erase_sectors())
         self.events: list[str] = []
 
     def link(self) -> FakeLink:
@@ -152,7 +152,7 @@ def _clean_gate() -> Any:
 
 def _edited_image() -> bytes:
     """A full image whose calibration block differs from a blank ECU."""
-    image = _blank_image()
+    image = blank_image()
     image[0x8000:0x8400] = bytes((i * 7) & 0xFF for i in range(0x400))
     selector = load_rom_map(PROFILE).map_selector
     assert selector is not None

@@ -12,7 +12,12 @@ Four claims, each a test:
 * ``scope_config`` returns what it returned before the split. The fixture
   ``fixtures/scope_config_golden.json`` was produced by running
   :func:`scope_snapshot` against the *unsplit* module, for every tracked example
-  config and both vehicles of the tracked ``profiles.yaml``.
+  config and both vehicles of the tracked ``profiles.yaml``. A path scoped
+  *after* the split cannot be in a pre-split record, so one is added to the
+  golden by hand, alone, once it is confirmed to be the only difference -- never
+  by regenerating the file, which would quietly re-baseline every value this
+  test exists to pin. Added this way: ``daemon.flash_jobs_dir`` (W10,
+  2026-12-28).
 * Every name that was importable from ``src.vehicle.profiles`` still is, and is
   the owner's object, not a copy.
 * The package's own modules import one way (``model`` < ``edit`` < ``legacy`` <
