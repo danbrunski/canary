@@ -136,34 +136,82 @@ class KernelLink(Protocol):
 
     #: ``"kline"`` or ``"can"``; named so audit and errors can say which path.
     kind: str
+    #: The largest SID 23 read this transport is *measured* clean at, so
+    #: :func:`read_region` cannot carry one bus's proven step onto the other.
+    max_read_step: int
 
     def xfer(self, payload: bytes, timeout: float = 0.8) -> bytes: ...
 
     def close(self) -> None: ...
 
 
+#: Gap the *running kernel* needs between requests, measured on the bench
+#: (2026-12-28): every step/gap pair down to 0 ms read a known 4 KiB window
+#: byte-correct, 63 reads over 300+ requests. 1 ms is 97 % of the achievable
+#: rate and leaves margin for host scheduling jitter under daemon load, which
+#: 0 ms does not. **Not** the vehicle profile's ``p3_min_ms`` (55 ms): that is
+#: the *stock application's* gap, and paying it per request is what made the
+#: first read-back run at 0.7 KB/s instead of 5.5 (W10 step B).
+KERNEL_INTER_REQUEST_S = 0.001
+
+#: Largest SID 23 step measured clean over SCI. npkern allows siz <= 251 and its
+#: reply adds the service byte plus the echoed 3-byte address, so 240 keeps the
+#: frame within one length byte.
+SCI_MAX_READ_STEP = 240
+
+
 class SciKernelLink:
-    """The running kernel over K-line/SCI (62500 baud)."""
+    """The running kernel, or the stock application, over K-line/SCI.
+
+    ``inter_request_s`` has no default on purpose. The stock application (the
+    entry) needs the vehicle profile's ``p3_min_ms``; the kernel does not, and
+    silently inheriting it cost 8x on every read-back. Both callers must say
+    which they are talking to.
+    """
 
     kind = "kline"
+    max_read_step = SCI_MAX_READ_STEP
 
     def __init__(
         self,
         transport: KlineTransport,
         *,
+        inter_request_s: float,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._t = transport
+        self._gap = inter_request_s
         self._sleep = sleep
         self._clock = clock
 
+    def _read_frame(self, timeout: float) -> bytes:
+        """One npkern frame, single-length or extended (``00 <len>``).
+
+        ``KlineTransport.read_frame`` parses only the single-length header, which
+        is all the stock ECM ever sends; the kernel also sends the extended form
+        for a reply over 63 bytes, and reading it is what lifts a read from 59 to
+        240 bytes a request. Mirrors :func:`encode_frame`, which already emits
+        both forms.
+        """
+        first = self._t.read_exact(1, timeout)
+        if first == b"\x00":
+            head = first + self._t.read_exact(1, timeout)
+            length = head[1]
+        else:
+            head = first
+            length = first[0]
+        # The payload and its checksum, timed from the wire: 241 bytes at 62500
+        # baud is ~39 ms, so a fixed short timeout would fail the long replies.
+        return head + self._t.read_exact(length + 1, (length + 1) * self._t.char_s + 0.25)
+
     def xfer(self, payload: bytes, timeout: float = 0.8) -> bytes:
-        self._sleep(self._t.profile.timing.p3_min_ms / 1000.0)
+        if self._gap:
+            self._sleep(self._gap)
         self._t.send_frame(encode_frame(payload))
         deadline = self._clock() + RESPONSE_PENDING_MAX_S
         while True:
-            reply = decode_frame(self._t.read_frame("length", timeout))
+            reply = decode_frame(self._read_frame(timeout))
             pending = reply[:1] == bytes([SID_NEGATIVE]) and reply[2:3] == bytes(
                 [NRC_RESPONSE_PENDING]
             )
@@ -184,6 +232,10 @@ class CanKernelLink:
     """
 
     kind = "can"
+    #: The step the CAN byte-pipe is measured at (2026-12-28, 19.6 KB/s). Left
+    #: where it was proven: a 240-byte reply is 35 back-to-back frames out of the
+    #: kernel's single mailbox, and whether the host keeps up has not been tested.
+    max_read_step = 48
 
     def __init__(
         self,
@@ -235,9 +287,9 @@ class CanKernelLink:
 
 # --------------------------------------------------------------------- kernel ops
 
-#: SID 23 single-length-byte reply (``63`` + SIZ + 3 addr bytes) stays inside
-#: one ISO-14230 length frame while SIZ <= 59; 48 leaves margin.
-READ_STEP = 48
+#: npkern's own cap on one SID 23 read (``siz <= 251``). The per-transport
+#: ceiling is the link's ``max_read_step``, each left where it was measured.
+NPKERN_MAX_READ_STEP = 251
 SID_READ = 0x23
 SID_RESET = 0x11
 SID_START = 0x81
@@ -268,8 +320,18 @@ def kernel_present(link: KernelLink, *, timeout: float = 0.8) -> bool:
         return False
 
 
-def read_region(link: KernelLink, start: int, length: int, *, step: int = READ_STEP) -> bytes:
-    """Read ``length`` bytes from ``start`` with SID 23, ``step`` bytes a request."""
+def read_region(link: KernelLink, start: int, length: int, *, step: int | None = None) -> bytes:
+    """Read ``length`` bytes from ``start`` with SID 23.
+
+    ``step`` defaults to the link's own measured ``max_read_step`` rather than a
+    shared constant: SCI and the CAN byte-pipe were proven at different sizes,
+    and one bus's number must not silently become the other's.
+    """
+    step = link.max_read_step if step is None else step
+    if not 1 <= step <= NPKERN_MAX_READ_STEP:
+        raise KernelFlashError(
+            f"read step {step} is outside npkern's 1..{NPKERN_MAX_READ_STEP} bytes a request"
+        )
     out = bytearray()
     offset = 0
     while offset < length:
@@ -530,8 +592,13 @@ def upload_kernel(
     Raises :class:`KernelFlashError` at the first step the ECM refuses; it never
     erases or programs anything -- that is :class:`FlashWriter`.
     """
-    # The stock app speaks the same framing over SCI as the SCI kernel does.
-    entry = SciKernelLink(transport, sleep=sleep)
+    # The stock app speaks the same framing over SCI as the SCI kernel does, but
+    # it is the one side that really does need the profile's inter-request gap.
+    entry = SciKernelLink(
+        transport,
+        inter_request_s=transport.profile.timing.p3_min_ms / 1000.0,
+        sleep=sleep,
+    )
     seed = _request_seed(transport, entry, boot_delay_seconds, start_comm_attempts, sleep)
     key = sign_seed(seed[2:6])
     if entry.xfer(bytes([0x27, 0x02]) + key)[:2] != b"\x67\x02":
@@ -562,6 +629,7 @@ def open_sci_kernel_link(
     transport: KlineTransport,
     *,
     kernel_baud: int = SCI_KERNEL_BAUD,
+    inter_request_s: float = KERNEL_INTER_REQUEST_S,
     settle_s: float = 0.15,
     sleep: Callable[[float], None] = time.sleep,
 ) -> SciKernelLink:
@@ -574,7 +642,7 @@ def open_sci_kernel_link(
     base_baud = transport.baud
     sleep(settle_s)
     transport.set_baud(kernel_baud)  # the kernel reads request bytes back to back
-    link = SciKernelLink(transport, sleep=sleep)
+    link = SciKernelLink(transport, inter_request_s=inter_request_s, sleep=sleep)
     if not kernel_present(link):
         transport.set_baud(base_baud)
         raise KernelFlashError(f"no SCI kernel answered StartCommunication at {kernel_baud} baud")
@@ -644,8 +712,11 @@ __all__ = [
     "KernelFlashError",
     "KernelLink",
     "MapSelector",
+    "NPKERN_MAX_READ_STEP",
     "NPKERN_PAGE_SIZE",
+    "KERNEL_INTER_REQUEST_S",
     "SCI_KERNEL_BAUD",
+    "SCI_MAX_READ_STEP",
     "SciKernelLink",
     "cks_add8",
     "decode_frame",

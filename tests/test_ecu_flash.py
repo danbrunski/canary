@@ -19,8 +19,10 @@ import pytest
 from src.analysis.rom_map import load_rom_map
 from src.control.ecu_flash import (
     CAN_RESPONSE_ID,
+    KERNEL_INTER_REQUEST_S,
     NPKERN_PAGE_SIZE,
     SCI_KERNEL_BAUD,
+    SCI_MAX_READ_STEP,
     CanKernelLink,
     FlashSector,
     FlashWriter,
@@ -63,6 +65,8 @@ class FakeEcu:
         self.reset_count = 0
         #: address -> value to force on the next program, to fake a bad write.
         self.corrupt: dict[int, int] = {}
+        #: SIZ of every SID 23 read, in order.
+        self.seen_steps: list[int] = []
         #: number of leading ``27 01`` requests to refuse with the boot delay.
         self.boot_delay = 0
 
@@ -77,7 +81,11 @@ class FakeEcu:
         if sid == 0x23:  # ReadMemoryByAddress
             addr = (payload[1] << 16) | (payload[2] << 8) | payload[3]
             n = payload[4]
-            return b"\x63" + bytes(self.mem[addr : addr + n])
+            self.seen_steps.append(n)
+            # npkern answers `63 <data> <AH> <AM> <AL>`: the trailing address is
+            # part of the real reply, and it decides whether a step needs the
+            # extended header.
+            return b"\x63" + bytes(self.mem[addr : addr + n]) + payload[1:4]
         if sid == 0x11:  # reset
             self.reset_count += 1
             return b"\x51"
@@ -133,6 +141,7 @@ class FakeLink:
     """A kernel link straight to a :class:`FakeEcu` (no framing)."""
 
     kind = "fake"
+    max_read_step = 48
 
     def __init__(self, ecu: FakeEcu) -> None:
         self.ecu = ecu
@@ -182,22 +191,32 @@ class FakeBus:
 
 
 class FakeTransport:
-    """A KlineTransport-shaped object running frames through a :class:`FakeEcu`."""
+    """A KlineTransport-shaped byte pipe running frames through a FakeEcu.
+
+    Serves ``read_exact`` rather than whole frames, so :class:`SciKernelLink`
+    parses both the single-length and the extended (``00 <len>``) header itself.
+    """
 
     def __init__(self, ecu: FakeEcu) -> None:
         self.ecu = ecu
-        self._frames: deque[bytes] = deque()
+        self._rx = bytearray()
+        self.char_s = 10.0 / 10400
         self.baud = 10400
         self.bauds: list[int] = []  # every re-time, in order
-        self.profile = SimpleNamespace(timing=SimpleNamespace(p3_min_ms=0.0))
+        self.profile = SimpleNamespace(timing=SimpleNamespace(p3_min_ms=55.0))
         self.start_comm_calls = 0
 
     def send_frame(self, frame: bytes) -> None:
-        self._frames.extend(encode_frame(r) for r in self.ecu.replies(decode_frame(frame)))
+        for reply in self.ecu.replies(decode_frame(frame)):
+            self._rx += encode_frame(reply)
 
-    def read_frame(self, kind: str, timeout: float) -> bytes:
-        assert self._frames, "read_frame with nothing on the line"
-        return self._frames.popleft()
+    def read_exact(self, count: int, timeout_s: float) -> bytes:
+        if len(self._rx) < count:
+            # What KlineTransport raises when the line goes quiet.
+            raise RuntimeError(f"{len(self._rx)} of {count} bytes within {timeout_s:.3f} s")
+        out = bytes(self._rx[:count])
+        del self._rx[:count]
+        return out
 
     def set_baud(self, baud: int, *, inter_byte_gap_ms: float = 0.0) -> None:
         self.baud = baud
@@ -418,7 +437,7 @@ def test_full_write_over_the_can_byte_pipe() -> None:
 
 def test_full_write_over_the_sci_framing() -> None:
     ecu, sector = _edited_sector()
-    link = SciKernelLink(FakeTransport(ecu), sleep=lambda _: None)  # type: ignore[arg-type]
+    link = SciKernelLink(FakeTransport(ecu), inter_request_s=0.0, sleep=lambda _: None)  # type: ignore[arg-type]
     _writer(link).write_sector(sector)
     assert bytes(ecu.mem[sector.start : sector.start + sector.length]) == sector.data
 
@@ -437,7 +456,7 @@ def test_sci_link_waits_out_response_pending() -> None:
             return super().replies(payload)
 
     ecu = PendingOnce(bytes(_blank_image()), _sectors())
-    link = SciKernelLink(FakeTransport(ecu), sleep=lambda _: None)  # type: ignore[arg-type]
+    link = SciKernelLink(FakeTransport(ecu), inter_request_s=0.0, sleep=lambda _: None)  # type: ignore[arg-type]
     assert read_region(link, 0x8000, 4) == b"\xff\xff\xff\xff"
     assert ecu.requests == 1  # the link kept reading; it did not resend
 
@@ -554,6 +573,7 @@ class SilentLink:
     """A link whose ECM never answers, raising as a real K-line transport does."""
 
     kind = "kline"
+    max_read_step = SCI_MAX_READ_STEP
 
     def __init__(self) -> None:
         self.sent: list[bytes] = []
@@ -577,3 +597,81 @@ def test_reset_tolerates_the_silence_that_follows_it() -> None:
 
 def test_kernel_present_is_false_on_a_timeout() -> None:
     assert kernel_present(SilentLink()) is False
+
+
+# --- the measured read path (W10, bench 2026-12-28) --------------------------
+
+
+def test_a_long_read_uses_the_extended_header_and_lands_byte_exact() -> None:
+    # 240 bytes of data + the service byte + the echoed address is 244, past the
+    # 63-byte single-length header. Reading that form is what lifts a read from
+    # 59 to 240 bytes a request; before it, read_frame stopped at 59.
+    image = _blank_image()
+    image[0x8000:0x8100] = bytes((i * 11) & 0xFF for i in range(0x100))
+    ecu = FakeEcu(bytes(image), _sectors())
+    link = SciKernelLink(FakeTransport(ecu), inter_request_s=0.0, sleep=lambda _: None)  # type: ignore[arg-type]
+    assert read_region(link, 0x8000, 240, step=240) == bytes(image[0x8000:0x80F0])
+    assert len(ecu.seen_steps) == 1 and ecu.seen_steps[0] == 240
+
+
+def test_read_region_defaults_to_each_links_own_measured_step() -> None:
+    # SCI is measured clean at 240, the CAN byte-pipe only at 48: a 240-byte
+    # reply is 35 back-to-back frames out of the kernel's single mailbox, which
+    # was never tested. One bus's number must not become the other's.
+    assert SciKernelLink.max_read_step == SCI_MAX_READ_STEP == 240
+    assert CanKernelLink.max_read_step == 48
+    ecu = FakeEcu(bytes(_blank_image()), _sectors())
+    sci = SciKernelLink(FakeTransport(ecu), inter_request_s=0.0, sleep=lambda _: None)  # type: ignore[arg-type]
+    read_region(sci, 0x8000, 300)
+    assert ecu.seen_steps == [240, 60]
+
+    can_ecu = FakeEcu(bytes(_blank_image()), _sectors())
+    can = CanKernelLink(FakeBus(can_ecu), sleep=lambda _: None)  # type: ignore[arg-type]
+    read_region(can, 0x8000, 100)
+    assert can_ecu.seen_steps == [48, 48, 4]
+
+
+@pytest.mark.parametrize("step", [0, 252, 1000])
+def test_read_region_refuses_a_step_npkern_cannot_serve(step: int) -> None:
+    link = FakeLink(FakeEcu(bytes(_blank_image()), _sectors()))
+    with pytest.raises(KernelFlashError, match="npkern's 1..251"):
+        read_region(link, 0x8000, 64, step=step)
+    assert link.log == []
+
+
+def test_the_kernel_link_does_not_inherit_the_stock_apps_gap() -> None:
+    # The regression this encodes: SciKernelLink used to sleep the vehicle
+    # profile's p3_min_ms (55 ms) before every request, including to the kernel,
+    # which does not need it -- 83% of a 135 s read-back was that sleep.
+    assert KERNEL_INTER_REQUEST_S == 0.001
+    ecu = FakeEcu(bytes(_blank_image()), _sectors())
+    transport = FakeTransport(ecu)
+    napped: list[float] = []
+    link = open_sci_kernel_link(
+        transport,  # type: ignore[arg-type]
+        sleep=napped.append,
+    )
+    read_region(link, 0x8000, 48)
+    assert transport.profile.timing.p3_min_ms == 55.0  # the stock app's gap exists
+    assert 0.055 not in napped  # and the kernel link never pays it
+    assert napped.count(KERNEL_INTER_REQUEST_S) >= 1
+
+
+def test_the_entry_does_pay_the_stock_applications_gap() -> None:
+    # The other side of the split: the stock application really does need it.
+    ecu = FakeEcu(bytes(_blank_image()), _sectors())
+    napped: list[float] = []
+    upload_kernel(
+        FakeTransport(ecu),  # type: ignore[arg-type]
+        kernel_bytes=b"\x00" * 32,
+        encrypt_kernel=lambda b: (b, 0),
+        sign_seed=lambda seed: KEY,
+        boot_delay_seconds=0.0,
+        sleep=napped.append,
+    )
+    assert napped.count(0.055) >= 5  # one per entry request
+
+
+def test_a_kernel_link_cannot_be_built_without_saying_which_side_it_talks_to() -> None:
+    with pytest.raises(TypeError, match="inter_request_s"):
+        SciKernelLink(FakeTransport(FakeEcu(bytes(_blank_image()), _sectors())))  # type: ignore[call-arg,arg-type]
