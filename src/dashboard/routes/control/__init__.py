@@ -17,7 +17,7 @@ from collections.abc import Callable
 
 from fastapi import APIRouter, FastAPI
 
-from src.dashboard.app_context import AppContext
+from src.dashboard.app_context import AppContext, mount_router
 from src.dashboard.routes.session_reads import build_session_read_router
 from src.dashboard.status_errors import register_status_error_handler
 
@@ -77,7 +77,7 @@ def register_control_routes(app: FastAPI, ctx: AppContext) -> None:
     # A refusal any of these routes lets escape answers with its own status and body.
     register_status_error_handler(app)
     for build in _ROUTER_BUILDERS:
-        app.include_router(build(ctx))
+        mount_router(app, build(ctx))
 
 
 __all__ = [

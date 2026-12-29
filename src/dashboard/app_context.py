@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException
 
 from src.alerts.emitter import AnomalyEventEmitter
 from src.alerts.tuning import AlertTuner
@@ -177,4 +177,21 @@ class AppContext:
         return _require(self.job_controller, "job")
 
 
-__all__ = ["AppContext", "_require"]
+def mount_router(app: FastAPI, router: APIRouter) -> None:
+    """Add ``router``'s routes to ``app`` as they are, without building them again.
+
+    ``app.include_router`` builds a second copy of every route, validators and all,
+    which was over half of ``create_app`` (0.36 s against 0.16 s, 2026-12-29) and is
+    paid again by every test that builds the app. The copy is only needed to merge
+    options into the routes; the routers here carry theirs already (the control
+    token is a dependency of the router they were declared on).
+
+    ``app.dependency_overrides`` does not reach these routes. A router with its own
+    startup or shutdown handlers is refused, because they would never run.
+    """
+    if router.on_startup or router.on_shutdown:
+        raise ValueError("mount_router does not carry startup or shutdown handlers over")
+    app.router.routes.extend(router.routes)
+
+
+__all__ = ["AppContext", "_require", "mount_router"]

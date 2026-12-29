@@ -87,7 +87,7 @@ from src.control.sim_runs import (
     SimRunStore,
 )
 from src.control.workbench_jobs import WorkbenchRefusedError, capture_deferral, run_off_loop
-from src.dashboard.app_context import AppContext
+from src.dashboard.app_context import AppContext, mount_router
 from src.dashboard.status_errors import register_status_error_handler
 from src.strict_model import FrozenStrictModel
 
@@ -430,7 +430,7 @@ def register_rom_editor_routes(app: FastAPI, ctx: AppContext) -> None:
             raise HTTPException(422, {"error": exc.reason, "message": exc.message}) from exc
         return {"run_id": run_id, "annotation": annotation}
 
-    app.include_router(router)
+    mount_router(app, router)
 
 
 __all__ = ["JOB_KIND", "AnnotationRequest", "PreviewRequest", "register_rom_editor_routes"]

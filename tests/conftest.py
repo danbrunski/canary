@@ -5,6 +5,7 @@ Session-wide guards that keep tests independent of each other.
 
 from __future__ import annotations
 
+import gc
 import logging
 import os
 import zlib
@@ -21,20 +22,37 @@ from tests import repo_guard
 from tests.repo_guard import GUARD, RepoTreeGuard
 
 #: Tests measured slower than the push gate can afford (scripts/mark_slow_tests.py
-#: writes this from a ``--durations`` run). They get the ``slow`` marker here, so
-#: the one-minute push gate and per-push CI skip them; a nightly workflow runs
-#: them (operator, 2026-10-04; .github/workflows/nightly-slow.yml).
-_SLOW_TESTS_FILE = Path(__file__).with_name("slow_tests.txt")
+#: writes both lists from a ``--durations`` run), by the marker they get here.
+#: ``slow`` is run by hand (and by nightly-slow.yml when CI is on); ``after_push``
+#: by scripts/after_push.sh after each push (operator, 2026-12-29).
+_MEASURED_LISTS = {
+    "slow": Path(__file__).with_name("slow_tests.txt"),
+    "after_push": Path(__file__).with_name("after_push_tests.txt"),
+}
+
+#: A file of test ids that lose their ``after_push`` marker for this run, so the push
+#: gate runs them. It is how the gate holds the next push until a test that failed
+#: after the last one passes (scripts/ci_gate.sh sets it). An id that no longer
+#: exists matches nothing, so deleting or renaming a test cannot wedge the gate.
+GATE_ALSO_ENV = "CANARY_GATE_ALSO"
 
 
-def _measured_slow_tests() -> frozenset[str]:
-    if not _SLOW_TESTS_FILE.exists():
+def _listed_tests(path: Path) -> frozenset[str]:
+    """The ids in a generated list: ``<node id> <seconds>``, the id may hold spaces."""
+    if not path.exists():
         return frozenset()
     return frozenset(
-        line.split()[0]
-        for line in _SLOW_TESTS_FILE.read_text().splitlines()
+        line.rsplit(" ", 1)[0]
+        for line in path.read_text().splitlines()
         if line.strip() and not line.startswith("#")
     )
+
+
+def _gate_also() -> frozenset[str]:
+    path = os.environ.get(GATE_ALSO_ENV)
+    if not path or not Path(path).exists():
+        return frozenset()
+    return frozenset(line for line in Path(path).read_text().splitlines() if line)
 
 
 #: ``CANARY_TEST_SHARD=<index>/<count>`` keeps one share of the collected tests,
@@ -60,10 +78,12 @@ def in_shard(nodeid: str, index: int, count: int) -> bool:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    slow = _measured_slow_tests()
+    listed = {marker: _listed_tests(path) for marker, path in _MEASURED_LISTS.items()}
+    listed["after_push"] -= _gate_also() | listed["slow"]
     for item in items:
-        if item.nodeid in slow:
-            item.add_marker(pytest.mark.slow)
+        for marker, ids in listed.items():
+            if item.nodeid in ids:
+                item.add_marker(marker)
     shard = os.environ.get(SHARD_ENV)
     if shard:
         index, count = parse_shard(shard)
@@ -72,6 +92,19 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         if dropped:
             config.hook.pytest_deselected(items=dropped)
         items[:] = keep
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """Stop the garbage collector rescanning what collection built.
+
+    The items and modules of ~15,000 tests live to the end of the run, and every full
+    collection walked all of them again. They are moved out of its reach once, and it
+    runs less often. With ``mount_router`` this took the push gate's pytest from about
+    305 s to 256 s (12 workers, quiet laptop, 2026-12-29).
+    """
+    gc.collect()
+    gc.freeze()
+    gc.set_threshold(50_000, 20, 50)
 
 
 #: ``-n auto`` for a run that selects the ``ml_training`` tier spawns at most

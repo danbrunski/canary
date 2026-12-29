@@ -20,13 +20,16 @@ fi
 if [[ "$(git rev-parse origin/main)" == "$head" ]]; then
   echo "push: nothing to push"; exit 0
 fi
+documentation_only=""
+if range_is_documentation_only origin/main "$head"; then documentation_only=1; fi
 stamp="$(git rev-parse --git-common-dir)/ci-gate/$head"
 if [[ -f "$stamp" ]]; then
   echo "push: ${head:0:7} already gated: $(cut -d' ' -f2- "$stamp")"
-elif range_is_documentation_only origin/main "$head"; then
+elif [[ -n "$documentation_only" ]]; then
   echo "push: documentation only -- no gate"
 else
   scripts/ci_gate.sh "$head" origin/main
 fi
 git push origin "$head:refs/heads/main"
-echo "push: pushed ${head:0:7}. GitHub CI is off (AGENTS.md): the gate above is the verdict."
+echo "push: pushed ${head:0:7}. GitHub CI is off (AGENTS.md): the gate above, then the tests below."
+[[ -n "$documentation_only" ]] || scripts/after_push.sh start "$head"

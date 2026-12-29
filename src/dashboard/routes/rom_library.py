@@ -34,7 +34,7 @@ from src.control.rom_library import (
     RomNotFoundError,
     valid_sha,
 )
-from src.dashboard.app_context import AppContext
+from src.dashboard.app_context import AppContext, mount_router
 from src.dashboard.readers import read_vehicle_reading
 from src.dashboard.routes.rom_maps import library_trace_context, read_rom_upload
 from src.strict_model import StrictModel
@@ -235,7 +235,7 @@ def register_rom_library_routes(app: FastAPI, ctx: AppContext) -> RomBackupJob:
             raise HTTPException(409, str(exc)) from exc
         return result
 
-    app.include_router(router)
+    mount_router(app, router)
     return job
 
 

@@ -28,7 +28,7 @@ from src.control.calibration import (
     record_verify_results,
     seed_operational_memory,
 )
-from src.dashboard.app_context import AppContext
+from src.dashboard.app_context import AppContext, mount_router
 from src.decode.dids import load_did_map
 from src.vehicle.tune_revisions import TuneRevision
 
@@ -260,7 +260,7 @@ def register_calibration_routes(app: FastAPI, ctx: AppContext) -> None:
             "catalog": str(catalog_path),
         }
 
-    app.include_router(router)
+    mount_router(app, router)
 
 
 __all__ = ["register_calibration_routes"]

@@ -49,7 +49,7 @@ from src.control.nonvolatile_write import (
 from src.control.rom_flash_recipe import load_flash_recipe
 from src.control.rom_library import RomLibrary
 from src.daemon.ups import build_power_snapshot, read_keepalive_remaining, read_watchdog_status
-from src.dashboard.app_context import AppContext
+from src.dashboard.app_context import AppContext, mount_router
 from src.dashboard.readers import read_latest_per_channel, read_vehicle_reading
 from src.dashboard.routes.rom_library import capture_activity
 from src.dashboard.status import derive_vehicle_state_from_storage
@@ -460,7 +460,7 @@ def register_ecu_flash_routes(app: FastAPI, ctx: AppContext) -> None:
                     attempts.append({"ok": False, "detail": f"unreadable sidecar {path.name}"})
         return {"attempts": attempts}
 
-    app.include_router(router)
+    mount_router(app, router)
 
 
 __all__ = [

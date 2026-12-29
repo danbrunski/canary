@@ -1,10 +1,11 @@
-"""R30.12: ``tests/slow_tests.txt`` still names tests that exist.
+"""R30.12: the measured test lists still name tests that exist.
 
-``tests/conftest.py`` marks every id in that file ``slow`` by exact node id, so a
-renamed or deleted test silently stops being marked and rejoins the one-minute
-push gate. Static check (AST, no collection): each id's file exists and defines
-the function (inside the named class, when there is one), and the list is
-sorted and free of duplicates, as ``scripts/mark_slow_tests.py`` writes it.
+``tests/conftest.py`` marks every id in ``slow_tests.txt`` and
+``after_push_tests.txt`` by exact node id, so a renamed or deleted test silently
+stops being marked and rejoins the push gate. Static check (AST, no collection):
+each id's file exists and defines the function (inside the named class, when there
+is one), and each list is sorted and free of duplicates, as
+``scripts/mark_slow_tests.py`` writes it.
 Regenerate with ``scripts/mark_slow_tests.py`` after a rename; never hand-edit.
 """
 
@@ -13,16 +14,18 @@ from __future__ import annotations
 import ast
 from functools import cache
 
+import pytest
+
+from scripts.mark_slow_tests import ALWAYS_GATED, LISTS, read_report
 from src.paths import REPO_ROOT
 
-SLOW_FILE = REPO_ROOT / "tests" / "slow_tests.txt"
-REGENERATE = "regenerate tests/slow_tests.txt with scripts/mark_slow_tests.py"
+REGENERATE = "regenerate the list with scripts/mark_slow_tests.py"
 
 
-def _ids() -> list[str]:
+def _ids(marker: str) -> list[str]:
     return [
-        line.split()[0]
-        for line in SLOW_FILE.read_text().splitlines()
+        line.rsplit(" ", 1)[0]
+        for line in LISTS[marker].path.read_text().splitlines()
         if line.strip() and not line.startswith("#")
     ]
 
@@ -44,9 +47,11 @@ def _definitions(relpath: str) -> dict[tuple[str, ...], ast.AST]:
     return found
 
 
-def test_listed_ids_are_sorted_and_unique() -> None:
-    ids = _ids()
-    assert ids == sorted(ids), f"slow_tests.txt is not sorted; {REGENERATE}"
+@pytest.mark.parametrize("marker", sorted(LISTS))
+def test_listed_ids_are_sorted_and_unique(marker: str) -> None:
+    ids = _ids(marker)
+    assert ids, f"{marker} is empty"
+    assert ids == sorted(ids), f"{marker} is not sorted; {REGENERATE}"
     duplicates = sorted({i for i in ids if ids.count(i) > 1})
     assert not duplicates, f"duplicate ids {duplicates}; {REGENERATE}"
 
@@ -65,8 +70,9 @@ def stale_ids(ids: list[str]) -> list[str]:
     return stale
 
 
-def test_every_listed_id_names_an_existing_test() -> None:
-    stale = stale_ids(_ids())
+@pytest.mark.parametrize("marker", sorted(LISTS))
+def test_every_listed_id_names_an_existing_test(marker: str) -> None:
+    stale = stale_ids(_ids(marker))
     assert not stale, f"{len(stale)} stale ids ({REGENERATE}):\n" + "\n".join(stale[:20])
 
 
@@ -75,3 +81,20 @@ def test_a_renamed_or_deleted_test_is_reported_stale() -> None:
     assert stale_ids([f"{here}::test_a_renamed_or_deleted_test_is_reported_stale"]) == []
     assert len(stale_ids([f"{here}::test_renamed_away", "tests/no_such_file.py::test_x"])) == 2
     assert stale_ids([f"{here}::test_listed_ids_are_sorted_and_unique[param]"]) == []
+
+
+def test_flash_and_rom_backup_tests_always_hold_up_the_push() -> None:
+    assert not [i for i in _ids("after_push") if ALWAYS_GATED.search(i)]
+    seconds = {"tests/test_ecu_flash_job.py::test_a": 9.0, "tests/test_b.py::test_b": 0.5}
+    assert LISTS["after_push"].select(seconds) == [("tests/test_b.py::test_b", 0.5)]
+
+
+def test_a_report_sums_the_phases_and_keeps_an_id_with_spaces() -> None:
+    report = """
+0.40s call     tests/test_a.py::test_x[VIAS S/V-1]
+0.20s setup    tests/test_a.py::test_x[VIAS S/V-1]
+(3 durations < 0.005s hidden.)
+"""
+    seconds = read_report(report)
+    assert list(seconds) == ["tests/test_a.py::test_x[VIAS S/V-1]"]
+    assert LISTS["after_push"].select(seconds)

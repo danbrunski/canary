@@ -190,19 +190,23 @@ def _ci_yml_pytest_selections() -> list[str]:
     return [m.group(1) for r in runs if (m := re.search(r'-m\s+"([^"]*)"', r))]
 
 
-def test_ci_yml_runs_the_push_gate_tier() -> None:
+#: What the push gate leaves for scripts/after_push.sh; CI, when on, runs it itself.
+AFTER_PUSH = " and not after_push"
+
+
+def test_ci_yml_runs_the_push_gate_tier_and_the_after_push_tests() -> None:
     tier = _push_gate_tier()
-    assert tier
-    assert tier in _ci_yml_pytest_selections()
+    assert tier.endswith(AFTER_PUSH)
+    assert tier.removesuffix(AFTER_PUSH) in _ci_yml_pytest_selections()
 
 
-def test_pyproject_addopts_is_the_tier_without_slow() -> None:
+def test_pyproject_addopts_is_the_tier_without_slow_or_after_push() -> None:
     addopts = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["tool"]["pytest"][
         "ini_options"
     ]["addopts"]
     parts = shlex.split(addopts)
     default_selection = parts[parts.index("-m") + 1]
-    assert _push_gate_tier() == f"{default_selection} and not slow"
+    assert _push_gate_tier() == f"{default_selection} and not slow{AFTER_PUSH}"
 
 
 @pytest.mark.parametrize("script", ["scripts/ci_gate.sh", "scripts/check.sh"])

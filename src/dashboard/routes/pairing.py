@@ -20,7 +20,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, FastAPI, Header, HTTPException, Request
 
-from src.dashboard.app_context import AppContext
+from src.dashboard.app_context import AppContext, mount_router
 from src.dashboard.schemas import PairedDeviceRename, PairingRequestCreate
 from src.dashboard.security import control_caller
 
@@ -128,5 +128,5 @@ def register_pairing_routes(app: FastAPI, ctx: AppContext) -> None:
             )
         return {"approved": request_id, "by": caller.label}
 
-    app.include_router(public)
-    app.include_router(guarded)
+    mount_router(app, public)
+    mount_router(app, guarded)

@@ -29,7 +29,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 
 from src.collection.capture_profiles import CaptureProfileSources, CaptureProfileStore
@@ -43,7 +43,7 @@ from src.daemon import server as server_mod
 from src.daemon.broadcast import Broadcaster
 from src.daemon.components import CaptureLifecycle, DaemonComponents
 from src.dashboard.api import create_app
-from src.dashboard.app_context import AppContext
+from src.dashboard.app_context import AppContext, mount_router
 from src.features.live import LiveFeatureSource
 from src.paths import REPO_ROOT
 from src.storage.async_writer import AsyncParquetTelemetryWriter
@@ -392,7 +392,7 @@ def test_the_context_builds_its_auth_from_its_token() -> None:
         def guarded() -> dict[str, bool]:
             return {"ok": True}
 
-        app.include_router(router)
+        mount_router(app, router)
         return TestClient(app)
 
     assert serve(ctx).get("/guarded", headers={"Authorization": "Bearer alpha"}).status_code == 200
@@ -570,3 +570,37 @@ async def test_run_daemon_builds_one_store_and_one_autostart_and_the_app_drives_
     finally:
         stop.set()
         await settle(task)
+
+
+def test_a_mounted_router_answers_and_documents_itself_like_an_included_one(
+    tmp_path: Path,
+) -> None:
+    config = _config(tmp_path)
+
+    def app_with(mount: Callable[[FastAPI, APIRouter], None]) -> FastAPI:
+        router = bare_context(config, token="alpha").router()
+
+        @router.post("/items/{item}", status_code=201, tags=["t"])
+        def add(item: int, count: int = 1) -> dict[str, int]:
+            return {"item": item, "count": count}
+
+        app = FastAPI()
+        mount(app, router)
+        return app
+
+    mounted = app_with(mount_router)
+    included = app_with(FastAPI.include_router)
+    assert mounted.openapi() == included.openapi()
+    for app in (mounted, included):
+        client = TestClient(app)
+        auth = {"Authorization": "Bearer alpha"}
+        assert client.post("/items/3").status_code == 401
+        assert client.post("/items/x", headers=auth).status_code == 422
+        done = client.post("/items/3?count=2", headers=auth)
+        assert (done.status_code, done.json()) == (201, {"item": 3, "count": 2})
+
+
+def test_a_router_with_startup_handlers_cannot_be_mounted() -> None:
+    router = APIRouter(on_startup=[lambda: None])
+    with pytest.raises(ValueError, match="startup"):
+        mount_router(FastAPI(), router)

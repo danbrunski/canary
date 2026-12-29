@@ -42,7 +42,7 @@ from src.control.workbench_jobs import (
     run_off_loop,
     select_sessions,
 )
-from src.dashboard.app_context import AppContext
+from src.dashboard.app_context import AppContext, mount_router
 from src.dashboard.routes.control.charge_air import effective_scale
 from src.dashboard.status_errors import register_status_error_handler
 from src.session import session_sort_key
@@ -323,7 +323,7 @@ def register_workbench_routes(app: FastAPI, ctx: AppContext) -> None:
         )
         return {**result, "selection": {k: v.as_dict() for k, v in sides.items()}}
 
-    app.include_router(router)
+    mount_router(app, router)
 
 
 __all__ = ["register_workbench_routes"]

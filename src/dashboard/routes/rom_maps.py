@@ -19,7 +19,7 @@ from src.analysis.rom_trace import (
 )
 from src.analysis.tuning_frame import load_provider_registry
 from src.control.rom_library import MAX_ROM_UPLOAD
-from src.dashboard.app_context import AppContext
+from src.dashboard.app_context import AppContext, mount_router
 from src.paths import DIDS_YAML
 from src.vehicle.profiles import active_registry
 from src.vehicle.profiles import profile_dir as vehicle_profile_dir
@@ -234,4 +234,4 @@ def register_rom_routes(app: FastAPI, ctx: AppContext) -> None:
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    app.include_router(router)
+    mount_router(app, router)

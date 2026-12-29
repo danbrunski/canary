@@ -184,6 +184,7 @@ pythonpath = ["."]
 addopts = "-n auto -m 'not integration and not ml_training'"
 markers = [
     "integration: real-hardware-equivalent tests (e.g. ELM327-emulator); slow.",
-    "slow: multi-second tests: marked by hand, or listed in tests/slow_tests.txt (measured, >= 2 s; scripts/mark_slow_tests.py). The push gate skips them; CI runs them.",
+    "slow: multi-second tests: marked by hand, or listed in tests/slow_tests.txt (measured, >= 1.5 s; scripts/mark_slow_tests.py). The push gate skips them; run them by hand.",
+    "after_push: listed in tests/after_push_tests.txt (measured, >= 0.5 s; scripts/mark_slow_tests.py). The push gate skips them; scripts/after_push.sh runs them after each push.",
     "ml_training: torch training / bake-off / FP-benchmark suites; not a commit gate -- run when ML code changes (scripts/ml_paths.txt), or with `-m ml_training`.",
 ]

@@ -876,6 +876,21 @@ RULES: tuple[Rule, ...] = (
         ),
     ),
     Rule(
+        name="include-router-builds-every-route-twice",
+        why=(
+            "app.include_router copies every route it is given, which was over half the cost of "
+            "create_app and is paid by each test that builds the app; mount a router with "
+            "src.dashboard.app_context.mount_router (2026-12-29)"
+        ),
+        roots=("src",),
+        suffixes=(".py",),
+        find=_regex_finder(r"\b\w+\.include_router\("),
+        allowed={},
+        bad="    app.include_router(router)\n",
+        good="    mount_router(app, router)\n",
+        exempt=lambda rel: rel == "src/dashboard/app_context.py",
+    ),
+    Rule(
         name="per-row-dataframe-python",
         why=(
             ".iterrows() and .apply(axis=1) run Python once per row: ~100x slower than the "

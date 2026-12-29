@@ -40,6 +40,8 @@ set -uo pipefail
 repo_root="$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/lib/gate_tier.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib/gate_tier.sh"
+# shellcheck source=scripts/lib/gate_run.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib/gate_run.sh"
 venv="$repo_root/.venv/bin"
 sha="$(git rev-parse --verify "${1:-HEAD}^{commit}")" || exit 2
 base="$(git rev-parse --verify "${2:-origin/main}^{commit}" 2>/dev/null || true)"
@@ -61,14 +63,8 @@ keep_log() {
   ls -1t "$kept_logs" | tail -n +21 | sed "s|^|$kept_logs/|" | xargs -r rm -f
 }
 
-# Kept worktrees, one per concurrent gate, each locked while a gate uses it. A
-# fresh tree has no bytecode, so every pytest worker compiled the same ~1,200
-# files at once: collection took 16 s cold against 5 s warm (2026-10-23). A
-# kept tree is checked out to the commit and cleaned of everything untracked
-# except __pycache__ and node_modules. Checkout rewrites only the files that
-# differ, which gives them a new mtime, so Python and pytest's assertion
-# rewriter recompile exactly those; a deleted module cannot import from its
-# stale __pycache__ entry. Every slot busy: a throwaway tree, cold.
+# Kept worktrees, one per concurrent gate, each locked while a gate uses it (gate_tree
+# says why they are kept). Every slot busy: a throwaway tree, cold.
 slots="$stamp_dir/worktrees"
 mkdir -p "$slots"
 wt=""
@@ -77,28 +73,12 @@ for slot in 0 1 2; do
   if flock -n "$slot_lock"; then wt="$slots/$slot"; break; fi
   exec {slot_lock}>&-
 done
-reuse_tree() {
-  [[ "$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null)" == "$wt" ]] \
-    && git -C "$wt" checkout -q --detach --force "$sha" >/dev/null 2>&1 \
-    && git -C "$wt" clean -q -ffdx -e __pycache__ -e node_modules
-}
-new_tree() {
-  git -C "$repo_root" worktree add --detach --force "$wt" "$sha" >/dev/null 2>&1
-}
-if [[ -n "$wt" ]]; then
-  # A tree a killed gate left half-written (an index.lock, a missing .git
-  # file) is rebuilt rather than trusted.
-  reuse_tree || {
-    rm -rf -- "${wt:?}"
-    git -C "$repo_root" worktree prune
-    new_tree
-  } || { echo "ci_gate: could not check out $sha in $wt" >&2; exit 1; }
-else
+if [[ -z "$wt" ]]; then
   wt="$(mktemp -d "${TMPDIR:-/tmp}/canary-gate-XXXXXX")"
   cleanup() { git -C "$repo_root" worktree remove --force "$wt" >/dev/null 2>&1; rm -rf "$wt"; }
   trap cleanup EXIT
-  new_tree || { echo "ci_gate: could not create a worktree for $sha" >&2; exit 1; }
 fi
+gate_tree "$repo_root" "$wt" "$sha" || { echo "ci_gate: could not check out $sha in $wt" >&2; exit 1; }
 
 # The re-run-once rule (T01.10), shared by the pytest and vitest steps: the
 # failures of a parallel run are re-run serially, once, by RUNNER (a function
@@ -130,15 +110,28 @@ start=$(date +%s)
     rc=0
     echo "==> venv matches constraints-dev.txt"
     "$venv/python" "$wt/scripts/check_dev_env.py" "$wt/constraints-dev.txt" || exit 1
+    # Tests that failed after the last push run here too, until they pass.
+    export CANARY_GATE_ALSO="$stamp_dir/after-push/failing"
+    if [[ -s "$CANARY_GATE_ALSO" ]]; then
+      echo "==> also running $(wc -l <"$CANARY_GATE_ALSO") test(s) that failed after the last push"
+    fi
+    # pytest starts first and lint and types run beside it, which takes their ~16 s off
+    # the gate. They finish long before it does; a failure there stops it.
+    echo "==> pytest, in the background (after_push tests follow the push; run -m slow by hand)"
+    log="$wt/.prepush-pytest.log"
+    "$venv/pytest" -q -rfE -p no:cacheprovider \
+      -m "$PUSH_GATE_TIER" >"$log" 2>&1 &
+    tests=$!
     echo "==> ruff check .";          "$venv/ruff" check . || rc=1
     echo "==> ruff format --check ."; "$venv/ruff" format --check . >/dev/null || { "$venv/ruff" format --check . | tail -5; rc=1; }
     echo "==> mypy";                  MYPY_CACHE_DIR="$stamp_dir/mypy-cache" "$venv/mypy" || rc=1
-    [[ $rc -ne 0 ]] && exit 1
-    echo "==> pytest (not slow; run pytest -m slow by hand)"
-    log="$wt/.prepush-pytest.log"
-    "$venv/pytest" -q -rf -p no:cacheprovider \
-      -m "$PUSH_GATE_TIER" >"$log" 2>&1
+    if [[ $rc -ne 0 ]]; then
+      kill "$tests" 2>/dev/null; wait "$tests" 2>/dev/null
+      exit 1
+    fi
+    wait "$tests"
     prc=$?
+    echo "==> pytest finished"
     tail -4 "$log"
     if [[ $prc -ne 0 ]]; then
       keep_log "$log" pytest
@@ -147,7 +140,7 @@ start=$(date +%s)
       # starts a real daemon and allows 1-5 s of wall clock; 2026-09-23 at load
       # average ~12). Re-run only the failures, serially, once. A regression
       # fails again and blocks the push; a flake passes and is named below.
-      mapfile -t failed < <(sed -nE 's/^FAILED ([^ ]+).*/\1/p' "$log" | sort -u)
+      mapfile -t failed < <(failed_tests "$log")
       if [[ ${#failed[@]} -eq 0 ]]; then
         tail -40 "$log"; exit 1          # errors/collection failures: no re-run
       fi
