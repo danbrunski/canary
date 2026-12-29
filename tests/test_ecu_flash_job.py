@@ -1,0 +1,385 @@
+"""W10 step C: the flash job's ordering, against the in-memory ECU.
+
+Two properties this job exists to enforce, and both are asserted from the
+recorded order of events rather than by reading the code:
+
+* nothing is authorized until every read-only step has succeeded, so a run that
+  was always going to be refused never reaches a flash cell;
+* nothing is reset until every planned block has read back, because a reset onto
+  a half-written calibration is how an ECU becomes unrecoverable.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from src.analysis.rom_map import load_rom_map
+from src.collection import tx_gate
+from src.config import EcuFlashConfig, NonvolatileWriteConfig
+from src.control import ecu_flash as ef
+from src.control.audit import ControlAuditLogger
+from src.control.ecu_flash_job import EcuFlashJob, FlashRefusedError
+from src.control.nonvolatile_write import (
+    NonvolatileWriteSignals,
+    SupplyVoltageReading,
+)
+from src.control.rom_backup import VehicleReading
+from src.control.rom_flash_recipe import load_flash_recipe
+from src.vehicle.platforms import vehicle_data_file
+from src.vehicle.tune_revisions import TuneRevision
+from src.vehicle_state import VehicleState
+from tests.rom_fixtures import PROFILE
+from tests.test_ecu_flash import FakeEcu, FakeLink, _blank_image, _sectors
+
+KERNEL = b"\xde\xad\xbe\xef" * 8
+KERNEL_SHA = hashlib.sha256(KERNEL).hexdigest()
+ECU = "1ZS02C"
+
+
+def _recipe() -> Any:
+    found = vehicle_data_file(PROFILE, "rom_flash.yaml", make="Nissan", model="Xterra", year=2008)
+    return load_flash_recipe(found.path, None)
+
+
+def _signals(state: str = "ignition_only", rpm: float = 0.0) -> NonvolatileWriteSignals:
+    return NonvolatileWriteSignals(
+        vehicle_state=VehicleState(
+            state=state,  # type: ignore[arg-type]
+            rpm=rpm,
+            broadcast_rpm=rpm,
+            coolant_temp=20.0,
+            run_time=0.0,
+            obd_freshness_seconds=0.1,
+            can_freshness_seconds=0.1,
+        ),
+        vehicle_speed_kph=0.0,
+        vehicle_speed_freshness_seconds=0.1,
+        battery_voltage=SupplyVoltageReading(
+            volts=12.6, source="sensor:SUPPLY_VOLTAGE", age_seconds=0.2
+        ),
+        ups_soc_percent=95.0,
+        ups_runtime_seconds=3600.0,
+    )
+
+
+def _vehicle(state: str = "ignition_only") -> VehicleReading:
+    return VehicleReading(
+        state=state,
+        rpm=0.0,
+        broadcast_rpm=0.0,
+        watch_unavailable=None,
+    )
+
+
+class Recorder:
+    """The ECU plus the order of everything that happened to it."""
+
+    def __init__(self, image: bytes) -> None:
+        self.ecu = FakeEcu(image, _sectors())
+        self.events: list[str] = []
+
+    def link(self) -> FakeLink:
+        recorder = self
+
+        class Watched(FakeLink):
+            def xfer(self, payload: bytes, timeout: float = 0.8) -> bytes:
+                if payload[:2] == bytes([0xBC, 0x01]):
+                    recorder.events.append(f"erase:{payload[2]}")
+                elif payload[:2] == bytes([0xBC, 0x02]):
+                    recorder.events.append("program")
+                elif payload[:1] == b"\x11":
+                    recorder.events.append("reset")
+                return super().xfer(payload, timeout)
+
+        return Watched(self.ecu)
+
+
+def _job(
+    tmp_path: Path,
+    recorder: Recorder,
+    *,
+    image: bytes,
+    signals: NonvolatileWriteSignals | None = None,
+    vehicle: VehicleReading | None = None,
+    config: EcuFlashConfig | None = None,
+    revisions: list[TuneRevision] | None = None,
+    kernel_file: Path | None = None,
+) -> EcuFlashJob:
+    kernel = kernel_file or (tmp_path / "npk.bin")
+    if not kernel.exists():
+        kernel.write_bytes(KERNEL)
+    link = recorder.link()
+
+    def bring_up(transport: str, kernel_bytes: bytes) -> ef.KernelLink:
+        recorder.events.append(
+            f"bringup:{transport}:{hashlib.sha256(kernel_bytes).hexdigest()[:8]}"
+        )
+        return link
+
+    def signal_reader() -> NonvolatileWriteSignals:
+        recorder.events.append("signals")
+        return signals or _signals()
+
+    return EcuFlashJob(
+        recipe=_recipe,
+        rom_map=lambda: load_rom_map(PROFILE),
+        image_for=lambda sha: image,
+        flash_config=config
+        or EcuFlashConfig(kernel_path=kernel, kernel_sha256=KERNEL_SHA, transport="kline"),
+        policy=NonvolatileWriteConfig(),
+        audit=ControlAuditLogger(tmp_path / "audit.jsonl"),
+        bring_up=bring_up,
+        signals=signal_reader,
+        vehicle=lambda: vehicle or _vehicle(),
+        capture_active=lambda: None,
+        ecu_calibration_id=lambda: ECU,
+        sidecar_dir=tmp_path / "flash_jobs",
+        record_revision=(revisions.append if revisions is not None else None),
+    )
+
+
+@pytest.fixture(autouse=True)
+def _clean_gate() -> Any:
+    tx_gate.reset_ecm_session_claims()
+    yield
+    tx_gate.reset_ecm_session_claims()
+
+
+def _edited_image() -> bytes:
+    """A full image whose calibration block differs from a blank ECU."""
+    image = _blank_image()
+    image[0x8000:0x8400] = bytes((i * 7) & 0xFF for i in range(0x400))
+    selector = load_rom_map(PROFILE).map_selector
+    assert selector is not None
+    image[selector.offset : selector.offset + 4] = selector.stock_pointer.to_bytes(4, "big")
+    return bytes(image)
+
+
+def _run(job: EcuFlashJob, **kw: Any) -> dict[str, Any]:
+    sha = kw.pop("image_sha256")
+    job.start(
+        image_sha256=sha,
+        operator_confirmed_image_sha256=kw.pop("confirmed_sha", sha),
+        operator_confirmed_ecu=kw.pop("confirmed_ecu", ECU),
+        **kw,
+    )
+    assert job.wait(10.0)
+    return job.state()
+
+
+# --- the happy path ---------------------------------------------------------
+
+
+def test_a_verified_flash_writes_then_resets_and_records(tmp_path: Path) -> None:
+    image = _edited_image()
+    sha = hashlib.sha256(image).hexdigest()
+    recorder = Recorder(image)  # the ECU already holds it, so the stock plan resolves
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400  # ... but the block differs
+    revisions: list[TuneRevision] = []
+    job = _job(tmp_path, recorder, image=image, revisions=revisions)
+
+    state = _run(job, image_sha256=sha, revision="test-1", notes="unit")
+
+    assert state["status"] == "ok", state["detail"]
+    assert state["verified"] == [8]
+    assert bytes(recorder.ecu.mem[0x8000:0x8400]) == image[0x8000:0x8400]
+    # The reset is last: after the erase, the pages and the read-back.
+    assert recorder.events.index("reset") > recorder.events.index("erase:8")
+    assert recorder.events[-1] == "reset"
+    assert [r.revision for r in revisions] == ["test-1"]
+    assert revisions[0].image_sha256 == sha
+    assert revisions[0].flashed_at_precision == "exact"
+    sidecars = list((tmp_path / "flash_jobs").glob("flash-*.json"))
+    assert len(sidecars) == 1
+
+
+def test_permission_is_requested_only_after_the_read_only_phase(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    job = _job(tmp_path, recorder, image=image)
+    _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+
+    # The gate reads the live signals when it mints the authorization. That must
+    # come after bring-up and the pre-flight read, and before the first erase.
+    first_signals = recorder.events.index("signals")
+    assert recorder.events[0].startswith("bringup:")
+    assert first_signals < recorder.events.index("erase:8")
+    assert "program" not in recorder.events[:first_signals]
+
+
+def test_the_session_is_claimed_and_released(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    job = _job(tmp_path, recorder, image=image)
+    _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+    assert tx_gate.ecm_session_owner() == "can_diagnostics"  # released
+
+
+# --- the refusals, none of which may write ----------------------------------
+
+
+def test_a_kernel_that_does_not_match_its_pinned_hash_is_refused(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    kernel = tmp_path / "tampered.bin"
+    kernel.write_bytes(b"not the pinned kernel")
+    job = _job(tmp_path, recorder, image=image, kernel_file=kernel)
+    with pytest.raises(FlashRefusedError, match="not the pinned"):
+        job.start(
+            image_sha256=hashlib.sha256(image).hexdigest(),
+            operator_confirmed_image_sha256=hashlib.sha256(image).hexdigest(),
+            operator_confirmed_ecu=ECU,
+        )
+    assert recorder.events == []  # nothing was sent at all
+
+
+def test_a_transport_the_recipe_does_not_allow_is_refused(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    (tmp_path / "npk.bin").write_bytes(KERNEL)
+    config = EcuFlashConfig(
+        kernel_path=tmp_path / "npk.bin", kernel_sha256=KERNEL_SHA, transport="can"
+    )
+    # The shipped N50 recipe allows both buses, so `can` is fine against it ...
+    allowed = _job(tmp_path, recorder, image=image, config=config)
+    assert [c["id"] for c in allowed.preconditions() if not c["ok"]] == []
+
+    # ... and refused against a vehicle whose recipe allows only K-line.
+    kline_only = _job(tmp_path, recorder, image=image, config=config)
+    kline_only._recipe = lambda: _recipe().model_copy(update={"transports": ["kline"]})
+    rows = {c["id"]: c for c in kline_only.preconditions()}
+    assert rows["transport"]["ok"] is False
+    assert "does not allow" in rows["transport"]["detail"]
+    assert recorder.events == []
+
+
+def test_an_engine_that_is_running_is_refused_without_writing(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    job = _job(
+        tmp_path,
+        recorder,
+        image=image,
+        signals=_signals(state="engine_running", rpm=800.0),
+        vehicle=_vehicle(),  # the precondition row passes; the gate is the backstop
+    )
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+    assert state["status"] == "failed"
+    assert "engine" in state["detail"].lower()
+    assert "erase:8" not in recorder.events  # nothing was erased
+    assert "reset" not in recorder.events
+
+
+def test_an_image_whose_sha_does_not_match_its_bytes_is_refused(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    job = _job(tmp_path, recorder, image=image)
+    state = _run(job, image_sha256="0" * 64)
+    assert state["status"] == "failed"
+    assert "sha256" in state["detail"]
+    assert recorder.events == []
+
+
+def test_a_vehicle_that_is_not_key_on_engine_off_is_refused(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    job = _job(tmp_path, recorder, image=image, vehicle=_vehicle(state="engine_running"))
+    with pytest.raises(FlashRefusedError, match="ignition_only"):
+        job.start(
+            image_sha256=hashlib.sha256(image).hexdigest(),
+            operator_confirmed_image_sha256=hashlib.sha256(image).hexdigest(),
+            operator_confirmed_ecu=ECU,
+        )
+    assert recorder.events == []
+
+
+def test_a_mismatched_operator_confirmation_is_refused(tmp_path: Path) -> None:
+    # The gate's whole point: the operator restates the image from the file. A
+    # confirmation that does not match is refused, and nothing is written.
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    job = _job(tmp_path, recorder, image=image)
+    state = _run(
+        job,
+        image_sha256=hashlib.sha256(image).hexdigest(),
+        confirmed_sha="f" * 64,
+    )
+    assert state["status"] == "failed"
+    assert "erase:8" not in recorder.events
+
+
+# --- the rule that matters most ---------------------------------------------
+
+
+def test_a_block_that_does_not_read_back_leaves_the_kernel_running(tmp_path: Path) -> None:
+    # No reset until every planned block has read back. A reset here would boot
+    # a half-written calibration, and the bench ECU has no boot-mode recovery;
+    # the kernel is what can re-flash the block, so it stays up.
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    recorder.ecu.corrupt[0x8200] = 0x5A  # a byte that will not land
+    job = _job(tmp_path, recorder, image=image)
+
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+
+    assert state["status"] == "failed"
+    assert state["kernel_left_running"] is True
+    assert "reset" not in recorder.events
+    assert "LEFT RUNNING" in state["detail"]
+    sidecar = next((tmp_path / "flash_jobs").glob("flash-*.json")).read_text()
+    assert '"kernel_left_running": true' in sidecar
+    assert '"reset": false' in sidecar
+
+
+def test_a_failed_run_still_writes_its_sidecar(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    job = _job(tmp_path, recorder, image=image)
+    _run(job, image_sha256="0" * 64)
+    sidecars = list((tmp_path / "flash_jobs").glob("flash-*.json"))
+    assert len(sidecars) == 1
+    assert '"ok": false' in sidecars[0].read_text()
+
+
+def test_preconditions_report_every_cause_not_just_the_first(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    job = _job(
+        tmp_path,
+        recorder,
+        image=image,
+        vehicle=_vehicle(state="parked"),
+        config=EcuFlashConfig(),  # no kernel either
+    )
+    failed = {c["id"] for c in job.preconditions() if not c["ok"]}
+    assert {"kernel", "vehicle_state"} <= failed
+
+
+def test_an_install_with_no_kernel_configured_cannot_flash(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    job = _job(tmp_path, recorder, image=image, config=EcuFlashConfig())
+    rows = {c["id"]: c for c in job.preconditions()}
+    assert rows["kernel"]["ok"] is False
+    assert "cannot flash" in rows["kernel"]["detail"]
+
+
+def test_the_datetime_recorded_is_timezone_aware(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    revisions: list[TuneRevision] = []
+    job = _job(tmp_path, recorder, image=image, revisions=revisions)
+    _run(job, image_sha256=hashlib.sha256(image).hexdigest(), revision="tz-1")
+    assert revisions[0].flashed_at.tzinfo is not None
+    assert revisions[0].flashed_at <= datetime.now(UTC)

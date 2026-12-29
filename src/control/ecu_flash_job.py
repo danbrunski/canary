@@ -1,0 +1,591 @@
+"""One authorized ECU reflash, start to finish (W10 step C).
+
+:mod:`src.control.ecu_flash` is the bus-facing half (links, plan, writer) and
+:mod:`src.control.nonvolatile_write` owns the operator permission and the live
+interlocks. This is what sequences them, and it is where the order is enforced.
+
+**Everything read-only happens before permission is minted.** Loading and
+checking the image, verifying the kernel against its pinned hash, the K-line
+entry and upload, resolving the plan from the live map selector and the
+pre-flight read all run first. Only then is the authorization requested, so its
+TTL covers the writes rather than a minute of bring-up, and a run that was
+always going to be refused is refused before it touches a single flash cell.
+
+**Nothing resets until every planned block has read back.** The writer verifies
+each block as it writes it, and this job re-reads all of them afterwards; a
+reset is sent only when all of that passed. A failed write leaves the kernel
+running and says so, because the kernel is what can re-flash it -- a reset onto
+a half-written calibration is how an ECU becomes unrecoverable, and the bench
+unit has no boot-mode recovery.
+
+Like :class:`src.control.rom_backup.RomBackupJob`, every daemon-facing thing is
+injected, so the whole sequence runs against a fake ECU in tests.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import threading
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from src.analysis.rom_map import RomMap
+from src.atomic_write import atomic_write_text
+from src.collection import tx_gate
+from src.config import EcuFlashConfig, NonvolatileWriteConfig
+from src.control import ecu_flash as ef
+from src.control.audit import ControlAuditLogger
+from src.control.nonvolatile_write import (
+    AuthorizationRefusedError,
+    NonvolatileWriteGuard,
+    NonvolatileWriteRequest,
+    NonvolatileWriteSignals,
+    execute_authorized_blocks,
+)
+from src.control.rom_backup import VehicleReading
+from src.control.rom_flash_recipe import FlashRecipe
+from src.jsonable import jsonable
+from src.vehicle.tune_revisions import TuneRevision
+
+#: The ECM session holder a flash transmits as.
+HOLDER: tx_gate.EcmSessionHolder = "ecu_flash"
+
+#: Measured on the bench (2026-12-28): ~5.5 KB/s reading over SCI. Programming
+#: is gated per page by its reply, so budget the same order and round up. Used
+#: only to tell the gate how long the write needs, which it checks the UPS
+#: runtime against -- never to decide a timeout.
+BYTES_PER_SECOND_ESTIMATE = 4000.0
+#: Bring-up (entry, upload, RAMjump, plan, pre-flight) before the writes.
+BRINGUP_SECONDS_ESTIMATE = 60.0
+
+
+class FlashRefusedError(RuntimeError):
+    """The flash did not start, and nothing was written."""
+
+
+@dataclass(frozen=True)
+class FlashOutcome:
+    """What one run did, for the sidecar and the operator."""
+
+    ok: bool
+    detail: str
+    blocks: tuple[int, ...] = ()
+    verified: tuple[int, ...] = ()
+    reset: bool = False
+    #: True while a kernel is still running because a write did not verify.
+    kernel_left_running: bool = False
+
+
+def _now_iso(wall: float) -> str:
+    return datetime.fromtimestamp(wall, UTC).isoformat()
+
+
+def _idle_state() -> dict[str, Any]:
+    return {"status": "idle", "detail": "no flash has run", "started_at": None, "finished_at": None}
+
+
+class _AttemptWatcher:
+    """Wraps the block writer to record whether a write was ever attempted.
+
+    ``execute_authorized_blocks`` re-checks the interlocks before the first
+    block and between blocks; a refusal there has not touched flash, while a
+    failure inside the writer has. The two need opposite advice, so the
+    difference is recorded rather than inferred.
+    """
+
+    def __init__(self, inner: ef.FlashWriter) -> None:
+        self._inner = inner
+        self.attempted = False
+
+    def __call__(self, authorization: object, index: int, block: ef.FlashSector) -> None:
+        self.attempted = True
+        self._inner(authorization, index, block)
+
+
+class EcuFlashJob:
+    """One reflash at a time, on a worker thread."""
+
+    def __init__(
+        self,
+        *,
+        recipe: Callable[[], FlashRecipe],
+        rom_map: Callable[[], RomMap],
+        image_for: Callable[[str], bytes],
+        flash_config: EcuFlashConfig,
+        policy: NonvolatileWriteConfig,
+        audit: ControlAuditLogger,
+        bring_up: Callable[[str, bytes], ef.KernelLink],
+        signals: Callable[[], NonvolatileWriteSignals],
+        vehicle: Callable[[], VehicleReading],
+        capture_active: Callable[[], str | None],
+        ecu_calibration_id: Callable[[], str | None],
+        sidecar_dir: Path,
+        record_revision: Callable[[TuneRevision], None] | None = None,
+        publish: Callable[[str, str, dict[str, Any]], None] | None = None,
+        read_kernel: Callable[[Path], bytes] = lambda p: p.read_bytes(),
+        now: Callable[[], float] = time.time,
+    ) -> None:
+        self._recipe = recipe
+        self._rom_map = rom_map
+        self._image_for = image_for
+        self._flash_config = flash_config
+        self._policy = policy
+        self._audit = audit
+        self._bring_up = bring_up
+        self._signals = signals
+        self._vehicle = vehicle
+        self._capture_active = capture_active
+        self._ecu_calibration_id = ecu_calibration_id
+        self._sidecar_dir = sidecar_dir
+        self._record_revision = record_revision
+        self._publish = publish
+        self._read_kernel = read_kernel
+        self._now = now
+        self._lock = threading.Lock()
+        self._state: dict[str, Any] = _idle_state()
+        self._thread: threading.Thread | None = None
+
+    # -- public ------------------------------------------------------------
+
+    def running(self) -> bool:
+        thread = self._thread
+        with self._lock:
+            return self._state.get("status") == "running" or (
+                thread is not None and thread.is_alive()
+            )
+
+    def state(self) -> dict[str, Any]:
+        with self._lock:
+            return dict(self._state)
+
+    def preconditions(self) -> list[dict[str, Any]]:
+        """Every start precondition, each ``{id, ok, detail}``; all are evaluated.
+
+        These are the flash's *own* conditions. The engine-off, stationary,
+        battery and UPS interlocks belong to
+        :mod:`src.control.nonvolatile_write` and are checked again by it when
+        the authorization is minted and between blocks -- the ``vehicle_state``
+        row here only lets the operator see a refusal coming.
+        """
+        checks: list[dict[str, Any]] = []
+
+        def check(name: str, problem: str | None, fine: str) -> None:
+            checks.append({"id": name, "ok": problem is None, "detail": problem or fine})
+
+        check("flash", "a flash is already running" if self.running() else None, "no flash running")
+
+        config = self._flash_config
+        if not config.available:
+            check(
+                "kernel",
+                "config.ecu_flash names no kernel, so this install cannot flash",
+                "",
+            )
+        else:
+            check("kernel", self._kernel_problem(), f"{config.kernel_path} matches its pinned hash")
+
+        try:
+            recipe = self._recipe()
+        except Exception as exc:  # noqa: BLE001 - reported as a refusal, never a 500
+            recipe = None
+            check("recipe", f"no usable flash recipe for this vehicle: {exc}", "")
+        if recipe is not None:
+            if config.transport not in recipe.transports:
+                check(
+                    "transport",
+                    f"config.ecu_flash.transport is {config.transport!r}, which this vehicle's "
+                    f"rom_flash.yaml does not allow (it allows {', '.join(recipe.transports)})",
+                    "",
+                )
+            else:
+                check("transport", None, f"{config.transport} (allowed by the recipe)")
+            check(
+                "verify",
+                None if recipe.verify.full_readback else "the recipe does not require a read-back",
+                "the whole written region is read back and compared",
+            )
+
+        try:
+            rom_map = self._rom_map()
+            check(
+                "rom_map",
+                None
+                if rom_map.map_selector is not None
+                else "the rom_map declares no map_selector, so which calibration the ECM reads "
+                "is unknown",
+                "the map selector is declared",
+            )
+        except Exception as exc:  # noqa: BLE001
+            check("rom_map", f"the ROM map is missing or invalid: {exc}", "")
+
+        try:
+            reading: VehicleReading | None = self._vehicle()
+        except Exception as exc:  # noqa: BLE001
+            reading = None
+            check("vehicle_state", f"vehicle state could not be read: {exc}", "")
+        if reading is not None:
+            problem = None
+            if reading.state != "ignition_only":
+                rpm = "" if reading.rpm is None else f", rpm {reading.rpm:.0f}"
+                problem = (
+                    f"vehicle_state is {reading.state}{rpm}; a write needs key on, engine off "
+                    "(ignition_only)"
+                )
+            check("vehicle_state", problem, "ignition_only (key on, engine off)")
+
+        gate = tx_gate.snapshot()
+        check(
+            "passive",
+            f"passive mode is armed (source {gate['source']})" if gate["enabled"] else None,
+            "passive mode is off",
+        )
+        others = sorted(h for h in gate["ecm_session_claims"] if h != HOLDER)
+        check(
+            "ecm_session",
+            f"the ECM session is held by {', '.join(others)}" if others else None,
+            "the ECM session is free",
+        )
+        try:
+            capture = self._capture_active()
+        except Exception as exc:  # noqa: BLE001
+            capture = f"capture state could not be read: {exc}"
+        check("capture", capture, "no capture active")
+        return checks
+
+    def start(
+        self,
+        *,
+        image_sha256: str,
+        operator_confirmed_image_sha256: str,
+        operator_confirmed_ecu: str,
+        revision: str | None = None,
+        notes: str = "",
+    ) -> dict[str, Any]:
+        """Begin a flash, or raise :class:`FlashRefusedError` naming every cause.
+
+        The ``operator_confirmed_*`` values are the operator restating, from the
+        file and the ECU in front of them, what they mean to write and where --
+        :mod:`src.control.nonvolatile_write` refuses unless they match exactly.
+        They are never derived here from the other arguments, because then the
+        confirmation would be this code agreeing with itself.
+        """
+        refusals = [c for c in self.preconditions() if not c["ok"]]
+        if refusals:
+            raise FlashRefusedError("; ".join(f"{c['id']}: {c['detail']}" for c in refusals))
+        with self._lock:
+            if self._state.get("status") == "running":
+                raise FlashRefusedError("a flash is already running")
+            self._state = {
+                "status": "running",
+                "detail": "bringing the kernel up",
+                "started_at": _now_iso(self._now()),
+                "finished_at": None,
+                "image_sha256": image_sha256,
+                "phase": "bringup",
+            }
+        thread = threading.Thread(
+            target=self._run,
+            args=(
+                image_sha256,
+                operator_confirmed_image_sha256,
+                operator_confirmed_ecu,
+                revision,
+                notes,
+            ),
+            name="ecu-flash",
+            daemon=True,
+        )
+        self._thread = thread
+        thread.start()
+        return self.state()
+
+    def wait(self, timeout: float | None = None) -> bool:
+        thread = self._thread
+        if thread is None:
+            return True
+        thread.join(timeout)
+        return not thread.is_alive()
+
+    # -- internals ---------------------------------------------------------
+
+    def _kernel_problem(self) -> str | None:
+        """Why the configured kernel cannot be trusted, or ``None``.
+
+        Checked before anything is sent, and again before the upload: a kernel
+        that does not match its pinned sha256 is never run on an ECU.
+        """
+        config = self._flash_config
+        if config.kernel_path is None or config.kernel_sha256 is None:
+            return "config.ecu_flash names no kernel"
+        try:
+            data = self._read_kernel(config.kernel_path)
+        except OSError as exc:
+            return f"the kernel at {config.kernel_path} could not be read: {exc}"
+        if not data:
+            return f"the kernel at {config.kernel_path} is empty"
+        actual = hashlib.sha256(data).hexdigest()
+        if actual != config.kernel_sha256:
+            return (
+                f"the kernel at {config.kernel_path} is sha256 {actual}, not the pinned "
+                f"{config.kernel_sha256}"
+            )
+        return None
+
+    def _kernel_bytes(self) -> bytes:
+        problem = self._kernel_problem()
+        if problem is not None:
+            raise FlashRefusedError(problem)
+        assert self._flash_config.kernel_path is not None
+        return self._read_kernel(self._flash_config.kernel_path)
+
+    def _update(self, **fields: Any) -> None:
+        with self._lock:
+            self._state.update(fields)
+
+    def _emit(self, action: str, result: str, payload: dict[str, Any]) -> None:
+        self._audit.record(action=action, result=result, payload=payload)
+        if self._publish is not None:
+            self._publish(action, result, payload)
+
+    def _run(
+        self,
+        image_sha256: str,
+        confirmed_sha: str,
+        confirmed_ecu: str,
+        revision: str | None,
+        notes: str,
+    ) -> None:
+        started = self._now()
+        link: ef.KernelLink | None = None
+        outcome = FlashOutcome(False, "did not start")
+        tx_gate.claim_ecm_session(HOLDER)
+        try:
+            outcome = self._sequence(image_sha256, confirmed_sha, confirmed_ecu, revision, notes)
+        except (FlashRefusedError, AuthorizationRefusedError, ef.KernelFlashError) as exc:
+            outcome = FlashOutcome(False, f"{type(exc).__name__}: {exc}")
+        except Exception as exc:  # noqa: BLE001 - the sidecar must record any ending
+            outcome = FlashOutcome(False, f"unexpected {type(exc).__name__}: {exc}")
+        finally:
+            if link is not None:
+                link.close()
+            tx_gate.release_ecm_session(HOLDER)
+            self._finish(outcome, image_sha256, started)
+
+    def _finish(self, outcome: FlashOutcome, image_sha256: str, started: float) -> None:
+        finished = self._now()
+        record = {
+            "ok": outcome.ok,
+            "detail": outcome.detail,
+            "image_sha256": image_sha256,
+            "blocks": list(outcome.blocks),
+            "verified": list(outcome.verified),
+            "reset": outcome.reset,
+            "kernel_left_running": outcome.kernel_left_running,
+            "started_at": _now_iso(started),
+            "finished_at": _now_iso(finished),
+            "seconds": round(finished - started, 1),
+        }
+        self._update(
+            status="ok" if outcome.ok else "failed",
+            detail=outcome.detail,
+            finished_at=record["finished_at"],
+            phase="done",
+            kernel_left_running=outcome.kernel_left_running,
+            blocks=list(outcome.blocks),
+            verified=list(outcome.verified),
+        )
+        self._write_sidecar(record, started)
+        self._emit("ecu_flash.finish", "ok" if outcome.ok else "failed", record)
+
+    def _write_sidecar(self, record: Mapping[str, Any], started: float) -> None:
+        stamp = datetime.fromtimestamp(started, UTC).strftime("%Y%m%dT%H%M%SZ")
+        path = self._sidecar_dir / f"flash-{stamp}.json"
+        try:
+            import json
+
+            atomic_write_text(path, json.dumps(jsonable(dict(record)), indent=2) + "\n", mkdir=True)
+        except OSError:
+            # A sidecar that cannot be written must not change what happened on
+            # the ECU; the audit log already carries the same record.
+            pass
+
+    def _sequence(
+        self,
+        image_sha256: str,
+        confirmed_sha: str,
+        confirmed_ecu: str,
+        revision: str | None,
+        notes: str,
+    ) -> FlashOutcome:
+        recipe = self._recipe()
+        rom_map = self._rom_map()
+        image = self._image_for(image_sha256)
+        actual = hashlib.sha256(image).hexdigest()
+        if actual != image_sha256:
+            raise FlashRefusedError(
+                f"the library returned an image whose sha256 is {actual}, not {image_sha256}"
+            )
+        kernel_bytes = self._kernel_bytes()
+
+        # --- read-only, before any permission exists -----------------------
+        self._update(phase="bringup", detail="K-line entry and kernel upload")
+        link = self._bring_up(self._flash_config.transport, kernel_bytes)
+        try:
+            self._update(phase="plan", detail="resolving the live calibration")
+            plan = ef.resolve_flash_plan(link, rom_map=rom_map, image=image)
+            blocks = tuple(sector.index for sector in plan)
+            self._update(
+                phase="preflight", detail=f"reading blocks {blocks} back", blocks=list(blocks)
+            )
+            live = {
+                sector.index: hashlib.sha256(
+                    ef.read_region(link, sector.start, sector.length)
+                ).hexdigest()
+                for sector in plan
+            }
+            self._emit(
+                "ecu_flash.preflight",
+                "ok",
+                {
+                    "image_sha256": image_sha256,
+                    "blocks": list(blocks),
+                    "live_sha256": live,
+                    "transport": link.kind,
+                },
+            )
+
+            # --- the authorized window ------------------------------------
+            written = sum(sector.length for sector in plan)
+            request = NonvolatileWriteRequest(
+                image_sha256=image_sha256,
+                ecu=confirmed_ecu,
+                operator_confirmed_image_sha256=confirmed_sha,
+                operator_confirmed_ecu=confirmed_ecu,
+                expected_duration_seconds=(
+                    BRINGUP_SECONDS_ESTIMATE + 2 * written / BYTES_PER_SECOND_ESTIMATE
+                ),
+                read_signals=self._signals,
+            )
+            guard = NonvolatileWriteGuard(policy=self._policy, audit=self._audit)
+            authorization = guard.authorize(request)
+
+            self._update(phase="write", detail=f"erasing and programming blocks {blocks}")
+            # Wrapped so any failure from here knows whether a write was actually
+            # attempted. ``execute_authorized_blocks`` re-checks the interlocks
+            # before the first block and between blocks, and a refusal there has
+            # touched nothing -- which needs the opposite advice to "a write began
+            # and its result is unknown".
+            writer = _AttemptWatcher(
+                ef.FlashWriter(link, rom_map=rom_map, page_size=recipe.target.page_size)
+            )
+            try:
+                execute_authorized_blocks(
+                    authorization,
+                    image_sha256=image_sha256,
+                    ecu=confirmed_ecu,
+                    blocks=plan,
+                    write_block=writer,
+                )
+            except (ef.KernelFlashError, AuthorizationRefusedError) as exc:
+                if not writer.attempted:
+                    raise  # nothing was written: the ordinary refusal path
+                return self._unverified(
+                    image_sha256, blocks, f"{type(exc).__name__} while writing: {exc}"
+                )
+
+            # --- the recipe's full read-back ------------------------------
+            self._update(phase="verify", detail=f"reading blocks {blocks} back")
+            verified: list[int] = []
+            for sector in plan:
+                if not ef.verify_region(link, sector.start, sector.data):
+                    return self._unverified(
+                        image_sha256,
+                        blocks,
+                        f"block {sector.index} did not read back as the image after writing",
+                        verified=tuple(verified),
+                    )
+                verified.append(sector.index)
+
+            # Every planned block read back: only now may the ECM be restarted.
+            ef.reset_ecu(link)
+            self._record(image_sha256, confirmed_ecu, revision, notes)
+            return FlashOutcome(
+                True,
+                f"blocks {blocks} written and read back byte-identical",
+                blocks=blocks,
+                verified=tuple(verified),
+                reset=True,
+            )
+        finally:
+            link.close()
+
+    def _unverified(
+        self,
+        image_sha256: str,
+        blocks: tuple[int, ...],
+        cause: str,
+        verified: tuple[int, ...] = (),
+    ) -> FlashOutcome:
+        """A write was attempted and the calibration is not known good.
+
+        The kernel is deliberately left running: it is the only thing that can
+        re-flash the block, and a reset now could boot a half-written
+        calibration, which is unrecoverable on a unit with no boot-mode
+        recovery. The operator re-flashes a known image through the running
+        kernel, and only then resets.
+        """
+        detail = (
+            f"{cause}. The kernel is LEFT RUNNING on purpose: it is what can re-flash this "
+            "block, and a reset now could boot a half-written calibration. Re-flash a known "
+            "image through it before resetting or removing power."
+        )
+        self._emit(
+            "ecu_flash.verify",
+            "failed",
+            {
+                "image_sha256": image_sha256,
+                "blocks": list(blocks),
+                "verified": list(verified),
+                "cause": cause,
+                "kernel_left_running": True,
+            },
+        )
+        return FlashOutcome(
+            False, detail, blocks=blocks, verified=verified, kernel_left_running=True
+        )
+
+    def _record(self, image_sha256: str, ecu: str, revision: str | None, notes: str) -> None:
+        """Record the new calibration in the revision history, if asked to."""
+        if self._record_revision is None or revision is None:
+            return
+        try:
+            self._record_revision(
+                TuneRevision(
+                    revision=revision,
+                    calibration_id=self._ecu_calibration_id(),
+                    flashed_at=datetime.fromtimestamp(self._now(), UTC),
+                    flashed_at_precision="exact",
+                    image_sha256=image_sha256,
+                    notes=notes,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - the flash itself succeeded
+            self._emit(
+                "ecu_flash.record",
+                "failed",
+                {"image_sha256": image_sha256, "ecu": ecu, "revision": revision, "error": str(exc)},
+            )
+
+
+__all__ = [
+    "BRINGUP_SECONDS_ESTIMATE",
+    "BYTES_PER_SECOND_ESTIMATE",
+    "HOLDER",
+    "EcuFlashJob",
+    "FlashOutcome",
+    "FlashRefusedError",
+]

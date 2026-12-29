@@ -146,8 +146,10 @@ def passive_state_path(config: CanaryConfig) -> Path:
     return config.daemon.trip_state.parent / PASSIVE_STATE_FILENAME
 
 
-EcmSessionHolder = Literal["kline", "foreign", "rom_backup", "memory_verify"]
-EcmSessionOwner = Literal["can_diagnostics", "kline", "foreign", "rom_backup", "memory_verify"]
+EcmSessionHolder = Literal["kline", "foreign", "rom_backup", "memory_verify", "ecu_flash"]
+EcmSessionOwner = Literal[
+    "can_diagnostics", "kline", "foreign", "rom_backup", "memory_verify", "ecu_flash"
+]
 #: Holder -> ``time.monotonic()`` expiry, or ``None`` for "until released".
 _claims: dict[str, float | None] = {}
 
@@ -197,6 +199,8 @@ def _owner_locked() -> EcmSessionOwner:
         return "rom_backup"
     if "memory_verify" in _claims:
         return "memory_verify"
+    if "ecu_flash" in _claims:
+        return "ecu_flash"
     return "can_diagnostics"
 
 
@@ -304,7 +308,7 @@ def reset_ecm_session_claims(*, now: float | None = None) -> None:
     """Drop every claim and the last foreign tester heard (test and
     validation-harness setup)."""
     global _foreign_tester
-    for holder in ("foreign", "kline", "rom_backup", "memory_verify"):
+    for holder in ("foreign", "kline", "rom_backup", "memory_verify", "ecu_flash"):
         release_ecm_session(holder, now=now)
     with _lock:
         _foreign_tester = None

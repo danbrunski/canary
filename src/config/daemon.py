@@ -109,6 +109,12 @@ class DaemonConfig(StrictModel):
     #: the Pi, gitignored ``data/control/`` on the laptop, and per vehicle
     #: (``scope_config``).
     rom_library_dir: Path = CONTROL_DIR / "rom_library"
+    #: One JSON sidecar per reflash attempt (W10): what was written, which
+    #: blocks read back, whether the ECM was reset, and -- the one that matters
+    #: on a bad ending -- whether a kernel was deliberately left running because
+    #: a block did not verify. Written whatever the outcome, so a flash that
+    #: failed is never only in memory. Per vehicle (``scope_config``).
+    flash_jobs_dir: Path = CONTROL_DIR / "flash_jobs"
     #: The ROM Editor's saved simulation runs (W09.7): one immutable directory
     #: per run (``src.control.sim_runs``), each carrying the full response, the
     #: request that produced it and the commit and contract it ran under. Small
@@ -219,6 +225,7 @@ DAEMON_STATE_LAYOUT: dict[str, Path] = {
     "capture_profile_overrides": Path("control/capture_profile_overrides.yaml"),
     "charge_air_override": Path("control/charge_air_scale.yaml"),
     "rom_library_dir": Path("control/rom_library"),
+    "flash_jobs_dir": Path("control/flash_jobs"),
     "sim_runs_dir": Path("sim/runs"),
     "memory_ledger": Path("control/memory.jsonl"),
     "retention_footer_ledger": Path("control/retention_footers.json"),
