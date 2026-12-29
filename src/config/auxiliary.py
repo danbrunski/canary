@@ -5,13 +5,16 @@ LLM assist, plausibility, committees and the live twin (R21).
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
 from src.paths import ANALYSES_DIR, CONTROL_DIR
 from src.strict_model import StrictModel
+
+_log = logging.getLogger(__name__)
 
 
 class CompanionConfig(StrictModel):
@@ -128,14 +131,35 @@ class NonvolatileWriteConfig(StrictModel):
     authorization_ttl_seconds: float = Field(default=120.0, gt=0.0, le=600.0)
     max_signal_age_seconds: float = Field(default=5.0, gt=0.0, le=10.0)
     stationary_speed_max_kph: float = Field(default=0.5, ge=0.0, le=2.0)
+    #: Checked before the first erase and again before every block. The ECM's own
+    #: firmware refuses SecurityAccess below 10.48 V (raw 0x83 of the byte behind
+    #: DID 0x1103, 0.08 V per count); the 1.5 V above that is margin for a write
+    #: with no alternator, so do not lower this toward the ECM's figure.
     min_battery_voltage: float = Field(default=12.0, gt=0.0)
     min_ups_soc_percent: float = Field(default=40.0, ge=0.0, le=100.0)
-    ups_runtime_margin_seconds: float = Field(default=120.0, ge=0.0)
     #: How old the last full look at the vehicle may be when a flash asks for
     #: permission. It is taken just before the RAM kernel replaces the ECM's
     #: program, because nothing answers OBD afterwards. The longest honest
     #: wait is a whole-image flash over K-line: ~6.5 min of upload and reads.
     max_pre_entry_age_seconds: float = Field(default=600.0, gt=0.0, le=1800.0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _retired_ups_runtime_margin(cls, data: Any) -> Any:
+        """``ups_runtime_margin_seconds`` is retired (operator, 2026-12-29).
+
+        It was the margin on a UPS runtime estimate that nothing ever produced,
+        so the rule refused every write on every install. The example config
+        shipped the key, so a config that still sets it loads, and says so.
+        """
+        if isinstance(data, dict) and "ups_runtime_margin_seconds" in data:
+            data = dict(data)
+            del data["ups_runtime_margin_seconds"]
+            _log.warning(
+                "nonvolatile_write.ups_runtime_margin_seconds is retired and ignored: no UPS "
+                "runtime is required for an ECU write any more. Delete the key from this config."
+            )
+        return data
 
 
 class EcuFlashConfig(StrictModel):

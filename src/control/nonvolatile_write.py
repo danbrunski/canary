@@ -254,7 +254,6 @@ class NonvolatileWriteSignals:
     #: guard re-checks the age itself (H03.2).
     battery_voltage: SupplyVoltageReading
     ups_soc_percent: float | None
-    ups_runtime_seconds: float | None
 
     def to_audit_dict(self) -> dict[str, Any]:
         return {
@@ -263,7 +262,6 @@ class NonvolatileWriteSignals:
             "vehicle_speed_freshness_seconds": self.vehicle_speed_freshness_seconds,
             "battery_voltage": self.battery_voltage.to_audit_dict(),
             "ups_soc_percent": self.ups_soc_percent,
-            "ups_runtime_seconds": self.ups_runtime_seconds,
         }
 
 
@@ -300,7 +298,6 @@ class NonvolatileWriteRequest:
     ecu: str
     operator_confirmed_image_sha256: str
     operator_confirmed_ecu: str
-    expected_duration_seconds: float
     read_signals: SignalReader = field(repr=False, compare=False)
     #: Set when the module already runs a kernel. ``None`` keeps the full rule
     #: set, which such a module cannot pass.
@@ -355,7 +352,6 @@ class NonvolatileWriteGuard:
         self._monotonic = monotonic
         self._lock = threading.Lock()
         self._readers: dict[str, SignalReader] = {}
-        self._expected_durations: dict[str, float] = {}
         self._windows: dict[str, KernelWindow | None] = {}
         self._consumed: set[str] = set()
 
@@ -406,19 +402,15 @@ class NonvolatileWriteGuard:
                     "permission_ecu_mismatch",
                     "operator confirmation does not name this ECU",
                 )
-            if request.expected_duration_seconds <= 0:
-                raise AuthorizationRefusedError(
-                    "duration_invalid", "expected write duration must be greater than zero"
-                )
             signals = request.read_signals()
             payload["signals"] = signals.to_audit_dict()
             window = request.kernel_window
             if window is None:
-                self._check_signals(signals, request.expected_duration_seconds)
+                self._check_signals(signals)
             else:
                 payload["pre_entry"] = self._evidence_audit(window.evidence, signals)
                 self._check_evidence(window.evidence)
-                self._check_in_kernel(signals, request.expected_duration_seconds, window)
+                self._check_in_kernel(signals, window)
         except AuthorizationRefusedError as exc:
             payload.update({"reason_code": exc.code, "reason": exc.detail})
             self.audit.record(
@@ -430,7 +422,6 @@ class NonvolatileWriteGuard:
         expires = self._monotonic() + self.policy.authorization_ttl_seconds
         with self._lock:
             self._readers[token] = request.read_signals
-            self._expected_durations[token] = request.expected_duration_seconds
             self._windows[token] = request.kernel_window
         self.audit.record(
             action="nonvolatile_write.authorize",
@@ -493,16 +484,15 @@ class NonvolatileWriteGuard:
     def _recheck(self, authorization: Authorization, *, stage: str) -> None:
         reader = self._readers[authorization._token]
         signals = reader()
-        expected = self._expected_durations[authorization._token]
         window = self._windows[authorization._token]
         try:
             if window is None:
-                self._check_signals(signals, expected)
+                self._check_signals(signals)
             else:
                 # Not the evidence's age: that is judged once, before the first
                 # erase. Running out of time between blocks would leave the ECU
                 # half-written over a clock, with nothing wrong at the vehicle.
-                self._check_in_kernel(signals, expected, window)
+                self._check_in_kernel(signals, window)
         except AuthorizationRefusedError as exc:
             self.audit.record(
                 action="nonvolatile_write.abort",
@@ -548,9 +538,7 @@ class NonvolatileWriteGuard:
         return speed if age < self._monotonic() - evidence.taken_monotonic else None
 
     def _check_pre_entry(self, signals: NonvolatileWriteSignals) -> None:
-        # No duration yet: the plan is read through the kernel. The UPS runtime
-        # is checked against the real one at authorization.
-        self._check_signals(signals, 0.0)
+        self._check_signals(signals)
         source = signals.battery_voltage.source
         if source not in VOLTAGE_SOURCES_DURING_A_WRITE:
             raise AuthorizationRefusedError(
@@ -576,7 +564,6 @@ class NonvolatileWriteGuard:
     def _check_in_kernel(
         self,
         signals: NonvolatileWriteSignals,
-        expected_duration_seconds: float,
         window: KernelWindow,
     ) -> None:
         """The rules that can still be asked once the kernel runs."""
@@ -594,7 +581,7 @@ class NonvolatileWriteGuard:
         speed = self._speed_since(window.evidence, signals)
         if speed is not None:
             self._check_stationary(speed)
-        self._check_supply(signals, expected_duration_seconds)
+        self._check_supply(signals)
 
     # -- the rules -----------------------------------------------------------
 
@@ -629,9 +616,7 @@ class NonvolatileWriteGuard:
                 "vehicle_moving", f"vehicle speed is {speed_kph:.2f} km/h"
             )
 
-    def _check_signals(
-        self, signals: NonvolatileWriteSignals, expected_duration_seconds: float
-    ) -> None:
+    def _check_signals(self, signals: NonvolatileWriteSignals) -> None:
         state = signals.vehicle_state
         if state.obd_freshness_seconds is None or (
             state.obd_freshness_seconds > self.policy.max_signal_age_seconds
@@ -660,11 +645,9 @@ class NonvolatileWriteGuard:
         if signals.vehicle_speed_kph is None:
             raise AuthorizationRefusedError("speed_unknown", "vehicle speed is not reported")
         self._check_stationary(signals.vehicle_speed_kph)
-        self._check_supply(signals, expected_duration_seconds)
+        self._check_supply(signals)
 
-    def _check_supply(
-        self, signals: NonvolatileWriteSignals, expected_duration_seconds: float
-    ) -> None:
+    def _check_supply(self, signals: NonvolatileWriteSignals) -> None:
         battery = signals.battery_voltage
         if battery.volts is None or not math.isfinite(battery.volts):
             raise AuthorizationRefusedError(
@@ -702,15 +685,6 @@ class NonvolatileWriteGuard:
                 "ups_soc_low",
                 f"UPS state of charge {signals.ups_soc_percent:.1f}% is below "
                 f"{self.policy.min_ups_soc_percent:.1f}%",
-            )
-        if signals.ups_runtime_seconds is None:
-            raise AuthorizationRefusedError("ups_runtime_unknown", "UPS runtime is not reported")
-        required_runtime = expected_duration_seconds + self.policy.ups_runtime_margin_seconds
-        if signals.ups_runtime_seconds < required_runtime:
-            raise AuthorizationRefusedError(
-                "ups_runtime_short",
-                f"UPS runtime {signals.ups_runtime_seconds:.0f}s is below the required "
-                f"{required_runtime:.0f}s",
             )
 
     def _refuse_use(self, authorization: Authorization, code: str, detail: str) -> None:

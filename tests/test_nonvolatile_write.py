@@ -60,7 +60,6 @@ def signals(
     speed_fresh: bool = True,
     battery_voltage: float | None = 12.6,
     ups_soc: float | None = 80.0,
-    ups_runtime: float | None = 900.0,
 ) -> NonvolatileWriteSignals:
     return NonvolatileWriteSignals(
         vehicle_state=VehicleState(
@@ -78,7 +77,6 @@ def signals(
             else SupplyVoltageReading.unknown("test: no voltage")
         ),
         ups_soc_percent=ups_soc,
-        ups_runtime_seconds=ups_runtime,
     )
 
 
@@ -100,7 +98,6 @@ def request(
         ecu=ECU,
         operator_confirmed_image_sha256=IMAGE,
         operator_confirmed_ecu=ECU,
-        expected_duration_seconds=300.0,
         read_signals=reader,
     )
 
@@ -142,7 +139,6 @@ def test_every_vehicle_state_literal_has_a_table_row() -> None:
         (lambda: signals(battery_voltage=11.9), "battery_low"),
         (lambda: signals(battery_voltage=None), "battery_unknown"),
         (lambda: signals(ups_soc=28.0), "ups_soc_low"),
-        (lambda: signals(ups_runtime=419.0), "ups_runtime_short"),
     ],
 )
 def test_motion_and_supply_refusals_name_their_cause(
@@ -833,7 +829,6 @@ def test_a_flash_is_authorized_after_the_ecm_stops_answering(
             "battery_unknown",
         ),
         (replace(_after_entry(), ups_soc_percent=10.0), "ups_soc_low"),
-        (replace(_after_entry(), ups_runtime_seconds=None), "ups_runtime_unknown"),
     ],
 )
 def test_what_is_still_measured_after_entry_still_refuses(
@@ -908,3 +903,15 @@ def test_the_ecms_own_voltage_cannot_open_a_flash(
     problem = guard(audit, clock).pre_entry_problem(lambda: own)
     assert problem is not None and "12 V sense" in problem
     assert not audit.path.exists()  # asking is not an attempt
+
+
+def test_a_config_that_still_sets_the_retired_ups_margin_loads(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The example config shipped the key and the model forbids unknown ones, so
+    dropping it outright would have stopped an updated Pi's daemon from starting."""
+    policy = NonvolatileWriteConfig.model_validate(
+        {"ups_runtime_margin_seconds": 120.0, "min_battery_voltage": 12.2}
+    )
+    assert policy.min_battery_voltage == 12.2
+    assert "ups_runtime_margin_seconds is retired" in caplog.text

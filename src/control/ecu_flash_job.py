@@ -78,14 +78,6 @@ from src.vehicle.tune_revisions import TuneRevision
 #: The ECM session holder a flash transmits as.
 HOLDER: tx_gate.EcmSessionHolder = "ecu_flash"
 
-#: Measured on the bench (2026-12-28): ~5.5 KB/s reading over SCI. Programming
-#: is gated per page by its reply, so budget the same order and round up. Used
-#: only to tell the gate how long the write needs, which it checks the UPS
-#: runtime against -- never to decide a timeout.
-BYTES_PER_SECOND_ESTIMATE = 4000.0
-#: Bring-up (entry, upload, RAMjump, plan, pre-flight) before the writes.
-BRINGUP_SECONDS_ESTIMATE = 60.0
-
 #: Tries before a kernel that does not answer counts as silent. A refusal
 #: between blocks leaves the ECU half-written, so one lost reply must not be one.
 KERNEL_ANSWER_ATTEMPTS = 3
@@ -902,15 +894,11 @@ class EcuFlashJob:
                 self._wear.check(list(blocks))
 
             # --- the authorized window ------------------------------------
-            written = sum(sector.length for sector in plan)
             request = NonvolatileWriteRequest(
                 image_sha256=image_sha256,
                 ecu=live_ecu,
                 operator_confirmed_image_sha256=confirmed_sha,
                 operator_confirmed_ecu=confirmed_ecu,
-                expected_duration_seconds=(
-                    BRINGUP_SECONDS_ESTIMATE + 2 * written / BYTES_PER_SECOND_ESTIMATE
-                ),
                 read_signals=self._signals,
                 kernel_window=KernelWindow(
                     evidence=evidence, kernel_answers=lambda: self._kernel_answers(link)
@@ -1075,8 +1063,6 @@ class EcuFlashJob:
 
 
 __all__ = [
-    "BRINGUP_SECONDS_ESTIMATE",
-    "BYTES_PER_SECOND_ESTIMATE",
     "HOLDER",
     "EcuFlashJob",
     "FlashOutcome",

@@ -280,7 +280,6 @@ def signals(state: str = "ignition_only", rpm: float = 0.0) -> NonvolatileWriteS
             volts=12.6, source="sensor:SUPPLY_VOLTAGE", age_seconds=0.2
         ),
         ups_soc_percent=95.0,
-        ups_runtime_seconds=3600.0,
     )
 
 
@@ -311,7 +310,6 @@ def kernel_signals(
             volts=volts, source="sensor:SUPPLY_VOLTAGE", age_seconds=0.1
         ),
         ups_soc_percent=95.0,
-        ups_runtime_seconds=3600.0,
     )
 
 

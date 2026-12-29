@@ -485,14 +485,22 @@ The missing piece is the **authorized flash transport** that plugs into
     half-written on that alone. It reads the daemon's memory now (0.1 s and
     0.67 s between samples). Broadcast speed was also compared as raw counts of
     0.1 km/h.
-  - [ ] **Operator decision: the UPS rules cannot pass on any install.** Nothing
-    has ever produced `runtime_seconds`, so `ups_runtime_unknown` refuses
-    everywhere (seen on canary-0750 with 97.7 % charge). On the truck the
-    CANary-PWR reports no state of charge either, by design: its hold-up bank is
-    ~25 s, not a battery. And an X1202 powers the Pi off 300 s after losing
-    input (`UPS_SHUTDOWN_DELAY`), less than a conversion takes, whatever its
-    charge. The refusal comes before the kernel upload and shows on the
-    `write_gate` row. **No flash can start until this is settled.**
+  - [x] **The UPS runtime rule is gone** (operator, 2026-12-29). Nothing ever
+    produced `runtime_seconds`, so `ups_runtime_unknown` refused every write on
+    every install. It also watched the wrong supply: on the truck the ECM runs
+    from the vehicle battery, which the UPS does not back up. The write-duration
+    estimate went with it. Configs that still set `ups_runtime_margin_seconds`
+    load, with a warning.
+  - [x] **A falling-voltage forecast was tried and not built.** Projecting the
+    pre-write drop to the end of the write, replayed over ten stored key-on,
+    engine-off stretches (200-1583 s), missed every real fall below the floor (6
+    of 6 for a 60 s write) and refused healthy windows instead: voltage drops
+    right after key-on, then settles. The 12.0 V floor, read live before every
+    block, is the check.
+  - [ ] **Operator decision: the UPS charge rule still refuses on the truck.**
+    `min_ups_soc_percent` passes on the bench, but CANary-PWR reports no state of
+    charge, by design (its hold-up bank is ~25 s, not a battery), so
+    `ups_soc_unknown` refuses there.
   - [ ] **The truck's 12 V sense must be calibrated first.** The ECM's own
     voltage stops with its program, so a flash needs the HAT's sense, and rev
     2.1's is withheld until `gain_trim` is measured against a meter

@@ -211,7 +211,6 @@ def read_flash_signals(config: CanaryConfig, ctx: AppContext) -> NonvolatileWrit
         read_watchdog_status(ctx.ups_status_path), read_keepalive_remaining()
     )
     soc = power.get("soc")
-    runtime = power.get("runtime_seconds")
     speed, speed_age = _speed_from_rows(rows, now=now)
     return NonvolatileWriteSignals(
         vehicle_state=state,
@@ -219,7 +218,6 @@ def read_flash_signals(config: CanaryConfig, ctx: AppContext) -> NonvolatileWrit
         vehicle_speed_freshness_seconds=speed_age,
         battery_voltage=voltage,
         ups_soc_percent=float(soc) if isinstance(soc, int | float) else None,
-        ups_runtime_seconds=float(runtime) if isinstance(runtime, int | float) else None,
     )
 
 
