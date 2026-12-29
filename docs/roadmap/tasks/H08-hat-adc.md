@@ -90,7 +90,8 @@ generic sensor ports (V1 on CH1, R1 on CH2). Design record:
   `gain_trim` is required and `null` until measured, and the gate's reader now
   takes its sources as a required argument, from `supply_voltage_sources`.
   That helper withholds the sense, naming why, and falls back to the ECM's own
-  voltage. **Evidence (2026-10-12):** `_hat_adc_collectors`,
+  voltage. (Reversed 2026-12-29 by the operator: that fallback cannot carry a
+  write, so the gate now uses the sense uncalibrated. See W10 F.) **Evidence (2026-10-12):** `_hat_adc_collectors`,
   `src/collection/supply_sense.py` and `src/control/nonvolatile_write.py`.
   Tests are in `tests/test_hat_adc.py` and `tests/test_supply_voltage.py`.
 - [x] **H08.6 Install and bring-up.** **Do:** the service user joins `spi` (and
@@ -112,8 +113,8 @@ generic sensor ports (V1 on CH1, R1 on CH2). Design record:
   readings (0.000 V unplugged, then 12.68 V and 12.43 V) on this ADC and set
   `gain_trim` (open item 23). Until then the channel carries the nominal
   input-resistance correction. With 1 % divider parts it is good to about
-  ±2 %: enough to tell parked from bench. The write gate withholds it (H08.5)
-  until `gain_trim` is set.
+  ±2 %: enough to tell parked from bench. The write gate uses it as it is
+  (operator, 2026-12-29), so this item no longer blocks a flash.
 - [ ] **H08.9 SPI contention (Pi, hardware).** Measure can0 frame loss and
   latency with the ADC idle, then collecting at `burst_hz` 500, under a busy
   bus (§13.5.3). Lower `burst_hz` if CAN suffers; the record rates follow.

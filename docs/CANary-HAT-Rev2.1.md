@@ -1842,8 +1842,8 @@ yet run on a board** (`docs/roadmap/tasks/H08-hat-adc.md`):
 - Re-pointing the 12 V sense to CH0: `hardware.supply_voltage` on a rev 2.1
   board reads it through the same collector, divider corrected for the
   ADC's 1 MΩ input, `gain_trim` set at bring-up (open item 23). Until it is,
-  a reflash's battery floor ignores this sense and uses the ECM's own voltage
-  (`supply_voltage_sources`).
+  its readings are marked uncalibrated. A reflash's battery floor uses them
+  either way (operator, 2026-12-29; `supply_voltage_sources`).
 - The CH3 clipping rule: a full-scale CH3 code marks its window clipped, and
   no ratio is formed against it.
 - The channel map and calibration numbers are `data/hat_adc_rev2_1.yaml`.

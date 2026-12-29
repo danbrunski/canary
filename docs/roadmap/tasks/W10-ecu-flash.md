@@ -516,6 +516,15 @@ The missing piece is the **authorized flash transport** that plugs into
     (`data/hat_adc_rev2_1.yaml`, open item 23) is still worth doing — it is
     simply not a precondition. `VOLTAGE_SOURCES_DURING_A_WRITE` is unchanged and
     pinned by a test: that one is physics, not policy.
+    **Checked against the ECM instead of a meter** (stored truck sessions
+    2026-12-25 to 12-28, each `CONTROL_MODULE_VOLTAGE` paired with the nearest
+    `SUPPLY_VOLTAGE` within 0.5 s). Engine running, 24 sessions: the per-session
+    median difference is -0.10 to +0.05 V at about 13-14 V. Key on, engine off, 21
+    sessions, 6,681 pairs: the sense reads 0.06-0.16 V *below* the ECM in
+    19, level in one, and 0.32 V below in one (`2026-12-27T021526`, not
+    explained). So the divider is wired and scaled right, and where it is wrong
+    it is low, which can refuse a flash the ECM would accept but not pass one
+    it would not.
   - [x] **A repair operation finishes a write that stopped part-way**
     (`operation: repair`, 2026-12-29). It refuses unless
     `unverified_write.json` exists, takes its target from the image that record

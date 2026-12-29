@@ -85,9 +85,9 @@ class SupplySense(StrictModel):
     #: On ``AIN_nGND``, sized to the divider's Thevenin resistance.
     match_ohms: float = Field(ge=0.0)
     #: Rail volts measured over rail volts read, from a meter at bring-up.
-    #: Required, and ``null`` until measured: an unmeasured sense still reads
-    #: well enough to tell parked from bench, but a non-volatile write's
-    #: battery floor will not trust it
+    #: Required, and ``null`` until measured, which marks every reading
+    #: ``calibrated: False``. It is trusted anyway, a non-volatile write's
+    #: battery floor included
     #: (:func:`src.control.nonvolatile_write.supply_voltage_sources`).
     gain_trim: float | None = Field(gt=0.5, lt=1.5)
     notes: str = ""

@@ -80,8 +80,8 @@ VOLTAGE_SOURCES_DURING_A_WRITE = frozenset({"sensor:SUPPLY_VOLTAGE"})
 class SupplyVoltageSources:
     """The supply-voltage channels a write may be gated on, in preference
     order, and the ones held back with the reason. Build it with
-    :func:`supply_voltage_sources`, which knows when the HAT's 12 V sense is
-    not to be trusted; :func:`supply_voltage_from_latest_rows` requires one, so
+    :func:`supply_voltage_sources`, which knows when no fitted HAT can supply
+    the 12 V sense; :func:`supply_voltage_from_latest_rows` requires one, so
     no caller can skip that question."""
 
     order: tuple[tuple[str, str], ...]

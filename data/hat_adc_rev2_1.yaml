@@ -34,15 +34,15 @@ supply:
   match_ohms: 18000
   # Rail volts on a meter at the J2 terminals over rail volts read here,
   # repeating rev 2.0's 12.68 V check on this ADC (open item 23). null until
-  # that measurement is made: the readings are recorded (good to about
-  # +/-2 %, plenty for parked versus bench), but a non-volatile write's
-  # battery floor ignores them and uses the ECM's own reading instead.
+  # that measurement is made: the readings are recorded as uncalibrated (good
+  # to about +/-2 %). They still carry a non-volatile write's battery floor
+  # (operator, 2026-12-29): the ECM's own reading stops during the write, and on
+  # the truck this one agrees with it (docs/roadmap/tasks/W10-ecu-flash.md).
   gain_trim: null
   notes: >-
     Rev 2.0's validated readings (CANary-HAT-Revisions.md, 12 V sense: 0.000 V
-    unplugged, 12.68 V and 12.43 V against a meter) are re-taken on the first
-    rev 2.1 board before this channel is trusted for the non-volatile write
-    gate's battery check.
+    unplugged, 12.68 V and 12.43 V against a meter) are still to be re-taken
+    on a rev 2.1 board, which is what sets gain_trim.
 
 # CH3: 5V_SENS, the sensor supply U9 regulates (through R28, 1 k; R29 1 k on
 # AIN_3GND). Ratiometric sensors' outputs are fractions of it, so the port
