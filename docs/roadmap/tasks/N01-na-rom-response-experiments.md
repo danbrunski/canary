@@ -12,9 +12,10 @@ calibration changes*. After the build, fuel and spark edits are the main
 levers, and this is the cheapest time to learn their units and side effects.
 
 **Who does what.** The operator makes every flash, in UpRev, with the key on,
-the engine off and the truck parked (AGENTS.md). CANary never writes the ECM
-here. Its job is to freeze predictions before the drive that follows a flash,
-then measure the result against them.
+the engine off and the truck parked (AGENTS.md). CANary does not flash the ECM
+in this workflow — the operator does, via UpRev. CANary's job is to freeze
+predictions before the drive that follows a flash, then measure the result
+against them.
 
 Same conventions as the other task files: task-level truth is the checkboxes,
 and `[x]` only with the measurement in hand and the session named.

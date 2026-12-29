@@ -3,8 +3,11 @@
 The route packages separate unauthenticated status/telemetry/analysis GETs,
 authenticated ``/control/*`` operations, and live WebSocket streams. Control
 operations include capture and replay management, jobs, model publishing,
-diagnostic requests, and volatile vehicle actions; CANary never writes ECU
-non-volatile memory or performs a reflash.
+diagnostic requests, and volatile vehicle actions. A non-volatile ECU write
+(reflash / calibration) is not a routine control operation: it goes only
+through the dedicated authorization gate (``src.control.nonvolatile_write``),
+which demands explicit per-operation operator permission with the vehicle
+stationary and the engine off.
 """
 
 from __future__ import annotations
