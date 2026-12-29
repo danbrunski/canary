@@ -31,7 +31,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
-from src.analysis.rom_map import load_rom_map
+from src.analysis.rom_map import ROM_MAP_FILE, RomMap
 from src.collection import tuning_profile
 from src.config import CanaryConfig
 from src.control.calibration import append_flash
@@ -243,9 +243,35 @@ def build_flash_job(app: FastAPI, ctx: AppContext) -> EcuFlashJob | None:
     if audit is None:
         return None
 
+    def live_calibration_id() -> str | None:
+        reported = tuning_profile.calibration_snapshot()["ecu_calibration_id"]
+        return None if reported is None else str(reported)
+
+    def rom_map_for_the_module() -> RomMap:
+        """The map that describes the ECU *on the bus*, not the active profile's.
+
+        Those are the same thing on the truck, and only on the truck. The bench
+        ECM is its own profile (its own VIN), and a module converted between
+        programs reports a different calibration before and after -- so the map
+        has to follow what the module says it is, or the flash that put a
+        program on it cannot take it back off.
+
+        When no map names the reported calibration this falls back to the
+        active profile's, carrying no claim that it fits: the job's own
+        calibration check then refuses and says the ECU needs its own map. One
+        refusal, in one place.
+        """
+        match = library.map_for_calibration(live_calibration_id())
+        if match.rom_map is None:
+            raise FileNotFoundError(
+                f"no vehicle profile on this install has a {ROM_MAP_FILE}, so there is nothing "
+                "to flash through"
+            )
+        return match.rom_map
+
     return EcuFlashJob(
         recipe=recipe,
-        rom_map=lambda: load_rom_map(profile),
+        rom_map=rom_map_for_the_module,
         image_for=library.image,
         store_image=lambda data: str(
             library.add_image(data, source="ecu_read", label="pre-flash return image")[0]["sha256"]
@@ -259,7 +285,7 @@ def build_flash_job(app: FastAPI, ctx: AppContext) -> EcuFlashJob | None:
             config, live_source=ctx.live_source, replay_controller=ctx.replay_controller
         ),
         capture_active=lambda: capture_activity(ctx.capture_controller),
-        ecu_calibration_id=lambda: tuning_profile.calibration_snapshot()["ecu_calibration_id"],
+        ecu_calibration_id=live_calibration_id,
         sidecar_dir=config.daemon.flash_jobs_dir,
         wear=wear,
         record_revision=lambda revision: _record(config, revision),

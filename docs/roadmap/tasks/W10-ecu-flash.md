@@ -388,7 +388,9 @@ The missing piece is the **authorized flash transport** that plugs into
        (`active_profile`) offers one map; a converted module reports a
        different calibration before and after, so the Pi that converts must see
        both. Without this the revert is refused after the conversion succeeds,
-       which is the worst moment to find out.
+       which is the worst moment to find out. (The *upload* is fine either way
+       -- checked 2026-12-29: a bench-scoped library stores a ZS44A Osiris
+       container under both settings, unmapped under `active_profile`.)
     3. **Both images in that Pi's ROM library**: the tune to write, and -- as a
        belt-and-braces second copy of the way back -- the 2026-12-28 stock read
        `1ZS02C-bench-cdec70b9.bin`. The conversion stores its own return image

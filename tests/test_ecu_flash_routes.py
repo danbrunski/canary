@@ -8,6 +8,7 @@ confirmations cannot be omitted, and that a refusal names every cause.
 
 from __future__ import annotations
 
+import inspect
 import json
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from src.config import CanaryConfig, EcuFlashConfig
 from src.dashboard.api import create_app
 from src.dashboard.routes.ecu_flash import (
     FLASH_MUTATION_ROUTES,
+    build_flash_job,
     flash_unavailable_reason,
 )
 from tests.app import TOKEN, auth_headers
@@ -196,3 +198,19 @@ def test_a_calibration_flash_needs_no_operation_field(tmp_path: Path) -> None:
         json={"image_sha256": SHA, "confirm_image_sha256": SHA, "confirm_ecu": "1ZS02C"},
     )
     assert reply.status_code != 422, reply.text
+
+
+def test_the_job_resolves_the_map_for_the_module_not_the_active_profile() -> None:
+    """The bug this caught: `map_for_calibration` existed, was tested, and the
+    route still loaded `load_rom_map(profile)`.
+
+    Those are the same map on the truck and only on the truck. The bench ECM is
+    its own profile with its own VIN, and a module converted between programs
+    reports a different calibration before and after -- so a job wired to the
+    active profile's map can put a program on a module and then refuse to take
+    it back off. Pinned on the source because the alternative is standing up a
+    fully configured flash install to observe one lambda.
+    """
+    source = inspect.getsource(build_flash_job)
+    assert "map_for_calibration" in source
+    assert "load_rom_map(profile)" not in source
