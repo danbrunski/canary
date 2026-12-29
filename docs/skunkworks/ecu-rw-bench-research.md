@@ -233,13 +233,22 @@ table is editable.
   **patched truck** edits the map slot(s) in block 15 (what kflash15 proved it
   can flash).
 
-Remaining gaps, needing more than the bench:
+- **Step 4 — stock cal-copy offsets for the other switchable tables (found +
+  cross-validated 2026-12-28).** Each switchable table's stock-read location was
+  recovered by finding the RAM-copy literal the patched truck code loads and
+  reading the same literal-pool slot in the stock bench ROM (where it is the
+  unredirected cal address): `fuel_compensation` **0x9ED9** (two sites agree;
+  decodes ~97.6–101.6 %), `k_constant` **0x91CC** (two sites; 27089),
+  `timing_trim_a` **0x9839**, `timing_trim_b` **0x9939** (first row
+  `[64,64,66,65,…]`, **identical to the truck's populated slot 1** — a
+  known-answer cross-check; 0x9739 is a neighbour timing table). With these the
+  `live_read_target` resolver can route a stock-ROM edit for every switchable
+  table. *Not yet landed in `rom_map.yaml`* (that catalog is the vehicle's
+  production data; adding these `inferred` `_calibration` entries is an operator
+  decision, not a bench change).
 
-- **Stock cal-copy offsets for the other switchable tables.** Only
-  `fuel_targets_calibration` (0xA169) is mapped; `timing_trim`, `fuel_compensation`
-  and `k_constant` need their stock-read locations mapped the same way (bench RE)
-  before the resolver can target them on a stock ROM. On the patched truck they
-  already resolve to their map slots.
+Remaining gap, needing the truck:
+
 - **Decode verification** for the tables still `confidence: inferred` that UpRev
   exposes (cam, idle targets, base-timing maps, enrichment-retard): each needs a
   verified scale/offset and a known-answer check before the editor may write it.
