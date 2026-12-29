@@ -26,9 +26,10 @@ kernel:
     the on-chip HCAN byte-pipe; both proven on canary-0750 (2026-12-28).
 
 entry:
-  # SID 0x27 level 1 (NPT_DDL, genkey1). The keyset is external
-  # (canary-data/ecu-seedkey), never in Git.
-  security_level: 0x01
+  # SID 0x27 requestSeed (NPT_DDL, genkey1): 01 is what the stock program serves,
+  # 03 what an UpRev-patched one does, each refusing the other with 7F 27 11. The
+  # keyset is external (canary-data/ecu-seedkey), never in Git.
+  security_levels: [0x01, 0x03]
   security_algorithm: npt_ddl
   # The ECM refuses SecurityAccess for ~11 s after boot (7F 27 37); the flasher
   # waits and retries before failing the seed. An ECM that has been awake longer
@@ -38,7 +39,11 @@ entry:
   # wire and the ECM's own reply), 10 ms at 61, and the profile's 55 at 102.
   inter_request_ms: 5.0
   evidence: >-
-    SID 0x27 level 1 solved and validated 4/4 against the published keyset
+    UpRev's patch changes the handler's two compares (0x3439F 01 -> 03, 0x343A7
+    02 -> 04) and leaves the replies and the key alone: canary-0750 running
+    ZS44A-Tuned-20261228-2 refused 27 01 (2026-12-29), and the truck's recorded
+    UpRev flashes all use 27 03 / 27 04 answered 67 01 / 67 02. The seed->key was
+    solved and validated 4/4 against the published keyset
     (reference_ecu_seedkey); the boot-delay refusal (7F 27 37) was observed on
     every bench bring-up and is handled by waiting 11 s and retrying. Upload gap
     swept on canary-0750, 2026-12-29: the 3,960-byte CAN kernel (124 blocks) took

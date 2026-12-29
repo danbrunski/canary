@@ -615,11 +615,19 @@ The missing piece is the **authorized flash transport** that plugs into
     write 40.4 (736 KiB erased, 551 KiB programmed), whole-flash compare 1.5. The ECM reset
     itself, answers `1ZS44A00000` to Mode 09 04 with no key cycle, and sends the
     same seven broadcast ids at the same rate. Wear 1 of 100 on each of the six.
+    An independent read-back through the ECM's own program, 586 s with no retry,
+    hashed to the image exactly.
   - [x] **The old calibration id outlived the flash.** The daemon kept
     `1ZS02C00000` from before the write until its next refresh, up to five minutes
     later, and the next flash takes its map and `confirm_ecu` from that id. A
     run that attempted a write now forgets it before polling resumes, and the poll
     loop reads it again at its next window. A repair never used it.
+  - [x] **A converted ECM could not be entered again.** The first revert was
+    refused before anything was sent to flash: `27 01` -> `7F 27 11`. UpRev's patch
+    moves SecurityAccess from sub-functions 01/02 to 03/04, and the entry knew only
+    01. `rom_flash.yaml` now lists both (`security_levels`) and the entry asks the
+    next one on that refusal alone. The truck runs the patched program, so this
+    would have stopped its first CANary flash too.
   - [ ] **On the bench: back to stock** (`cdec70b9...`), verified. Asked for by
     the operator before it starts.
   - [x] **A repair operation finishes a write that stopped part-way**

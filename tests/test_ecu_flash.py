@@ -422,6 +422,7 @@ def _upload(transport: FakeTransport, *, sign: bytes = KEY) -> None:
         kernel_bytes=b"\xde\xad\xbe\xef" * 16,  # 64 bytes -> two 32-byte upload blocks
         encrypt_kernel=lambda b: (b, sum(b) & 0xFFFF),
         sign_seed=lambda seed: sign,
+        security_levels=(0x01, 0x03),
         boot_delay_seconds=0.0,
         inter_request_s=0.0,
         sleep=lambda _: None,
@@ -453,6 +454,35 @@ def test_upload_never_talks_to_the_kernel_or_the_flash() -> None:
         b"\xbf\x01",
     ]
     assert not any(p[0] in (0x81, 0xBC) for p in ecu.seen)
+
+
+def test_a_patched_program_is_entered_at_its_own_level() -> None:
+    """canary-0750 after its first conversion, 2026-12-29: ``27 01`` was refused
+    ``7F 27 11`` and the revert could not start."""
+    ecu = RecordingEcu(bytes(blank_image()), erase_sectors())
+    ecu.seed_level = 0x03
+    _upload(FakeTransport(ecu))
+    assert [p[:2] for p in ecu.seen[:4]] == [b"\x27\x01", b"\x27\x03", b"\x27\x04", b"\x34\x80"]
+
+
+def test_an_ecm_serving_no_listed_level_is_refused_by_name() -> None:
+    ecu = RecordingEcu(bytes(blank_image()), erase_sectors())
+    ecu.seed_level = 0x05
+    with pytest.raises(KernelFlashError, match=r"27 01 -> 7f 27 11, 27 03 -> 7f 27 11"):
+        _upload(FakeTransport(ecu))
+
+
+def test_a_refusal_about_the_ecms_state_is_not_answered_with_another_level() -> None:
+    # 7F 27 36: too many attempts. The level was served, so the next is not asked.
+    class Locked(RecordingEcu):
+        def handle(self, payload: bytes) -> bytes:
+            super().handle(payload)
+            return b"\x7f\x27\x36"
+
+    ecu = Locked(bytes(blank_image()), erase_sectors())
+    with pytest.raises(KernelFlashError, match="27 01 -> 7f 27 36"):
+        _upload(FakeTransport(ecu))
+    assert [p[:2] for p in ecu.seen] == [b"\x27\x01"]
 
 
 def test_upload_waits_out_the_boot_delay() -> None:
@@ -619,6 +649,7 @@ def test_the_entry_pays_the_gap_it_is_given_not_the_profiles() -> None:
         kernel_bytes=b"\x00" * 32,
         encrypt_kernel=lambda b: (b, 0),
         sign_seed=lambda seed: KEY,
+        security_levels=(0x01, 0x03),
         boot_delay_seconds=0.0,
         inter_request_s=0.005,
         sleep=napped.append,

@@ -38,7 +38,9 @@ def test_shipped_n50_recipe_loads_and_cross_checks_against_the_rom_map() -> None
     assert "kline" in recipe.transports and "can" in recipe.transports
     assert recipe.kernel.arch == "SH7058"
     assert recipe.kernel.supplied_out_of_band is True
-    assert recipe.entry.security_level == 0x01
+    # Stock's, then the UpRev-patched program's: a converted ECM must still be
+    # enterable, or the flash that put the program on it cannot take it off.
+    assert recipe.entry.security_levels == [0x01, 0x03]
     assert recipe.entry.boot_delay_seconds > 0
     assert recipe.target.region == "active_calibration"
     assert recipe.target.page_size == 128
@@ -97,9 +99,10 @@ def test_empty_evidence_is_refused() -> None:
         FlashRecipe.model_validate(bad)
 
 
-def test_security_level_must_be_a_byte() -> None:
+@pytest.mark.parametrize("levels", [[], [0x100], [0x00], [0x02], [0x01, 0x01]])
+def test_security_levels_are_request_seed_sub_functions(levels: list[int]) -> None:
     bad = _recipe_dict()
-    bad["entry"]["security_level"] = 0x100
+    bad["entry"]["security_levels"] = levels
     with pytest.raises(ValidationError):
         FlashRecipe.model_validate(bad)
 

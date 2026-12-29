@@ -106,6 +106,8 @@ class FakeEcu:
         self.seen_steps: list[int] = []
         #: number of leading ``27 01`` requests to refuse with the boot delay.
         self.boot_delay = 0
+        #: The requestSeed sub-function this ECU's program serves (stock 1, patched 3).
+        self.seed_level = 0x01
 
     def replies(self, payload: bytes) -> list[bytes]:
         """Every frame one request draws; a responsePending ECU sends two."""
@@ -157,14 +159,14 @@ class FakeEcu:
         return b"\xfe" if same else b"\x7f\xbe\x77"
 
     def _security(self, payload: bytes) -> bytes:
-        if payload[1] == 0x01:
+        if payload[1] == self.seed_level:
             if self.boot_delay > 0:
                 self.boot_delay -= 1
                 return b"\x7f\x27\x37"  # requiredTimeDelayNotExpired
             return b"\x67\x01" + SEED
-        if payload[1] == 0x02:
+        if payload[1] == self.seed_level + 1:
             return b"\x67\x02" if payload[2:] == KEY else b"\x7f\x27\x35"
-        return bytes([0x7F, 0x27, 0x12])
+        return b"\x7f\x27\x11"  # as the real handler answers a level it does not serve
 
     def _flash(self, payload: bytes) -> bytes:
         sub = payload[1]

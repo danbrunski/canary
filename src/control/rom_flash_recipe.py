@@ -19,7 +19,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from src.analysis.rom_map import RomMap
 from src.strict_model import StrictModel
@@ -60,7 +60,10 @@ class FlashKernel(StrictModel):
 class FlashEntry(StrictModel):
     """The K-line SecurityAccess entry that precedes the kernel upload."""
 
-    security_level: int = Field(ge=0, le=0xFF)
+    #: requestSeed sub-functions, in the order to ask. Which one is served
+    #: belongs to the program the ECM runs, not to the ECM: UpRev's patch moves
+    #: it, so an ECM CANary converted answers a different one on the way back.
+    security_levels: list[int] = Field(min_length=1)
     security_algorithm: str = Field(min_length=1)
     #: The ECM refuses SecurityAccess for a while after boot (7F 27 37); the
     #: flasher waits this long and retries before failing the seed.
@@ -70,6 +73,17 @@ class FlashEntry(StrictModel):
     #: needs; at 124 blocks this gap is most of the entry's time.
     inter_request_ms: float = Field(ge=0, le=100)
     evidence: str = Field(min_length=1)
+
+    @field_validator("security_levels")
+    @classmethod
+    def _request_seed_levels(cls, levels: list[int]) -> list[int]:
+        # An even sub-function is sendKey; asked for a seed it would spend one
+        # of the ECM's two attempts on a key nobody computed.
+        if any(not 0 < level < 0x7F or level % 2 == 0 for level in levels):
+            raise ValueError("security_levels are requestSeed sub-functions: odd, 0x01 to 0x7D")
+        if len(set(levels)) != len(levels):
+            raise ValueError("security_levels lists a level twice")
+        return levels
 
 
 class FlashTarget(StrictModel):

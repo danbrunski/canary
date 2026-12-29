@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import errno
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
@@ -928,6 +928,7 @@ def upload_kernel(
     kernel_bytes: bytes,
     encrypt_kernel: Callable[[bytes], tuple[bytes, int]],
     sign_seed: Callable[[bytes], bytes],
+    security_levels: Sequence[int],
     boot_delay_seconds: float,
     inter_request_s: float,
     start_comm_attempts: int = 6,
@@ -946,6 +947,9 @@ def upload_kernel(
     which. Open the matching link next: :func:`open_sci_kernel_link` or
     :func:`open_can_kernel_link`, chosen from the recipe's transport.
 
+    ``security_levels`` is the recipe's ``entry.security_levels``: which one is
+    served belongs to the program the ECM runs, so each is asked until one is.
+
     ``inter_request_s`` is the recipe's ``entry.inter_request_ms``: what this
     ECM's own program needs between requests while it takes the kernel, which is
     most of the entry's time and far less than the profile's ``p3_min_ms``.
@@ -954,9 +958,10 @@ def upload_kernel(
     erases or programs anything -- that is :class:`FlashWriter`.
     """
     entry = SciKernelLink(transport, inter_request_s=inter_request_s, sleep=sleep)
-    seed = _request_seed(transport, entry, boot_delay_seconds, start_comm_attempts, sleep)
-    key = sign_seed(seed[2:6])
-    if entry.xfer(bytes([0x27, 0x02]) + key)[:2] != b"\x67\x02":
+    level, seed = _request_seed(
+        transport, entry, security_levels, boot_delay_seconds, start_comm_attempts, sleep
+    )
+    if entry.xfer(bytes([0x27, level + 1]) + sign_seed(seed))[:1] != b"\x67":
         raise KernelFlashError("SecurityAccess key rejected")
 
     encrypted, checksum = encrypt_kernel(kernel_bytes)
@@ -1025,25 +1030,37 @@ def open_can_kernel_link(
 def _request_seed(
     transport: KlineTransport,
     link: SciKernelLink,
+    levels: Sequence[int],
     boot_delay_seconds: float,
     start_comm_attempts: int,
     sleep: Callable[[float], None],
-) -> bytes:
-    """Open the session and read a SecurityAccess seed, waiting out the boot delay.
+) -> tuple[int, bytes]:
+    """Open the session and read a seed: the level that gave it, and its 4 bytes.
 
     The ECM refuses SecurityAccess for a while after boot (``7F 27 37``); retry
-    after ``boot_delay_seconds`` rather than failing the seed on it.
+    after ``boot_delay_seconds`` rather than failing the seed on it. A level its
+    program does not serve is ``7F 27 11``, answered before the attempt counter
+    is looked at, so asking for the next one costs nothing. Any other refusal is
+    about the ECM's state, not the level, and ends it.
+
+    The reply's second byte is not checked: a patched program asked at ``03``
+    still answers ``67 01``, the stock code's literal.
     """
-    seed = b""
-    for _ in range(4):
-        _start_communication(transport, start_comm_attempts, sleep)
-        seed = link.xfer(bytes([0x27, 0x01]))
-        if seed[:3] != b"\x7f\x27\x37":
+    answers: list[str] = []
+    for level in levels:
+        seed = b""
+        for _ in range(4):
+            _start_communication(transport, start_comm_attempts, sleep)
+            seed = link.xfer(bytes([0x27, level]))
+            if seed[:3] != b"\x7f\x27\x37":
+                break
+            sleep(boot_delay_seconds)
+        if seed[:1] == b"\x67" and len(seed) >= 6:
+            return level, seed[2:6]
+        answers.append(f"27 {level:02x} -> {seed[:6].hex(' ') or 'nothing'}")
+        if seed[:3] != b"\x7f\x27\x11":
             break
-        sleep(boot_delay_seconds)
-    if seed[:2] != b"\x67\x01" or len(seed) < 6:
-        raise KernelFlashError(f"SecurityAccess seed not granted: {seed[:6].hex(' ')}")
-    return seed
+    raise KernelFlashError(f"SecurityAccess seed not granted: {', '.join(answers)}")
 
 
 def _start_communication(

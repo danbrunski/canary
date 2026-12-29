@@ -136,8 +136,8 @@ loader's exact internals if we want to rewrite it:
   explicit per-operation OK), but a benign marker one. The 0x27 seed handler
   gates on RAM conditions only (battery voltage, attempt counter/delay, status
   bits), not on that EEPROM write, so `A0 84` is UpRev's bookkeeping rather than
-  the unlock gate; the live `7F 27 11` is session-state routing in the base
-  session's service table.
+  the unlock gate. (The live `7F 27 11` was read here as session-state routing;
+  it is the handler refusing a level its program does not serve, below.)
 - **The security key — worked out (2026-12-28).** SID `0x27` level 3/4 on
   K-line uses the public **NPT_DDL** algorithm (`genkey1` → `enc1`;
   fenugrec/nissutils and nisprog, GPLv3). This ECM's scramble code (`scode`) is
@@ -159,6 +159,10 @@ loader's exact internals if we want to rewrite it:
   stays `7F 10 11` even unlocked, but the flash path is unlock → `0x34`
   RequestDownload → `0x36` upload → run, never `0x10`. So the K-line unlock needs
   no EEPROM write at all; `A0 84` is purely UpRev's own marker.
+  **The level belongs to the program (2026-12-29).** UpRev's patch changes the
+  0x27 handler's two compares (`0x3439F` 01 → 03, `0x343A7` 02 → 04) and nothing
+  else in it, so a stock ECM serves 01/02 and a patched one 03/04, still
+  answering `67 01` / `67 02`. CANary asks 01, then 03 (`rom_flash.yaml`).
 - **The loader — reconstructed and verified (2026-12-28).** The 4,224 bytes
   UpRev uploads are its own RAM program, and we now have them: the K-line upload
   frame is `24 36 <block#, 16-bit> <b> <32 data> <cksum>`, and the 32-byte data
