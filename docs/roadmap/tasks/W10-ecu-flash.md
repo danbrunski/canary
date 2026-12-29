@@ -216,11 +216,89 @@ The missing piece is the **authorized flash transport** that plugs into
     architecture decision, not a wiring detail. Also: `canary-rw/flash_dryrun.py`
     on the bench Pi still references the deleted `ef.MapSelector` and must read
     `rom_map.map_selector` before the next bench run.
-- [ ] **D. Truck-ready specifics.** Flash-wear ledger (~100 erase/sector
-  budget; track per sector — `reference_flash_wear`), the block-15 map-slot
-  target end to end, and the truck's own `rom_flash.yaml` if it diverges. The
-  **actual truck flash** is a separate operator-permissioned event, not part of
-  this task.
+- [~] **D. Reachable, budgeted, and honest about which ECU it is for.**
+  (a41acc10, 028a491a, 9c8d4e4b, 27d82cff, fd314150; 2026-12-28.) Done:
+  - **The job is built, so a flash can actually start.**
+    `config.ecu_flash.entry_provider` names the out-of-tree callable that enters
+    the bootloader and uploads the kernel; `src/control/ecu_flash_entry.py`
+    resolves that one dotted path and nothing else (no registry, no search, no
+    discovery). A provider that is configured but will not load is *named*, not
+    swallowed, because reporting "this install cannot flash" for a typo in the
+    one field that decides whether flashing is possible is the wrong failure.
+    `build_flash_job` wires the real daemon components, including
+    `read_flash_signals` -- the production `SignalReader`
+    `nonvolatile_write` has been waiting for since H03, read fresh when
+    permission is requested and never cached, because a stale 12.6 V is
+    precisely what it must not accept.
+  - **The erase budget is enforced.** `src/control/flash_wear.py`: a ledger at
+    `control/flash_jobs/erase_cycles.json`, checked before permission is minted,
+    refusing at `ecu_flash.erase_cycle_budget` (default 100). The pre-ledger
+    count is seeded from the recorded tune history as an explicit lower bound.
+    *Which* sectors a flash spends is platform data (`rom_flash.yaml`
+    `wear.erase_sectors`, required), not a constant in code.
+  - **MCP tools** `get_ecu_flash_status`, `get_ecu_flash_history` and
+    `start_ecu_flash` (operator decision 2026-12-28, reversing C3's deliberate
+    omission). The objection is recorded rather than dropped: called from MCP
+    the agent supplies the request *and* the confirmations, so the gate compares
+    a transcription, not an independent check. Bounded and pinned by
+    `test_nonvolatile_write.py`: the tool reaches the ECU only through
+    `POST /control/ecu/flash`, nothing under `src/mcp_server` imports the job,
+    guard, authorizer or writer, and both confirmations are required parameters.
+    The failure it opens is "wrote the wrong image", not "flashed a moving
+    truck".
+  - **Three refusals found by checking the bench path end to end**, all before
+    any erase:
+    1. *An image built for a different calibration layout.* The plan came from
+       the live map selector and the image was sliced at those addresses, with
+       nothing checking the image was built for that layout. The selector word
+       lives in the program area -- in neither sector a calibration flash writes
+       (a test pins that) -- so the same word inside the image states which
+       layout it was built for. Flashing a stock-layout image onto a patched ECM
+       would write the block-15 map slot from bytes the image never populated,
+       and the ECM would come up reading erased flash as its fuel map.
+    2. *A planned block whose image bytes are entirely `0xFF`*, independently of
+       the layout agreeing.
+    3. *A map that does not describe the ECU on the bus.* The job reads the
+       ECU's calibration id and refuses unless `rom_map.calibration_ids` lists
+       it.
+- [ ] **D-remaining: what still stands between this and a bench flash.**
+  The goal is to flash one of the recent tuning ROMs onto the bench ECU
+  (canary-0750) and ultimately the truck. Checking the path found that this is
+  **not only a tooling gap**:
+  - **The bench ECM is a different program.** It reports `1ZS02C`; the shipped
+    N50 map describes `1ZS44A00000` only. `canary-rw/kbridge` already found the
+    consequence on 2026-12-28: on the bench the live fuel table is the **block-8
+    cal copy at 0xA169**, while the truck's ZS44A keeps its targets in a
+    **block-15 map slot** (the bench's slots are blank `0xFF`). The same map
+    cannot be right for both, and the new calibration guard refuses the
+    mismatch rather than writing the right bytes to the wrong places.
+  - So **"flash a truck tuning ROM onto the bench" is the wrong shape of the
+    task.** The right one: the tune is a *surface* (the AFR correction over
+    rpm x BFS), and it is applied to whichever ROM the target ECU actually runs
+    -- which is exactly what `canary-rw/kbridge.py` does, and what it already
+    proved end to end on the bench (33 cell edits, flashed, verified, reverted).
+    What is missing is doing that *through the product* instead of the bench
+    tool.
+  - Open items, in the order they unblock a bench flash:
+    1. **A `1ZS02C` rom_map** (a bench profile under `data/`, or
+       `calibration_ids` extended only if the layout is genuinely shared -- it
+       is not, so a separate map). Until it exists the product refuses, which is
+       correct.
+    2. **The entry provider module**, off git on the bench Pi, exposing
+       `build(config) -> (transport, kernel_bytes) -> KernelLink`. The pieces
+       all exist in `canary-rw/` (`unlock.py`, `scode.json`,
+       `npk_SH7058.bin`, and `encrypt_kernel` from `flash_dryrun.py`); it wraps
+       `src.control.ecu_flash.upload_kernel` + `open_sci_kernel_link`. This is
+       the only reason `can_enter` is false on every install.
+    3. **`ecu_flash:` in the bench Pi's config** (kernel path + sha +
+       `entry_provider`), and the image in that Pi's ROM library.
+    4. **`canary-rw/flash_dryrun.py` still references the deleted
+       `ef.MapSelector`** and must read `rom_map.map_selector`.
+    5. Then a **read-only dry run through the product's own route** (`GET
+       /control/ecu/flash` showing all preconditions green) before any write.
+  - **The flash itself is a separate, separately-permissioned event** -- bench
+    first, truck after, each asked for in those words at that time. Nothing
+    above is that permission.
 
 Task-level truth is these checkboxes. `[x]` only with the code landed and the
 tests named.
