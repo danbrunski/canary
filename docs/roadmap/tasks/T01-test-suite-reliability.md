@@ -1174,3 +1174,8 @@ measurement in hand.
   - **Same shape elsewhere, not changed:** the senders in
     `test_can_activity.py` and `test_control_can_activity.py` also join from
     their thread, against a capture window of 0.2-0.3 s. Neither has failed.
+- [ ] **T01.39 `tests/test_inference_scheduling.py::test_feature_builder_runs_in_spawned_process_without_blocking_loop`
+  timed out once under load (2026-12-29).** In the after-push run on `ad83328e`
+  (`TimeoutError`), at a load average of 24 on 12 cores with a second session's tests
+  running. It passed serially (FLAKY UNDER LOAD). That commit does not touch this path.
+  Log: `.git/ci-gate/after-push/logs/20261229T220120Z-ad83328.log`. Cause not looked at.
