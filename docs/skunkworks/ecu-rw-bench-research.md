@@ -315,9 +315,25 @@ Taking route 1 (clean-room npkern-on-CAN). Done:
   cleanly, ECM healthy (`ignition_only`, 12.1 V). This validates the toolchain
   and the in-kernel CAN TX/RX on real hardware.
 
-Next: carry npkern's whole byte-stream protocol over CAN (byte-pipe framing) so
-`kflash` can read/erase/program over `can0` after the K-line entry; prove a CAN
-*read* first, then — with explicit per-operation permission — a CAN flash.
+- **Byte-pipe + CAN read (done, bench 2026-12-28).** A second build flag
+  `NPK_COMMS_CAN` (CMake target `npk_SH7058_can`) tunnels npkern's *entire*
+  K-line byte stream over CAN: `cmd_loop` pulls bytes from `can_getbyte()` and
+  `iso_sendpkt` pushes through `can_putbytes()`/`can_tx_flush()`, so the
+  ISO-14230 framing and the host protocol are unchanged — only the physical
+  layer swaps. Each CAN frame is `[count][≤7 bytes]` (host→kernel `0x7DF`,
+  kernel→host `0x7E8`). Host side `canflash.py`: K-line entry to the stock app
+  (unlock, upload `npk_SH7058_can.bin`, RAMjump), then everything over `can0`.
+  Bench result: CAN StartComm answered `C1 67 8F`, and **8 KiB of block 8 read
+  over CAN matched stock8 exactly at 19.6 KB/s**, SID 11 reset over CAN clean,
+  ECM healthy. npkern's full command protocol now runs over CAN after the
+  K-line entry.
+
+Only step left for CAN-flash parity: the **erase/program path over CAN**
+(`SID_FLASH` / `cmd_flash_utils` — already compiled into the kernel, just driven
+over the CAN pipe instead of K-line). That is a non-volatile write, so it
+happens only with explicit per-operation operator permission, exact bytes
+confirmed, bench in `ignition_only` — and verified by a CAN read-back + revert,
+exactly as the K-line M4/M7 flashes were.
 
 ## Remaining gap, needing the truck
 
