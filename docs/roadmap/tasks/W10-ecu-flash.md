@@ -603,7 +603,14 @@ The missing piece is the **authorized flash transport** that plugs into
     one repair whose record is unreadable still reads the module out first.
     The bench's backup is `cdec70b9...`: read twice by independent paths with one
     sha, and the kernel's CRCs agreed with it for all 1,024 KiB.
-  - [ ] **On the bench: a rehearsal over CAN, then the round trip.**
+  - [x] **On the bench: a rehearsal over CAN** (canary-0750, 2026-12-29 19:53Z,
+    `145b486b`, kernel `6a4c967b...`). **11.7 s** to where the first erase would be:
+    bring-up 11.0, compare and plan 0.7. The same six blocks as over K-line,
+    nothing written, the ECM back on OBD with no key cycle, 12 of 12 checks green
+    again. Inside the daemon the entry took 9.8 s, against 7.4 to 8.7 with the
+    daemon stopped.
+  - [ ] **On the bench: the round trip.** ZS44A-Tuned-20261228-2 onto the ECM,
+    verified, then back to stock. Each write asked for by the operator.
   - [x] **A repair operation finishes a write that stopped part-way**
     (`operation: repair`, 2026-12-29). It refuses unless
     `unverified_write.json` exists, takes its target from the image that record
