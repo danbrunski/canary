@@ -1,0 +1,154 @@
+"""The ECU flash recipe: schema and loader (W10 groundwork).
+
+The recipe is vehicle data (``rom_flash.yaml``, the profile's own or its
+platform's: :func:`src.vehicle.platforms.vehicle_data_file`). It names *how*
+this ECU is reprogrammed — the transports allowed, the RAM flash kernel the
+flasher uploads, the K-line SecurityAccess entry, the program page size, and
+the read-back verify — while the flash *geometry* (which sectors to erase, the
+calibration/map-slot regions, the checksum words) stays in ``rom_map.yaml`` so
+it is stated once. A future transport in :mod:`src.control` runs the recipe,
+gated by :mod:`src.control.nonvolatile_write`; this module only validates it.
+
+There is deliberately no flash transport here, and the recipe never carries the
+RAM kernel's bytes or its sha256: that kernel (npkern, GPLv3) travels
+out-of-band and is pinned in daemon config, never in Git.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, model_validator
+
+from src.analysis.rom_map import RomMap
+from src.strict_model import StrictModel
+from src.yaml_load import load_yaml
+
+#: File name of the recipe in a vehicle profile or platform directory.
+ROM_FLASH_FILE = "rom_flash.yaml"
+
+#: Transports the flasher may use for the running-kernel conversation. The
+#: entry (SecurityAccess + kernel upload) is always K-line; ``can`` means the
+#: kernel then speaks over ``can0`` (route 1, bench-proven 2026-12-28).
+Transport = Literal["kline", "can"]
+
+#: The calibration region the flasher programs. ``active_calibration`` means
+#: "whichever region the ECM currently reads" -- the block-8 calibration copy
+#: on a stock ROM, or the active block-15 map slot on a UpRev-patched one. The
+#: transport resolves which at flash time from the rom_map and the live
+#: map-selector pointer (0x55EC4), so one shared platform recipe serves both.
+TargetRegion = Literal["active_calibration"]
+
+
+class FlashKernel(StrictModel):
+    """The RAM kernel the flasher uploads to erase/program flash.
+
+    The stock ECU exposes no standard-UDS programming path for the calibration
+    blocks, so the flasher uploads a small kernel over the K-line entry and
+    runs it from RAM. Its binary is supplied out-of-band (scp / upload) and its
+    sha256 is pinned in daemon config and verified at flash time -- never here.
+    """
+
+    arch: str = Field(min_length=1)
+    #: The binary is never committed. This must be true; it documents the
+    #: boundary so a reader does not look for a kernel path or hash in Git.
+    supplied_out_of_band: Literal[True]
+    evidence: str = Field(min_length=1)
+
+
+class FlashEntry(StrictModel):
+    """The K-line SecurityAccess entry that precedes the kernel upload."""
+
+    security_level: int = Field(ge=0, le=0xFF)
+    security_algorithm: str = Field(min_length=1)
+    #: The ECM refuses SecurityAccess for a while after boot (7F 27 37); the
+    #: flasher waits this long and retries before failing the seed.
+    boot_delay_seconds: float = Field(ge=0, le=60)
+    evidence: str = Field(min_length=1)
+
+
+class FlashTarget(StrictModel):
+    """Which region carries the calibration, and the program granularity.
+
+    The addresses and erase sectors come from ``rom_map.yaml`` (stated once);
+    this names only the region and the page size. The transport resolves the
+    live calibration region at flash time (stock block-8 copy vs active
+    block-15 map slot) from the rom_map and the 0x55EC4 map-selector pointer.
+    """
+
+    region: TargetRegion
+    #: Bytes per program request. A power of two within one erase sector.
+    page_size: int = Field(ge=1, le=0x1000)
+    evidence: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _page_size(self) -> FlashTarget:
+        if self.page_size & (self.page_size - 1):
+            raise ValueError(f"page_size {self.page_size} is not a power of two")
+        return self
+
+
+class FlashVerify(StrictModel):
+    """How the write is confirmed. The only safe default is a full read-back."""
+
+    #: Read the whole programmed region back and compare it byte for byte with
+    #: the image. False is refused: a flash this project performs is always
+    #: verified against the exact bytes it meant to write.
+    full_readback: Literal[True]
+
+
+class FlashProvenance(StrictModel):
+    capture: str = Field(min_length=1)
+    evidence: str = Field(min_length=1)
+
+
+class FlashRecipe(StrictModel):
+    schema_version: Literal[1]
+    transports: list[Transport] = Field(min_length=1)
+    kernel: FlashKernel
+    entry: FlashEntry
+    target: FlashTarget
+    verify: FlashVerify
+    provenance: FlashProvenance
+
+    @model_validator(mode="after")
+    def _transports(self) -> FlashRecipe:
+        if "kline" not in self.transports:
+            raise ValueError(
+                "transports must include 'kline': the SecurityAccess entry and "
+                "kernel upload are always over K-line"
+            )
+        if len(set(self.transports)) != len(self.transports):
+            raise ValueError("transports has a duplicate")
+        return self
+
+
+def load_flash_recipe(path: Path, rom_map: RomMap | None) -> FlashRecipe:
+    """The recipe at ``path``, refused when the rom_map describes nothing to flash.
+
+    The recipe is process-level (transports, kernel, entry, page size) and the
+    same for every N50 ECM; the geometry is the rom_map's. With a ``rom_map``
+    the only cross-check is that it declares erase sectors -- without them there
+    is no region for the transport to resolve ``active_calibration`` to.
+    """
+    recipe = FlashRecipe.model_validate(load_yaml(path.read_text()))
+    if rom_map is None:
+        return recipe
+    if not rom_map.erase_sectors:
+        raise ValueError(f"{ROM_FLASH_FILE}: the rom_map declares no erase_sectors to flash")
+    return recipe
+
+
+__all__ = [
+    "ROM_FLASH_FILE",
+    "FlashEntry",
+    "FlashKernel",
+    "FlashProvenance",
+    "FlashRecipe",
+    "FlashTarget",
+    "FlashVerify",
+    "Transport",
+    "TargetRegion",
+    "load_flash_recipe",
+]

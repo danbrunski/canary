@@ -1,0 +1,66 @@
+schema_version: 1
+# W10: how the N50 Xterra ECM (SH7058, 1 MiB flash) is reprogrammed. Loaded by
+# src.control.rom_flash_recipe; the flash transport (src.control, gated by
+# src.control.nonvolatile_write) runs it. This file is the flash *process*;
+# the flash *geometry* (erase sectors, calibration/map-slot regions, checksum
+# words) lives once in rom_map.yaml. Shared by every vehicle platform.yaml
+# covers; a profile's own data/<slug>/rom_flash.yaml overrides it.
+#
+# Provenance: bench ECU canary-0750 (a 2008 ECM running stock 1ZS02C), where
+# the whole cycle was proven read-back-verified and reverted, first over
+# K-line then over CAN (docs/skunkworks/ecu-rw-bench-research.md, 2026-12-28).
+
+# The entry (SecurityAccess + kernel upload) is always K-line; `can` means the
+# running kernel then speaks over can0 (route 1, bench-proven 2026-12-28).
+transports: [kline, can]
+
+kernel:
+  arch: SH7058
+  supplied_out_of_band: true
+  evidence: >-
+    npkern (fenugrec, GPLv3) RAM kernel, uploaded over the K-line entry and run
+    from RAM to erase/program the calibration flash (the stock ECU exposes no
+    standard-UDS programming path for these blocks). The binary travels
+    out-of-band (scp / upload) and its sha256 is pinned in daemon config and
+    verified at flash time; it is never committed to Git. The CAN variant adds
+    the on-chip HCAN byte-pipe; both proven on canary-0750 (2026-12-28).
+
+entry:
+  # SID 0x27 level 1 (NPT_DDL, genkey1). The keyset is external
+  # (canary-data/ecu-seedkey), never in Git.
+  security_level: 0x01
+  security_algorithm: npt_ddl
+  # The ECM refuses SecurityAccess for ~11 s after boot (7F 27 37); the flasher
+  # waits and retries before failing the seed.
+  boot_delay_seconds: 11.0
+  evidence: >-
+    SID 0x27 level 1 solved and validated 4/4 against the published keyset
+    (reference_ecu_seedkey); the boot-delay refusal (7F 27 37) was observed on
+    every bench bring-up and is handled by waiting 11 s and retrying.
+
+target:
+  # The calibration the ECM currently reads, resolved at flash time from the
+  # rom_map and the 0x55EC4 map-selector pointer: the block-8 copy on a stock
+  # ROM (bench 1ZS02C), or the active block-15 map slot on a UpRev-patched one
+  # (dev truck ZS44A).
+  region: active_calibration
+  # One program request writes 128 bytes (BC 02), well within an erase sector.
+  page_size: 128
+  evidence: >-
+    768 pages of 128 bytes programmed across the 96 KiB block and read back
+    byte-identical, bench 2026-12-28. Erase geometry and the resolved region
+    addresses come from rom_map.yaml (erase_sectors, regions, map_slots).
+
+verify:
+  # Always: read the whole programmed region back and compare it byte for byte
+  # with the image before the flasher reports success or reverts.
+  full_readback: true
+
+provenance:
+  capture: docs/skunkworks/ecu-rw-bench-research.md
+  evidence: >-
+    Bench ECU canary-0750 (1ZS02C): full pre-flight read == stock, erase +
+    768-page program, full read-back == image, then reprogram + verify the
+    revert to stock, SID 11 reset, ECM healthy. Proven over K-line (M4/M7) and
+    over CAN (route 1), both 2026-12-28, with explicit per-operation permission
+    and the bench in ignition_only.
