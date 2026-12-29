@@ -45,7 +45,7 @@ LINE = re.compile(r"^\s*([\d.]+)s (setup|call|teardown)\s+(\S.*?)\s*$")
 #: A setup this long is a fixture the file shares, not one test's own work.
 SHARED_SETUP_S = 2.0
 #: Files whose tests always hold up the push.
-ALWAYS_GATED = re.compile(r"ecu_flash|nonvolatile|flash_conv|tx_gate|rom_backup")
+ALWAYS_GATED = re.compile(r"^tests/test_\w*(flash|kernel|backup|nonvolatile|tx_gate)\w*\.py")
 
 
 @dataclass

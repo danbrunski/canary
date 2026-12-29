@@ -669,7 +669,6 @@ tests/test_fingerprint_script.py::test_backfill_skips_current_without_rebuild 0.
 tests/test_fingerprint_script.py::test_freeze_builds_correct_reference_epoch 0.6
 tests/test_fingerprint_script.py::test_freeze_excludes_non_ready_and_unfingerprinted_sessions 0.6
 tests/test_fingerprint_script.py::test_freeze_never_makes_one_normal_from_two_engines 0.6
-tests/test_flash_wear.py::test_a_null_budget_keeps_the_ledger_without_ever_refusing 2.5
 tests/test_fuel_comp_fit.py::test_purge_biases_a_fit_that_keeps_it_and_not_one_that_refuses_it 0.6
 tests/test_fuel_comp_fit.py::test_the_report_is_a_proposal_and_the_outputs_are_never_a_rom 0.9
 tests/test_fuel_comp_inputs.py 3.4
