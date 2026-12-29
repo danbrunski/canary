@@ -20,6 +20,7 @@ from src.analysis.rom_map import load_rom_map
 from src.control.ecu_flash import (
     CAN_RESPONSE_ID,
     NPKERN_PAGE_SIZE,
+    SCI_KERNEL_BAUD,
     CanKernelLink,
     FlashSector,
     FlashWriter,
@@ -30,12 +31,14 @@ from src.control.ecu_flash import (
     cks_add8,
     decode_frame,
     encode_frame,
-    enter_and_upload,
     kernel_present,
+    open_can_kernel_link,
+    open_sci_kernel_link,
     read_pointer_be32,
     read_region,
     reset_ecu,
     resolve_flash_plan,
+    upload_kernel,
     verify_region,
 )
 from src.control.nonvolatile_write import AuthorizedBlockWriter
@@ -442,50 +445,108 @@ def test_sci_link_waits_out_response_pending() -> None:
 # --------------------------------------------------------------- the K-line entry
 
 
-def _enter(ecu: FakeEcu, **kw: Any) -> SciKernelLink:
-    return enter_and_upload(
-        FakeTransport(ecu),  # type: ignore[arg-type]
+class RecordingEcu(FakeEcu):
+    def __init__(self, *a: Any, **k: Any) -> None:
+        super().__init__(*a, **k)
+        self.seen: list[bytes] = []
+
+    def handle(self, payload: bytes) -> bytes:
+        self.seen.append(payload)
+        return super().handle(payload)
+
+
+def _upload(transport: FakeTransport, *, sign: bytes = KEY) -> None:
+    upload_kernel(
+        transport,  # type: ignore[arg-type]
         kernel_bytes=b"\xde\xad\xbe\xef" * 16,  # 64 bytes -> two 32-byte upload blocks
         encrypt_kernel=lambda b: (b, sum(b) & 0xFFFF),
-        sign_seed=lambda seed: KEY,
-        boot_delay_seconds=0.0,
-        sleep=lambda _: None,
-        **kw,
-    )
-
-
-def test_enter_and_upload_returns_a_running_link() -> None:
-    ecu = FakeEcu(bytes(_blank_image()), _sectors())
-    transport = FakeTransport(ecu)
-    link = enter_and_upload(
-        transport,  # type: ignore[arg-type]
-        kernel_bytes=b"\xde\xad\xbe\xef" * 16,
-        encrypt_kernel=lambda b: (b, sum(b) & 0xFFFF),
-        sign_seed=lambda seed: KEY,
+        sign_seed=lambda seed: sign,
         boot_delay_seconds=0.0,
         sleep=lambda _: None,
     )
-    assert transport.bauds == [62500]  # re-timed once, to the kernel's speed
-    assert isinstance(link, SciKernelLink)
+
+
+def test_upload_then_open_the_sci_link() -> None:
+    transport = FakeTransport(FakeEcu(bytes(_blank_image()), _sectors()))
+    _upload(transport)
+    assert transport.bauds == []  # the upload never re-times the line
+    link = open_sci_kernel_link(transport, sleep=lambda _: None)  # type: ignore[arg-type]
+    assert transport.bauds == [SCI_KERNEL_BAUD]
     assert kernel_present(link) is True
 
 
-def test_enter_and_upload_waits_out_the_boot_delay() -> None:
+def test_upload_never_talks_to_the_kernel_or_the_flash() -> None:
+    # Which bus the running kernel answers on depends on its build, so the
+    # upload stops at the RAMjump; and nothing in the entry may touch flash.
+    ecu = RecordingEcu(bytes(_blank_image()), _sectors())
+    _upload(FakeTransport(ecu))
+    assert [p[:2] for p in ecu.seen] == [
+        b"\x27\x01",
+        b"\x27\x02",
+        b"\x34\x80",
+        b"\x36\x00",
+        b"\x36\x00",
+        b"\x37" + bytes([(sum(b"\xde\xad\xbe\xef" * 16) >> 8) & 0xFF]),
+        b"\xbf\x00",
+        b"\xbf\x01",
+    ]
+    assert not any(p[0] in (0x81, 0xBC) for p in ecu.seen)
+
+
+def test_upload_waits_out_the_boot_delay() -> None:
     ecu = FakeEcu(bytes(_blank_image()), _sectors())
     ecu.boot_delay = 2  # first two 27 01 return 7F 27 37
-    assert isinstance(_enter(ecu), SciKernelLink)
+    _upload(FakeTransport(ecu))
 
 
-def test_enter_and_upload_raises_on_a_rejected_key() -> None:
-    ecu = FakeEcu(bytes(_blank_image()), _sectors())
+def test_upload_raises_on_a_rejected_key() -> None:
+    ecu = RecordingEcu(bytes(_blank_image()), _sectors())
     with pytest.raises(KernelFlashError, match="key rejected"):
-        enter_and_upload(
-            FakeTransport(ecu),  # type: ignore[arg-type]
-            kernel_bytes=b"\x00" * 32,
-            encrypt_kernel=lambda b: (b, 0),
-            sign_seed=lambda seed: b"\x00\x00\x00\x00",  # wrong key
-            boot_delay_seconds=0.0,
+        _upload(FakeTransport(ecu), sign=b"\x00\x00\x00\x00")
+    assert not any(p[0] == 0x34 for p in ecu.seen)  # stopped before the download
+
+
+class SilentTransport(FakeTransport):
+    """A K-line line with nothing on it: every read times out."""
+
+    def send_frame(self, frame: bytes) -> None:
+        pass
+
+    def read_frame(self, kind: str, timeout: float) -> bytes:
+        raise RuntimeError("0 of 1 bytes within 0.800 s")  # as KlineTimeoutError
+
+
+def test_open_sci_link_puts_the_speed_back_when_no_kernel_answers() -> None:
+    transport = SilentTransport(FakeEcu(bytes(_blank_image()), _sectors()))
+    with pytest.raises(KernelFlashError, match="no SCI kernel"):
+        open_sci_kernel_link(transport, sleep=lambda _: None)  # type: ignore[arg-type]
+    assert transport.bauds == [SCI_KERNEL_BAUD, 10400]
+    assert transport.baud == 10400
+
+
+def test_open_the_can_link() -> None:
+    link = open_can_kernel_link(
+        FakeBus(FakeEcu(bytes(_blank_image()), _sectors())),  # type: ignore[arg-type]
+        sleep=lambda _: None,
+    )
+    assert isinstance(link, CanKernelLink)
+    assert read_region(link, 0x8000, 4) == b"\xff\xff\xff\xff"
+
+
+def test_open_can_link_raises_when_no_kernel_answers() -> None:
+    class QuietBus:
+        def send(self, message: Any) -> None:
+            pass
+
+        def recv(self, timeout: float = 0) -> None:
+            return None
+
+    ticks = iter(range(10_000))
+    with pytest.raises(KernelFlashError, match="no CAN kernel"):
+        open_can_kernel_link(
+            QuietBus(),  # type: ignore[arg-type]
             sleep=lambda _: None,
+            clock=lambda: float(next(ticks)),
         )
 
 

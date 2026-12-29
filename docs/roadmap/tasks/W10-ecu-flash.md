@@ -62,7 +62,9 @@ The missing piece is the **authorized flash transport** that plugs into
   `resolve_flash_plan` reads the live map-selector pointer and returns the blocks
   for `active_calibration` (stock: calibration block; patched: map-slot block then
   calibration block; any other pointer refused), `SciKernelLink` / `CanKernelLink`
-  carry the kernel conversation, and `enter_and_upload` is the K-line entry. The
+  carry the kernel conversation, `upload_kernel` is the K-line entry, and
+  `open_sci_kernel_link` / `open_can_kernel_link` open the link for the kernel's
+  build (the CAN build answers only on can0, so the upload cannot confirm it itself). The
   kernel bytes, the seed->key signer and the upload transform are **injected**, so
   nothing GPL or secret is in the module. Refused before any bus traffic, so a bad
   plan can never erase: a page size other than npkern's fixed 128 (it would refuse
@@ -70,7 +72,7 @@ The missing piece is the **authorized flash transport** that plugs into
   full span (the erase would blank the rest). `KlineTransport.set_baud` / `.baud`
   added so the transport keeps `char_s` and the inter-byte gap in step with its own
   speed instead of the flasher poking its internals. Tests: `tests/test_ecu_flash.py`
-  (28, against an in-memory npkern `FakeEcu` driven directly, through the CAN
+  (32, against an in-memory npkern `FakeEcu` driven directly, through the CAN
   byte-pipe and through the SCI framing, incl. 134-byte extended frames and
   responsePending) and `tests/test_kline_transport.py::test_set_baud_*`. No ECU in CI.
   (Fixed on the way: `reset_ecu` treated the timeout a real K-line link raises after

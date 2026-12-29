@@ -9,7 +9,7 @@ is the writer that plugs into it, plus the kernel conversation it drives.
 path for the calibration blocks, so a small RAM kernel (npkern, GPLv3) is
 uploaded over the K-line entry and run from RAM to erase/program. That binary,
 the SecurityAccess seed->key algorithm, and the kernel-upload encryption are all
-**injected** -- :func:`enter_and_upload` takes them as callables/bytes. Nothing
+**injected** -- :func:`upload_kernel` takes them as callables/bytes. Nothing
 GPL-licensed or secret is committed here; the kernel travels out-of-band and its
 sha256 is pinned in daemon config and checked by the caller (step C). What *is*
 here is CANary's own clean-room host logic: framing, the flash command sequence,
@@ -504,57 +504,96 @@ def verify_region(link: KernelLink, start: int, expected: bytes) -> bool:
 UPLOAD_BLOCK = 32
 
 
-def enter_and_upload(
+def upload_kernel(
     transport: KlineTransport,
     *,
     kernel_bytes: bytes,
     encrypt_kernel: Callable[[bytes], tuple[bytes, int]],
     sign_seed: Callable[[bytes], bytes],
     boot_delay_seconds: float,
-    kernel_baud: int = 62500,
     start_comm_attempts: int = 6,
     sleep: Callable[[float], None] = time.sleep,
-) -> SciKernelLink:
-    """SecurityAccess + upload the RAM kernel over K-line, return a running link.
+) -> None:
+    """SecurityAccess + upload the RAM kernel over K-line, and start it.
 
     The entry is always K-line. ``sign_seed`` (the external, out-of-Git seed->key
     for this ECU) and ``encrypt_kernel`` (the kernel-upload transform) are
     injected, so no secret or GPL-derived code lives here; ``kernel_bytes`` is
     the out-of-band kernel the caller has sha-checked against daemon config.
 
+    Returns once the ECM has jumped into the kernel; it does **not** talk to the
+    kernel, because which bus the kernel answers on depends on its build (the
+    SCI build on K-line, the CAN build only on can0) and the bytes cannot say
+    which. Open the matching link next: :func:`open_sci_kernel_link` or
+    :func:`open_can_kernel_link`, chosen from the recipe's transport.
+
     Raises :class:`KernelFlashError` at the first step the ECM refuses; it never
     erases or programs anything -- that is :class:`FlashWriter`.
     """
-    base_baud = transport.baud
-    # The stock app (entry) and the running kernel share one framing over SCI,
-    # so one link carries both; only the baud changes underneath it.
-    link = SciKernelLink(transport, sleep=sleep)
-    seed = _request_seed(transport, link, boot_delay_seconds, start_comm_attempts, sleep)
+    # The stock app speaks the same framing over SCI as the SCI kernel does.
+    entry = SciKernelLink(transport, sleep=sleep)
+    seed = _request_seed(transport, entry, boot_delay_seconds, start_comm_attempts, sleep)
     key = sign_seed(seed[2:6])
-    if link.xfer(bytes([0x27, 0x02]) + key)[:2] != b"\x67\x02":
+    if entry.xfer(bytes([0x27, 0x02]) + key)[:2] != b"\x67\x02":
         raise KernelFlashError("SecurityAccess key rejected")
 
     encrypted, checksum = encrypt_kernel(kernel_bytes)
-    if link.xfer(bytes([0x34, 0x80]))[:1] != b"\x74":
+    if entry.xfer(bytes([0x34, 0x80]))[:1] != b"\x74":
         raise KernelFlashError("kernel RequestDownload (34 80) refused")
     for block in range(len(encrypted) // UPLOAD_BLOCK):
         chunk = encrypted[block * UPLOAD_BLOCK : (block + 1) * UPLOAD_BLOCK]
         body = bytes([0x36, block >> 8, block & 0xFF, 0x20]) + chunk
-        if link.xfer(body)[:1] != b"\x76":
+        if entry.xfer(body)[:1] != b"\x76":
             raise KernelFlashError(f"kernel upload block {block} refused")
-    if link.xfer(bytes([0x37, checksum >> 8, checksum & 0xFF]))[:1] != b"\x77":
+    if entry.xfer(bytes([0x37, checksum >> 8, checksum & 0xFF]))[:1] != b"\x77":
         raise KernelFlashError("kernel TransferExit (37) refused")
     if (
-        link.xfer(bytes([0xBF, 0x00]))[:1] != b"\xff"
-        or link.xfer(bytes([0xBF, 0x01]))[:1] != b"\xff"
+        entry.xfer(bytes([0xBF, 0x00]))[:1] != b"\xff"
+        or entry.xfer(bytes([0xBF, 0x01]))[:1] != b"\xff"
     ):
         raise KernelFlashError("kernel RAMjump (BF) refused")
 
-    sleep(0.15)
-    transport.set_baud(kernel_baud)  # the kernel reads bytes back to back
+
+#: npkern's SCI build answers at this speed once running.
+SCI_KERNEL_BAUD = 62500
+
+
+def open_sci_kernel_link(
+    transport: KlineTransport,
+    *,
+    kernel_baud: int = SCI_KERNEL_BAUD,
+    settle_s: float = 0.15,
+    sleep: Callable[[float], None] = time.sleep,
+) -> SciKernelLink:
+    """The running SCI-build kernel over K-line, confirmed by StartCommunication.
+
+    Also how to rejoin a kernel already running from an earlier session: nothing
+    is sent but ``81``. If it does not answer, the line is put back at its
+    previous speed before raising.
+    """
+    base_baud = transport.baud
+    sleep(settle_s)
+    transport.set_baud(kernel_baud)  # the kernel reads request bytes back to back
+    link = SciKernelLink(transport, sleep=sleep)
     if not kernel_present(link):
         transport.set_baud(base_baud)
-        raise KernelFlashError("kernel did not answer StartCommunication after RAMjump")
+        raise KernelFlashError(f"no SCI kernel answered StartCommunication at {kernel_baud} baud")
+    return link
+
+
+def open_can_kernel_link(
+    bus: can.BusABC,
+    *,
+    settle_s: float = 0.3,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> CanKernelLink:
+    """The running CAN-build kernel over the can0 byte-pipe, confirmed by
+    StartCommunication. The bus stays the caller's to shut down."""
+    sleep(settle_s)
+    link = CanKernelLink(bus, sleep=sleep, clock=clock)
+    if not kernel_present(link):
+        raise KernelFlashError("no CAN kernel answered StartCommunication on the byte-pipe")
     return link
 
 
@@ -606,11 +645,14 @@ __all__ = [
     "KernelLink",
     "MapSelector",
     "NPKERN_PAGE_SIZE",
+    "SCI_KERNEL_BAUD",
     "SciKernelLink",
     "cks_add8",
     "decode_frame",
     "encode_frame",
-    "enter_and_upload",
+    "open_can_kernel_link",
+    "open_sci_kernel_link",
+    "upload_kernel",
     "kernel_present",
     "read_pointer_be32",
     "read_region",
