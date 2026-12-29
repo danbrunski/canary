@@ -77,9 +77,31 @@ The missing piece is the **authorized flash transport** that plugs into
   responsePending) and `tests/test_kline_transport.py::test_set_baud_*`. No ECU in CI.
   (Fixed on the way: `reset_ecu` treated the timeout a real K-line link raises after
   SID 11 as an error.)
-  - *Not yet run on hardware.* It reproduces `canary-rw/kflash.py`'s bench-proven
-    sequence, but this module itself has only met fakes. A read-only bench dryrun
-    through it (entry + upload + plan + full read-back, no erase) is the next proof.
+  - *Proven on the bench ECU (canary-0750, 2026-12-28), read-only, first try.*
+    `canary-rw/flash_dryrun.py` (off-git; imports the out-of-Git seed-key helper)
+    drove the module itself with the daemon stopped: `upload_kernel` did the
+    K-line entry and loaded the SCI kernel (sha checked against the value step C
+    will pin), `open_sci_kernel_link` confirmed it, `read_pointer_be32` read the
+    map selector as `0x0000A169` and classified the ROM **stock**,
+    `resolve_flash_plan` returned exactly `block 8 @0x008000 +0x18000` with its
+    slice equal to the staged image, `read_region` read all 96 KiB back
+    **byte-identical** to `stock8.bin` (sha `793d9875...`), and `reset_ecu`
+    rebooted the ECM, which came back `ignition_only` answering Mode 01. No erase
+    and no program: `FlashWriter` is never constructed on that path, so neither
+    request exists in the run. The ECM and the daemon were left as found.
+  - *Measured: the SCI read path is 28x slower than it needs to be.* 96 KiB took
+    135.2 s (0.7 KB/s) against 19.6 KB/s for the same read over CAN. 112.6 s of
+    that (83 %) is `SciKernelLink` sleeping the vehicle profile's
+    `timing.p3_min_ms: 55` before **every** request -- that gap is the *stock
+    application's* requirement, and the running RAM kernel is not the stock
+    application. `kflash.py` inherited the same sleep. Two independent fixes,
+    both for C/D and neither to be guessed: give the kernel link its own
+    inter-request gap (measure what the kernel actually needs; do not just lower
+    it), and read 240 B a request through npkern's extended-length reply frame
+    (`kflash15.py` proved 5x; `KlineTransport.read_frame` only parses the
+    single-length form, so `read_region` is capped at 59 B today). Until then a
+    full_readback verify of the patched-truck plan (blocks 15 + 8, 224 KiB) costs
+    ~5 minutes over K-line, inside the window where the gate re-checks interlocks.
   - *Carried into C:* source `MapSelector` from vehicle data, not shared code
     (candidate: a `map_selector` block in `rom_map.yaml`, which `rom_targets.yaml`
     must match); check the kernel's sha256 against daemon config before upload;
