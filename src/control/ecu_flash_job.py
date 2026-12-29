@@ -228,6 +228,11 @@ class EcuFlashJob:
         try:
             rom_map = self._rom_map()
             check(
+                "calibration",
+                self._calibration_problem(rom_map),
+                f"the ROM map describes this ECU ({', '.join(rom_map.calibration_ids)})",
+            )
+            check(
                 "rom_map",
                 None
                 if rom_map.map_selector is not None
@@ -358,6 +363,40 @@ class EcuFlashJob:
 
     # -- internals ---------------------------------------------------------
 
+    def _calibration_problem(self, rom_map: RomMap) -> str | None:
+        """Why this ROM map does not describe the ECU on the bus, or ``None``.
+
+        A map's table offsets, checksum range and map-slot base are facts about
+        one *program*. Flashing through a map that does not describe the module
+        in front of you writes the right bytes to the wrong places.
+
+        This is not about the calibration *changing* -- that is what a flash is
+        for, and the new revision is expected to differ. It is about the map
+        being for a different ECU entirely: the bench ECM (1ZS02C) keeps its
+        fuel targets in the block-8 cal copy, while the truck (1ZS44A00000)
+        keeps them in a block-15 map slot, so the same map cannot be right for
+        both. An ECU whose id the map does not list needs its own map, not a
+        flash against this one.
+        """
+        try:
+            live = self._ecu_calibration_id()
+        except Exception as exc:  # noqa: BLE001
+            return f"the ECU's calibration id could not be read: {exc}"
+        if live is None:
+            return (
+                "the ECU has not reported a calibration id, so whether this ROM map describes "
+                "it is unknown. Read it (service 0x21 local identifier 0x10) before flashing."
+            )
+        if live not in rom_map.calibration_ids:
+            return (
+                f"the ECU reports calibration {live!r}, which this ROM map does not describe "
+                f"(it describes {', '.join(rom_map.calibration_ids)}). A map's table offsets, "
+                "checksum range and map-slot base are facts about one program, so flashing "
+                "through this map would write the right bytes to the wrong places. This ECU "
+                "needs its own rom_map."
+            )
+        return None
+
     def _kernel_problem(self) -> str | None:
         """Why the configured kernel cannot be trusted, or ``None``.
 
@@ -480,6 +519,9 @@ class EcuFlashJob:
             raise FlashRefusedError(
                 f"the library returned an image whose sha256 is {actual}, not {image_sha256}"
             )
+        problem = self._calibration_problem(rom_map)
+        if problem is not None:
+            raise FlashRefusedError(problem)
         kernel_bytes = self._kernel_bytes()
 
         # --- read-only, before any permission exists -----------------------

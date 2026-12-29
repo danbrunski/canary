@@ -39,7 +39,12 @@ from tests.rom_fixtures import PROFILE
 
 KERNEL = b"\xde\xad\xbe\xef" * 8
 KERNEL_SHA = hashlib.sha256(KERNEL).hexdigest()
-ECU = "1ZS02C"
+#: The calibration the shipped N50 rom_map describes. Not a label: the job
+#: refuses a flash through a map that does not list the ECU's own id.
+ECU = "1ZS44A00000"
+#: The bench ECM, which that map does NOT describe -- it keeps its fuel targets
+#: in the block-8 cal copy where the truck keeps them in a block-15 map slot.
+BENCH_ECU = "1ZS02C"
 
 
 def _recipe() -> Any:
@@ -510,3 +515,52 @@ def test_an_exhausted_sector_shows_in_the_preconditions(tmp_path: Path) -> None:
     rows = {c["id"]: c for c in job.preconditions()}
     assert rows["flash_wear"]["ok"] is False
     assert "sector 8 (10/10)" in rows["flash_wear"]["detail"]
+
+
+# --- the map must describe the ECU on the bus (W10 D) -----------------------
+
+
+def test_a_map_that_does_not_describe_this_ecu_refuses(tmp_path: Path) -> None:
+    """The real bench case, and why flashing a truck ROM there is not a tooling gap.
+
+    A map's table offsets, checksum range and map-slot base are facts about one
+    program. The bench ECM (1ZS02C) keeps its fuel targets in the block-8 cal
+    copy; the truck (1ZS44A00000) keeps them in a block-15 map slot. Flashing
+    the bench through the truck's map would write the right bytes to the wrong
+    places, so it needs its own rom_map rather than a flash against this one.
+    """
+    image = _edited_image()
+    recorder = Recorder(image)
+    job = _job(tmp_path, recorder, image=image)
+    job._ecu_calibration_id = lambda: BENCH_ECU
+
+    rows = {c["id"]: c for c in job.preconditions()}
+    assert rows["calibration"]["ok"] is False
+    assert "1ZS02C" in rows["calibration"]["detail"]
+    assert "needs its own rom_map" in rows["calibration"]["detail"]
+    with pytest.raises(FlashRefusedError, match="does not describe"):
+        job.start(
+            image_sha256=hashlib.sha256(image).hexdigest(),
+            operator_confirmed_image_sha256=hashlib.sha256(image).hexdigest(),
+            operator_confirmed_ecu=BENCH_ECU,
+        )
+    assert recorder.events == []
+
+
+def test_an_ecu_that_reports_no_calibration_id_refuses(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    job = _job(tmp_path, recorder, image=image)
+    job._ecu_calibration_id = lambda: None
+    rows = {c["id"]: c for c in job.preconditions()}
+    assert rows["calibration"]["ok"] is False
+    assert "has not reported a calibration id" in rows["calibration"]["detail"]
+
+
+def test_the_matching_calibration_passes(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    job = _job(tmp_path, recorder, image=image)
+    rows = {c["id"]: c for c in job.preconditions()}
+    assert rows["calibration"]["ok"] is True
+    assert "1ZS44A00000" in rows["calibration"]["detail"]
