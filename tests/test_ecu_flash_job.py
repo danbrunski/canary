@@ -28,18 +28,28 @@ from src.control.ecu_flash_job import EcuFlashJob, FlashRefusedError
 from src.control.flash_wear import FlashWearLedger
 from src.control.nonvolatile_write import (
     NonvolatileWriteSignals,
-    SupplyVoltageReading,
 )
 from src.control.rom_backup import VehicleReading
 from src.control.rom_flash_recipe import load_flash_recipe
 from src.vehicle.platforms import vehicle_data_file
 from src.vehicle.tune_revisions import TuneRevision
-from src.vehicle_state import VehicleState
-from tests.ecu_flash_builders import FakeEcu, FakeLink, blank_image, erase_sectors, populated_image
+from tests.ecu_flash_builders import (
+    KERNEL,
+    KERNEL_SHA,
+    FakeEcu,
+    FakeLink,
+    blank_image,
+    erase_sectors,
+    populated_image,
+)
+from tests.ecu_flash_builders import (
+    signals as _signals,
+)
+from tests.ecu_flash_builders import (
+    vehicle_reading as _vehicle,
+)
 from tests.rom_fixtures import PROFILE
 
-KERNEL = b"\xde\xad\xbe\xef" * 8
-KERNEL_SHA = hashlib.sha256(KERNEL).hexdigest()
 #: The calibration the shipped N50 rom_map describes. Not a label: the job
 #: refuses a flash through a map that does not list the ECU's own id.
 ECU = "1ZS44A00000"
@@ -51,36 +61,6 @@ BENCH_ECU = "1ZS02C"
 def _recipe() -> Any:
     found = vehicle_data_file(PROFILE, "rom_flash.yaml", make="Nissan", model="Xterra", year=2008)
     return load_flash_recipe(found.path, None)
-
-
-def _signals(state: str = "ignition_only", rpm: float = 0.0) -> NonvolatileWriteSignals:
-    return NonvolatileWriteSignals(
-        vehicle_state=VehicleState(
-            state=state,  # type: ignore[arg-type]
-            rpm=rpm,
-            broadcast_rpm=rpm,
-            coolant_temp=20.0,
-            run_time=0.0,
-            obd_freshness_seconds=0.1,
-            can_freshness_seconds=0.1,
-        ),
-        vehicle_speed_kph=0.0,
-        vehicle_speed_freshness_seconds=0.1,
-        battery_voltage=SupplyVoltageReading(
-            volts=12.6, source="sensor:SUPPLY_VOLTAGE", age_seconds=0.2
-        ),
-        ups_soc_percent=95.0,
-        ups_runtime_seconds=3600.0,
-    )
-
-
-def _vehicle(state: str = "ignition_only") -> VehicleReading:
-    return VehicleReading(
-        state=state,
-        rpm=0.0,
-        broadcast_rpm=0.0,
-        watch_unavailable=None,
-    )
 
 
 class Recorder:

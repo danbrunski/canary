@@ -1,0 +1,194 @@
+schema_version: 1
+# W10.E: the bench ECU's 1 MiB flash image, as data
+# (src/analysis/rom_map.py validates it).
+#
+# The module: canary-0750's bench ECM, VIN 5N1AN08W28C539868, a 2008 N50 ECM
+# running the **factory 1ZS02C calibration** -- not the dev truck, which runs
+# the UpRev-patched ZS44A and has its own map
+# (data/nissan-xterra-2008/rom_map.yaml). The slug is slugify(VIN), which is
+# what src/vehicle/profiles/resolve.py registers when the bench Pi reads that
+# VIN.
+#
+# Why this file exists. The flash path resolves the map that describes the
+# module on the bus (RomLibrary.map_for_calibration), and refuses a module no
+# map names: a map's offsets, checksum range and map-slot base are facts about
+# one program, so flashing through the wrong one writes the right bytes to the
+# wrong places. Until this file existed the bench ECM was refused -- correctly,
+# but only because nobody had written down what it is.
+#
+# Source: the full 1 MiB read taken on 2026-12-28,
+# ~/canary-data/bench-ecu/rom-20261228/1ZS02C-bench-cdec70b9.bin
+# (sha256 cdec70b9...b1011), with its MAP-NOTES.md. Every fact below was
+# re-read from those bytes on 2026-12-29 before it was written here; the
+# evidence says which check.
+#
+# **This map deliberately declares no tables.** The operations it is for --
+# converting this module to the truck's program and back
+# (src.control.ecu_flash.plan_image_equality) -- need geometry, identity,
+# checksums and the selector, and nothing else. The factory table offsets are
+# known and recorded in MAP-NOTES.md (Fuel Targets @0xA169 8x8, its rpm axis
+# @0xCAA5 and load axis @0xC894, base timing @0x9AF9, Load Point Scaler
+# @0x9416 = 44019, injector scaler @0x9254), but that note holds them back
+# until a deliberate single-change edit confirms each one on *this* module.
+# A table added here without that is a guess wearing a schema; the ROM Editor
+# would then take edits to it. Add them with the edit that proves them.
+image_size: 1048576
+calibration_ids: [1ZS02C00000]
+calibration_id:
+  offset: 0x8204
+  length: 11
+  evidence: >-
+    ASCII 1ZS02C00000 at 0x008204, read from the image 2026-12-29, where the
+    checksum range starts: the 2008 truck's offset, and a second copy follows
+    at 0x00820F exactly as there. The ECM reports the same id over service 0x21
+    local identifier 0x10 (bench bring-up, 2026-12-28), so the module on the
+    bus and these bytes agree.
+checksums:
+  # Byte for byte the truck's spec, and it validates on this image: the two
+  # programs share their checksum layout.
+  algorithm: be32_sum_xor
+  start: 0x8204
+  excluded: [0x20000, 0x9598, 0x95A0]
+  sum_offset: 0x95A0
+  xor_offset: 0x9598
+  markers:
+    0x20008: 0xFFFF7FFC
+    0x20010: 0xFFFF7FFC
+erase_sectors:
+  # The SH7058's erase geometry: a property of the silicon, not of the
+  # calibration, so it is the truck's. Sector 8 is verified on *this* module --
+  # npkern erased and reprogrammed it, read it back byte-identical, and
+  # reverted it (bench M4/M7, 2026-12-28). The rest are inferred from the same
+  # part's geometry and have never been erased here.
+  - {index: 0, start: 0x000000, end: 0x000FFF, confidence: inferred, evidence: 4 KiB SH7058 boot-block partition; never erased on this module.}
+  - {index: 1, start: 0x001000, end: 0x001FFF, confidence: inferred, evidence: 4 KiB SH7058 boot-block partition; never erased on this module.}
+  - {index: 2, start: 0x002000, end: 0x002FFF, confidence: inferred, evidence: 4 KiB SH7058 boot-block partition; never erased on this module.}
+  - {index: 3, start: 0x003000, end: 0x003FFF, confidence: inferred, evidence: 4 KiB SH7058 boot-block partition; never erased on this module.}
+  - {index: 4, start: 0x004000, end: 0x004FFF, confidence: inferred, evidence: 4 KiB SH7058 boot-block partition; never erased on this module.}
+  - {index: 5, start: 0x005000, end: 0x005FFF, confidence: inferred, evidence: 4 KiB SH7058 boot-block partition; never erased on this module.}
+  - {index: 6, start: 0x006000, end: 0x006FFF, confidence: inferred, evidence: 4 KiB SH7058 boot-block partition; never erased on this module.}
+  - {index: 7, start: 0x007000, end: 0x007FFF, confidence: inferred, evidence: 4 KiB SH7058 boot-block partition; never erased on this module.}
+  - {index: 8, start: 0x008000, end: 0x01FFFF, confidence: verified, evidence: 'npkern BC 01 08 erased it and 768 pages were reprogrammed and read back byte-identical on this module, then reverted (bench M4/M7, 2026-12-28).'}
+  - {index: 9, start: 0x020000, end: 0x03FFFF, confidence: inferred, evidence: 128 KiB SH7058 partition; never erased on this module.}
+  - {index: 10, start: 0x040000, end: 0x05FFFF, confidence: inferred, evidence: 128 KiB SH7058 partition; never erased on this module.}
+  - {index: 11, start: 0x060000, end: 0x07FFFF, confidence: inferred, evidence: 128 KiB SH7058 partition; never erased on this module.}
+  - {index: 12, start: 0x080000, end: 0x09FFFF, confidence: inferred, evidence: 128 KiB SH7058 partition; never erased on this module.}
+  - {index: 13, start: 0x0A0000, end: 0x0BFFFF, confidence: inferred, evidence: 128 KiB SH7058 partition; never erased on this module.}
+  - {index: 14, start: 0x0C0000, end: 0x0DFFFF, confidence: inferred, evidence: 128 KiB SH7058 partition; never erased on this module.}
+  - {index: 15, start: 0x0E0000, end: 0x0FFFFF, confidence: verified, evidence: 'npkern erased and programmed a map slot here on this module and read it back, then reverted (bench kflash15, 2026-12-28). The ECM does not read it: the selector is stock.'}
+regions:
+  - name: Boot
+    start: 0x000000
+    end: 0x007FFF
+    kind: boot
+    confidence: verified
+    added_by_uprev: false
+    evidence: >-
+      Starts with the boot vector table. Byte-identical to the truck's ZS44A
+      image across all eight sectors (laptop diff, 2026-12-29), which is the
+      measurement that makes a conversion between the two programs possible:
+      the same boot code stays in place and is never erased.
+  - name: Boot vector table
+    start: 0x000000
+    end: 0x000007
+    kind: boot
+    confidence: verified
+    added_by_uprev: false
+    evidence: >-
+      Reset vector 0x0000261C and initial stack 0xFFFF7FFC, read from the
+      bytes 2026-12-29 -- the truck's values, the same program base.
+  - name: Calibration
+    start: 0x008000
+    end: 0x01FFFF
+    kind: calibration
+    confidence: verified
+    added_by_uprev: false
+    evidence: >-
+      Erase sector 8. Holds the calibration ID, the checksum words and this
+      program's factory tables, and is the block the ECM actually reads its
+      fuel targets from, because the map selector is stock. Verified by the
+      bench flash that erased and reprogrammed it (M4/M7, 2026-12-28).
+  - name: Calibration ID
+    start: 0x008204
+    end: 0x00820E
+    kind: calibration
+    confidence: verified
+    added_by_uprev: false
+    evidence: ASCII 1ZS02C00000, equal to the ECM-reported id; the checksum range starts here.
+  - name: Checksum XOR word
+    start: 0x009598
+    end: 0x00959B
+    kind: calibration
+    confidence: verified
+    added_by_uprev: false
+    evidence: >-
+      The BE32 XOR over 0x008204 onward (excluding 0x020000 and both words)
+      computes 0xA5F66B45 and equals the stored word (re-checked 2026-12-29).
+  - name: Checksum sum word
+    start: 0x0095A0
+    end: 0x0095A3
+    kind: calibration
+    confidence: verified
+    added_by_uprev: false
+    evidence: >-
+      The BE32 sum over the same words computes 0xE91D0841 and equals the
+      stored word (re-checked 2026-12-29).
+  - name: Application
+    start: 0x020000
+    end: 0x0DFFFF
+    kind: application
+    confidence: inferred
+    added_by_uprev: false
+    evidence: >-
+      Erase sectors 9-14, starting with the application header and vector
+      table. Its end is the sector boundary, not a decoded program size. The
+      truck's UpRev patch code lives inside this span on that image (sector
+      14); on this one the span is factory.
+  - name: Application header word
+    start: 0x020000
+    end: 0x020003
+    kind: application
+    confidence: verified
+    added_by_uprev: false
+    evidence: 0x1F95FFFF, read 2026-12-29; the checksum skips this word. The truck's value.
+  - name: Application vector table
+    start: 0x020004
+    end: 0x02000B
+    kind: application
+    confidence: verified
+    added_by_uprev: false
+    evidence: >-
+      Reset vector 0x00021C24 and stack 0xFFFF7FFC, read 2026-12-29 -- again
+      the truck's, which is why the two programs are interchangeable on this
+      hardware.
+  - name: Blank map-slot area
+    start: 0x0E0000
+    end: 0x0E27FF
+    kind: erased
+    confidence: verified
+    added_by_uprev: false
+    evidence: >-
+      All 0xFF (re-checked 2026-12-29). This is where UpRev's five 2 KiB map
+      slots sit on the truck's image. This module is factory: the slots were
+      never written, and the selector does not point at them. Flashing a
+      patched-layout image here without writing this sector is what the layout
+      guard in src.control.ecu_flash refuses -- the ECM would come up reading
+      erased flash as its fuel map.
+map_selector:
+  # The word that decides which calibration copy the ECM reads. On this module
+  # it is the stock value, which is the whole reason its live fuel table is the
+  # block-8 copy while the truck's is a block-15 map slot.
+  offset: 0x055EC4
+  stock_pointer: 0x0000A169
+  patched_pointer: 0xFFFFB260
+  confidence: inferred
+  evidence: >-
+    Read 0x0000A169 from this image at 0x055EC4 on 2026-12-29 -- the stock
+    pointer, and it agrees with the live behaviour the bench tuning bridge
+    measured on 2026-12-28 (edits to the block-8 copy at 0xA169 changed what
+    the ECM ran). The *patched* value is not observed on this module and
+    cannot be: it is 0xFFFFB260, taken from the truck's ZS44A image at the same
+    address, and it is declared here so that a module converted to that program
+    is recognised rather than classified as an unknown state. Hence inferred,
+    not verified: half of this pair is the truck's measurement, carried across
+    on the strength of the two programs sharing a boot block byte for byte.

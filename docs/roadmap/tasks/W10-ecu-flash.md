@@ -361,26 +361,59 @@ The missing piece is the **authorized flash transport** that plugs into
     a calibration flash leaves a running ECM with wrong tables, a wrong image
     on a whole-image flash can leave one that does not start, which is a bigger
     step than the operator took when they asked for that tool.
-  - [ ] **E-remaining.**
-    1. **A `1ZS02C` rom_map** -- still item 1 of D-remaining, and now also what
-       detection needs on the bench: the selector address comes from the map
-       that describes the module, so an ECU no map names cannot be classified
-       at all. The facts are in `~/canary-data/bench-ecu/rom-20261228/`
-       (`MAP-NOTES.md` has the verified checksum range, the factory table
-       offsets and the axes) and the full image is on the laptop.
+  - [x] **The bench ECU's own map.** `data/5n1an08w28c539868/rom_map.yaml`
+    (slug = `slugify(VIN)`, what the bench Pi registers for
+    5N1AN08W28C539868). Identity, checksums, erase geometry, regions and the
+    selector, every fact re-read from the 2026-12-28 image on 2026-12-29
+    before it was written. **No tables**, deliberately: a conversion needs
+    none, and MAP-NOTES holds the factory offsets back until a deliberate
+    single-change edit confirms each on *this* module -- a table added without
+    that is a guess wearing a schema, and the ROM Editor would then take edits
+    to it.
+  - [x] **The round trip, on the real bytes.**
+    `tests/test_flash_conversion_roundtrip.py` runs the job end to end against
+    the bench module's actual flash and a real tuning ROM decoded from its
+    Osiris container (fake ECU, everything else production code):
+    tune on, stock back, byte for byte, with boot never erased. It writes
+    sectors **9, 10, 11, 14, 15, 8** in that order (checksum words last) and
+    the module returns to `cdec70b9...`. The map follows the calibration the
+    module reports -- bench map going out, truck map coming back -- which is
+    what `map_for_calibration` is for. Skips where the operator's files are
+    not on the machine.
+  - [ ] **E-remaining: what the bench test needs that is not in this repo.**
+    1. **The entry provider** (D-remaining item 2), off git on the bench Pi.
+       Still the only reason `can_enter` is false on every install, and now the
+       only code-shaped thing between here and a bench conversion.
     2. **`daemon.rom_map_lookup: calibration_id` on the bench Pi.** The default
-       (`active_profile`) offers one map, and a converted module reports a
-       different calibration before and after -- so the Pi that converts needs
-       to see both maps.
-    3. **A read-only format check on the live bus.** Detection is kernel-free
+       (`active_profile`) offers one map; a converted module reports a
+       different calibration before and after, so the Pi that converts must see
+       both. Without this the revert is refused after the conversion succeeds,
+       which is the worst moment to find out.
+    3. **Both images in that Pi's ROM library**: the tune to write, and -- as a
+       belt-and-braces second copy of the way back -- the 2026-12-28 stock read
+       `1ZS02C-bench-cdec70b9.bin`. The conversion stores its own return image
+       before planning, so the revert does not depend on this; it depends on it
+       only if the conversion's own store is lost.
+    4. **A read-only format check on the live bus.** Detection is kernel-free
        by design, and `rom_backup.yaml` proves the selector is readable with
        plain `10 85` / `10 FB` / `23` reads and no SecurityAccess -- but
-       nothing calls it that way yet. Today the ECU-side verdict comes from the
-       pre-flight full read, which means a kernel. A small probe over
-       `MemoryReader` would make "what format is this ECU in?" answerable
-       without a flash session.
-    4. **The entry provider** (D-remaining item 2) -- unchanged, and still the
-       only reason `can_enter` is false on every install.
+       nothing calls it that way yet, so today the ECU-side verdict comes from
+       the pre-flight full read, which means a kernel. A small probe over
+       `MemoryReader` would answer "what format is this ECU in?" without a
+       flash session. Not required for the conversion; required before anyone
+       calls detection cheap.
+    5. **`canary-rw/flash_dryrun.py` still references the deleted
+       `ef.MapSelector`** and must read `rom_map.map_selector`.
+  - **The bench test, once the above is in place**, in order: `GET
+    /control/ecu/flash` green (it will report the bench map and `stock`); then
+    `POST /control/ecu/flash` with `operation: whole_image`,
+    `confirm_operation: whole_image`, the tune's sha and `confirm_ecu:
+    1ZS02C00000`. Expect a ~4-minute full read first, a library entry for the
+    stock image, six sectors written and read back, and the ECM reset. Then
+    the revert: the same call with the stored stock sha and `confirm_ecu:
+    1ZS44A00000` (the module reports the truck's calibration by then). Erase
+    cost of the round trip: one cycle on each of six sectors, against a ~100
+    budget.
   - **Unverified on hardware.** Every refusal and plan above is tested against
     the fake ECU and the real image bytes; none of it has run against a module.
     The conversion itself is a separate, separately-permissioned event -- bench

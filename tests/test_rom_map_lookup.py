@@ -263,9 +263,26 @@ def test_the_active_profiles_own_ecu_still_matches_its_own_map(tmp_path: Path) -
 def test_an_ecu_no_map_describes_is_unmapped_rather_than_mismatched(tmp_path: Path) -> None:
     """ "Needs its own map" and "is the wrong map" are different answers; the
     caller has to be able to tell them apart, so the reason says which."""
-    match = library(tmp_path, "calibration_id").map_for_calibration("1ZS02C00000")
+    match = library(tmp_path, "calibration_id").map_for_calibration("1QQQQQ00000")
     assert match.profile_dir == PROFILE
-    assert match.reason == "no map definition for calibration 1ZS02C00000"
+    assert match.reason == "no map definition for calibration 1QQQQQ00000"
+
+
+def test_the_bench_ecm_is_matched_by_its_own_map(tmp_path: Path) -> None:
+    """What W10.E was for. 1ZS02C00000 is the bench ECU (canary-0750), a
+    factory-calibration 2008 ECM, and the flash path refused it until a map
+    described it -- correctly, but only because nobody had written down what it
+    is. Its layout genuinely differs from the truck's: stock selector, so the
+    live fuel table is the block-8 calibration copy, not a block-15 map slot.
+    """
+    match = library(tmp_path, "calibration_id").map_for_calibration("1ZS02C00000")
+    assert match.profile_dir == DATA_DIR / "5n1an08w28c539868"
+    assert match.reason is None
+    assert isinstance(match.rom_map, RomMap)
+    selector = match.rom_map.map_selector
+    assert selector is not None
+    assert selector.stock_pointer == 0x0000A169
+    assert match.rom_map.map_slots is None, "a factory image has no UpRev map slots"
 
 
 def test_an_ecu_that_reports_no_calibration_at_all_is_unmapped(tmp_path: Path) -> None:

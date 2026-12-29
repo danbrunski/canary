@@ -39,6 +39,22 @@ OPERATOR_ROMS = {
     "map1change": Path("/home/dan/Uprev/ROMs/ZS44A-Tuned-Map1Change.OsirisROM"),
 }
 OPERATOR_BACKUP_DIR = UPREV / "ROM Backup"
+#: The bench ECU's own flash (canary-0750, VIN 5N1AN08W28C539868, factory
+#: 1ZS02C), read 2026-12-28. A plain image, outside Git. Tests that need a real
+#: *stock-layout* module -- the conversion round trip -- skip without it.
+BENCH_ECU_READ = (
+    Path.home() / "canary-data" / "bench-ecu" / "rom-20261228" / "1ZS02C-bench-cdec70b9.bin"
+)
+BENCH_ECU_SHA256_PREFIX = "cdec70b9"
+#: A recent tuning ROM, built for the truck's UpRev-patched ZS44A program: the
+#: image a bench conversion would load. Outside Git with the rest.
+BENCH_CONVERSION_TUNE = (
+    Path.home()
+    / "canary-data"
+    / "rom-candidates"
+    / "20261226-4"
+    / "ZS44A-Tuned-20261226-4.OsirisROM"
+)
 #: sha256 of the 2026-10-04 ECU read (docs/skunkworks/uprev-backup-20261004.md),
 #: equal to the decoded 20260920 file.
 ECU_READ_20261004_SHA256 = "a46baa248f16db8d5ed9854913e614dd7d77b7579bb6c36bddb792741531be50"
@@ -164,6 +180,20 @@ def osiris_container(image: bytes) -> bytes:
 def encrypted_backup_lookalike() -> bytes:
     """1,048,592 bytes starting like an UpRev backup (only the documented prefix)."""
     return bytes.fromhex("32bec582") + bytes(IMAGE_SIZE + 16 - 4)
+
+
+@functools.cache
+def bench_ecu_image() -> bytes | None:
+    """The bench ECU's stock flash, or ``None`` when it is not on this machine."""
+    return BENCH_ECU_READ.read_bytes() if BENCH_ECU_READ.exists() else None
+
+
+@functools.cache
+def bench_conversion_tune() -> bytes | None:
+    """The decoded tuning ROM a bench conversion would load, or ``None``."""
+    if not BENCH_CONVERSION_TUNE.exists():
+        return None
+    return Container.parse(BENCH_CONVERSION_TUNE.read_bytes()).decoded()
 
 
 @functools.cache

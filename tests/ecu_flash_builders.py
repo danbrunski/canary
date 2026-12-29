@@ -9,6 +9,7 @@ drive it directly, through the CAN byte-pipe and through the K-line framing.
 
 from __future__ import annotations
 
+import hashlib
 from collections import deque
 from types import SimpleNamespace
 from typing import Any
@@ -21,6 +22,12 @@ from src.control.ecu_flash import (
     decode_frame,
     encode_frame,
 )
+from src.control.nonvolatile_write import (
+    NonvolatileWriteSignals,
+    SupplyVoltageReading,
+)
+from src.control.rom_backup import VehicleReading
+from src.vehicle_state import VehicleState
 from tests.rom_fixtures import PROFILE
 
 #: Seed and key the fake's SecurityAccess expects.
@@ -232,3 +239,41 @@ class FakeTransport:
 
     def start_communication(self, target: int | None = None) -> None:
         self.start_comm_calls += 1
+
+
+# -- what a flash job needs around the ECU ---------------------------------
+# Shared by the job tests and the conversion round trip: a test module is not
+# a library, so these live here rather than being imported across tests.
+
+KERNEL = b"\xde\xad\xbe\xef" * 8
+KERNEL_SHA = hashlib.sha256(KERNEL).hexdigest()
+
+
+def signals(state: str = "ignition_only", rpm: float = 0.0) -> NonvolatileWriteSignals:
+    return NonvolatileWriteSignals(
+        vehicle_state=VehicleState(
+            state=state,  # type: ignore[arg-type]
+            rpm=rpm,
+            broadcast_rpm=rpm,
+            coolant_temp=20.0,
+            run_time=0.0,
+            obd_freshness_seconds=0.1,
+            can_freshness_seconds=0.1,
+        ),
+        vehicle_speed_kph=0.0,
+        vehicle_speed_freshness_seconds=0.1,
+        battery_voltage=SupplyVoltageReading(
+            volts=12.6, source="sensor:SUPPLY_VOLTAGE", age_seconds=0.2
+        ),
+        ups_soc_percent=95.0,
+        ups_runtime_seconds=3600.0,
+    )
+
+
+def vehicle_reading(state: str = "ignition_only") -> VehicleReading:
+    return VehicleReading(
+        state=state,
+        rpm=0.0,
+        broadcast_rpm=0.0,
+        watch_unavailable=None,
+    )
