@@ -76,7 +76,10 @@ def test_the_shipped_declaration_loads_and_names_rom_map_entries(
     ):
         rom_map.table(table_id)
     rom_map.program_constant(rom.reciprocal_numerator)
-    assert [t.kind for t in rom_map.tables].count(rom.fuel_comp_kind) == 2
+    # The two map-slot copies (Map 1 + maps 2-5); the offset-based calibration
+    # copy (fuel_compensation_calibration) shares the kind but is a separate entry.
+    slot_copies = [t for t in rom_map.tables if t.slot_offset is not None]
+    assert [t.kind for t in slot_copies].count(rom.fuel_comp_kind) == 2
     assert declaration.inputs.idle_air.informed_by == [declaration.known_answer.session]
 
 
