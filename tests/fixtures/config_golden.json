@@ -2383,6 +2383,8 @@
      "annotation": "EcuFlashConfig",
      "constraints": [],
      "default": {
+      "entry_provider": null,
+      "erase_cycle_budget": 100,
       "kernel_path": null,
       "kernel_sha256": null,
       "transport": "kline"
@@ -4077,6 +4079,8 @@
    },
    "defaults": {
     "ok": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -4127,11 +4131,42 @@
      "serialization_alias": null,
      "title": null,
      "validation_alias": null
+    },
+    {
+     "alias": null,
+     "annotation": "str | None",
+     "constraints": [],
+     "default": null,
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "entry_provider",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    },
+    {
+     "alias": null,
+     "annotation": "int | None",
+     "constraints": [
+      "Ge(ge=1)"
+     ],
+     "default": 100,
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "erase_cycle_budget",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
     }
    ],
    "methods": [
     "_paired",
-    "available"
+    "available",
+    "can_enter"
    ],
    "model_config": {
     "extra": "forbid"
@@ -9078,6 +9113,8 @@
      "port": 0
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -9595,6 +9632,8 @@
      "port": 0
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -9994,6 +10033,8 @@
      "port"
     ],
     "ecu_flash": [
+     "entry_provider",
+     "erase_cycle_budget",
      "kernel_path",
      "kernel_sha256",
      "transport"
@@ -10236,6 +10277,8 @@
      "port": 0
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -10636,6 +10679,8 @@
      "port": 0
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -11035,6 +11080,8 @@
      "port"
     ],
     "ecu_flash": [
+     "entry_provider",
+     "erase_cycle_budget",
      "kernel_path",
      "kernel_sha256",
      "transport"
@@ -11277,6 +11324,8 @@
      "port": 0
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -11691,6 +11740,8 @@
      "port": 8000
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -12360,6 +12411,8 @@
      "port": 8000
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -13266,6 +13319,8 @@
      "port": 8000
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -14231,6 +14286,8 @@
      "port": 8000
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -15134,6 +15191,8 @@
      "port": 0
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -15533,6 +15592,8 @@
      "port"
     ],
     "ecu_flash": [
+     "entry_provider",
+     "erase_cycle_budget",
      "kernel_path",
      "kernel_sha256",
      "transport"
@@ -15775,6 +15836,8 @@
      "port": 0
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -16198,6 +16261,8 @@
      "port": 8000
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -16741,6 +16806,8 @@
      "port"
     ],
     "ecu_flash": [
+     "entry_provider",
+     "erase_cycle_budget",
      "kernel_path",
      "kernel_sha256",
      "transport"
@@ -16992,6 +17059,8 @@
      "port": 8000
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -17550,6 +17619,8 @@
      "port": 8000
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -17932,6 +18003,8 @@
      "port"
     ],
     "ecu_flash": [
+     "entry_provider",
+     "erase_cycle_budget",
      "kernel_path",
      "kernel_sha256",
      "transport"
@@ -18174,6 +18247,8 @@
      "port": 8000
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -18571,6 +18646,8 @@
      "port": 8000
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -19074,6 +19151,8 @@
      "port": 8000
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -19878,6 +19957,8 @@
      "port": 8000
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -22473,6 +22554,8 @@
        "port"
       ],
       "ecu_flash": [
+       "entry_provider",
+       "erase_cycle_budget",
        "kernel_path",
        "kernel_sha256",
        "transport"
@@ -22927,14 +23010,14 @@
    "AlertsConfig": "40d2a25efded30311c3a2781c21f2d566f7c0c729af3e365be5c783a60281588",
    "AutoTagConfig": "854532402701043c94e3fbcbeabfcb4c55bf4dbe98e490628def8a6eddbf6879",
    "CanBusConfig": "bd87c3879adcff6ddc4a06b2ed1ae7f1a20625abca1fa40bf2b60e631c36053f",
-   "CanaryConfig": "63b5334fd475923e5372abd5993af8ab67c7203a4c0ab4be89de7b235e00822a",
+   "CanaryConfig": "31e6bf8a6259058ba156388f85850b4512636e4c289a0bb9e0a569528d165752",
    "CollectionConfig": "68761c8c1f58cf521444cf2ac6d7aeddb216f9fae1f877b56a6bd7c615bbb7cf",
    "CommitteesConfig": "9eb7046514943dd0444615e211830127965478958085f3db5e1691964eab8cbc",
    "CompanionConfig": "8002ff2c0312e9cc9801f7b06f1928332bfec8e3df86d0e4cebded3ea1f5f9f9",
    "DaemonConfig": "75c872656025c11eebc21ed02c3fd35a7ec1f0f4430b5579670bf5cd0ed8adee",
    "DashboardConfig": "b81240a5ff753fcedaad5833098b29b139bfcee08a7ae19b20ea5839f14c88cf",
    "DetectorRolesConfig": "80deb54664d9d9d899849465171c0cac85d06427c5c9839a53118cec8885ea75",
-   "EcuFlashConfig": "cc14c7bcf0cdfdfeaf31f78fcea56a6269d3ee656635f3fa1ec4d1850d3a9c6e",
+   "EcuFlashConfig": "5a85d7a68bce701a91569aad9f13f479a0421898862b0826c6b74b6c71ff0d8b",
    "FusionConfig": "64ff6779ffadcdd5a69151de887585f0b81a3b618c5f33d405c487724e6848ec",
    "GpsConfig": "f6fb1ecdfeda60fd1f9e36aa57d14068fa3ae74bc973b69fcad0815d2f19e0d7",
    "HardwareConfig": "c5fc5808913e9d7a47093b36653a7b9bc83e0974ee97ca038796367f9062fb82",
@@ -23780,6 +23863,31 @@
      "additionalProperties": false,
      "description": "The out-of-band RAM flash kernel, and which bus the flasher talks it over.\n\nThe stock ECU exposes no standard-UDS programming path for the calibration\nblocks, so :mod:`src.control.ecu_flash` uploads a small kernel to RAM. That\nbinary is **not** in Git (it is GPLv3, and it is not ours to ship): it is\ncopied to the Pi out of band, and this is where the operator names it and\npins its sha256. The flasher verifies the file against ``kernel_sha256``\nbefore upload and refuses on any difference, so a swapped or truncated\nkernel cannot be run on an ECU.\n\nUnset (the default) means this vehicle cannot be flashed by CANary at all,\nwhich is the right default for every install that has not deliberately set\nit up. The interlocks that decide whether a write may *start* are\n``nonvolatile_write``, not this.",
      "properties": {
+      "entry_provider": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Entry Provider"
+      },
+      "erase_cycle_budget": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": 100,
+       "title": "Erase Cycle Budget"
+      },
       "kernel_path": {
        "anyOf": [
         {
@@ -25709,6 +25817,8 @@
     "ecu_flash": {
      "$ref": "#/$defs/EcuFlashConfig",
      "default": {
+      "entry_provider": null,
+      "erase_cycle_budget": 100,
       "kernel_path": null,
       "kernel_sha256": null,
       "transport": "kline"
@@ -26627,6 +26737,31 @@
      "additionalProperties": false,
      "description": "The out-of-band RAM flash kernel, and which bus the flasher talks it over.\n\nThe stock ECU exposes no standard-UDS programming path for the calibration\nblocks, so :mod:`src.control.ecu_flash` uploads a small kernel to RAM. That\nbinary is **not** in Git (it is GPLv3, and it is not ours to ship): it is\ncopied to the Pi out of band, and this is where the operator names it and\npins its sha256. The flasher verifies the file against ``kernel_sha256``\nbefore upload and refuses on any difference, so a swapped or truncated\nkernel cannot be run on an ECU.\n\nUnset (the default) means this vehicle cannot be flashed by CANary at all,\nwhich is the right default for every install that has not deliberately set\nit up. The interlocks that decide whether a write may *start* are\n``nonvolatile_write``, not this.",
      "properties": {
+      "entry_provider": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Entry Provider"
+      },
+      "erase_cycle_budget": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": 100,
+       "title": "Erase Cycle Budget"
+      },
       "kernel_path": {
        "anyOf": [
         {
@@ -28556,6 +28691,8 @@
     "ecu_flash": {
      "$ref": "#/$defs/EcuFlashConfig",
      "default": {
+      "entry_provider": null,
+      "erase_cycle_budget": 100,
       "kernel_path": null,
       "kernel_sha256": null,
       "transport": "kline"

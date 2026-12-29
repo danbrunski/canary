@@ -468,10 +468,26 @@ nonvolatile_write:
 #
 # Whether a write may START is decided by nonvolatile_write above (explicit
 # per-operation operator permission, engine off, stationary), never by this.
+# `entry_provider` names the out-of-tree callable that enters the bootloader and
+# uploads the kernel: "module.path:factory", imported once at daemon start and
+# called with the config. Entry needs the kernel's own encryption (GPLv3, not
+# ours to ship) and the ECU's SecurityAccess keyset (not published), so neither
+# is in this repository and this is what supplies them. Unset, the flash routes
+# answer "no entry provider" rather than 404 -- a different thing to fix than an
+# unconfigured kernel.
+#
+# `erase_cycle_budget` refuses a flash once a sector has been erased that many
+# times. The flash is rated ~100 erase/write cycles per sector and a worn sector
+# is terminal (boot-mode recovery writes the same silicon). The ledger lives at
+# <state>/control/flash_jobs/erase_cycles.json and seeds its pre-ledger count
+# from the recorded tune history, so the count is a lower bound. null keeps the
+# ledger without ever refusing.
 ecu_flash:
   kernel_path: null
   kernel_sha256: null
   transport: kline
+  entry_provider: null
+  erase_cycle_budget: 100
 tuning_readiness:
   min_ups_soc_percent: 40.0
 

@@ -487,7 +487,14 @@ class FlashWriter:
         self._verify(sector)
 
     # AuthorizedBlockWriter: the gate has already re-checked the interlocks.
-    def __call__(self, authorization: object, index: int, block: FlashSector) -> None:
+    def __call__(self, authorization: object, position: int, block: FlashSector) -> None:
+        """Satisfy ``AuthorizedBlockWriter``.
+
+        ``position`` is the block's place in the plan (0, 1, ...), which is
+        **not** its erase-sector number -- ``block.index`` is. Two integers that
+        look alike, so this takes the sector from the block and never from the
+        argument, and the argument is named for what it is.
+        """
         self.write_sector(block)
 
     def _check_span(self, sector: FlashSector) -> None:

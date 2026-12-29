@@ -56,6 +56,13 @@ verify:
   # with the image before the flasher reports success or reverts.
   full_readback: true
 
+# Every calibration flash erases both of these whatever the edit touched:
+# sector 15 holds the 2 KB map slots, sector 8 the checksum words at
+# 0x9598/0x95A0, which move every flash. ~100 erase cycles each and a worn
+# sector is terminal -- boot-mode recovery writes the same silicon.
+wear:
+  erase_sectors: [8, 15]
+
 provenance:
   capture: docs/skunkworks/ecu-rw-bench-research.md
   evidence: >-

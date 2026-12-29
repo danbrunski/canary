@@ -24,6 +24,7 @@ from src.config import EcuFlashConfig, NonvolatileWriteConfig
 from src.control import ecu_flash as ef
 from src.control.audit import ControlAuditLogger
 from src.control.ecu_flash_job import EcuFlashJob, FlashRefusedError
+from src.control.flash_wear import FlashWearLedger
 from src.control.nonvolatile_write import (
     NonvolatileWriteSignals,
     SupplyVoltageReading,
@@ -109,6 +110,7 @@ def _job(
     config: EcuFlashConfig | None = None,
     revisions: list[TuneRevision] | None = None,
     kernel_file: Path | None = None,
+    wear: FlashWearLedger | None = None,
 ) -> EcuFlashJob:
     kernel = kernel_file or (tmp_path / "npk.bin")
     if not kernel.exists():
@@ -139,6 +141,7 @@ def _job(
         capture_active=lambda: None,
         ecu_calibration_id=lambda: ECU,
         sidecar_dir=tmp_path / "flash_jobs",
+        wear=wear,
         record_revision=(revisions.append if revisions is not None else None),
     )
 
@@ -383,3 +386,127 @@ def test_the_datetime_recorded_is_timezone_aware(tmp_path: Path) -> None:
     _run(job, image_sha256=hashlib.sha256(image).hexdigest(), revision="tz-1")
     assert revisions[0].flashed_at.tzinfo is not None
     assert revisions[0].flashed_at <= datetime.now(UTC)
+
+
+# --- step D: the erase-cycle budget and the patched (block 15 + 8) plan ------
+
+
+def _patched_image() -> bytes:
+    """A full image whose selector says the ECM reads the block-15 map slot.
+
+    This is the shape a tuned truck ROM has: the map-slot block *and* the
+    calibration block both get written, in that order.
+    """
+    image = bytearray(_edited_image())
+    selector = load_rom_map(PROFILE).map_selector
+    assert selector is not None
+    image[selector.offset : selector.offset + 4] = selector.patched_pointer.to_bytes(4, "big")
+    image[0xE0000:0xE0400] = bytes((i * 11) & 0xFF for i in range(0x400))
+    return bytes(image)
+
+
+def test_a_patched_rom_writes_the_map_slot_then_the_calibration(tmp_path: Path) -> None:
+    image = _patched_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    recorder.ecu.mem[0xE0000:0xE0400] = b"\x00" * 0x400
+    wear = FlashWearLedger(tmp_path / "wear.json", budget=100)
+    job = _job(tmp_path, recorder, image=image, wear=wear)
+
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+
+    assert state["status"] == "ok", state["detail"]
+    assert state["verified"] == [15, 8]  # map slot first, then the checksum sector
+    assert bytes(recorder.ecu.mem[0xE0000:0xE0400]) == image[0xE0000:0xE0400]
+    assert bytes(recorder.ecu.mem[0x8000:0x8400]) == image[0x8000:0x8400]
+    # Both erases are counted, each against its own sector.
+    assert (wear.wear(15).observed, wear.wear(8).observed) == (1, 1)
+    assert recorder.events.index("erase:15") < recorder.events.index("erase:8")
+    assert recorder.events[-1] == "reset"
+
+
+def test_an_exhausted_sector_refuses_before_anything_is_sent(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    wear = FlashWearLedger(tmp_path / "wear.json", budget=5)
+    wear.seed_from_revisions(sectors=[8], flashes=5)
+    job = _job(tmp_path, recorder, image=image, wear=wear)
+
+    # The precondition catches it, so the refusal happens at `start` -- earlier
+    # than the in-sequence check, which stays as the authoritative one against
+    # the plan the live selector actually produces.
+    with pytest.raises(FlashRefusedError, match=r"sector 8 \(5/5\)"):
+        job.start(
+            image_sha256=hashlib.sha256(image).hexdigest(),
+            operator_confirmed_image_sha256=hashlib.sha256(image).hexdigest(),
+            operator_confirmed_ecu=ECU,
+        )
+    assert recorder.events == []
+    assert wear.wear(8).observed == 0
+
+
+def test_a_sector_exhausted_only_in_the_plan_refuses_before_permission(tmp_path: Path) -> None:
+    # The authoritative check: the plan is not known until the live map selector
+    # is read, so the budget is re-checked against it -- still before any
+    # permission exists, so the live signals are never even read.
+    image = _patched_image()
+    recorder = Recorder(image)
+    wear = FlashWearLedger(tmp_path / "wear.json", budget=5)
+    job = _job(tmp_path, recorder, image=image, wear=wear)
+    # Exhaust sector 15 after the preconditions have been taken, as a flash
+    # sitting at the budget edge would.
+    original = job.preconditions
+
+    def preconditions() -> list[dict[str, Any]]:
+        rows = original()
+        wear.seed_from_revisions(sectors=[15], flashes=5)
+        return rows
+
+    job.preconditions = preconditions  # type: ignore[method-assign]
+
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+
+    assert state["status"] == "failed"
+    assert "sector 15 has been erased 5 times" in state["detail"]
+    assert "signals" not in recorder.events
+    assert not any(e.startswith("erase") for e in recorder.events)
+
+
+def test_the_erase_is_counted_even_when_the_write_then_fails(tmp_path: Path) -> None:
+    # An erase that was issued and then failed still spent the cycle. A ledger
+    # that undercounts wear is the direction that ends in a dead module.
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    recorder.ecu.corrupt[0x8200] = 0x5A
+    wear = FlashWearLedger(tmp_path / "wear.json", budget=100)
+    job = _job(tmp_path, recorder, image=image, wear=wear)
+
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+
+    assert state["status"] == "failed"
+    assert state["kernel_left_running"] is True
+    assert wear.wear(8).observed == 1
+
+
+def test_a_worn_sector_is_reported_but_does_not_refuse(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    wear = FlashWearLedger(tmp_path / "wear.json", budget=10)
+    wear.seed_from_revisions(sectors=[8], flashes=9)
+    job = _job(tmp_path, recorder, image=image, wear=wear)
+    rows = {c["id"]: c for c in job.preconditions()}
+    assert rows["flash_wear"]["ok"] is True
+    assert "worn but usable" in rows["flash_wear"]["detail"]
+
+
+def test_an_exhausted_sector_shows_in_the_preconditions(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    wear = FlashWearLedger(tmp_path / "wear.json", budget=10)
+    wear.seed_from_revisions(sectors=[8], flashes=10)
+    job = _job(tmp_path, recorder, image=image, wear=wear)
+    rows = {c["id"]: c for c in job.preconditions()}
+    assert rows["flash_wear"]["ok"] is False
+    assert "sector 8 (10/10)" in rows["flash_wear"]["detail"]

@@ -98,6 +98,33 @@ class FlashVerify(StrictModel):
     full_readback: Literal[True]
 
 
+class FlashWear(StrictModel):
+    """Which erase sectors a calibration flash spends a cycle on.
+
+    Every flash erases these whatever bytes the edit touched -- on the N50 the
+    2 KB map slots and the block holding the checksum words, which move every
+    time. The flash is rated ~100 erase/write cycles per sector and a worn
+    sector is terminal (boot-mode recovery writes the same silicon), so the
+    ledger (:mod:`src.control.flash_wear`) seeds its pre-ledger count for
+    exactly these from the recorded tune history.
+
+    A required field, and platform data rather than code: the sectors differ
+    per ECU, and on 2026-12-28 they were a number in a memory note and a
+    paragraph in a skunkworks doc, which is the shape of constraint this
+    project has learned nobody is stopped by.
+    """
+
+    erase_sectors: list[int] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _distinct(self) -> FlashWear:
+        if len(set(self.erase_sectors)) != len(self.erase_sectors):
+            raise ValueError("wear.erase_sectors has a duplicate")
+        if any(index < 0 for index in self.erase_sectors):
+            raise ValueError("wear.erase_sectors indexes are erase-block indexes, never negative")
+        return self
+
+
 class FlashProvenance(StrictModel):
     capture: str = Field(min_length=1)
     evidence: str = Field(min_length=1)
@@ -110,6 +137,7 @@ class FlashRecipe(StrictModel):
     entry: FlashEntry
     target: FlashTarget
     verify: FlashVerify
+    wear: FlashWear
     provenance: FlashProvenance
 
     @model_validator(mode="after")

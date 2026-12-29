@@ -24,16 +24,37 @@ tool. ``tests/test_nonvolatile_write.py`` pins it.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
+from src.analysis.rom_map import load_rom_map
+from src.collection import tuning_profile
 from src.config import CanaryConfig
+from src.control.calibration import append_flash
+from src.control.ecu_flash_entry import load_entry_provider
 from src.control.ecu_flash_job import EcuFlashJob, FlashRefusedError
+from src.control.flash_wear import FlashWearLedger
+from src.control.nonvolatile_write import (
+    NonvolatileWriteSignals,
+    supply_voltage_from_latest_rows,
+    supply_voltage_sources,
+)
+from src.control.rom_flash_recipe import load_flash_recipe
+from src.control.rom_library import RomLibrary
+from src.daemon.ups import build_power_snapshot, read_keepalive_remaining, read_watchdog_status
 from src.dashboard.app_context import AppContext
+from src.dashboard.readers import read_latest_per_channel, read_vehicle_reading
+from src.dashboard.routes.rom_library import capture_activity
+from src.dashboard.status import derive_vehicle_state_from_storage
 from src.strict_model import StrictModel
+from src.vehicle.platforms import vehicle_data_file
+from src.vehicle.profiles import active_registry
+from src.vehicle.profiles import profile_dir as vehicle_profile_dir
+from src.vehicle_state import derive_from_live_source
 
 #: Routes that start a non-volatile write. Named here so the guardrail test can
 #: assert the set is exactly this, rather than merely non-empty.
@@ -58,6 +79,168 @@ class EcuFlashRequest(StrictModel):
     #: goes unwritten.
     revision: str | None = None
     notes: str = ""
+
+
+def _record(config: CanaryConfig, revision: Any) -> None:
+    """Append the revision, dropping the registry ``append_flash`` returns."""
+    append_flash(config, revision)
+
+
+#: Where road speed is read from, freshest wins. The broadcast channel updates
+#: far faster than the Mode 01 PID, but either answers "is it stationary"; an
+#: absent reading is not treated as zero, because the gate refuses an unknown
+#: speed and must keep doing so.
+SPEED_CHANNELS: tuple[tuple[str, str], ...] = (
+    ("decoded", "VEHICLE_SPEED_2D1"),
+    ("obd", "SPEED"),
+)
+
+
+def _speed_from_rows(
+    rows: list[dict[str, Any]], *, now: datetime
+) -> tuple[float | None, float | None]:
+    """Road speed and its age from latest-per-channel rows, or ``(None, None)``."""
+    best: tuple[float, float] | None = None
+    for row in rows:
+        key = (str(row.get("source")), str(row.get("channel")))
+        if key not in SPEED_CHANNELS:
+            continue
+        value = row.get("value")
+        if not isinstance(value, int | float) or isinstance(value, bool):
+            continue
+        stamp = row.get("timestamp")
+        if not isinstance(stamp, datetime):
+            try:
+                stamp = datetime.fromisoformat(str(stamp))
+            except ValueError:
+                continue
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=UTC)
+        age = (now - stamp).total_seconds()
+        if age < 0:  # a clock fault, not a fresh reading
+            continue
+        if best is None or age < best[1]:
+            best = (float(value), age)
+    return (None, None) if best is None else best
+
+
+def read_flash_signals(config: CanaryConfig, ctx: AppContext) -> NonvolatileWriteSignals:
+    """The live conditions :mod:`src.control.nonvolatile_write` gates a write on.
+
+    Everything here is read fresh at the moment the authorization is requested
+    -- the guard re-checks the ages itself, and re-checks between blocks, so a
+    cached snapshot would be the one thing that could let a flash start on stale
+    evidence that the engine is off.
+
+    The supply voltage comes from the latest rows of the *live* session
+    directory, which is what ``read_latest_per_channel`` resolves: during a
+    capture the previous session's rows would read as current, and a stale
+    12.6 V is precisely the reading this gate must not accept.
+    """
+    now = datetime.now(UTC)
+    if ctx.live_source is not None:
+        state = derive_from_live_source(
+            ctx.live_source, replay_controller=ctx.replay_controller, now=now
+        )
+    else:
+        state = derive_vehicle_state_from_storage(
+            config.collection.storage_path, replay_controller=ctx.replay_controller
+        )
+    try:
+        rows = read_latest_per_channel(config.collection.storage_path)
+    except Exception:  # noqa: BLE001 - an unreadable session is an unknown voltage
+        rows = []
+    voltage = supply_voltage_from_latest_rows(
+        rows,
+        now=now,
+        max_age_seconds=config.nonvolatile_write.max_signal_age_seconds,
+        sources=supply_voltage_sources(config.hardware),
+    )
+    power = build_power_snapshot(
+        read_watchdog_status(ctx.ups_status_path), read_keepalive_remaining()
+    )
+    soc = power.get("soc")
+    runtime = power.get("runtime_seconds")
+    speed, speed_age = _speed_from_rows(rows, now=now)
+    return NonvolatileWriteSignals(
+        vehicle_state=state,
+        vehicle_speed_kph=speed,
+        vehicle_speed_freshness_seconds=speed_age,
+        battery_voltage=voltage,
+        ups_soc_percent=float(soc) if isinstance(soc, int | float) else None,
+        ups_runtime_seconds=float(runtime) if isinstance(runtime, int | float) else None,
+    )
+
+
+def build_flash_job(app: FastAPI, ctx: AppContext) -> EcuFlashJob | None:
+    """Build the flash job, or ``None`` if this install cannot flash.
+
+    Returns ``None`` for the two routine cases -- no kernel configured, and no
+    bootloader-entry provider configured -- and lets
+    :class:`~src.control.ecu_flash_entry.EntryProviderError` out for the third:
+    a provider that *is* named but will not load. Swallowing that one would
+    report "this install cannot flash" for what is actually a typo in the single
+    field that decides whether flashing is possible.
+    """
+    config: CanaryConfig = ctx.config
+    flash = config.ecu_flash
+    if not flash.can_enter:
+        return None
+    bring_up = load_entry_provider(flash, config)
+    if bring_up is None:  # pragma: no cover - can_enter already required it
+        return None
+
+    library: RomLibrary = app.state.rom_library
+
+    profile = vehicle_profile_dir(config)
+
+    def recipe() -> Any:
+        found = vehicle_data_file(
+            profile,
+            "rom_flash.yaml",
+            make=config.vehicle.make,
+            model=config.vehicle.model,
+            year=config.vehicle.year,
+        )
+        return load_flash_recipe(found.path, None)
+
+    wear = FlashWearLedger(
+        config.daemon.flash_jobs_dir / "erase_cycles.json", budget=flash.erase_cycle_budget
+    )
+    # Seed the pre-ledger count from the tune history: flashes made before this
+    # ledger existed still spent cycles. A lower bound, and the ledger says so.
+    registry = active_registry(config)
+    recorded = len(registry.revisions) if registry is not None else 0
+    if recorded:
+        # Every recorded flash erased the sectors this platform's recipe names,
+        # whatever bytes it changed -- the map slots and the block holding the
+        # checksum words, which move every time. The recipe says which; nothing
+        # here hard-codes them.
+        wear.seed_from_revisions(sectors=sorted(recipe().wear.erase_sectors), flashes=recorded)
+
+    audit = ctx.audit_logger
+    if audit is None:
+        return None
+
+    return EcuFlashJob(
+        recipe=recipe,
+        rom_map=lambda: load_rom_map(profile),
+        image_for=library.image,
+        flash_config=flash,
+        policy=config.nonvolatile_write,
+        audit=audit,
+        bring_up=bring_up,
+        signals=lambda: read_flash_signals(config, ctx),
+        vehicle=lambda: read_vehicle_reading(
+            config, live_source=ctx.live_source, replay_controller=ctx.replay_controller
+        ),
+        capture_active=lambda: capture_activity(ctx.capture_controller),
+        ecu_calibration_id=lambda: tuning_profile.calibration_snapshot()["ecu_calibration_id"],
+        sidecar_dir=config.daemon.flash_jobs_dir,
+        wear=wear,
+        record_revision=lambda revision: _record(config, revision),
+        publish=ctx.publish_control_event,
+    )
 
 
 def flash_unavailable_reason(config: CanaryConfig, job: EcuFlashJob | None) -> str | None:
@@ -92,6 +275,8 @@ def register_ecu_flash_routes(app: FastAPI, ctx: AppContext) -> None:
     config: CanaryConfig = ctx.config
     router = ctx.router()
     job: EcuFlashJob | None = getattr(app.state, "ecu_flash_job", None)
+    if job is None:
+        job = build_flash_job(app, ctx)
     app.state.ecu_flash_job = job
 
     def _unavailable() -> dict[str, Any]:

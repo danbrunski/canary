@@ -159,6 +159,29 @@ class EcuFlashConfig(StrictModel):
     #: ``rom_flash.yaml`` allows, and must match the kernel build named above:
     #: the CAN build is a different binary with a different sha.
     transport: Literal["kline", "can"] = "kline"
+    #: Dotted path to the out-of-tree callable that enters the bootloader and
+    #: uploads the kernel, e.g. ``canary_rw.entry:build``. Entry needs two
+    #: things this repository does not contain and will not: the kernel's own
+    #: encryption (it is GPLv3 and not ours to ship) and the ECU's
+    #: SecurityAccess keyset (not published).
+    #: :func:`src.control.ecu_flash.upload_kernel` takes both as arguments for
+    #: exactly this reason, and this names what supplies them.
+    #:
+    #: The callable is imported at daemon start and must accept the config and
+    #: return ``(transport_name, kernel_bytes) -> KernelLink``. Unset means the
+    #: routes answer "no entry provider" instead of 404 -- a different thing to
+    #: fix than an unconfigured kernel.
+    #:
+    #: This imports operator-named code into the daemon. That is the operator's
+    #: own rig and their own module; it is not a path anything untrusted
+    #: reaches, and the alternative (vendoring a GPL binary and a published
+    #: keyset) is worse.
+    entry_provider: str | None = None
+    #: Refuse a flash once a sector has been erased this many times. The flash
+    #: is rated ~100 erase/write cycles per sector and a worn sector is
+    #: terminal -- boot-mode recovery writes the same silicon. ``None`` keeps
+    #: the ledger without ever refusing.
+    erase_cycle_budget: int | None = Field(default=100, ge=1)
 
     @model_validator(mode="after")
     def _paired(self) -> EcuFlashConfig:
@@ -168,12 +191,26 @@ class EcuFlashConfig(StrictModel):
                 "could not be verified before being run on an ECU, and a sha256 with no path "
                 "names nothing"
             )
+        if self.entry_provider is not None and self.kernel_path is None:
+            raise ValueError(
+                "entry_provider names something to upload a kernel with, but no kernel_path "
+                "names the kernel it would upload"
+            )
+        if self.entry_provider is not None and ":" not in self.entry_provider:
+            raise ValueError(
+                f"entry_provider must be 'module.path:callable', not {self.entry_provider!r}"
+            )
         return self
 
     @property
     def available(self) -> bool:
         """Whether a kernel is configured at all."""
         return self.kernel_path is not None
+
+    @property
+    def can_enter(self) -> bool:
+        """Whether this install can actually bring a kernel up on an ECU."""
+        return self.available and self.entry_provider is not None
 
 
 class TuningReadinessConfig(StrictModel):

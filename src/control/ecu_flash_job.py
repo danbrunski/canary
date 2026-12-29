@@ -39,6 +39,7 @@ from src.collection import tx_gate
 from src.config import EcuFlashConfig, NonvolatileWriteConfig
 from src.control import ecu_flash as ef
 from src.control.audit import ControlAuditLogger
+from src.control.flash_wear import FlashWearExhaustedError, FlashWearLedger
 from src.control.nonvolatile_write import (
     AuthorizationRefusedError,
     NonvolatileWriteGuard,
@@ -97,13 +98,26 @@ class _AttemptWatcher:
     difference is recorded rather than inferred.
     """
 
-    def __init__(self, inner: ef.FlashWriter) -> None:
+    def __init__(
+        self, inner: ef.FlashWriter, record_erase: Callable[[int], None] | None = None
+    ) -> None:
         self._inner = inner
+        self._record_erase = record_erase
         self.attempted = False
 
-    def __call__(self, authorization: object, index: int, block: ef.FlashSector) -> None:
+    def __call__(self, authorization: object, position: int, block: ef.FlashSector) -> None:
         self.attempted = True
-        self._inner(authorization, index, block)
+        # ``block.index`` is the erase-sector number; ``position`` is only where
+        # this block sits in the plan. Counting the position would have charged
+        # the wear of sector 15 to sector 0 -- which is what it did until a test
+        # on the patched (15 then 8) plan caught it.
+        #
+        # Counted before the call, not after: an erase that was issued and then
+        # failed still spent the cycle, and a ledger that undercounts wear is
+        # the direction that ends in a dead module.
+        if self._record_erase is not None:
+            self._record_erase(block.index)
+        self._inner(authorization, position, block)
 
 
 class EcuFlashJob:
@@ -124,6 +138,7 @@ class EcuFlashJob:
         capture_active: Callable[[], str | None],
         ecu_calibration_id: Callable[[], str | None],
         sidecar_dir: Path,
+        wear: FlashWearLedger | None = None,
         record_revision: Callable[[TuneRevision], None] | None = None,
         publish: Callable[[str, str, dict[str, Any]], None] | None = None,
         read_kernel: Callable[[Path], bytes] = lambda p: p.read_bytes(),
@@ -141,6 +156,7 @@ class EcuFlashJob:
         self._capture_active = capture_active
         self._ecu_calibration_id = ecu_calibration_id
         self._sidecar_dir = sidecar_dir
+        self._wear = wear
         self._record_revision = record_revision
         self._publish = publish
         self._read_kernel = read_kernel
@@ -236,6 +252,36 @@ class EcuFlashJob:
                     "(ignition_only)"
                 )
             check("vehicle_state", problem, "ignition_only (key on, engine off)")
+
+        if self._wear is not None:
+            # Which sectors a flash erases is not known until the live map
+            # selector is read, so this row reports what the ledger already
+            # knows and the plan's own sectors are checked in `_sequence`. An
+            # exhausted sector here is still a refusal: every calibration flash
+            # erases the block holding the checksum words, so a worn-out sector
+            # on record is almost certainly in any plan.
+            snapshot = self._wear.snapshot()
+            sectors = snapshot["sectors"]
+            spent = [s for s in sectors if s["exhausted"]]
+            worn = [s for s in sectors if s["worn"] and not s["exhausted"]]
+            if spent:
+                check(
+                    "flash_wear",
+                    "erase budget reached on "
+                    + ", ".join(f"sector {s['index']} ({s['total']}/{s['budget']})" for s in spent),
+                    "",
+                )
+            else:
+                fine = "no erase cycles recorded yet"
+                if worn:
+                    fine = "worn but usable: " + ", ".join(
+                        f"sector {s['index']} ({s['total']}/{s['budget']})" for s in worn
+                    )
+                elif sectors:
+                    fine = ", ".join(
+                        f"sector {s['index']} {s['total']}/{s['budget']}" for s in sectors
+                    )
+                check("flash_wear", None, fine)
 
         gate = tx_gate.snapshot()
         check(
@@ -365,7 +411,12 @@ class EcuFlashJob:
         tx_gate.claim_ecm_session(HOLDER)
         try:
             outcome = self._sequence(image_sha256, confirmed_sha, confirmed_ecu, revision, notes)
-        except (FlashRefusedError, AuthorizationRefusedError, ef.KernelFlashError) as exc:
+        except (
+            FlashRefusedError,
+            AuthorizationRefusedError,
+            FlashWearExhaustedError,
+            ef.KernelFlashError,
+        ) as exc:
             outcome = FlashOutcome(False, f"{type(exc).__name__}: {exc}")
         except Exception as exc:  # noqa: BLE001 - the sidecar must record any ending
             outcome = FlashOutcome(False, f"unexpected {type(exc).__name__}: {exc}")
@@ -458,6 +509,12 @@ class EcuFlashJob:
                 },
             )
 
+            # The erase-cycle budget is checked here, with the plan known and
+            # before any permission exists: an exhausted sector is a refusal,
+            # never a flash that stops half way.
+            if self._wear is not None:
+                self._wear.check(list(blocks))
+
             # --- the authorized window ------------------------------------
             written = sum(sector.length for sector in plan)
             request = NonvolatileWriteRequest(
@@ -480,7 +537,10 @@ class EcuFlashJob:
             # touched nothing -- which needs the opposite advice to "a write began
             # and its result is unknown".
             writer = _AttemptWatcher(
-                ef.FlashWriter(link, rom_map=rom_map, page_size=recipe.target.page_size)
+                ef.FlashWriter(link, rom_map=rom_map, page_size=recipe.target.page_size),
+                None
+                if self._wear is None
+                else (lambda index: self._wear.record_erase(index, image_sha256=image_sha256)),  # type: ignore[union-attr]
             )
             try:
                 execute_authorized_blocks(

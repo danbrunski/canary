@@ -274,9 +274,19 @@ class Authorization:
 
 
 class AuthorizedBlockWriter(Protocol[_BlockContra]):
-    """A future transport must require the authorization in its signature."""
+    """A future transport must require the authorization in its signature.
 
-    def __call__(self, authorization: Authorization, index: int, block: _BlockContra) -> None: ...
+    ``position`` is where the block sits in this write's plan (0, 1, ...). It is
+    **not** an address, and on a flash it is not the erase-sector number either
+    -- the block itself carries that. The argument was called ``index`` until
+    2026-12-28, when the flash job's wear ledger read it as the sector number
+    and charged sector 15's erase to sector 0. Two integers that look alike, so
+    neither is called ``index`` any more.
+    """
+
+    def __call__(
+        self, authorization: Authorization, position: int, block: _BlockContra
+    ) -> None: ...
 
 
 class NonvolatileWriteGuard:
@@ -552,10 +562,12 @@ def execute_authorized_blocks[Block](
     guard = authorization._guard
     guard.begin(authorization, image_sha256=image_sha256, ecu=ecu)
     count = 0
-    for index, block in enumerate(blocks):
-        if index:
-            guard.before_next_block(authorization, block_index=index)
-        write_block(authorization, index, block)
+    # ``position`` is the place in the plan, never an address and never a
+    # flash sector number -- see AuthorizedBlockWriter.
+    for position, block in enumerate(blocks):
+        if position:
+            guard.before_next_block(authorization, block_index=position)
+        write_block(authorization, position, block)
         count += 1
     guard.complete(authorization, block_count=count)
     return count
