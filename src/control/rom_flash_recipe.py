@@ -125,6 +125,40 @@ class FlashWear(StrictModel):
         return self
 
 
+class FlashProtect(StrictModel):
+    """Erase sectors this vehicle's flasher must never erase, and why.
+
+    A calibration flash could not reach these anyway; a *conversion* -- a write
+    that changes which program the ECM runs (:func:`src.control.ecu_flash.
+    plan_image_equality`) -- plans from a diff and could, which is exactly when
+    a declared refusal is worth having.
+
+    On the N50 these are the boot sectors. The code that answers
+    SecurityAccess and accepts a kernel upload lives behind them, so erasing
+    one puts the only way back out of reach: a failed write there is not
+    recoverable by anything CANary can do, and this ECM has no boot-mode
+    recovery wired up. Every other sector is recoverable while the kernel is
+    still running in RAM, because the kernel does not read flash to work.
+
+    A required field: "never erase the boot block" was a sentence in a bench
+    note, which is the shape of constraint this project has learned nobody is
+    stopped by.
+    """
+
+    erase_sectors: list[int] = Field(min_length=1)
+    evidence: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _distinct(self) -> FlashProtect:
+        if len(set(self.erase_sectors)) != len(self.erase_sectors):
+            raise ValueError("protect.erase_sectors has a duplicate")
+        if any(index < 0 for index in self.erase_sectors):
+            raise ValueError(
+                "protect.erase_sectors indexes are erase-block indexes, never negative"
+            )
+        return self
+
+
 class FlashProvenance(StrictModel):
     capture: str = Field(min_length=1)
     evidence: str = Field(min_length=1)
@@ -138,6 +172,7 @@ class FlashRecipe(StrictModel):
     target: FlashTarget
     verify: FlashVerify
     wear: FlashWear
+    protect: FlashProtect
     provenance: FlashProvenance
 
     @model_validator(mode="after")
@@ -165,6 +200,14 @@ def load_flash_recipe(path: Path, rom_map: RomMap | None) -> FlashRecipe:
         return recipe
     if not rom_map.erase_sectors:
         raise ValueError(f"{ROM_FLASH_FILE}: the rom_map declares no erase_sectors to flash")
+    declared = {sector.index for sector in rom_map.erase_sectors}
+    unknown = sorted(set(recipe.protect.erase_sectors) - declared)
+    if unknown:
+        raise ValueError(
+            f"{ROM_FLASH_FILE}: protect.erase_sectors names "
+            f"{', '.join(map(str, unknown))}, which the rom_map does not declare. A sector "
+            "nothing can erase is not protected by naming it here; the index is wrong."
+        )
     return recipe
 
 
@@ -172,6 +215,7 @@ __all__ = [
     "ROM_FLASH_FILE",
     "FlashEntry",
     "FlashKernel",
+    "FlashProtect",
     "FlashProvenance",
     "FlashRecipe",
     "FlashTarget",

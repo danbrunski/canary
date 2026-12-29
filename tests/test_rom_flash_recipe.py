@@ -9,6 +9,8 @@ validators that keep an unrunnable or unsafe recipe from loading.
 from __future__ import annotations
 
 import copy
+import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -118,3 +120,54 @@ def test_recipe_dict_roundtrips_through_the_model() -> None:
     recipe = FlashRecipe.model_validate(_recipe_dict())
     again = FlashRecipe.model_validate(copy.deepcopy(recipe.model_dump()))
     assert again == recipe
+
+
+# -- protect: sectors the flasher must never erase (W10.E) ---------------------
+
+
+def test_the_shipped_recipe_protects_the_boot_block() -> None:
+    """The code that answers SecurityAccess and accepts a kernel upload sits
+    behind these, and this ECM has no boot-mode recovery wired up."""
+    recipe = load_flash_recipe(PLATFORM_FLASH, load_rom_map(PROFILE))
+    assert recipe.protect.erase_sectors == [0, 1, 2, 3, 4, 5, 6, 7]
+    assert recipe.protect.evidence
+
+
+def test_a_protected_sector_is_never_also_a_wear_sector() -> None:
+    """A calibration flash erases wear.erase_sectors every time; if one were
+    protected the recipe would contradict itself."""
+    recipe = load_flash_recipe(PLATFORM_FLASH, load_rom_map(PROFILE))
+    assert not set(recipe.protect.erase_sectors) & set(recipe.wear.erase_sectors)
+
+
+def test_protect_is_required() -> None:
+    bad = _recipe_dict()
+    del bad["protect"]
+    with pytest.raises(ValidationError, match="protect"):
+        FlashRecipe.model_validate(bad)
+
+
+def test_duplicate_protected_sector_is_refused() -> None:
+    bad = _recipe_dict()
+    bad["protect"]["erase_sectors"] = [0, 0]
+    with pytest.raises(ValidationError, match="protect.erase_sectors has a duplicate"):
+        FlashRecipe.model_validate(bad)
+
+
+def test_a_negative_protected_sector_is_refused() -> None:
+    bad = _recipe_dict()
+    bad["protect"]["erase_sectors"] = [-1]
+    with pytest.raises(ValidationError, match="never negative"):
+        FlashRecipe.model_validate(bad)
+
+
+def test_protecting_a_sector_the_rom_map_does_not_declare_is_refused(tmp_path: Path) -> None:
+    """Naming an index nothing can erase protects nothing; the index is wrong."""
+    bad = _recipe_dict()
+    bad["protect"]["erase_sectors"] = [99]
+    path = tmp_path / ROM_FLASH_FILE
+    # JSON, not YAML: a YAML superset the repo loader reads, and no direct
+    # yaml import in tests (tests/test_yaml_load.py).
+    path.write_text(json.dumps(bad))
+    with pytest.raises(ValueError, match="which the rom_map does not declare"):
+        load_flash_recipe(path, load_rom_map(PROFILE))

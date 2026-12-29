@@ -34,7 +34,7 @@ module imports and unit-tests without any of it.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
@@ -395,6 +395,108 @@ def _sector_containing(rom_map: RomMap, address: int) -> EraseSector:
 def _sector_work(rom_map: RomMap, sector: EraseSector, image: bytes) -> FlashSector:
     end = sector.end + 1  # erase-sector spans are inclusive
     return FlashSector(index=sector.index, start=sector.start, data=image[sector.start : end])
+
+
+def _uncovered_spans(rom_map: RomMap) -> list[tuple[int, int]]:
+    """Inclusive spans of the image no declared erase sector covers.
+
+    Geometry, computed from the sectors rather than scanned byte by byte: a
+    rom_map whose sectors tile the whole image returns ``[]`` and costs
+    nothing. The 2008's do tile it; a map that does not is a map through which
+    part of an image can never be written.
+    """
+    gaps: list[tuple[int, int]] = []
+    cursor = 0
+    for sector in sorted(rom_map.erase_sectors, key=lambda s: s.start):
+        if sector.start > cursor:
+            gaps.append((cursor, sector.start - 1))
+        cursor = max(cursor, sector.end + 1)
+    if cursor < rom_map.image_size:
+        gaps.append((cursor, rom_map.image_size - 1))
+    return gaps
+
+
+def plan_image_equality(
+    *,
+    rom_map: RomMap,
+    image: bytes,
+    current: bytes,
+    protected: Collection[int],
+) -> list[FlashSector]:
+    """The erase sectors to program so the ECU's flash equals ``image``.
+
+    This is the plan for an operation :func:`resolve_flash_plan` cannot
+    express: changing which *program* the ECM runs. Loading an UpRev tune onto
+    the stock bench ECM, reverting it to its own stock image, and putting a
+    format of our own on the truck and reverting it to UpRev are all the same
+    operation -- make this flash equal this image -- and differ only in which
+    image is which.
+
+    ``current`` is a full read of the ECU's flash taken by the caller, and is
+    the reason this is safe to do at all: it both plans the write and *is* the
+    return path. Nothing is planned from an assumption about what the module
+    holds.
+
+    Only sectors whose bytes differ are programmed. On the bench ECM measured
+    2026-12-29 that is 6 of 16 sectors for a stock -> UpRev conversion (8, 9,
+    10, 11, 14, 15): the other ten, boot included, are byte-identical and are
+    not erased, so they cost no wear and cannot be damaged.
+
+    Refusals, all before any erase:
+
+    - a sector in ``protected`` whose bytes differ. The recipe names those
+      (boot, on the N50); a conversion that needs one is not a conversion this
+      tool performs, whatever else is true.
+    - bytes that differ outside every declared erase sector. The write would
+      report success and leave the flash *not* equal to the image, which is
+      the one thing this function promises.
+    - nothing differs at all: the module already holds this image, so no ECU
+      session is spent to find that out again.
+
+    Ordering: ascending address, except the sector holding the checksum words
+    goes last. A conversion interrupted part-way then leaves an image whose
+    checksum does not match its contents, rather than one that claims to be
+    valid and is not.
+    """
+    size = rom_map.image_size
+    for name, data in (("image", image), ("current flash read", current)):
+        if len(data) != size:
+            raise KernelFlashError(f"{name} is {len(data):,} bytes; rom_map says {size:,}")
+
+    differing = [
+        sector
+        for sector in rom_map.erase_sectors
+        if image[sector.start : sector.end + 1] != current[sector.start : sector.end + 1]
+    ]
+
+    blocked = sorted(sector.index for sector in differing if sector.index in protected)
+    if blocked:
+        raise KernelFlashError(
+            f"this image differs from the ECU inside protected erase "
+            f"{'sector' if len(blocked) == 1 else 'sectors'} {', '.join(map(str, blocked))}, "
+            "which this vehicle's rom_flash.yaml forbids erasing. Those sectors hold the code "
+            "that accepts a kernel upload: erasing one puts the only way back out of reach, so "
+            "a failed write there is not recoverable by anything this tool can do. Refusing "
+            "before any erase."
+        )
+
+    for gap_start, gap_end in _uncovered_spans(rom_map):
+        if image[gap_start : gap_end + 1] != current[gap_start : gap_end + 1]:
+            raise KernelFlashError(
+                f"the image differs from the ECU inside 0x{gap_start:06X}-0x{gap_end:06X}, which "
+                "lies outside every erase sector this rom_map declares, so no write could ever "
+                "reach it. The flash would report success and still not equal the image; this "
+                "rom_map's erase_sectors do not cover its image_size."
+            )
+
+    if not differing:
+        raise KernelFlashError(
+            "the ECU's flash already equals this image byte for byte; there is nothing to write"
+        )
+
+    checksum_sector = _sector_containing(rom_map, rom_map.checksums.sum_offset).index
+    ordered = sorted(differing, key=lambda s: (s.index == checksum_sector, s.start))
+    return [_sector_work(rom_map, sector, image) for sector in ordered]
 
 
 def _check_image_layout(
@@ -777,6 +879,7 @@ __all__ = [
     "read_pointer_be32",
     "read_region",
     "reset_ecu",
+    "plan_image_equality",
     "resolve_flash_plan",
     "verify_region",
 ]

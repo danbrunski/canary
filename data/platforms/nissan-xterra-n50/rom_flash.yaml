@@ -63,6 +63,23 @@ verify:
 wear:
   erase_sectors: [8, 15]
 
+# Sectors the flasher must never erase, whatever a plan says. A calibration
+# flash cannot reach these; a conversion (a write that changes which program
+# the ECM runs -- loading an UpRev tune onto a stock ECM, or reverting one)
+# plans from an image-vs-flash diff and could.
+protect:
+  erase_sectors: [0, 1, 2, 3, 4, 5, 6, 7]
+  evidence: >-
+    The boot block. The code that answers SecurityAccess and accepts the kernel
+    upload sits behind it, so erasing one of these puts the only way back out
+    of reach, and canary-0750 has no boot-mode recovery wired up. Every other
+    sector is recoverable while the kernel is still running, because the kernel
+    works from RAM and does not read flash. Cost of protecting them: nothing
+    measured so far needs them -- the bench ECM's stock 1ZS02C image and the
+    truck's ZS44A tune are byte-identical across all eight (laptop diff,
+    2026-12-29), the same program base the bench M3 notes recorded from the
+    reset vectors (0x261C boot, 0x21C24 application).
+
 provenance:
   capture: docs/skunkworks/ecu-rw-bench-research.md
   evidence: >-
