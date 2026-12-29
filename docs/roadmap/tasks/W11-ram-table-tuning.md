@@ -1,7 +1,7 @@
 # W11 — Tune in the ECM's RAM, flash once
 
-The loop the operator asked for (2026-12-29): write fuel target, Fuel Comp and timing
-trim tables to RAM, drive and record, park and analyze, update the tables with the
+The loop the operator asked for (2026-12-29): write fuel target, Fuel Comp, timing trim
+tables and K to RAM, drive and record, park and analyze, update the tables with the
 engine running, drive again, and repeat until the result is right. Then write that tune
 to flash once. Design and reasoning:
 [`adaptive-ecu-control.md`](../../skunkworks/adaptive-ecu-control.md), "First use".
@@ -32,16 +32,20 @@ The truck's UpRev program already contains a memory write on the K-line, service
 | Clearing `0xFFFFB004` makes a restart load the flashed slot | The real start-up routine, same interpreter; **not seen on hardware** |
 | 30 data bytes per request | UpRev's 36-byte upload blocks are the longest this ECM is known to take |
 
-## Decisions for the operator
+## Decisions (operator, 2026-12-29)
 
-- [ ] **Are limits enforced by CANary, not by the ECM, acceptable for this use?** The
-  design rule says the ECM enforces them; `A1` enforces nothing. Recommended: yes, while
-  every change is approved by the operator and made parked. Changes while moving would
-  still need the ECM's own limits (G).
-- [ ] **The step limits** in `data/platforms/nissan-xterra-n50/ram_tables.yaml`, each
-  measured from the flashed cell. Proposed, not measured: fuel targets 24 counts richer
-  or 8 leaner (an 11.5 cell can reach 10.0 to 12.1); timing trims 2 counts of advance or
-  6 of retard; Fuel Comp 8 counts richer or 3 leaner (+6.3 % / −2.3 %).
+- **CANary may enforce the limits, not the ECM**, for changes the operator approves and
+  makes parked. `A1` enforces nothing. Changes while moving would still need the ECM's
+  own limits (G).
+- **K may be changed in RAM too.** This replaces the design note's rule against it. K
+  also scales the load the fuel and timing tables are looked up with, so less K is
+  leaner and more advanced.
+- **Step limits** in `data/platforms/nissan-xterra-n50/ram_tables.yaml`, each measured
+  from the flashed cell. Proposed to the operator, not measured; change them there. Fuel
+  targets 24 counts richer or 8 leaner (an 11.5 cell can reach 10.0 to 12.1); timing
+  trims 2 counts of advance or 6 of retard; Fuel Comp 8 counts richer or 3 leaner
+  (+6.3 % / −2.3 %). K +861 or −574 counts (+3 % / −2 % from 28,715) was added after that
+  proposal.
 
 ## A. Which changes are allowed
 
@@ -50,11 +54,12 @@ The truck's UpRev program already contains a memory write on the K-line, service
   of the same program: `fuel_targets` must land on the map selector's own pointer.
   `src/analysis/ram_tables.py`, `tests/test_ram_tables.py`.
 - [x] **A2. The planner.** `plan_table_change` compares the flashed, live and wanted
-  tables and returns the writes, or refuses and names the cell. K, the rev limiter, the
+  tables and returns the writes, or refuses and names the cell. The rev limiter, the
   engine torque map and unidentified bytes are refused. Limits are measured from the
   flashed cell, so small steps can't add up past them.
 - [x] **A3. The winner becomes ROM Editor edits.** `flash_edits` returns them for
-  `rom_editor.export_edits`, so what is flashed is what was driven.
+  `rom_editor.export_edits`, so what is flashed is what was driven. Tested through that
+  export: the slot in the built image equals the RAM table byte for byte.
 
 ## B. Sending a change
 
@@ -81,7 +86,7 @@ The truck's UpRev program already contains a memory write on the K-line, service
 - [ ] **C4. Each session records the tune it ran.** The table id, and the 2 KB itself,
   as read from the ECM: at session start, after each change, and at the end. Analysis
   matches sessions to a tune by flash time today, so a RAM tune would be credited to the
-  flashed one.
+  flashed one. K matters most here: the fuel analyses take K from the tune's record.
 - [ ] **C5. After an engine restart, say so.** The flashed tune is back. Read the table,
   record it, and offer to send the last approved change again. Never send it unasked.
 - [ ] **C6. A Tuning page panel:** the cells that differ from flash, the preview, send,

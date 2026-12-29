@@ -37,6 +37,7 @@ def flashed() -> bytes:
     table[0x120:0x220] = bytes(54 | (0x80 if k % 5 == 0 else 0) for k in range(256))
     table[0x220:0x260] = bytes(140 + k % 8 for k in range(64))
     table[0x660:0x760] = bytes(130 + k % 4 for k in range(256))
+    table[0x762:0x764] = (28_715).to_bytes(2, "big")
     return bytes(table)
 
 

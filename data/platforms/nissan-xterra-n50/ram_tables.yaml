@@ -96,9 +96,25 @@ tables:
       128 is 100 % and a count is 0.78 %, so more counts is richer. No cell has
       moved more than 9 counts between flashes.
 
+  - table: k_constant
+    minimum: 27089
+    maximum: 29797
+    max_increase: 861
+    max_decrease: 574
+    evidence: >-
+      Allowed by the operator, 2026-12-29. More counts is richer everywhere, in
+      proportion. K also scales the load the fuel and timing tables are looked up
+      with, so less K is leaner AND more advanced: the smaller step. The bounds
+      are 1.00 and 1.10 times UpRev's base K (1.00 to 1.07 has been flashed); from
+      28,715 the steps are +3 % and -2 %, proposed, not measured. The ECM's only
+      two reads of K (0x03C6E0, 0x05E7E2) take the RAM copy. The service writes
+      byte by byte, so a read between the two bytes can be up to 255 counts off.
+
 # Named so that refusing them says why. Any other byte is refused as unlisted.
 refused:
-  - table: k_constant
+  - table: rev_limiter
+    reason: It protects the engine, and no tune needs it moved between drives.
+  - table: engine_torque_map
     reason: >-
-      K also scales the load the fuel and timing tables are looked up with, so
-      changing it moves spark as well as fuel.
+      The ECM's torque limits are worked out from it, so a wrong cell can lift a
+      limit or cut the throttle.

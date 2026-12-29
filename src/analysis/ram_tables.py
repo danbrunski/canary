@@ -11,8 +11,8 @@ here, and they are enforced by construction rather than by the caller's care:
 * a plan is the difference between two whole tables, never an address somebody
   typed, so it cannot name a byte outside the window;
 * every differing byte must fall in a table the vehicle's ``ram_tables.yaml``
-  lists, inside its limits, and close enough to the **flashed** cell. K and
-  anything undecoded are refused.
+  lists, inside its limits, and close enough to the **flashed** cell. Anything
+  undecoded is refused.
 
 Pure: no transport, no clock. The file's facts belong to one ECM program, so
 :func:`load_ram_tables` checks them against that program's ROM map.

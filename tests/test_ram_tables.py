@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import pytest
 
 from src.analysis import ram_tables as rt
+from src.analysis.rom_editor import export_edits
+from src.analysis.rom_map import DTYPE_BYTES
+from src.paths import DATA_DIR
 from src.yaml_load import load_yaml
 from tests.ram_table_builders import SPEC_FILE, edited, flashed, rom_map, spec
+from tests.rom_fixtures import synthetic_image, with_checksums
 
 FLASHED = flashed()
 FUEL, TRIM_A, COMP = 0x220, 0x020, 0x660
@@ -70,9 +73,9 @@ def test_applying_the_writes_to_the_live_table_gives_the_target() -> None:
 @pytest.mark.parametrize(
     ("offset", "raw", "reason"),
     [
-        (0x762, 0x70, "refused_table"),  # K
-        (0x000, 0x00, "outside_tables"),  # rev limiter
-        (0x260, 0x00, "outside_tables"),  # engine torque map
+        (0x000, 0x00, "refused_table"),  # rev limiter
+        (0x260, 0x00, "refused_table"),  # engine torque map
+        (0x760, 0x00, "outside_tables"),  # the load scaler copy, which the ECM never reads
         (0x500, 0x00, "outside_tables"),  # never identified
         (FUEL, 127, "outside_limits"),  # leaner than stoichiometric
         (FUEL, 165, "too_far"),  # 25 counts richer
@@ -99,13 +102,34 @@ def test_small_steps_cannot_add_up_past_the_limit() -> None:
     assert refusal(edited(live, {TRIM_A + 1: live[TRIM_A + 1] + 1}), live=live) == "too_far"
 
 
+def with_k(k: int) -> bytes:
+    return FLASHED[:0x762] + k.to_bytes(2, "big") + FLASHED[0x764:]
+
+
+def test_k_changes_as_one_two_byte_cell() -> None:
+    made = plan(with_k(28_900))  # both bytes differ from 28,715
+    (cell,) = made.cells
+    assert (cell.table, cell.flashed, cell.target) == ("k_constant", 28_715, 28_900)
+    (write,) = made.writes
+    assert (write.address, write.after) == (0xFFFFB7A2, (28_900).to_bytes(2, "big"))
+    # One byte differing still sends the whole word.
+    assert plan(with_k(28_716)).writes[0].after == (28_716).to_bytes(2, "big")
+
+
+def test_k_may_go_further_up_than_down() -> None:
+    plan(with_k(28_715 + 861))
+    plan(with_k(28_715 - 574))
+    assert refusal(with_k(28_715 + 862)) == "too_far"
+    assert refusal(with_k(28_715 - 575)) == "too_far"
+
+
 def test_going_back_to_the_flashed_table_is_always_plannable() -> None:
     live = edited(FLASHED, {FUEL: FLASHED[FUEL] + 10})
     assert plan(FLASHED, live=live).restores_flashed
 
 
 def test_a_live_table_canary_could_not_have_written_is_refused_first() -> None:
-    live = edited(FLASHED, {0x762: 0x55})
+    live = edited(FLASHED, {0x500: 0x55})
     assert refusal(FLASHED, live=live) == "live_not_understood"
 
 
@@ -132,6 +156,7 @@ def test_the_winner_becomes_rom_editor_edits_that_rebuild_it() -> None:
         FLASHED,
         {FUEL + 5: 150, FUEL + 6: 150, TRIM_A: FLASHED[TRIM_A] + 2, COMP + 17: 128},
     )
+    winner = winner[:0x762] + (28_900).to_bytes(2, "big") + winner[0x764:]
     edits = rt.flash_edits(spec=spec(), rom_map=rom_map(), flashed=FLASHED, winner=winner)
     table = bytearray(FLASHED)
     for edit in edits:
@@ -139,8 +164,25 @@ def test_the_winner_becomes_rom_editor_edits_that_rebuild_it() -> None:
         where = rom_map().table(edit["table"])
         assert where.slot_offset is not None
         for row, col in edit["cells"]:
-            table[where.slot_offset + row * where.cols + col] = edit["set_raw"]
+            width = DTYPE_BYTES[where.dtype]
+            at = where.slot_offset + (row * where.cols + col) * width
+            table[at : at + width] = edit["set_raw"].to_bytes(width, "big")
     assert bytes(table) == winner
+
+
+def test_the_exported_rom_carries_the_winner_byte_for_byte() -> None:
+    """Through the ROM Editor's own export, which is what gets flashed."""
+    image = bytearray(synthetic_image(checksums=False))
+    base = 0xE0000
+    image[base : base + 0x800] = FLASHED
+    parent = with_checksums(bytes(image))
+    assert rt.flashed_table(parent, spec(), rom_map()) == FLASHED
+    winner = edited(with_k(28_900), {FUEL + 5: 150, TRIM_A + 7: FLASHED[TRIM_A + 7] - 3})
+    edits = rt.flash_edits(spec=spec(), rom_map=rom_map(), flashed=FLASHED, winner=winner)
+    made = export_edits(
+        parent, {"status": "no_match"}, "ram-winner", edits, DATA_DIR / "nissan-xterra-2008"
+    )
+    assert rt.flashed_table(made.image, spec(), rom_map()) == winner
 
 
 @pytest.mark.parametrize(
@@ -162,8 +204,9 @@ def test_a_file_that_does_not_fit_the_program_does_not_load(
         loaded(**change)
 
 
-def test_a_table_the_rom_map_will_not_export_cannot_be_listed(tmp_path: Path) -> None:
+def test_a_table_the_rom_map_will_not_export_cannot_be_listed() -> None:
     raw = load_yaml(SPEC_FILE.read_text(encoding="utf-8"))
+    raw["refused"] = []
     raw["tables"][0]["table"] = "engine_torque_map"
     made = rt.RamTables.model_validate(raw)
     with pytest.raises(ValueError, match="not a verified, editable table"):

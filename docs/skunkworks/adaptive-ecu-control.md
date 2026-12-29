@@ -114,7 +114,9 @@ enrichment hold limit or the torque cap, which are not in RAM. The same work wou
 taken about five flashes instead of ten.
 
 **What it can change.** Rev limiter, fuel targets, both timing trims, Fuel Comp and the
-engine torque map. K is in the slot too, but stays out (see "Design rules"). Torque cap
+engine torque map. K is in the slot too, and the
+operator allowed it on 2026-12-29 (see "Design rules"). CANary refuses the rev limiter and
+torque map for now. Torque cap
 (`0x8EBC`, `0x9308`), injector constants, MAF curve and the hold limit (`0x8794`) still
 need a flash.
 
@@ -129,8 +131,8 @@ need first.
 
 - Refuse unless road speed is zero and the engine is at idle. The boost cells aren't
   being read at idle, so changing them there can't disturb the running engine.
-- Write only inside the 2 KB live table, never K, and hold every cell to a minimum and
-  maximum set per table in the patch.
+- Write only inside the 2 KB live table, and hold every cell to a minimum and maximum set
+  per table in the patch.
 - Take a change whole or not at all. If the last block or its checksum never arrives,
   reload slot 1 from flash.
 - **Once a table is accepted, keep it when CANary goes quiet.** This is the exception to
@@ -151,7 +153,7 @@ the table back after every engine start either way.
 **What the bench has to show first**, on the unit converted to the truck's image:
 
 1. An accepted change reads back exactly, and nothing outside the table moved.
-2. Each refusal works: road speed, engine speed, a cell past its limit, K, an address
+2. Each refusal works: road speed, engine speed, a cell past its limit, an address
    outside the table.
 3. Pulling CANary's plug halfway through a change leaves the flashed table loaded, and
    pulling it after the change leaves the new one.
@@ -291,7 +293,7 @@ changed, and prefer slot-switching over flashing for anything still being decide
 - **The ECM enforces the limits, not the Pi.** Clamps, allowed range and timeout live
   in the patch, so a CANary bug can't ask for more than the patch allows. The parked,
   approved changes of "First use" don't meet this rule: UpRev's service has no limits.
-  Whether that is acceptable there is the operator's decision (open, W11).
+  The operator accepted that for them (2026-12-29); nothing else is excepted.
 - **Silence returns to map 1.** Trims fade out. A map change waits until the engine is
   out of boost. A table the operator approved while parked is the exception ("First
   use").
@@ -302,8 +304,9 @@ changed, and prefer slot-switching over flashing for anything still being decide
   the cautious ones are bounded: too much retard raises exhaust temperature.
 - **The driver always wins.** Selecting map 1 with the buttons reloads it from flash,
   with or without the Pi.
-- **Don't trim fuel through K.** K also scales the load value that the fuel and timing
-  tables are looked up with, so it would move spark as well.
+- **K moves spark as well as fuel**, because it also scales the load value that the fuel
+  and timing tables are looked up with. An adaptive trim stays off it. The operator may
+  change it parked, as part of a tune (2026-12-29, replacing "never K").
 
 ## What would bite us
 
