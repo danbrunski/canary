@@ -171,7 +171,8 @@ def profile_data_paths(config: CanaryConfig, slug: str) -> list[Path]:
     sibling directory ``X/Y/<slug>``. The same field lists :func:`scope_config`
     scopes by (:data:`SCOPED_DAEMON_DIRS`, :data:`SCOPED_DAEMON_FILES`,
     ``calibration_dir``, ``collection.storage_path``), so a path cannot be
-    scoped without being found here. Includes the tracked ``data/<slug>/``
+    scoped without being found here. A file the platform supplied is not the
+    active vehicle's, so it has no siblings to list. Includes the tracked ``data/<slug>/``
     that ``capture_profiles`` and the like live in. Nothing here is ever
     deleted or moved by a profile delete. Empty for an unscoped config
     (profiles disabled), where there are no per-vehicle directories.
@@ -186,7 +187,11 @@ def profile_data_paths(config: CanaryConfig, slug: str) -> list[Path]:
     ]
     scoped_files = [getattr(daemon, name) for name in SCOPED_DAEMON_FILES]
     siblings = [path.parent / slug for path in scoped_dirs]
-    siblings += [path.parent.parent / slug for path in scoped_files]
+    siblings += [
+        path.parent.parent / slug
+        for path in scoped_files
+        if path.parent.name == config.scoped_profile
+    ]
     return [path for path in dict.fromkeys(siblings) if path.exists()]
 
 

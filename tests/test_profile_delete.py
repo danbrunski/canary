@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 from src.config import CanaryConfig, ProfilesConfig
 from src.control.audit import ControlAuditLogger
 from src.dashboard.api import create_app
+from src.paths import PLATFORMS_DIR
 from src.vehicle.profiles import (
     SCOPED_DAEMON_DIRS,
     SCOPED_DAEMON_FILES,
@@ -49,6 +50,7 @@ from src.vehicle.profiles import (
     update_profile_name,
     vehicle_block_slug,
 )
+from src.vehicle.profiles.scope import PLATFORM_DAEMON_FILES
 from src.yaml_load import load_yaml
 from tests.app import auth_headers
 from tests.configs import isolated_config
@@ -463,6 +465,10 @@ def test_every_scoped_field_is_found_by_the_data_listing(tmp_path: Path) -> None
     """``scope_config`` and ``profile_data_paths`` share their field lists, so a
     path scoped under the slug cannot be missed when the profile is deleted."""
     config = _config(tmp_path, _registry(tmp_path))
+    for name in PLATFORM_DAEMON_FILES:  # the vehicle's own, not its platform's
+        base: Path = getattr(config.daemon, name)
+        (base.parent / "active").mkdir(parents=True, exist_ok=True)
+        (base.parent / "active" / base.name).touch()
     scoped = scope_config(config, _truck("active"))
     changed = {
         name
@@ -478,6 +484,14 @@ def test_every_scoped_field_is_found_by_the_data_listing(tmp_path: Path) -> None
     for path in expected:
         path.mkdir(parents=True, exist_ok=True)
     assert set(profile_data_paths(scoped, "gone")) == expected
+
+
+def test_a_platforms_directory_is_never_listed_as_a_profiles_data(tmp_path: Path) -> None:
+    """The active N50 reads its platform's ``kline.yaml``, whose siblings are platforms."""
+    scoped = scope_config(_config(tmp_path, _registry(tmp_path)), _truck("active"))
+    platform = scoped.daemon.kline_profile.parent
+    assert platform == PLATFORMS_DIR / "nissan-xterra-n50"
+    assert profile_data_paths(scoped, platform.name) == []
 
 
 # ---------------------------------------------------------------------------
