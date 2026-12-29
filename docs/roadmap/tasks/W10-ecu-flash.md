@@ -300,5 +300,91 @@ The missing piece is the **authorized flash transport** that plugs into
     first, truck after, each asked for in those words at that time. Nothing
     above is that permission.
 
+- [~] **E. Two formats, detected, and the write that switches between them.**
+  (d02ecfe3, eba5abb0) The operator's goal, stated 2026-12-29: load a recent
+  UpRev tune onto the bench ECU, revert that ECU to stock, and on the truck
+  flash a format of our own and revert it to UpRev -- with the application
+  detecting which format it is in and deciding whether the intended operation
+  is safe.
+
+  **The measurement that shaped it** (laptop diff of the real images,
+  2026-12-29: the bench's `1ZS02C-bench-cdec70b9.bin` against
+  `ZS44A-Tuned-20261226-4.OsirisROM`, decoded):
+
+  | | |
+  |---|---|
+  | Boot sectors 0-7 | **byte-identical** -- the same program base the bench M3 notes read off the reset vectors (0x261C boot, 0x21C24 app) |
+  | Differ | **6 of 16 sectors**: 8 (1,729 B), 9 (20), 10 (42), 11 (68), 14 (747), 15 (9,455) |
+  | Identical | 0-7, 12, 13 |
+  | Selector @0x055EC4 | bench `0x0000A169` (stock), tune `0xFFFFB260` (patched) |
+
+  The small diffs in 9/10/11 are UpRev's patch hooks and the selector literal;
+  14 is its patch code (the `UpRev` banner block at 0x0DE000); 15 the map
+  slots. So a conversion is **not a one-word selector write** -- the patch is
+  code, not a pointer -- but it is also not a whole-flash rewrite: ten sectors
+  including all of boot are untouched, cost no wear, and cannot be damaged.
+
+  - [x] **Format detection, read-only and kernel-free.**
+    `src/analysis/rom_format.py`: one classifier for the selector word wherever
+    it is read (file, live ECM, running kernel), `stock` / `patched` /
+    `unrecognised`, plus `classify_intent()` naming what writing one onto the
+    other would be (`calibration` / `conversion` / `unclassified`). The write
+    path already refused a mismatch, but only *inside* a flash attempt behind a
+    kernel upload. `tests/test_rom_format.py` (19).
+  - [x] **The map for the ECU on the bus.** `RomLibrary.map_for_calibration()`,
+    the counterpart of `map_for()` for a file. The flash path loaded the active
+    profile's map and refused every ECU it did not name -- right for the truck,
+    wrong for every other module. `tests/test_rom_map_lookup.py` (+6).
+  - [x] **The conversion plan.** `ecu_flash.plan_image_equality()`: make this
+    flash equal this image, writing only the erase sectors that differ from a
+    full read taken first. Refuses a differing protected sector, a difference
+    outside every declared erase sector (the write would report success and
+    leave the flash *not* equal to the image), and nothing differing at all.
+    Order is ascending address with the checksum-word sector last, so an
+    interrupted conversion leaves an image whose checksum does not match its
+    contents rather than one that claims to be valid.
+    `tests/test_flash_conversion.py` (24).
+  - [x] **`protect:` in `rom_flash.yaml`, required.** The N50 protects boot
+    (0-7): the code that answers SecurityAccess and accepts the kernel upload
+    sits behind it, so erasing one puts the only way back out of reach and
+    canary-0750 has no boot-mode recovery. Costs nothing -- all eight are
+    identical between the two images. `tests/test_rom_flash_recipe.py` (+6).
+  - [x] **The job and the route.** `operation: active_calibration |
+    whole_image`, defaulting to the one that cannot change which program runs;
+    `whole_image` also requires `confirm_operation: whole_image`. The job reads
+    the module's whole flash and **stores it in the ROM library as the way back
+    before the plan exists** -- a store that fails refuses the flash rather
+    than leaving a module converted with no return path.
+    `tests/test_ecu_flash_job.py` (+8), `tests/test_ecu_flash_routes.py` (+4).
+  - [x] **The MCP tool cannot reach it.** `start_ecu_flash` takes no
+    `operation`, pinned in `tests/test_nonvolatile_write.py`: a wrong image on
+    a calibration flash leaves a running ECM with wrong tables, a wrong image
+    on a whole-image flash can leave one that does not start, which is a bigger
+    step than the operator took when they asked for that tool.
+  - [ ] **E-remaining.**
+    1. **A `1ZS02C` rom_map** -- still item 1 of D-remaining, and now also what
+       detection needs on the bench: the selector address comes from the map
+       that describes the module, so an ECU no map names cannot be classified
+       at all. The facts are in `~/canary-data/bench-ecu/rom-20261228/`
+       (`MAP-NOTES.md` has the verified checksum range, the factory table
+       offsets and the axes) and the full image is on the laptop.
+    2. **`daemon.rom_map_lookup: calibration_id` on the bench Pi.** The default
+       (`active_profile`) offers one map, and a converted module reports a
+       different calibration before and after -- so the Pi that converts needs
+       to see both maps.
+    3. **A read-only format check on the live bus.** Detection is kernel-free
+       by design, and `rom_backup.yaml` proves the selector is readable with
+       plain `10 85` / `10 FB` / `23` reads and no SecurityAccess -- but
+       nothing calls it that way yet. Today the ECU-side verdict comes from the
+       pre-flight full read, which means a kernel. A small probe over
+       `MemoryReader` would make "what format is this ECU in?" answerable
+       without a flash session.
+    4. **The entry provider** (D-remaining item 2) -- unchanged, and still the
+       only reason `can_enter` is false on every install.
+  - **Unverified on hardware.** Every refusal and plan above is tested against
+    the fake ECU and the real image bytes; none of it has run against a module.
+    The conversion itself is a separate, separately-permissioned event -- bench
+    first, truck after, each asked for in those words at that time.
+
 Task-level truth is these checkboxes. `[x]` only with the code landed and the
 tests named.

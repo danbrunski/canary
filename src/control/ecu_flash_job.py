@@ -31,8 +31,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
+from src.analysis.rom_format import IntentVerdict, classify_intent, image_format
 from src.analysis.rom_map import RomMap
 from src.atomic_write import atomic_write_text
 from src.collection import tx_gate
@@ -62,6 +63,13 @@ HOLDER: tx_gate.EcmSessionHolder = "ecu_flash"
 BYTES_PER_SECOND_ESTIMATE = 4000.0
 #: Bring-up (entry, upload, RAMjump, plan, pre-flight) before the writes.
 BRINGUP_SECONDS_ESTIMATE = 60.0
+
+#: Which plan a request asks for. Two operations, not two settings of one:
+#: ``active_calibration`` writes whichever region the ECM currently reads;
+#: ``whole_image`` makes the flash equal the image and writes erase sectors the
+#: other cannot reach. ``whole_image`` is never reached from a request for a
+#: calibration flash.
+FlashOperation = Literal["active_calibration", "whole_image"]
 
 
 class FlashRefusedError(RuntimeError):
@@ -138,6 +146,7 @@ class EcuFlashJob:
         capture_active: Callable[[], str | None],
         ecu_calibration_id: Callable[[], str | None],
         sidecar_dir: Path,
+        store_image: Callable[[bytes], str] | None = None,
         wear: FlashWearLedger | None = None,
         record_revision: Callable[[TuneRevision], None] | None = None,
         publish: Callable[[str, str, dict[str, Any]], None] | None = None,
@@ -156,6 +165,10 @@ class EcuFlashJob:
         self._capture_active = capture_active
         self._ecu_calibration_id = ecu_calibration_id
         self._sidecar_dir = sidecar_dir
+        #: Keeps the module's pre-flash image as the way back from a
+        #: whole-image flash; returns its sha256. Without one, a whole-image
+        #: flash is refused rather than performed irreversibly.
+        self._store_image = store_image
         self._wear = wear
         self._record_revision = record_revision
         self._publish = publish
@@ -313,6 +326,7 @@ class EcuFlashJob:
         image_sha256: str,
         operator_confirmed_image_sha256: str,
         operator_confirmed_ecu: str,
+        operation: FlashOperation = "active_calibration",
         revision: str | None = None,
         notes: str = "",
     ) -> dict[str, Any]:
@@ -323,6 +337,22 @@ class EcuFlashJob:
         :mod:`src.control.nonvolatile_write` refuses unless they match exactly.
         They are never derived here from the other arguments, because then the
         confirmation would be this code agreeing with itself.
+
+        ``operation`` says which plan to make, and the two are different
+        operations rather than two settings of one:
+
+        - ``active_calibration`` writes whichever region the ECM currently
+          reads. The routine tuning flash, and the default, because it is the
+          one that cannot change which program runs.
+        - ``whole_image`` makes the module's flash equal the image, writing
+          only the erase sectors that differ from a full read taken first. This
+          is how an UpRev tune goes onto the stock bench ECM, how that ECM goes
+          back to stock, and how the truck would take a format of our own and
+          return to UpRev.
+
+        A ``whole_image`` flash is never reached from a request for a
+        calibration flash: it writes sectors the other one cannot, so it is
+        asked for in its own words or not at all.
         """
         refusals = [c for c in self.preconditions() if not c["ok"]]
         if refusals:
@@ -344,6 +374,7 @@ class EcuFlashJob:
                 image_sha256,
                 operator_confirmed_image_sha256,
                 operator_confirmed_ecu,
+                operation,
                 revision,
                 notes,
             ),
@@ -441,6 +472,7 @@ class EcuFlashJob:
         image_sha256: str,
         confirmed_sha: str,
         confirmed_ecu: str,
+        operation: FlashOperation,
         revision: str | None,
         notes: str,
     ) -> None:
@@ -449,7 +481,9 @@ class EcuFlashJob:
         outcome = FlashOutcome(False, "did not start")
         tx_gate.claim_ecm_session(HOLDER)
         try:
-            outcome = self._sequence(image_sha256, confirmed_sha, confirmed_ecu, revision, notes)
+            outcome = self._sequence(
+                image_sha256, confirmed_sha, confirmed_ecu, operation, revision, notes
+            )
         except (
             FlashRefusedError,
             AuthorizationRefusedError,
@@ -503,11 +537,77 @@ class EcuFlashJob:
             # the ECU; the audit log already carries the same record.
             pass
 
+    def _whole_image_plan(
+        self,
+        link: ef.KernelLink,
+        recipe: FlashRecipe,
+        rom_map: RomMap,
+        image: bytes,
+    ) -> tuple[list[ef.FlashSector], IntentVerdict, str]:
+        """Read the module's whole flash, keep it, and plan the difference.
+
+        The read comes first and is kept first, because it is the way back. A
+        conversion the operator cannot reverse is one this tool does not
+        perform: if the image turns out to be wrong for this module, the only
+        thing that returns it to what it was is a full copy of what it was,
+        taken before anything was erased. So the image is stored in the ROM
+        library *before* the plan is made -- a store that fails refuses the
+        flash, rather than leaving a module converted with no return path.
+
+        The same read answers two more questions for free: which layout the
+        module is in (its own selector word is in these bytes), and what
+        writing this image onto it would therefore be.
+        """
+        if self._store_image is None:
+            raise FlashRefusedError(
+                "a whole-image flash needs somewhere to keep the module's current flash as "
+                "the way back, and this job was built without a ROM library to store it in"
+            )
+        size = rom_map.image_size
+        self._update(
+            phase="preflight",
+            detail=f"reading all {size:,} bytes (the way back) before planning anything",
+        )
+        current = ef.read_region(link, 0, size)
+        return_sha = hashlib.sha256(current).hexdigest()
+        self._update(phase="preflight", detail=f"storing the return image {return_sha[:12]}")
+        try:
+            stored = self._store_image(current)
+        except Exception as exc:  # noqa: BLE001 - a refusal, never a half-done conversion
+            raise FlashRefusedError(
+                f"the module's current flash could not be stored as the way back ({exc}), so "
+                "this conversion would not be reversible; refusing before any erase"
+            ) from exc
+        if stored != return_sha:
+            raise FlashRefusedError(
+                f"the return image stored as {stored}, not {return_sha}: the way back is not "
+                "the bytes that were read"
+            )
+
+        intent = classify_intent(
+            ecu=image_format(current, rom_map, source="ecu"),
+            image=image_format(image, rom_map),
+        )
+        self._emit(
+            "ecu_flash.return_image",
+            "ok",
+            {"return_image_sha256": return_sha, "intent": intent.as_dict()},
+        )
+        self._update(phase="plan", detail=f"{intent.intent}: {intent.detail}")
+        plan = ef.plan_image_equality(
+            rom_map=rom_map,
+            image=image,
+            current=current,
+            protected=recipe.protect.erase_sectors,
+        )
+        return plan, intent, return_sha
+
     def _sequence(
         self,
         image_sha256: str,
         confirmed_sha: str,
         confirmed_ecu: str,
+        operation: FlashOperation,
         revision: str | None,
         notes: str,
     ) -> FlashOutcome:
@@ -528,8 +628,12 @@ class EcuFlashJob:
         self._update(phase="bringup", detail="K-line entry and kernel upload")
         link = self._bring_up(self._flash_config.transport, kernel_bytes)
         try:
-            self._update(phase="plan", detail="resolving the live calibration")
-            plan = ef.resolve_flash_plan(link, rom_map=rom_map, image=image)
+            if operation == "whole_image":
+                plan, intent, return_sha = self._whole_image_plan(link, recipe, rom_map, image)
+            else:
+                self._update(phase="plan", detail="resolving the live calibration")
+                plan = ef.resolve_flash_plan(link, rom_map=rom_map, image=image)
+                intent, return_sha = None, None
             blocks = tuple(sector.index for sector in plan)
             self._update(
                 phase="preflight", detail=f"reading blocks {blocks} back", blocks=list(blocks)
@@ -548,6 +652,9 @@ class EcuFlashJob:
                     "blocks": list(blocks),
                     "live_sha256": live,
                     "transport": link.kind,
+                    "operation": operation,
+                    "intent": None if intent is None else intent.as_dict(),
+                    "return_image_sha256": return_sha,
                 },
             )
 
@@ -617,7 +724,12 @@ class EcuFlashJob:
             self._record(image_sha256, confirmed_ecu, revision, notes)
             return FlashOutcome(
                 True,
-                f"blocks {blocks} written and read back byte-identical",
+                f"blocks {blocks} written and read back byte-identical"
+                + (
+                    ""
+                    if return_sha is None
+                    else f"; the flash it replaced is in the library as {return_sha}"
+                ),
                 blocks=blocks,
                 verified=tuple(verified),
                 reset=True,

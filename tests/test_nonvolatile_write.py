@@ -493,6 +493,27 @@ def test_only_the_named_flash_route_mutates_and_the_mcp_path_is_the_declared_one
     for name in ("image_sha256", "confirm_image_sha256", "confirm_ecu"):
         assert params[name].default is inspect.Parameter.empty, name
 
+    # The MCP tool cannot ask for a whole-image flash (W10.E): it takes no
+    # ``operation`` parameter, so the route's default -- the operation that
+    # cannot change which program the ECM runs -- is the only one it can get.
+    # A wrong image on a calibration flash leaves a running ECM with wrong
+    # tables; a wrong image on a whole-image flash can leave one that does not
+    # start, which is a bigger step than the operator took when they asked for
+    # this tool.
+    assert "operation" not in params
+    assert "confirm_operation" not in params
+    assert "whole_image" not in inspect.getsource(mcp_flash.start_ecu_flash)
+    assert EcuFlashRequest.model_fields["operation"].default == "active_calibration"
+    # And a request that does name it must confirm it, so the route cannot be
+    # talked into one by a body that merely mentions it.
+    with pytest.raises(ValidationError):
+        EcuFlashRequest(
+            image_sha256="a" * 64,
+            confirm_image_sha256="a" * 64,
+            confirm_ecu="rig",
+            operation="whole_image",
+        )
+
     # Nothing under src/mcp_server mints an authorization or drives the job or
     # the transport directly: the route is the only way in, so the interlocks,
     # the read-back and the erase budget cannot be sidestepped.

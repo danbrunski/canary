@@ -28,7 +28,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from pydantic import Field
+from pydantic import Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from src.analysis.rom_map import load_rom_map
@@ -36,7 +36,7 @@ from src.collection import tuning_profile
 from src.config import CanaryConfig
 from src.control.calibration import append_flash
 from src.control.ecu_flash_entry import load_entry_provider
-from src.control.ecu_flash_job import EcuFlashJob, FlashRefusedError
+from src.control.ecu_flash_job import EcuFlashJob, FlashOperation, FlashRefusedError
 from src.control.flash_wear import FlashWearLedger
 from src.control.nonvolatile_write import (
     NonvolatileWriteSignals,
@@ -75,11 +75,32 @@ class EcuFlashRequest(StrictModel):
     image_sha256: str = Field(min_length=64, max_length=64, pattern="^[0-9a-f]{64}$")
     confirm_image_sha256: str = Field(min_length=64, max_length=64, pattern="^[0-9a-f]{64}$")
     confirm_ecu: str = Field(min_length=1)
+    #: Which operation this is. ``active_calibration`` writes whichever region
+    #: the ECM currently reads; ``whole_image`` makes the module's flash equal
+    #: the image and writes erase sectors the other cannot reach.
+    #:
+    #: This one *does* default, where the confirmations above must not: the
+    #: default is the operation that cannot change which program runs, and an
+    #: image built for the other layout is refused by the plan either way. The
+    #: write that needs naming is the other one, and it is named twice.
+    operation: FlashOperation = "active_calibration"
+    #: Required to equal ``operation`` when it is ``whole_image``: the operator
+    #: naming a program write twice, as they already name the image twice.
+    confirm_operation: FlashOperation | None = None
     #: The revision name to record once the write has read back. Omitted, the
     #: flash still happens and is still in the sidecar; only the tune history
     #: goes unwritten.
     revision: str | None = None
     notes: str = ""
+
+    @model_validator(mode="after")
+    def _confirm_a_program_write(self) -> EcuFlashRequest:
+        if self.operation == "whole_image" and self.confirm_operation != "whole_image":
+            raise ValueError(
+                "a whole_image flash writes erase sectors a calibration flash cannot reach, so "
+                "confirm_operation must also be 'whole_image'"
+            )
+        return self
 
 
 def _record(config: CanaryConfig, revision: Any) -> None:
@@ -226,6 +247,9 @@ def build_flash_job(app: FastAPI, ctx: AppContext) -> EcuFlashJob | None:
         recipe=recipe,
         rom_map=lambda: load_rom_map(profile),
         image_for=library.image,
+        store_image=lambda data: str(
+            library.add_image(data, source="ecu_read", label="pre-flash return image")[0]["sha256"]
+        ),
         flash_config=flash,
         policy=config.nonvolatile_write,
         audit=audit,
@@ -305,6 +329,7 @@ def register_ecu_flash_routes(app: FastAPI, ctx: AppContext) -> None:
                     image_sha256=request.image_sha256,
                     operator_confirmed_image_sha256=request.confirm_image_sha256,
                     operator_confirmed_ecu=request.confirm_ecu,
+                    operation=request.operation,
                     revision=request.revision,
                     notes=request.notes,
                 )

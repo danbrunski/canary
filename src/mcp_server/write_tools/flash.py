@@ -27,6 +27,16 @@ So the failure this opens is "flashed the wrong image", not "flashed a moving
 truck" or "bricked it silently". Confirm the sha against the library entry and
 the ECU against what the module reports before calling it, and tell the
 operator which image you are about to write.
+
+**This tool performs only a calibration flash.** The route also takes a
+``whole_image`` operation -- the write that makes the module's flash equal an
+image and so changes which program it runs (W10.E). This tool does not send
+that parameter and cannot reach it, deliberately: a wrong image on a
+calibration flash leaves a running ECM with wrong tables, and a wrong image on
+a whole-image flash can leave one that does not start. That is a bigger step
+than the operator took when they asked for this tool, so it stays on the
+surface a person drives. Asked to convert an ECU or revert one, say that it
+goes through ``POST /control/ecu/flash`` and what it needs.
 """
 
 from __future__ import annotations

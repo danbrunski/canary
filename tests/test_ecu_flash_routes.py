@@ -137,3 +137,62 @@ def test_there_is_no_cancel_route(tmp_path: Path) -> None:
     paths = {getattr(route, "path", "") for route in app.routes}
     assert "/control/ecu/flash/cancel" not in paths
     assert set(FLASH_MUTATION_ROUTES) <= paths
+
+
+# -- naming a program write (W10.E) -------------------------------------------
+# A whole_image flash writes erase sectors a calibration flash cannot reach, so
+# the request names it twice, as it already names the image twice.
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # asked for, but not confirmed
+        {
+            "image_sha256": SHA,
+            "confirm_image_sha256": SHA,
+            "confirm_ecu": "1ZS02C",
+            "operation": "whole_image",
+        },
+        # confirmed as the other operation
+        {
+            "image_sha256": SHA,
+            "confirm_image_sha256": SHA,
+            "confirm_ecu": "1ZS02C",
+            "operation": "whole_image",
+            "confirm_operation": "active_calibration",
+        },
+    ],
+)
+def test_a_whole_image_flash_must_be_confirmed_as_one(tmp_path: Path, body: dict[str, Any]) -> None:
+    client, _config = _client(tmp_path)
+    reply = client.post("/control/ecu/flash", headers=auth_headers(), json=body)
+    assert reply.status_code == 422, reply.text
+
+
+def test_an_unknown_operation_is_refused(tmp_path: Path) -> None:
+    client, _config = _client(tmp_path)
+    reply = client.post(
+        "/control/ecu/flash",
+        headers=auth_headers(),
+        json={
+            "image_sha256": SHA,
+            "confirm_image_sha256": SHA,
+            "confirm_ecu": "1ZS02C",
+            "operation": "everything",
+        },
+    )
+    assert reply.status_code == 422, reply.text
+
+
+def test_a_calibration_flash_needs_no_operation_field(tmp_path: Path) -> None:
+    """The default is the operation that cannot change which program runs, so
+    the routine tuning request is unchanged by any of this. It gets as far as
+    the install's own refusal (no entry provider), not a validation error."""
+    client, _config = _client(tmp_path)
+    reply = client.post(
+        "/control/ecu/flash",
+        headers=auth_headers(),
+        json={"image_sha256": SHA, "confirm_image_sha256": SHA, "confirm_ecu": "1ZS02C"},
+    )
+    assert reply.status_code != 422, reply.text

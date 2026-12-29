@@ -12,6 +12,7 @@ recorded order of events rather than by reading the code:
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -34,7 +35,7 @@ from src.control.rom_flash_recipe import load_flash_recipe
 from src.vehicle.platforms import vehicle_data_file
 from src.vehicle.tune_revisions import TuneRevision
 from src.vehicle_state import VehicleState
-from tests.ecu_flash_builders import FakeEcu, FakeLink, blank_image, erase_sectors
+from tests.ecu_flash_builders import FakeEcu, FakeLink, blank_image, erase_sectors, populated_image
 from tests.rom_fixtures import PROFILE
 
 KERNEL = b"\xde\xad\xbe\xef" * 8
@@ -116,6 +117,8 @@ def _job(
     revisions: list[TuneRevision] | None = None,
     kernel_file: Path | None = None,
     wear: FlashWearLedger | None = None,
+    stored: list[bytes] | None = None,
+    store_fails: bool = False,
 ) -> EcuFlashJob:
     kernel = kernel_file or (tmp_path / "npk.bin")
     if not kernel.exists():
@@ -146,9 +149,22 @@ def _job(
         capture_active=lambda: None,
         ecu_calibration_id=lambda: ECU,
         sidecar_dir=tmp_path / "flash_jobs",
+        store_image=None if stored is None else _store(stored, fails=store_fails),
         wear=wear,
         record_revision=(revisions.append if revisions is not None else None),
     )
+
+
+def _store(stored: list[bytes], *, fails: bool = False) -> Callable[[bytes], str]:
+    """A ROM library stand-in: keeps the bytes and returns their sha256."""
+
+    def store(data: bytes) -> str:
+        if fails:
+            raise RuntimeError("the library is full")
+        stored.append(data)
+        return hashlib.sha256(data).hexdigest()
+
+    return store
 
 
 @pytest.fixture(autouse=True)
@@ -564,3 +580,143 @@ def test_the_matching_calibration_passes(tmp_path: Path) -> None:
     rows = {c["id"]: c for c in job.preconditions()}
     assert rows["calibration"]["ok"] is True
     assert "1ZS44A00000" in rows["calibration"]["detail"]
+
+
+# --- whole_image: changing which program the ECM runs (W10.E) ---------------
+# Loading an UpRev tune onto the stock bench ECM, reverting that ECM to stock,
+# and giving the truck a format of our own are one operation: make this flash
+# equal this image. It writes erase sectors a calibration flash cannot reach,
+# so it is asked for in its own words.
+
+
+def _whole_image_pair() -> tuple[bytes, bytes]:
+    """(what the ECU holds, what it should hold) differing in sectors 10 and 14."""
+    current = bytes(populated_image())
+    target = bytearray(current)
+    for sector in (10, 14):
+        (span,) = [s for s in load_rom_map(PROFILE).erase_sectors if s.index == sector]
+        target[span.start] ^= 0xFF
+    return current, bytes(target)
+
+
+def test_a_whole_image_flash_writes_only_the_sectors_that_differ(tmp_path: Path) -> None:
+    current, target = _whole_image_pair()
+    sha = hashlib.sha256(target).hexdigest()
+    recorder = Recorder(current)
+    stored: list[bytes] = []
+    job = _job(tmp_path, recorder, image=target, stored=stored)
+
+    state = _run(job, image_sha256=sha, operation="whole_image")
+
+    assert state["status"] == "ok", state["detail"]
+    assert state["verified"] == [10, 14]
+    assert [e for e in recorder.events if e.startswith("erase:")] == ["erase:10", "erase:14"]
+    assert bytes(recorder.ecu.mem) == target
+
+
+def test_the_module_is_read_and_kept_before_anything_is_erased(tmp_path: Path) -> None:
+    """The way back. A conversion whose return path was never captured is one
+    this tool does not perform, so the store happens before the plan exists."""
+    current, target = _whole_image_pair()
+    sha = hashlib.sha256(target).hexdigest()
+    recorder = Recorder(current)
+    stored: list[bytes] = []
+    job = _job(tmp_path, recorder, image=target, stored=stored)
+
+    state = _run(job, image_sha256=sha, operation="whole_image")
+
+    assert state["status"] == "ok", state["detail"]
+    assert stored == [current], "the stored image is the flash as it was, byte for byte"
+    assert hashlib.sha256(current).hexdigest() in state["detail"]
+
+
+def test_a_whole_image_flash_with_nowhere_to_keep_the_way_back_is_refused(
+    tmp_path: Path,
+) -> None:
+    current, target = _whole_image_pair()
+    sha = hashlib.sha256(target).hexdigest()
+    recorder = Recorder(current)
+    job = _job(tmp_path, recorder, image=target, stored=None)
+
+    state = _run(job, image_sha256=sha, operation="whole_image")
+
+    assert state["status"] == "failed", state["detail"]
+    assert "way back" in state["detail"]
+    assert not [e for e in recorder.events if e.startswith("erase:")]
+
+
+def test_a_store_that_fails_refuses_before_any_erase(tmp_path: Path) -> None:
+    current, target = _whole_image_pair()
+    sha = hashlib.sha256(target).hexdigest()
+    recorder = Recorder(current)
+    job = _job(tmp_path, recorder, image=target, stored=[], store_fails=True)
+
+    state = _run(job, image_sha256=sha, operation="whole_image")
+
+    assert state["status"] == "failed", state["detail"]
+    assert "would not be reversible" in state["detail"]
+    assert not [e for e in recorder.events if e.startswith("erase:")]
+
+
+def test_a_difference_in_the_boot_block_is_refused(tmp_path: Path) -> None:
+    """The recipe protects sectors 0-7: the code that accepts a kernel upload
+    sits behind them, so a failed write there has no way back."""
+    current = bytes(populated_image())
+    target = bytearray(current)
+    target[0] ^= 0xFF
+    sha = hashlib.sha256(bytes(target)).hexdigest()
+    recorder = Recorder(current)
+    stored: list[bytes] = []
+    job = _job(tmp_path, recorder, image=bytes(target), stored=stored)
+
+    state = _run(job, image_sha256=sha, operation="whole_image")
+
+    assert state["status"] == "failed", state["detail"]
+    assert "protected erase sector 0" in state["detail"]
+    assert not [e for e in recorder.events if e.startswith("erase:")]
+    assert stored == [current], "the way back was still captured before the refusal"
+
+
+def test_a_module_that_already_holds_the_image_is_refused(tmp_path: Path) -> None:
+    image = bytes(populated_image())
+    sha = hashlib.sha256(image).hexdigest()
+    recorder = Recorder(image)
+    job = _job(tmp_path, recorder, image=image, stored=[])
+
+    state = _run(job, image_sha256=sha, operation="whole_image")
+
+    assert state["status"] == "failed", state["detail"]
+    assert "already equals this image" in state["detail"]
+
+
+def test_the_wear_ledger_charges_the_sectors_a_conversion_erases(tmp_path: Path) -> None:
+    """Not the calibration sectors: a conversion spends cycles elsewhere."""
+    current, target = _whole_image_pair()
+    sha = hashlib.sha256(target).hexdigest()
+    recorder = Recorder(current)
+    ledger = FlashWearLedger(tmp_path / "erase_cycles.json")
+    job = _job(tmp_path, recorder, image=target, stored=[], wear=ledger)
+
+    state = _run(job, image_sha256=sha, operation="whole_image")
+
+    assert state["status"] == "ok", state["detail"]
+    observed = {s["index"]: s["observed"] for s in ledger.snapshot()["sectors"]}
+    assert observed.get(10) == 1
+    assert observed.get(14) == 1
+    assert observed.get(8, 0) == 0, "a conversion that does not touch sector 8 does not charge it"
+
+
+def test_the_default_operation_is_the_calibration_flash(tmp_path: Path) -> None:
+    """A request that says nothing gets the operation that cannot change which
+    program runs -- and its plan, which is the active calibration's sector."""
+    image = _edited_image()
+    sha = hashlib.sha256(image).hexdigest()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    job = _job(tmp_path, recorder, image=image, stored=[])
+
+    state = _run(job, image_sha256=sha)
+
+    assert state["status"] == "ok", state["detail"]
+    assert state["verified"] == [8]
+    assert state["detail"] and "library as" not in state["detail"]

@@ -172,6 +172,17 @@ Start a capture profile and optional bus-budget override in one daemon transacti
 non-volatile memory** — the one operation here whose failure mode is an
 unrecoverable module.
 
+`start_ecu_flash` performs only a **calibration** flash. The route also
+takes a `whole_image` operation — the write that makes the module's flash
+equal an image, and so changes which program it runs (loading an UpRev tune
+onto the stock bench ECM, reverting it, giving the truck a format of our
+own). The tool does not send that parameter and cannot reach it: a wrong
+image on a calibration flash leaves a running ECM with wrong tables, and a
+wrong image on a whole-image flash can leave one that does not start. Asked
+to convert or revert an ECU, say that it goes through
+`POST /control/ecu/flash` with `operation: whole_image` and
+`confirm_operation: whole_image`.
+
 Call it only when the operator has asked for *that* write, in those words, at
 that time. Never on your own initiative, never inferred from a broader
 instruction ("tune it", "fix the fuelling", "deploy"), never carried from one
