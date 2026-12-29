@@ -981,6 +981,44 @@ def test_an_audit_failure_after_a_failed_write_still_warns(
     assert "reset" not in recorder.events
 
 
+@pytest.mark.parametrize("published", [True, False])
+def test_an_ending_is_audited_once(tmp_path: Path, published: bool) -> None:
+    """The daemon's publisher records the event itself; the bench's first attempt
+    had two ``ecu_flash.finish`` rows, 0.1 ms apart (2026-12-29)."""
+    current, target = _whole_image_pair()
+    job = _job(tmp_path, Recorder(current), image=target, stored=[])
+    if published:
+
+        def publish(action: str, result: str, payload: dict[str, Any]) -> None:
+            job._audit.record(action=action, result=result, payload=payload)
+
+        job._publish = publish
+    _run(job, image_sha256=hashlib.sha256(target).hexdigest(), operation="whole_image")
+    actions = [json.loads(x)["action"] for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    for action in ("ecu_flash.preflight", "ecu_flash.return_image", "ecu_flash.finish"):
+        assert actions.count(action) == 1, action
+
+
+def test_a_failed_flash_ends_even_when_nothing_can_be_recorded(tmp_path: Path) -> None:
+    """The hold's own audit row used to raise from the ending, so the job stayed
+    "running" and no repair could start."""
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    recorder.ecu.corrupt[0x8200] = 0x5A
+    job = _job(tmp_path, recorder, image=image)
+
+    def full(*_args: object) -> None:
+        raise OSError("disk full")
+
+    job._publish = full
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+    assert state["status"] == "failed" and state["kernel_left_running"] is True
+    assert "LEFT RUNNING" in state["detail"]
+    claims = tx_gate.snapshot()["ecm_session_claims"]
+    assert "ecu_repair" in claims and "ecu_flash" not in claims
+
+
 def _fail_mid_write(tmp_path: Path, recorder: Recorder, image: bytes) -> None:
     """One run that erases and then cannot verify, leaving the kernel up."""
     recorder.ecu.corrupt[0x8200] = 0x5A
@@ -1651,6 +1689,8 @@ def test_a_rehearsal_runs_every_step_and_writes_nothing(tmp_path: Path, operatio
     assert stored == ([before] if operation == "whole_image" else [])
     sidecar = json.loads(next((tmp_path / "flash_jobs").glob("flash-*.json")).read_text())
     assert sidecar["rehearsal"] is True
+    phases = {"bringup", "plan", "preflight"} | ({"read"} if operation == "whole_image" else set())
+    assert set(sidecar["phase_seconds"]) == phases
     actions = [json.loads(x)["action"] for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
     assert "nonvolatile_write.rehearse" in actions
     assert "nonvolatile_write.authorize" not in actions

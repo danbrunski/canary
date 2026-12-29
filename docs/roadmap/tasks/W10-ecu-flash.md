@@ -553,8 +553,16 @@ The missing piece is the **authorized flash transport** that plugs into
     layout and the library for the way back are now also checked before the
     entry instead of after the full read. Tests: `test_ecu_flash_job.py`
     (rehearsal section), `test_only_a_request_that_says_rehearsal_is_one`.
+  - [x] **What the bench's audit log showed** (2026-12-29). Every event was
+    recorded twice, by the job and again by the publisher it calls; once now. The
+    same call could also raise out of a run's ending (a full disk), leaving the
+    job "running" and the ECM claimed for good; it is logged instead. The
+    failed attempt did release its claim, 1.5 ms later. `passive: true` in the
+    `pre_entry` record is the flash's own claim, taken before that last look;
+    the `passive` start check asks about the operator's switch. The sidecar and
+    state now carry `phase_seconds`, with the full read as its own `read` phase.
   - [ ] **On the bench: a rehearsal, over the configured transport.** Record the
-    evidence age it reports, that the ECM answers OBD again after the restart
+    `phase_seconds` and the evidence age it reports, that the ECM answers OBD again after the restart
     with no key cycle, and that the session claim is gone and polling resumed.
   - [x] **A repair operation finishes a write that stopped part-way**
     (`operation: repair`, 2026-12-29). It refuses unless

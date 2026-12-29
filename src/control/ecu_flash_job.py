@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -76,6 +77,8 @@ from src.control.rom_backup import VehicleReading
 from src.control.rom_flash_recipe import FlashRecipe
 from src.jsonable import jsonable
 from src.vehicle.tune_revisions import TuneRevision
+
+log = logging.getLogger(__name__)
 
 #: The ECM session holder a flash transmits as.
 HOLDER: tx_gate.EcmSessionHolder = "ecu_flash"
@@ -363,6 +366,8 @@ class EcuFlashJob:
         self._store_image = store_image
         self._wear = wear
         self._record_revision = record_revision
+        #: Records an event in the audit log *and* sends it to listeners, so an
+        #: event goes here or to ``audit``, never both.
         self._publish = publish
         self._read_kernel = read_kernel
         self._now = now
@@ -370,6 +375,7 @@ class EcuFlashJob:
         self._lock = threading.Lock()
         self._state: dict[str, Any] = _idle_state()
         self._thread: threading.Thread | None = None
+        self._phase_since = 0.0
 
     # -- public ------------------------------------------------------------
 
@@ -643,6 +649,7 @@ class EcuFlashJob:
         with self._lock:
             if self._state.get("status") == "running":
                 raise FlashRefusedError("a flash is already running")
+            self._phase_since = self._now()
             self._state = {
                 "status": "running",
                 "detail": "bringing the kernel up",
@@ -745,13 +752,33 @@ class EcuFlashJob:
         return self._read_kernel(self._flash_config.kernel_path)
 
     def _update(self, **fields: Any) -> None:
+        """Change the state; a new ``phase`` charges the time since the last one
+        to the phase that ended (``phase_seconds``)."""
         with self._lock:
+            ending = self._state.get("phase")
+            if ending is not None and fields.get("phase", ending) != ending:
+                now = self._now()
+                spent = dict(self._state.get("phase_seconds") or {})
+                spent[ending] = round(spent.get(ending, 0.0) + now - self._phase_since, 1)
+                self._state["phase_seconds"] = spent
+                self._phase_since = now
             self._state.update(fields)
 
     def _emit(self, action: str, result: str, payload: dict[str, Any]) -> None:
-        self._audit.record(action=action, result=result, payload=payload)
-        if self._publish is not None:
-            self._publish(action, result, payload)
+        """Record one event, once.
+
+        A failure here is logged, not raised: raised from :meth:`_run`'s ending it
+        would leave the job "running" and the ECM claimed for good. The records
+        that must exist before an erase are the guard's and the unverified-write
+        marker, and those do raise.
+        """
+        try:
+            if self._publish is not None:
+                self._publish(action, result, payload)
+            else:
+                self._audit.record(action=action, result=result, payload=payload)
+        except Exception:  # noqa: BLE001 - see above
+            log.exception("could not record %s: %s", action, result)
 
     def _run(
         self,
@@ -901,6 +928,7 @@ class EcuFlashJob:
         *,
         rehearsal: bool,
     ) -> None:
+        self._update(phase="done")
         finished = self._now()
         record = {
             "ok": outcome.ok,
@@ -916,12 +944,12 @@ class EcuFlashJob:
             "started_at": _now_iso(started),
             "finished_at": _now_iso(finished),
             "seconds": round(finished - started, 1),
+            "phase_seconds": self.state().get("phase_seconds", {}),
         }
         self._update(
             status="ok" if outcome.ok else "failed",
             detail=outcome.detail,
             finished_at=record["finished_at"],
-            phase="done",
             kernel_left_running=outcome.kernel_left_running,
             blocks=list(outcome.blocks),
             verified=list(outcome.verified),
@@ -1024,7 +1052,7 @@ class EcuFlashJob:
         """
         size = rom_map.image_size
         self._update(
-            phase="preflight",
+            phase="read",
             detail=f"reading all {size:,} bytes to see what the failed write actually left",
         )
         current = ef.read_region(link, 0, size)
@@ -1107,7 +1135,7 @@ class EcuFlashJob:
         self._require_library()
         size = rom_map.image_size
         self._update(
-            phase="preflight",
+            phase="read",
             detail=f"reading all {size:,} bytes (the way back) before planning anything",
         )
         current = ef.read_region(link, 0, size)
