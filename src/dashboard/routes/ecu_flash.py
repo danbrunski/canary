@@ -333,9 +333,15 @@ def build_flash_job(app: FastAPI, ctx: AppContext) -> EcuFlashJob | None:
             )
         return match.rom_map
 
+    def rom_map_for_image(image: bytes) -> RomMap | None:
+        """The map naming the image's own calibration, or ``None``."""
+        match = library.map_for(image)
+        return match.rom_map if match.reason is None else None
+
     return EcuFlashJob(
         recipe=recipe,
         rom_map=rom_map_for_the_module,
+        map_for_image=rom_map_for_image,
         image_for=library.image,
         store_image=lambda data: str(
             library.add_image(data, source="ecu_read", label="pre-flash return image")[0]["sha256"]
@@ -406,7 +412,12 @@ def register_ecu_flash_routes(app: FastAPI, ctx: AppContext) -> None:
             return _unavailable()
         state: dict[str, Any] = await run_in_threadpool(job.state)
         checks = await run_in_threadpool(job.preconditions)
-        return {**state, "preconditions": checks, "transport": config.ecu_flash.transport}
+        return {
+            **state,
+            "preconditions": checks,
+            "transport": config.ecu_flash.transport,
+            "repair_owed": await run_in_threadpool(job.repair_owed),
+        }
 
     @router.post("/control/ecu/flash", status_code=202)
     async def post_ecu_flash(request: EcuFlashRequest) -> dict[str, Any]:

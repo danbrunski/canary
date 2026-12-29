@@ -868,17 +868,21 @@ async def test_a_backup_that_starts_after_the_plan_resolves_still_wins() -> None
     assert tx_gate.snapshot()["ecm_session_claims"].keys() == {"rom_backup"}
 
 
+@pytest.mark.parametrize("holder", ["ecu_flash", "ecu_repair"])
 @pytest.mark.parametrize("module", ["ecm", "abs"])
 @pytest.mark.parametrize("sniff", [False, True])
-async def test_an_ecu_flash_holds_the_whole_line(module: str, sniff: bool) -> None:
+async def test_an_ecu_flash_holds_the_whole_line(
+    module: str, sniff: bool, holder: tx_gate.EcmSessionHolder
+) -> None:
     """W10: a flash talks over this wire, so unlike a backup it holds up every
-    module, and the sniffer closes the port too."""
+    module, and the sniffer closes the port too. So does a failed one, whose
+    kernel may still be answering here."""
     collector = (
         _collector([ENTRIES]) if module == "ecm" else _abs_collector([("ABS:ENGINE_SPEED",)])
     )
     collector.config = collector.config.model_copy(update={"sniff": sniff})
     FakeTransport.instances.clear()
-    tx_gate.claim_ecm_session("ecu_flash")
+    tx_gate.claim_ecm_session(holder)
     stop = asyncio.Event()
     try:
         task = asyncio.create_task(collector.run(asyncio.Queue(), stop))
@@ -886,7 +890,7 @@ async def test_an_ecu_flash_holds_the_whole_line(module: str, sniff: bool) -> No
         stop.set()
         await task
     finally:
-        tx_gate.release_ecm_session("ecu_flash")
+        tx_gate.release_ecm_session(holder)
     assert FakeTransport.instances == []
 
 

@@ -188,8 +188,8 @@ and one more: it finishes a write that stopped part-way, on a module too
 broken to answer OBD, so its stationary check is the operator's own words
 (`stationary_attested_by`) rather than a measurement. Words an agent can
 type are not evidence about a vehicle. Asked to recover a failed flash, say
-that `GET /control/ecu/flash` reports whether sectors are unverified and
-which image they were being written toward, and that the repair itself goes
+that `repair_owed` in `get_ecu_flash_status` reports whether sectors are
+unverified and which image they were being written toward, and that the repair itself goes
 through `POST /control/ecu/flash` with `operation: repair`,
 `confirm_operation: repair` and the operator's attestation — from the
 operator, at the vehicle.

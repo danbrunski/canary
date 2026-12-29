@@ -125,6 +125,7 @@ def _job(
     return EcuFlashJob(
         recipe=_recipe,
         rom_map=rom_map,
+        map_for_image=lambda _image: rom_map(),
         image_for=library.image,
         flash_config=EcuFlashConfig(
             kernel_path=kernel, kernel_sha256=KERNEL_SHA, transport="kline"

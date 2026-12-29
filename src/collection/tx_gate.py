@@ -85,7 +85,7 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 import can
 
@@ -146,9 +146,23 @@ def passive_state_path(config: CanaryConfig) -> Path:
     return config.daemon.trip_state.parent / PASSIVE_STATE_FILENAME
 
 
-EcmSessionHolder = Literal["kline", "foreign", "rom_backup", "memory_verify", "ecu_flash"]
+#: ``ecu_flash`` is a flash that is *running*: a restart or an update would cut
+#: it off, so ``restart_canary.sh`` and the updater refuse while it stands.
+#: ``ecu_repair`` is what a flash that failed part-way leaves behind. The ECM may
+#: still be in the kernel, so nothing polls it, but nothing is running either, and
+#: a restart harms nothing. One name for both would refuse every restart and
+#: update until the repair succeeded, including the update that fixes the repair.
+EcmSessionHolder = Literal[
+    "kline", "foreign", "rom_backup", "memory_verify", "ecu_flash", "ecu_repair"
+]
 EcmSessionOwner = Literal[
-    "can_diagnostics", "kline", "foreign", "rom_backup", "memory_verify", "ecu_flash"
+    "can_diagnostics",
+    "kline",
+    "foreign",
+    "rom_backup",
+    "memory_verify",
+    "ecu_flash",
+    "ecu_repair",
 ]
 #: Holder -> ``time.monotonic()`` expiry, or ``None`` for "until released".
 _claims: dict[str, float | None] = {}
@@ -201,6 +215,8 @@ def _owner_locked() -> EcmSessionOwner:
         return "memory_verify"
     if "ecu_flash" in _claims:
         return "ecu_flash"
+    if "ecu_repair" in _claims:
+        return "ecu_repair"
     return "can_diagnostics"
 
 
@@ -308,7 +324,7 @@ def reset_ecm_session_claims(*, now: float | None = None) -> None:
     """Drop every claim and the last foreign tester heard (test and
     validation-harness setup)."""
     global _foreign_tester
-    for holder in ("foreign", "kline", "rom_backup", "memory_verify", "ecu_flash"):
+    for holder in get_args(EcmSessionHolder):
         release_ecm_session(holder, now=now)
     with _lock:
         _foreign_tester = None

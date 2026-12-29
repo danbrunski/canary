@@ -177,3 +177,16 @@ def test_a_running_ecu_flash_refuses_even_with_force(
     assert result.returncode == 3
     assert "refusing: an ECU flash is running" in result.stderr
     assert not run_script.log.exists()
+
+
+def test_an_owed_ecu_repair_does_not_refuse_a_restart(run_script: Any) -> None:
+    """Nothing is running, and the update that fixes the repair needs a restart."""
+    from src.collection import tx_gate
+
+    tx_gate.claim_ecm_session("ecu_repair")
+    try:
+        status = {"passive": tx_gate.snapshot()}
+    finally:
+        tx_gate.release_ecm_session("ecu_repair")
+    result = run_script(status, "--check")
+    assert result.returncode == 0, result.stderr

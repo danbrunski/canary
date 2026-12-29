@@ -234,10 +234,11 @@ _ECM_EXCLUSIVE_HOLDERS: tuple[tx_gate.EcmSessionHolder, ...] = ("rom_backup", "m
 
 
 def _flash_holds_line() -> bool:
-    """An ECU flash (W10) is running. It enters over this wire and may run the
-    whole kernel conversation on it, so it takes the *line*, not only the ECM:
+    """An ECU flash (W10) is running, or one failed and its kernel may still be
+    answering on this wire (``ecu_repair``). It enters over this wire and may run
+    the whole kernel conversation on it, so it takes the *line*, not only the ECM:
     nothing here transmits, to any module, or keeps the port open to listen."""
-    return tx_gate.claim_held("ecu_flash")
+    return tx_gate.claim_held("ecu_flash") or tx_gate.claim_held("ecu_repair")
 
 
 def _holder_words(holder: str) -> str:

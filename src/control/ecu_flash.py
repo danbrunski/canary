@@ -432,6 +432,7 @@ def plan_image_equality(
     image: bytes,
     current: bytes,
     protected: Collection[int],
+    only: Collection[int] | None = None,
 ) -> list[FlashSector]:
     """The erase sectors to program so the ECU's flash equals ``image``.
 
@@ -463,6 +464,10 @@ def plan_image_equality(
     - nothing differs at all: the module already holds this image, so no ECU
       session is spent to find that out again.
 
+    ``only`` limits the plan to those erase sectors, for finishing a write that
+    owned no others. The promise is then about them alone, so a difference
+    elsewhere is neither written nor a refusal.
+
     Ordering: ascending address, except the sector holding the checksum words
     goes last. A conversion interrupted part-way then leaves an image whose
     checksum does not match its contents, rather than one that claims to be
@@ -476,7 +481,8 @@ def plan_image_equality(
     differing = [
         sector
         for sector in rom_map.erase_sectors
-        if image[sector.start : sector.end + 1] != current[sector.start : sector.end + 1]
+        if (only is None or sector.index in only)
+        and image[sector.start : sector.end + 1] != current[sector.start : sector.end + 1]
     ]
 
     blocked = sorted(sector.index for sector in differing if sector.index in protected)
@@ -490,7 +496,7 @@ def plan_image_equality(
             "before any erase."
         )
 
-    for gap_start, gap_end in _uncovered_spans(rom_map):
+    for gap_start, gap_end in _uncovered_spans(rom_map) if only is None else ():
         if image[gap_start : gap_end + 1] != current[gap_start : gap_end + 1]:
             raise KernelFlashError(
                 f"the image differs from the ECU inside 0x{gap_start:06X}-0x{gap_end:06X}, which "

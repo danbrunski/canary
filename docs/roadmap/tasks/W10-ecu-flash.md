@@ -509,14 +509,14 @@ The missing piece is the **authorized flash transport** that plugs into
     (`operation: repair`, 2026-12-29). It refuses unless
     `unverified_write.json` exists, takes its target from the image that record
     names (the request must agree, and may only name one itself when the record
-    is unreadable), reads the module's whole flash rather than trusting the
-    at-risk list, writes whatever is not yet the image, and clears the marker.
+    is unreadable), reads the module's whole flash, writes what the failed write
+    left unfinished, and clears the marker.
     A flash that already equals the image erases nothing: the failed run had
     written all of it and only failed to read it back. Protected-sector and
     uncovered-span refusals are unchanged, and an unclassified layout is
     expected rather than refused, because a write that died in the selector's
-    sector leaves exactly that. The job now holds the ECM session while sectors
-    are unverified, so OBD polling cannot talk over the repair that is owed.
+    sector leaves exactly that. After a failure the job holds the ECM session, so
+    OBD polling cannot talk over the repair that is owed.
     Two operator decisions made it possible (2026-12-29):
     - **Stationary is attested, everything else measured.** The ordinary gate
       refuses every repair, because the module that would show the vehicle is
@@ -545,6 +545,29 @@ The missing piece is the **authorized flash transport** that plugs into
     OBD at rpm 800; a measured check yields evidence good for anything; empty
     attestation; any speed ever heard; no speed at all; the ECM's own voltage;
     a flat battery; the audit wording). **Not run on hardware.**
+  - [x] **Review of the repair** (2026-12-29), each fault reproduced by a test
+    before it was fixed:
+    - A failed flash kept the `ecu_flash` claim, which `restart_canary.sh`
+      (`--force` included) and the updater read as a flash in progress. Both
+      would have refused until a repair succeeded, including the update that
+      fixes the repair. It now holds `ecu_repair` instead.
+    - A repair of a failed *calibration* flash wrote every sector that differed
+      from the image, so it could finish as a conversion nobody asked for, and
+      could refuse over a boot sector that flash never looked at. The marker now
+      records `whole_flash`, and a repair stays inside the write that failed.
+    - With an unreadable marker, an image of unknown layout, or one no ROM map
+      describes, was written and the ECM restarted onto it. Both now refuse, the
+      map comes from the image (a silent ECM names none), and the module's
+      current flash is stored first.
+    - A repair that found everything written did not record the revision, and one
+      refused before entry audited a session hold it never took.
+    - `GET /control/ecu/flash` now carries `repair_owed`, and the failure text
+      names the operation.
+  - [ ] **On the bench: rejoin a CAN kernel after a daemon restart.** The restart
+    drops the hold, so polling resumes on the bus the kernel listens to, and
+    whether it still answers `81` after that is untested. Also note the evidence
+    age at authorize over K-line: the full read (~191 s) and the re-read of the
+    planned sectors leave it under the 600 s limit on paper only.
   - [ ] **An unreadable wear ledger reads as zero erases** and the next save
     replaces it. Deliberate and pinned by a test ("must not make the flash
     surface unanswerable"), but it undercounts, which is the direction the

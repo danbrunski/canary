@@ -21,13 +21,19 @@ from typing import Any
 import pytest
 
 from src.analysis.rom_image import read_calibration_id
-from src.analysis.rom_map import load_rom_map
+from src.analysis.rom_map import RomMap, load_rom_map
 from src.collection import tx_gate
 from src.collection.kline.transport import KlineTimeoutError
 from src.config import EcuFlashConfig, NonvolatileWriteConfig
 from src.control import ecu_flash as ef
 from src.control.audit import ControlAuditLogger
-from src.control.ecu_flash_job import EcuFlashJob, FlashRefusedError, UnverifiedWrite
+from src.control.ecu_flash_job import (
+    HOLDER,
+    REPAIR_HOLDER,
+    EcuFlashJob,
+    FlashRefusedError,
+    UnverifiedWrite,
+)
 from src.control.flash_wear import FlashWearLedger
 from src.control.nonvolatile_write import (
     NonvolatileWriteSignals,
@@ -135,6 +141,7 @@ def _job(
     return EcuFlashJob(
         recipe=_recipe,
         rom_map=lambda: load_rom_map(PROFILE),
+        map_for_image=_described_by_the_profile,
         image_for=lambda sha: image,
         flash_config=config
         or EcuFlashConfig(kernel_path=kernel, kernel_sha256=KERNEL_SHA, transport="kline"),
@@ -150,6 +157,11 @@ def _job(
         wear=wear,
         record_revision=(revisions.append if revisions is not None else None),
     )
+
+
+def _described_by_the_profile(image: bytes) -> RomMap | None:
+    rom_map = load_rom_map(PROFILE)
+    return rom_map if read_calibration_id(image, rom_map) in rom_map.calibration_ids else None
 
 
 def _store(stored: list[bytes], *, fails: bool = False) -> Callable[[bytes], str]:
@@ -999,7 +1011,7 @@ def test_a_re_flash_that_misses_a_sector_at_risk_does_not_restart(tmp_path: Path
     recorder = Recorder(image)
     recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
     marker = UnverifiedWrite(tmp_path / "flash_jobs")
-    marker.mark((10, 8), image_sha256="a" * 64, at="2026-12-29T00:00:00+00:00")
+    marker.mark((10, 8), image_sha256="a" * 64, at="2026-12-29T00:00:00+00:00", whole_flash=True)
 
     state = _run(
         _job(tmp_path, recorder, image=image), image_sha256=hashlib.sha256(image).hexdigest()
@@ -1016,7 +1028,7 @@ def test_a_verified_whole_image_flash_clears_every_sector(tmp_path: Path) -> Non
     current, target = _whole_image_pair()
     recorder = Recorder(current)
     marker = UnverifiedWrite(tmp_path / "flash_jobs")
-    marker.mark((9,), image_sha256="a" * 64, at="2026-12-29T00:00:00+00:00")
+    marker.mark((9,), image_sha256="a" * 64, at="2026-12-29T00:00:00+00:00", whole_flash=True)
     job = _job(tmp_path, recorder, image=target, stored=[])
     state = _run(job, image_sha256=hashlib.sha256(target).hexdigest(), operation="whole_image")
     assert state["status"] == "ok", state["detail"]
@@ -1048,7 +1060,7 @@ def test_a_full_read_that_matches_clears_an_unverified_write(tmp_path: Path) -> 
     current, _target = _whole_image_pair()
     recorder = Recorder(current)
     marker = UnverifiedWrite(tmp_path / "flash_jobs")
-    marker.mark((8, 10), image_sha256="a" * 64, at="2026-12-29T00:00:00+00:00")
+    marker.mark((8, 10), image_sha256="a" * 64, at="2026-12-29T00:00:00+00:00", whole_flash=True)
     job = _job(tmp_path, recorder, image=current, stored=[])
     state = _run(job, image_sha256=hashlib.sha256(current).hexdigest(), operation="whole_image")
     assert "already equals" in state["detail"]
@@ -1067,7 +1079,7 @@ def test_a_half_written_selector_sector_can_be_repaired(tmp_path: Path, at_risk:
     recorder = Recorder(bytes(half))
     if at_risk:
         UnverifiedWrite(tmp_path / "flash_jobs").mark(
-            (10,), image_sha256="a" * 64, at="2026-12-29T00:00:00+00:00"
+            (10,), image_sha256="a" * 64, at="2026-12-29T00:00:00+00:00", whole_flash=True
         )
     job = _job(tmp_path, recorder, image=target, stored=[])
     state = _run(job, image_sha256=hashlib.sha256(target).hexdigest(), operation="whole_image")
@@ -1164,9 +1176,60 @@ def _image_ecu(image: bytes) -> str:
     return found
 
 
-def _marked(job: EcuFlashJob, tmp_path: Path, sha: str, sectors: tuple[int, ...]) -> None:
+def _marked(
+    job: EcuFlashJob,
+    tmp_path: Path,
+    sha: str,
+    sectors: tuple[int, ...],
+    *,
+    whole_flash: bool = True,
+) -> None:
     """Leave the marker an interrupted write would have left."""
-    UnverifiedWrite(tmp_path / "flash_jobs").mark(sectors, image_sha256=sha, at="2026-12-29T00:00Z")
+    UnverifiedWrite(tmp_path / "flash_jobs").mark(
+        sectors, image_sha256=sha, at="2026-12-29T00:00Z", whole_flash=whole_flash
+    )
+
+
+def _described_pair() -> tuple[bytes, bytes]:
+    """:func:`_whole_image_pair` carrying the calibration id the map names, as an
+    image has to when nothing but the map vouches for it."""
+    rom_map = load_rom_map(PROFILE)
+    at, ours = rom_map.calibration_id.offset, rom_map.calibration_ids[0].encode()
+    current, target = (
+        stamp_checksums(image[:at] + ours + image[at + len(ours) :])
+        for image in _whole_image_pair()
+    )
+    return current, target
+
+
+def _unreadable_marker(tmp_path: Path) -> None:
+    """A marker that says a write is unverified and nothing else."""
+    directory = tmp_path / "flash_jobs"
+    directory.mkdir(exist_ok=True)
+    (directory / UnverifiedWrite.FILENAME).write_text("{")
+
+
+def _changed(image: bytes, sector: int) -> bytes:
+    """``image`` with the first bytes of ``sector`` different."""
+    out = bytearray(image)
+    start = erase_sectors()[sector][0]
+    out[start : start + 16] = bytes(b ^ 0x5A for b in out[start : start + 16])
+    return bytes(out)
+
+
+def _repair(job: EcuFlashJob, image: bytes, **kw: Any) -> dict[str, Any]:
+    return _run(
+        job,
+        image_sha256=hashlib.sha256(image).hexdigest(),
+        operation="repair",
+        confirmed_ecu=_image_ecu(image),
+        stationary_attested_by="parked, key on",
+        **kw,
+    )
+
+
+def _erased(recorder: Recorder) -> list[str]:
+    return [e for e in recorder.events if e.startswith("erase:")]
 
 
 def _half_written(target: bytes, sectors: tuple[int, ...]) -> bytes:
@@ -1333,3 +1396,197 @@ def test_an_ordinary_flash_still_refuses_an_exhausted_sector(tmp_path: Path) -> 
     # the repair's override, which runs once the plan is known.
     with pytest.raises(FlashRefusedError, match="erase budget reached"):
         _run(job, image_sha256=sha, operation="whole_image")
+
+
+def test_repairing_a_calibration_flash_leaves_the_program_sectors_alone(tmp_path: Path) -> None:
+    """A calibration flash owns its own sectors and never looks at the rest. A
+    program sector that differs from the image differed before it ran, so
+    rewriting it would be a conversion nobody asked for."""
+    _current, target = _whole_image_pair()
+    recorder = Recorder(_changed(_half_written(target, (8,)), 10))
+    job = _job(tmp_path, recorder, image=target)
+    _marked(job, tmp_path, hashlib.sha256(target).hexdigest(), (8,), whole_flash=False)
+
+    state = _repair(job, target)
+
+    assert state["status"] == "ok", state["detail"]
+    assert _erased(recorder) == ["erase:8"]
+    assert "(10,) also differ" in state["detail"]
+    assert not (tmp_path / "flash_jobs" / UnverifiedWrite.FILENAME).exists()
+
+
+def test_a_boot_difference_does_not_stop_a_calibration_flash_being_repaired(tmp_path: Path) -> None:
+    """The failed flash never looked at boot, so refusing over it now would
+    leave the calibration sector erased for good."""
+    _current, target = _whole_image_pair()
+    recorder = Recorder(_changed(_half_written(target, (8,)), 2))
+    job = _job(tmp_path, recorder, image=target)
+    _marked(job, tmp_path, hashlib.sha256(target).hexdigest(), (8,), whole_flash=False)
+
+    state = _repair(job, target)
+
+    assert state["status"] == "ok", state["detail"]
+    assert _erased(recorder) == ["erase:8"]
+
+
+def test_repairing_a_whole_image_flash_still_refuses_a_boot_difference(tmp_path: Path) -> None:
+    _current, target = _whole_image_pair()
+    recorder = Recorder(_changed(_half_written(target, (8,)), 2))
+    job = _job(tmp_path, recorder, image=target)
+    _marked(job, tmp_path, hashlib.sha256(target).hexdigest(), (8,))
+
+    state = _repair(job, target)
+
+    assert state["status"] == "failed"
+    assert "protected" in state["detail"]
+    assert _erased(recorder) == []
+
+
+def test_the_marker_remembers_a_whole_image_flash_under_a_later_calibration_one(
+    tmp_path: Path,
+) -> None:
+    marker = UnverifiedWrite(tmp_path)
+    marker.mark((9, 10), image_sha256="a" * 64, at="t", whole_flash=True)
+    marker.mark((8,), image_sha256="b" * 64, at="t", whole_flash=False)
+    assert marker.repair_scope() is None
+
+    calibration_only = UnverifiedWrite(tmp_path / "other")
+    calibration_only.mark((8, 15), image_sha256="a" * 64, at="t", whole_flash=False)
+    assert calibration_only.repair_scope() == frozenset({8, 15})
+
+
+def test_a_failed_flash_says_which_kind_it_was(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The marker a real run writes, not one a test wrote for it."""
+    current, target = _whole_image_pair()
+    monkeypatch.setattr(ef, "verify_region", lambda *a, **k: False)
+    for operation, scope in (("whole_image", None), ("active_calibration", frozenset({8}))):
+        directory = tmp_path / operation
+        directory.mkdir()
+        job = _job(directory, Recorder(current), image=target, stored=[])
+        state = _run(job, image_sha256=hashlib.sha256(target).hexdigest(), operation=operation)
+        assert state["kernel_left_running"], state["detail"]
+        assert UnverifiedWrite(directory / "flash_jobs").repair_scope() == scope
+
+
+def test_a_hand_named_image_of_unknown_layout_is_refused(tmp_path: Path) -> None:
+    """A half-written *module* reads as unclassified and is still repaired. An
+    unclassified *image* never gets written."""
+    current, target = _described_pair()
+    selector = load_rom_map(PROFILE).map_selector
+    assert selector is not None
+    strange = bytearray(target)
+    strange[selector.offset : selector.offset + 4] = b"\xde\xad\xbe\xef"
+    image = stamp_checksums(bytes(strange))
+    recorder = Recorder(current)
+    job = _job(tmp_path, recorder, image=image, stored=[])
+    _unreadable_marker(tmp_path)
+
+    state = _repair(job, image)
+
+    assert state["status"] == "failed"
+    assert "the image reads a selector" in state["detail"]
+    assert _erased(recorder) == []
+    assert "reset" not in recorder.events
+
+
+def test_a_hand_named_image_no_map_describes_is_refused(tmp_path: Path) -> None:
+    current, target = _described_pair()
+    ours = _image_ecu(target).encode()
+    at = target.index(ours)
+    image = stamp_checksums(target[:at] + b"9" * len(ours) + target[at + len(ours) :])
+    recorder = Recorder(current)
+    job = _job(tmp_path, recorder, image=image, stored=[])
+    _unreadable_marker(tmp_path)
+
+    state = _repair(job, image)
+
+    assert state["status"] == "failed"
+    assert "no ROM map on this install describes" in state["detail"]
+    assert not any(e.startswith("bringup:") for e in recorder.events)
+
+
+def test_a_repair_with_no_record_keeps_the_way_back_first(tmp_path: Path) -> None:
+    """The one repair that can reach program sectors nothing was recorded for."""
+    current, target = _described_pair()
+    stored: list[bytes] = []
+    recorder = Recorder(current)
+    job = _job(tmp_path, recorder, image=target, stored=stored)
+    _unreadable_marker(tmp_path)
+
+    state = _repair(job, target)
+
+    assert state["status"] == "ok", state["detail"]
+    assert stored == [current]
+    assert hashlib.sha256(current).hexdigest() in state["detail"]
+
+
+def test_a_repair_with_no_record_refuses_when_the_way_back_cannot_be_kept(tmp_path: Path) -> None:
+    current, target = _described_pair()
+    recorder = Recorder(current)
+    job = _job(tmp_path, recorder, image=target, stored=[], store_fails=True)
+    _unreadable_marker(tmp_path)
+
+    state = _repair(job, target)
+
+    assert state["status"] == "failed"
+    assert "the library is full" in state["detail"]
+    assert _erased(recorder) == []
+
+
+def test_a_repair_that_finds_everything_written_still_records_the_revision(tmp_path: Path) -> None:
+    """The run that wrote it stopped before it could, so the tune on the ECU
+    would otherwise be missing from the history."""
+    _current, target = _whole_image_pair()
+    revisions: list[TuneRevision] = []
+    job = _job(tmp_path, Recorder(target), image=target, revisions=revisions)
+    _marked(job, tmp_path, hashlib.sha256(target).hexdigest(), (8, 9))
+
+    state = _repair(job, target, revision="R-1")
+
+    assert state["status"] == "ok", state["detail"]
+    assert [r.revision for r in revisions] == ["R-1"]
+
+
+def test_a_failed_flash_holds_the_ecm_without_saying_a_flash_is_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``restart_canary.sh`` and the updater read the ``ecu_flash`` claim as a
+    flash in progress and refuse, ``--force`` included. Holding it after a
+    failure would refuse every restart and update until the repair succeeded."""
+    from src.control.updater import active_work
+
+    current, target = _whole_image_pair()
+    sha = hashlib.sha256(target).hexdigest()
+    recorder = Recorder(current)
+    job = _job(tmp_path, recorder, image=target, stored=[])
+    with monkeypatch.context() as broken:
+        broken.setattr(ef, "verify_region", lambda *a, **k: False)
+        state = _run(job, image_sha256=sha, operation="whole_image")
+
+    assert state["kernel_left_running"], state["detail"]
+    assert "operation: repair" in state["detail"]
+    assert not tx_gate.claim_held(HOLDER)
+    assert not any("flash" in blocker for blocker in active_work())
+    assert tx_gate.claim_held(REPAIR_HOLDER) and tx_gate.is_passive()
+    owed = job.repair_owed()
+    assert owed is not None and owed["image_sha256"] == sha and owed["whole_flash"]
+
+    repaired = _repair(job, target)
+
+    assert repaired["status"] == "ok", repaired["detail"]
+    assert not tx_gate.is_passive(), "polling resumes once the module is whole"
+    assert job.repair_owed() is None
+
+
+def test_a_repair_refused_before_entry_does_not_claim_to_hold_the_session(tmp_path: Path) -> None:
+    _current, target = _whole_image_pair()
+    job = _job(tmp_path, Recorder(target), image=target)
+    _marked(job, tmp_path, "f" * 64, (8,))
+
+    state = _repair(job, target)
+
+    assert state["status"] == "failed"
+    assert not tx_gate.is_passive()
+    assert "ecm_session_held" not in (tmp_path / "audit.jsonl").read_text()

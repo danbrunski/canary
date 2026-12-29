@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from src.config import CanaryConfig, EcuFlashConfig
+from src.control.audit import ControlAuditLogger
 from src.control.flash_wear import FlashWearLedger
 from src.dashboard.api import create_app
 from src.dashboard.routes.ecu_flash import (
@@ -40,7 +41,12 @@ def _app(tmp_path: Path, **flash: Any) -> tuple[FastAPI, CanaryConfig]:
     config.collection.storage_path.mkdir(parents=True, exist_ok=True)
     if flash:
         config.ecu_flash = EcuFlashConfig(**flash)
-    app = create_app(config, anomalies_dir=tmp_path / "anomalies", control_token=TOKEN)
+    app = create_app(
+        config,
+        anomalies_dir=tmp_path / "anomalies",
+        control_token=TOKEN,
+        audit_logger=ControlAuditLogger(tmp_path / "audit.jsonl"),
+    )
     return app, config
 
 
@@ -341,3 +347,47 @@ def test_the_route_passes_the_attestation_to_the_job() -> None:
     the job treats an empty attestation as "not attested"."""
     source = inspect.getsource(register_ecu_flash_routes)
     assert "stationary_attested_by=request.stationary_attested_by" in source
+
+
+def test_the_status_says_a_repair_is_owed_and_toward_which_image(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A repair has to name the image, so it must be readable without a shell
+    on the Pi."""
+    from src.control.ecu_flash_job import UnverifiedWrite
+
+    client, config = _client(tmp_path, **_enterable(tmp_path, monkeypatch, []))
+    assert client.get("/control/ecu/flash", headers=auth_headers()).json()["repair_owed"] is None
+
+    UnverifiedWrite(config.daemon.flash_jobs_dir).mark(
+        (15, 8), image_sha256=SHA, at="2026-12-29T00:00Z", whole_flash=False
+    )
+    assert client.get("/control/ecu/flash", headers=auth_headers()).json()["repair_owed"] == {
+        "image_sha256": SHA,
+        "sectors": [8, 15],
+        "whole_flash": False,
+    }
+
+
+def test_a_repair_reads_the_image_through_the_map_that_names_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ROM library as the route wires it: ``None`` when no map names the
+    image, never the active profile's map standing in for one."""
+    from src.analysis.rom_map import load_rom_map
+    from tests.rom_fixtures import PROFILE
+
+    app, _config = _app(tmp_path, **_enterable(tmp_path, monkeypatch, []))
+    profile = app.state.rom_library.profile_dir
+    profile.mkdir(parents=True, exist_ok=True)
+    (profile / "rom_map.yaml").write_text((PROFILE / "rom_map.yaml").read_text())
+    rom_map = load_rom_map(PROFILE)
+    image = bytearray(b"\xff" * rom_map.image_size)
+    map_for_image = app.state.ecu_flash_job._map_for_image
+    assert map_for_image(bytes(image)) is None
+
+    ours = rom_map.calibration_ids[0].encode()
+    at = rom_map.calibration_id.offset
+    image[at : at + len(ours)] = ours
+    found = map_for_image(bytes(image))
+    assert found is not None and found.calibration_ids == rom_map.calibration_ids
