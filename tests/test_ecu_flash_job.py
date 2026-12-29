@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 
+from src.analysis.rom_image import read_calibration_id
 from src.analysis.rom_map import load_rom_map
 from src.collection import tx_gate
 from src.collection.kline.transport import KlineTimeoutError
@@ -1139,3 +1140,196 @@ def test_another_holder_that_claims_after_the_preconditions_wins(tmp_path: Path)
     assert "held by rom_backup" in state["detail"]
     assert not any(e.startswith("bringup") for e in recorder.events)
     assert not tx_gate.claim_held("ecu_flash")
+
+
+# --- repairing a write that stopped part-way --------------------------------
+#
+# The operation exists because the alternative to a half-written module is not
+# "no write" but "a module nothing can reach": a failed flash leaves the ECM in
+# the RAM kernel or with an erased calibration, answering no OBD at all, which
+# is exactly the evidence the ordinary gate needs. Operator decision 2026-12-29:
+# a repair runs on an attested stationary vehicle with everything else still
+# measured, and may erase past the wear budget rather than leave the module
+# half-written.
+
+
+def _image_ecu(image: bytes) -> str:
+    """The calibration id the image carries.
+
+    What a repair confirms its target by: the module may be too broken to
+    report one, and this is the identity it will hold once the repair finishes.
+    """
+    found = read_calibration_id(image, load_rom_map(PROFILE))
+    assert found is not None
+    return found
+
+
+def _marked(job: EcuFlashJob, tmp_path: Path, sha: str, sectors: tuple[int, ...]) -> None:
+    """Leave the marker an interrupted write would have left."""
+    UnverifiedWrite(tmp_path / "flash_jobs").mark(sectors, image_sha256=sha, at="2026-12-29T00:00Z")
+
+
+def _half_written(target: bytes, sectors: tuple[int, ...]) -> bytes:
+    """``target`` with ``sectors`` erased to 0xFF: a write that died mid-way."""
+    rom_map = load_rom_map(PROFILE)
+    out = bytearray(target)
+    for sector in rom_map.erase_sectors:
+        if sector.index in sectors:
+            out[sector.start : sector.end + 1] = b"\xff" * (sector.end + 1 - sector.start)
+    return bytes(out)
+
+
+def test_a_repair_finishes_the_sectors_the_failed_write_left_erased(tmp_path: Path) -> None:
+    _current, target = _whole_image_pair()
+    sha = hashlib.sha256(target).hexdigest()
+    erased = _half_written(target, (8,))
+    recorder = Recorder(erased)
+    job = _job(tmp_path, recorder, image=target)
+    _marked(job, tmp_path, sha, (8, 9))
+
+    state = _run(
+        job,
+        image_sha256=sha,
+        operation="repair",
+        confirmed_ecu=_image_ecu(target),
+        stationary_attested_by="I am standing at the truck, key on, parked in the driveway",
+    )
+
+    assert state["status"] == "ok", state["detail"]
+    assert bytes(recorder.ecu.mem) == target, "the module holds the image it was being given"
+    assert not (tmp_path / "flash_jobs" / UnverifiedWrite.FILENAME).exists()
+
+
+def test_a_repair_runs_on_a_module_that_never_answered_obd(tmp_path: Path) -> None:
+    """The case the operation is for: the ECM is silent from the first read, so
+    nothing measures rpm, speed or a calibration id. The peer review asked for
+    this one by name."""
+    _current, target = _whole_image_pair()
+    sha = hashlib.sha256(target).hexdigest()
+    recorder = Recorder(_half_written(target, (8,)))
+    job = _job(
+        tmp_path,
+        recorder,
+        image=target,
+        signals=_kernel_signals(),  # silent before bring-up too, not only after
+        vehicle=VehicleReading(
+            state="no_data", rpm=None, broadcast_rpm=None, watch_unavailable=None
+        ),
+    )
+    _marked(job, tmp_path, sha, (8,))
+
+    state = _run(
+        job,
+        image_sha256=sha,
+        operation="repair",
+        confirmed_ecu=_image_ecu(target),
+        stationary_attested_by="parked, key on",
+    )
+
+    assert state["status"] == "ok", state["detail"]
+    assert bytes(recorder.ecu.mem) == target
+
+
+def test_a_repair_whose_flash_already_matches_erases_nothing(tmp_path: Path) -> None:
+    """The failed run wrote every block and only failed to read them back."""
+    _current, target = _whole_image_pair()
+    sha = hashlib.sha256(target).hexdigest()
+    recorder = Recorder(target)
+    job = _job(tmp_path, recorder, image=target)
+    _marked(job, tmp_path, sha, (8, 9))
+
+    state = _run(job, image_sha256=sha, operation="repair", stationary_attested_by="parked, key on")
+
+    assert state["status"] == "ok", state["detail"]
+    assert "already equals the image" in state["detail"]
+    assert not any(e.startswith("erase:") for e in recorder.events), recorder.events
+    assert not (tmp_path / "flash_jobs" / UnverifiedWrite.FILENAME).exists()
+
+
+def test_a_repair_needs_a_write_to_repair(tmp_path: Path) -> None:
+    _current, target = _whole_image_pair()
+    job = _job(tmp_path, Recorder(target), image=target)
+
+    with pytest.raises(FlashRefusedError, match="nothing to repair"):
+        _run(
+            job,
+            image_sha256=hashlib.sha256(target).hexdigest(),
+            operation="repair",
+            stationary_attested_by="parked, key on",
+        )
+
+
+def test_a_repair_needs_the_operator_to_state_the_vehicle_is_stationary(tmp_path: Path) -> None:
+    _current, target = _whole_image_pair()
+    sha = hashlib.sha256(target).hexdigest()
+    job = _job(tmp_path, Recorder(_half_written(target, (8,))), image=target)
+    _marked(job, tmp_path, sha, (8,))
+
+    with pytest.raises(FlashRefusedError, match="stationary"):
+        _run(job, image_sha256=sha, operation="repair")
+
+
+def test_a_repair_refuses_an_image_the_failed_write_was_not_writing(tmp_path: Path) -> None:
+    """Otherwise a repair is a conversion wearing a repair's permissions."""
+    _current, target = _whole_image_pair()
+    sha = hashlib.sha256(target).hexdigest()
+    job = _job(tmp_path, Recorder(_half_written(target, (8,))), image=target)
+    _marked(job, tmp_path, "f" * 64, (8,))
+
+    state = _run(job, image_sha256=sha, operation="repair", stationary_attested_by="parked, key on")
+
+    assert state["status"] == "failed"
+    assert "finishes the write that failed" in state["detail"]
+
+
+def test_an_ordinary_flash_cannot_spend_attested_evidence(tmp_path: Path) -> None:
+    """The whole point of the separate evidence: typing a sentence must not
+    stand in for the engine-off check on a write that could have measured it."""
+    _current, target = _whole_image_pair()
+    with pytest.raises(FlashRefusedError, match="only accepted by a repair"):
+        _run(
+            _job(tmp_path, Recorder(target), image=target, stored=[]),
+            image_sha256=hashlib.sha256(target).hexdigest(),
+            operation="whole_image",
+            stationary_attested_by="parked, key on",
+        )
+
+
+def test_a_repair_erases_past_the_wear_budget_rather_than_leave_it_half_written(
+    tmp_path: Path,
+) -> None:
+    _current, target = _whole_image_pair()
+    sha = hashlib.sha256(target).hexdigest()
+    ledger = FlashWearLedger(tmp_path / "wear.json", budget=1)
+    for _ in range(3):
+        ledger.record_erase(8, image_sha256=sha)
+    recorder = Recorder(_half_written(target, (8,)))
+    job = _job(tmp_path, recorder, image=target, wear=ledger)
+    _marked(job, tmp_path, sha, (8,))
+
+    state = _run(
+        job,
+        image_sha256=sha,
+        operation="repair",
+        confirmed_ecu=_image_ecu(target),
+        stationary_attested_by="parked, key on",
+    )
+
+    assert state["status"] == "ok", state["detail"]
+    assert "past their budget" in state["detail"]
+    assert bytes(recorder.ecu.mem) == target
+
+
+def test_an_ordinary_flash_still_refuses_an_exhausted_sector(tmp_path: Path) -> None:
+    """The override is the repair's alone."""
+    _current, target = _whole_image_pair()
+    sha = hashlib.sha256(target).hexdigest()
+    ledger = FlashWearLedger(tmp_path / "wear.json", budget=1)
+    for _ in range(3):
+        ledger.record_erase(8, image_sha256=sha)
+    job = _job(tmp_path, Recorder(_current), image=target, wear=ledger, stored=[])
+
+    # Refused at the precondition, before the thread even starts: earlier than
+    # the repair's override, which runs once the plan is known.
+    with pytest.raises(FlashRefusedError, match="erase budget reached"):
+        _run(job, image_sha256=sha, operation="whole_image")

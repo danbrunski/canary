@@ -500,14 +500,37 @@ def test_only_the_named_flash_route_mutates_and_the_mcp_path_is_the_declared_one
     assert "confirm_operation" not in params
     assert "whole_image" not in inspect.getsource(mcp_flash.start_ecu_flash)
     assert EcuFlashRequest.model_fields["operation"].default == "active_calibration"
-    # And a request that does name it must confirm it, so the route cannot be
-    # talked into one by a body that merely mentions it.
-    with pytest.raises(ValidationError):
+    # Nor a repair, which is a program write with attested evidence behind it:
+    # the one operation whose stationary check is the operator's word rather
+    # than a measurement, so it is never something an agent reaches for.
+    assert "repair" not in inspect.getsource(mcp_flash.start_ecu_flash)
+    assert "stationary_attested_by" not in params
+    assert "stationary_attested_by" not in inspect.getsource(mcp_flash.start_ecu_flash)
+    # And a request that does name either must confirm it, so the route cannot
+    # be talked into one by a body that merely mentions it.
+    for operation in ("whole_image", "repair"):
+        with pytest.raises(ValidationError):
+            EcuFlashRequest(
+                image_sha256="a" * 64,
+                confirm_image_sha256="a" * 64,
+                confirm_ecu="rig",
+                operation=operation,
+            )
+    # A repair also needs the attestation, and nothing else may carry one.
+    with pytest.raises(ValidationError, match="stationary_attested_by"):
         EcuFlashRequest(
             image_sha256="a" * 64,
             confirm_image_sha256="a" * 64,
             confirm_ecu="rig",
-            operation="whole_image",
+            operation="repair",
+            confirm_operation="repair",
+        )
+    with pytest.raises(ValidationError, match="only accepted by a repair"):
+        EcuFlashRequest(
+            image_sha256="a" * 64,
+            confirm_image_sha256="a" * 64,
+            confirm_ecu="rig",
+            stationary_attested_by="parked, key on",
         )
 
     # Nothing under src/mcp_server mints an authorization or drives the job or
@@ -936,3 +959,163 @@ def test_a_config_that_still_sets_the_retired_ups_rules_loads(
     assert policy.min_battery_voltage == 12.2
     for key in ("ups_runtime_margin_seconds", "min_ups_soc_percent"):
         assert f"{key} is retired" in caplog.text
+
+
+# --- attested evidence, for repairing a module that cannot answer ------------
+#
+# A write that stopped part-way leaves the ECM in the RAM kernel or with an
+# erased calibration, reporting no rpm and no speed -- so ``check_before_entry``
+# refuses every repair, and refusing is not the safe default: it leaves the
+# module half-written for good. Operator decision 2026-12-29: *stationary* is
+# attested, everything else stays measured.
+
+
+def _silent() -> NonvolatileWriteSignals:
+    """What the reader returns while the module is in the kernel: no OBD at all."""
+    return signals(state="passive", fresh=False, speed=0.0, speed_fresh=False)
+
+
+def test_an_attested_window_is_refused_for_an_ordinary_write(
+    audit: ControlAuditLogger, clock: FakeClock
+) -> None:
+    """The reason attested evidence is its own kind: otherwise the engine-off
+    check becomes a sentence anyone can type."""
+    g = guard(audit, clock)
+    evidence = g.attest_before_entry(_silent, stationary_attested_by="parked, key on")
+    assert evidence.attested_by == "parked, key on"
+
+    with pytest.raises(AuthorizationRefusedError) as caught:
+        g.authorize(
+            NonvolatileWriteRequest(
+                image_sha256=IMAGE,
+                ecu=ECU,
+                operator_confirmed_image_sha256=IMAGE,
+                operator_confirmed_ecu=ECU,
+                read_signals=_silent,
+                kernel_window=KernelWindow(evidence=evidence, kernel_answers=lambda: True),
+                # repair deliberately left unset
+            )
+        )
+    assert caught.value.code == "attested_evidence_for_a_normal_write"
+
+
+def test_the_same_window_authorizes_a_repair(audit: ControlAuditLogger, clock: FakeClock) -> None:
+    g = guard(audit, clock)
+    evidence = g.attest_before_entry(_silent, stationary_attested_by="parked, key on")
+    authorization = g.authorize(
+        NonvolatileWriteRequest(
+            image_sha256=IMAGE,
+            ecu=ECU,
+            operator_confirmed_image_sha256=IMAGE,
+            operator_confirmed_ecu=ECU,
+            read_signals=_silent,
+            kernel_window=KernelWindow(evidence=evidence, kernel_answers=lambda: True),
+            repair=True,
+        )
+    )
+    assert authorization.image_sha256 == IMAGE
+
+
+def test_attestation_is_ignored_while_the_module_still_answers(
+    audit: ControlAuditLogger, clock: FakeClock
+) -> None:
+    """An unverified write can sit on an ECM that still runs its engine -- one
+    that wrote every block and only failed to read them back. While OBD is
+    fresh the full rule set applies and the operator's words count for nothing.
+    """
+    g = guard(audit, clock)
+    with pytest.raises(AuthorizationRefusedError) as caught:
+        g.attest_before_entry(
+            lambda: signals(state="engine_running", rpm=800.0),
+            stationary_attested_by="parked, honestly",
+        )
+    assert caught.value.code in ("engine_running", "engine_state_not_ignition_only")
+
+
+def test_a_measured_check_yields_evidence_good_for_any_write(
+    audit: ControlAuditLogger, clock: FakeClock
+) -> None:
+    """Fresh OBD and every rule passing: the attestation was not needed, so the
+    evidence carries no ``attested_by`` and is not confined to a repair."""
+    g = guard(audit, clock)
+    evidence = g.attest_before_entry(signals, stationary_attested_by="parked, key on")
+    assert evidence.attested_by is None
+
+
+def test_a_repair_needs_words_not_an_empty_string(
+    audit: ControlAuditLogger, clock: FakeClock
+) -> None:
+    with pytest.raises(AuthorizationRefusedError) as caught:
+        guard(audit, clock).attest_before_entry(_silent, stationary_attested_by="   ")
+    assert caught.value.code == "stationary_not_attested"
+
+
+def test_any_speed_ever_heard_refuses_however_old(
+    audit: ControlAuditLogger, clock: FakeClock
+) -> None:
+    """No age limit on purpose: a real failed flash started from a stationary
+    vehicle, so a nonzero reading of any age says something else is going on."""
+    with pytest.raises(AuthorizationRefusedError) as caught:
+        guard(audit, clock).attest_before_entry(
+            lambda: signals(state="passive", fresh=False, speed=30.0, speed_fresh=False),
+            stationary_attested_by="parked, key on",
+        )
+    assert caught.value.code == "vehicle_moving"
+
+
+def test_no_speed_at_all_does_not_block_a_repair(
+    audit: ControlAuditLogger, clock: FakeClock
+) -> None:
+    """After a daemon restart there is no reading, which must not be fatal."""
+    evidence = guard(audit, clock).attest_before_entry(
+        lambda: signals(state="passive", fresh=False, speed=None, speed_fresh=False),
+        stationary_attested_by="parked, key on",
+    )
+    assert evidence.attested_by == "parked, key on"
+
+
+def test_the_ecms_own_voltage_cannot_satisfy_a_repair(
+    audit: ControlAuditLogger, clock: FakeClock
+) -> None:
+    """The module in the kernel is the one that would be answering."""
+    with pytest.raises(AuthorizationRefusedError) as caught:
+        guard(audit, clock).attest_before_entry(
+            lambda: _signals_with(SupplyVoltageReading(12.6, "obd:CONTROL_MODULE_VOLTAGE", 0.1)),
+            stationary_attested_by="parked, key on",
+        )
+    assert caught.value.code == "battery_unreadable_during_write"
+
+
+def test_a_flat_battery_still_refuses_a_repair(audit: ControlAuditLogger, clock: FakeClock) -> None:
+    with pytest.raises(AuthorizationRefusedError) as caught:
+        guard(audit, clock).attest_before_entry(
+            lambda: signals(state="passive", fresh=False, battery_voltage=10.2),
+            stationary_attested_by="parked, key on",
+        )
+    assert caught.value.code == "battery_low"
+
+
+def test_the_audit_says_stationary_was_attested_not_measured(
+    audit: ControlAuditLogger, clock: FakeClock
+) -> None:
+    """So a later reader cannot mistake an attested window for a full check."""
+    g = guard(audit, clock)
+    evidence = g.attest_before_entry(_silent, stationary_attested_by="parked in the driveway")
+    g.authorize(
+        NonvolatileWriteRequest(
+            image_sha256=IMAGE,
+            ecu=ECU,
+            operator_confirmed_image_sha256=IMAGE,
+            operator_confirmed_ecu=ECU,
+            read_signals=_silent,
+            kernel_window=KernelWindow(evidence=evidence, kernel_answers=lambda: True),
+            repair=True,
+        )
+    )
+    records = [json.loads(line) for line in audit.path.read_text().splitlines()]
+    pre_entry = next(r for r in records if r["action"] == "nonvolatile_write.pre_entry_attested")
+    assert pre_entry["payload"]["stationary_attested_by"] == "parked in the driveway"
+    assert pre_entry["payload"]["stationary_measured"] is False
+    granted = next(r for r in records if r["action"] == "nonvolatile_write.authorize")
+    assert granted["payload"]["pre_entry"]["stationary_measured"] is False
+    assert granted["payload"]["pre_entry"]["stationary_attested_by"] == "parked in the driveway"

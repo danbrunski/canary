@@ -183,6 +183,17 @@ to convert or revert an ECU, say that it goes through
 `POST /control/ecu/flash` with `operation: whole_image` and
 `confirm_operation: whole_image`.
 
+The route's third operation, `repair`, is out of reach for the same reason
+and one more: it finishes a write that stopped part-way, on a module too
+broken to answer OBD, so its stationary check is the operator's own words
+(`stationary_attested_by`) rather than a measurement. Words an agent can
+type are not evidence about a vehicle. Asked to recover a failed flash, say
+that `GET /control/ecu/flash` reports whether sectors are unverified and
+which image they were being written toward, and that the repair itself goes
+through `POST /control/ecu/flash` with `operation: repair`,
+`confirm_operation: repair` and the operator's attestation — from the
+operator, at the vehicle.
+
 Call it only when the operator has asked for *that* write, in those words, at
 that time. Never on your own initiative, never inferred from a broader
 instruction ("tune it", "fix the fuelling", "deploy"), never carried from one

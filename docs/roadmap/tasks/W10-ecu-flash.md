@@ -505,21 +505,55 @@ The missing piece is the **authorized flash transport** that plugs into
     voltage stops with its program, so a flash needs the HAT's sense, and rev
     2.1's is withheld until `gain_trim` is measured against a meter
     (`data/hat_adc_rev2_1.yaml`, open item 23). The bench reads 12.1 V.
-  - [ ] **No repair operation after a failed write.** The advice is to re-flash
-    through the kernel that was left running. The bench entry provider already
-    rejoins one (it tries `81` before entering), and a `whole_image` plan repairs
-    a half-written flash, but `start()` cannot reach either: it needs
-    `ignition_only` and a calibration id, and an ECM in the kernel gives neither
-    (a daemon restart drops the cached id too). The session claim is also
-    released, so OBD polling resumes toward the kernel. Needs an operation that
-    resumes against `unverified_write.json`, before the first bench write.
+  - [x] **A repair operation finishes a write that stopped part-way**
+    (`operation: repair`, 2026-12-29). It refuses unless
+    `unverified_write.json` exists, takes its target from the image that record
+    names (the request must agree, and may only name one itself when the record
+    is unreadable), reads the module's whole flash rather than trusting the
+    at-risk list, writes whatever is not yet the image, and clears the marker.
+    A flash that already equals the image erases nothing: the failed run had
+    written all of it and only failed to read it back. Protected-sector and
+    uncovered-span refusals are unchanged, and an unclassified layout is
+    expected rather than refused, because a write that died in the selector's
+    sector leaves exactly that. The job now holds the ECM session while sectors
+    are unverified, so OBD polling cannot talk over the repair that is owed.
+    Two operator decisions made it possible (2026-12-29):
+    - **Stationary is attested, everything else measured.** The ordinary gate
+      refuses every repair, because the module that would show the vehicle is
+      stationary is the broken one — "gate-required" was no safe default, it
+      was a feature that could never run. `attest_before_entry` takes the
+      operator's own words; the engine must still not be running on the
+      broadcast, any speed ever heard must be zero (no age limit: a real failed
+      flash began stationary, and after a daemon restart there is no reading at
+      all), and 12 V must be above the floor from the HAT's own sense. The
+      attestation counts **only while the module is silent** — with fresh OBD
+      the full rule set runs and the words are ignored, since an unverified
+      write can sit on an ECM that still runs its engine. `PreEntryEvidence`
+      carries `attested_by`, and `authorize` refuses it unless the request is a
+      repair, so attesting cannot stand in for a check a write could have made.
+      The audit says `stationary_measured: false`.
+    - **A repair may erase past the wear budget**, recorded in the ledger and
+      named in the outcome, rather than leave a module half-written: a worn
+      sector is a risk, a half-written ECM is a certainty. The override is the
+      repair's alone and covers only the sectors its plan needs.
+    Tests: `tests/test_ecu_flash_job.py` (repair finishes the erased sectors; a
+    module that never answered OBD; an already-matching flash erases nothing;
+    nothing to repair; no attestation; a different image refused; the wear
+    override and that an ordinary flash still refuses), and
+    `tests/test_nonvolatile_write.py` (attested evidence refused for an ordinary
+    write; the same window authorizes a repair; attestation ignored with fresh
+    OBD at rpm 800; a measured check yields evidence good for anything; empty
+    attestation; any speed ever heard; no speed at all; the ECM's own voltage;
+    a flat battery; the audit wording). **Not run on hardware.**
   - [ ] **An unreadable wear ledger reads as zero erases** and the next save
     replaces it. Deliberate and pinned by a test ("must not make the flash
     surface unanswerable"), but it undercounts, which is the direction the
     ledger itself calls dangerous. Operator's choice whether to refuse instead.
-  - [ ] **The K-line sniffer takes a moment to close its port** after a flash
+  - [x] **The K-line sniffer takes a moment to close its port** after a flash
     claims the line, so an entry provider that opens the port at once can fail
-    bring-up. Nothing is written when it does.
+    bring-up. Nothing is written when it does. The bench provider now retries a
+    busy port for 6 s at 0.4 s intervals and names the collector and the ECM
+    session in the refusal (off-git, on canary-0750, 2026-12-29).
 
 Task-level truth is these checkboxes. `[x]` only with the code landed and the
 tests named.

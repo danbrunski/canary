@@ -17,14 +17,17 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from src.config import CanaryConfig, EcuFlashConfig
 from src.control.flash_wear import FlashWearLedger
 from src.dashboard.api import create_app
 from src.dashboard.routes.ecu_flash import (
     FLASH_MUTATION_ROUTES,
+    EcuFlashRequest,
     build_flash_job,
     flash_unavailable_reason,
+    register_ecu_flash_routes,
 )
 from tests.app import TOKEN, auth_headers
 from tests.configs import daemon_test_config
@@ -298,3 +301,43 @@ def test_the_gate_reads_memory_not_the_files_on_disk(
     speed, age = routes._speed_from_rows(decoded, now=now)
     assert speed == pytest.approx(12.0)
     assert age == 0.0
+
+
+def test_a_repair_must_be_confirmed_and_attested() -> None:
+    """Both, and neither has a default: a repair is a program write whose
+    stationary check is the operator's word rather than a measurement."""
+    body: dict[str, Any] = {
+        "image_sha256": "a" * 64,
+        "confirm_image_sha256": "a" * 64,
+        "confirm_ecu": "1ZS44A00000",
+        "operation": "repair",
+    }
+    with pytest.raises(ValidationError, match="confirm_operation"):
+        EcuFlashRequest(**body)
+    with pytest.raises(ValidationError, match="stationary_attested_by"):
+        EcuFlashRequest(**body, confirm_operation="repair")
+    request = EcuFlashRequest(
+        **body, confirm_operation="repair", stationary_attested_by="parked, key on"
+    )
+    assert request.operation == "repair"
+    assert request.stationary_attested_by == "parked, key on"
+
+
+def test_only_a_repair_may_attest() -> None:
+    for operation in ("active_calibration", "whole_image"):
+        with pytest.raises(ValidationError, match="only accepted by a repair"):
+            EcuFlashRequest(
+                image_sha256="a" * 64,
+                confirm_image_sha256="a" * 64,
+                confirm_ecu="1ZS44A00000",
+                operation=operation,
+                confirm_operation=operation,
+                stationary_attested_by="parked, key on",
+            )
+
+
+def test_the_route_passes_the_attestation_to_the_job() -> None:
+    """A dropped argument here would turn every repair into a refusal, since
+    the job treats an empty attestation as "not attested"."""
+    source = inspect.getsource(register_ecu_flash_routes)
+    assert "stationary_attested_by=request.stationary_attested_by" in source

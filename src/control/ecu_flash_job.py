@@ -82,12 +82,20 @@ HOLDER: tx_gate.EcmSessionHolder = "ecu_flash"
 #: between blocks leaves the ECU half-written, so one lost reply must not be one.
 KERNEL_ANSWER_ATTEMPTS = 3
 
-#: Which plan a request asks for. Two operations, not two settings of one:
+#: Which plan a request asks for. Separate operations, not settings of one:
 #: ``active_calibration`` writes whichever region the ECM currently reads;
 #: ``whole_image`` makes the flash equal the image and writes erase sectors the
-#: other cannot reach. ``whole_image`` is never reached from a request for a
-#: calibration flash.
-FlashOperation = Literal["active_calibration", "whole_image"]
+#: other cannot reach; ``repair`` finishes a write an earlier run left
+#: unverified, toward the image that run was writing. None is ever reached from
+#: a request for another: each is asked for in its own words or not at all.
+FlashOperation = Literal["active_calibration", "whole_image", "repair"]
+
+#: Start refusals a repair does not take, because the module it repairs is the
+#: reason they fail. A half-erased ECM reports no calibration id, so requiring
+#: one would refuse every repair precisely when one is needed.
+REPAIR_IGNORES_PRECONDITIONS = frozenset(
+    {"calibration", "vehicle_state", "write_gate", "flash_wear"}
+)
 
 
 class FlashRefusedError(RuntimeError):
@@ -128,6 +136,21 @@ class UnverifiedWrite:
             return frozenset(int(index) for index in raw["sectors"])
         except FileNotFoundError:
             return frozenset()
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def target(self) -> str | None:
+        """The sha256 of the image the unverified write was writing.
+
+        What a repair must finish writing, so it is read from the record and
+        never taken from the request. ``None`` when there is no record, or when
+        it cannot be read -- the same corruption that loses the sector list
+        loses this, and then the operator has to name the image.
+        """
+        try:
+            raw = json.loads(self._path.read_text())
+            recorded = raw["image_sha256"]
+            return str(recorded) if recorded else None
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
@@ -455,6 +478,7 @@ class EcuFlashJob:
         operator_confirmed_image_sha256: str,
         operator_confirmed_ecu: str,
         operation: FlashOperation = "active_calibration",
+        stationary_attested_by: str = "",
         revision: str | None = None,
         notes: str = "",
     ) -> dict[str, Any]:
@@ -478,11 +502,50 @@ class EcuFlashJob:
           back to stock, and how the truck would take a format of our own and
           return to UpRev.
 
+        - ``repair`` finishes a write an earlier run left unverified, toward
+          the image that run recorded. It exists because the alternative to a
+          half-written module is not "no write" but "a module nothing can
+          reach": see :meth:`_repair_plan`.
+
         A ``whole_image`` flash is never reached from a request for a
         calibration flash: it writes sectors the other one cannot, so it is
         asked for in its own words or not at all.
+
+        ``stationary_attested_by`` is the operator stating, in their own words,
+        that the vehicle is stationary with the key on. Only a repair may use
+        it, and only while the module cannot answer OBD; the guard refuses it
+        anywhere else.
         """
         refusals = [c for c in self.preconditions() if not c["ok"]]
+        if operation == "repair":
+            # A repair's evidence is checked by ``attest_before_entry``, which
+            # these rows cannot stand in for: they all read the module being
+            # repaired. Dropping them here is why the operation can run at all.
+            refusals = [c for c in refusals if c["id"] not in REPAIR_IGNORES_PRECONDITIONS]
+            if not stationary_attested_by.strip():
+                refusals.append(
+                    {
+                        "id": "stationary_attested",
+                        "ok": False,
+                        "detail": "a repair needs the operator to state that the vehicle is "
+                        "stationary with the key on; nothing can measure it while the module "
+                        "is in the kernel",
+                    }
+                )
+            if self._unverified_write.at_risk() == frozenset():
+                refusals.append(
+                    {
+                        "id": "unverified_write",
+                        "ok": False,
+                        "detail": "no write is unverified, so there is nothing to repair. A "
+                        "flash that writes something new is asked for as itself",
+                    }
+                )
+        elif stationary_attested_by.strip():
+            raise FlashRefusedError(
+                "stationary_attested_by is only accepted by a repair; an ordinary write needs "
+                "the module to answer OBD and show the vehicle is stationary"
+            )
         if refusals:
             raise FlashRefusedError("; ".join(f"{c['id']}: {c['detail']}" for c in refusals))
         with self._lock:
@@ -503,6 +566,7 @@ class EcuFlashJob:
                 operator_confirmed_image_sha256,
                 operator_confirmed_ecu,
                 operation,
+                stationary_attested_by,
                 revision,
                 notes,
             ),
@@ -601,6 +665,7 @@ class EcuFlashJob:
         confirmed_sha: str,
         confirmed_ecu: str,
         operation: FlashOperation,
+        stationary_attested_by: str,
         revision: str | None,
         notes: str,
     ) -> None:
@@ -609,7 +674,14 @@ class EcuFlashJob:
         outcome = FlashOutcome(False, "did not start")
         try:
             outcome = self._sequence(
-                image_sha256, confirmed_sha, confirmed_ecu, operation, revision, notes, progress
+                image_sha256,
+                confirmed_sha,
+                confirmed_ecu,
+                operation,
+                stationary_attested_by,
+                revision,
+                notes,
+                progress,
             )
         except (
             FlashRefusedError,
@@ -621,10 +693,28 @@ class EcuFlashJob:
         except Exception as exc:  # noqa: BLE001 - the sidecar must record any ending
             outcome = self._stopped(progress, f"unexpected {type(exc).__name__}: {exc}")
         finally:
-            tx_gate.release_ecm_session(HOLDER)
+            if progress.at_risk:
+                # Keep the ECM. Sectors are unverified, so the module is in the
+                # kernel or holds a half-written calibration: OBD polling would
+                # get nothing from it and would be talking over the repair that
+                # is now owed. The claim is this job's own, so it does not
+                # refuse that repair -- ``preconditions`` only reports *other*
+                # holders.
+                self._emit(
+                    "ecu_flash.ecm_session_held",
+                    "ok",
+                    {
+                        "reason": "sectors are unverified; a repair is owed",
+                        "image_sha256": image_sha256,
+                    },
+                )
+            else:
+                tx_gate.release_ecm_session(HOLDER)
             self._finish(outcome, image_sha256, started, progress.engine_off_checked_at)
 
-    def _take_the_ecm(self, progress: _Progress) -> PreEntryEvidence:
+    def _take_the_ecm(
+        self, progress: _Progress, *, stationary_attested_by: str = ""
+    ) -> PreEntryEvidence:
         """Claim the ECM and take the last full look at the vehicle.
 
         In that order and back to back. The claim stops CANary's own OBD
@@ -636,7 +726,13 @@ class EcuFlashJob:
         others = sorted(h for h in tx_gate.snapshot()["ecm_session_claims"] if h != HOLDER)
         if others:
             raise FlashRefusedError(f"the ECM session is held by {', '.join(others)}")
-        evidence = self._guard.check_before_entry(self._signals)
+        evidence = (
+            self._guard.attest_before_entry(
+                self._signals, stationary_attested_by=stationary_attested_by
+            )
+            if stationary_attested_by
+            else self._guard.check_before_entry(self._signals)
+        )
         progress.engine_off_checked_at = _now_iso(self._now())
         self._update(engine_off_checked_at=progress.engine_off_checked_at)
         return evidence
@@ -737,6 +833,89 @@ class EcuFlashJob:
             # the ECU; the audit log already carries the same record.
             pass
 
+    def _repair_target(self, requested: str) -> str:
+        """The image a repair must finish writing: the record's, not the request's.
+
+        The marker names the image the failed write was writing, so a repair
+        has a target without anyone choosing one. The request must still agree
+        with it -- a repair toward some *other* image is a conversion wearing a
+        repair's permissions, and would write sectors the failed run never
+        touched.
+
+        When the marker cannot be read, the sector list is lost too and so is
+        this, and then the operator has to name the image. That path is open on
+        purpose: a corrupt marker is exactly the case where a module is most
+        likely to be stuck. It is not a lax path, though -- the image is still
+        fetched from the library, still has to match its own sha, and still
+        faces every checksum, layout and protected-sector refusal.
+        """
+        recorded = self._unverified_write.target()
+        if recorded is None:
+            if not requested:
+                raise FlashRefusedError(
+                    "the unverified-write marker does not say which image was being written, so "
+                    "a repair has to be told which image to finish writing"
+                )
+            return requested
+        if requested and requested != recorded:
+            raise FlashRefusedError(
+                f"the unverified write was writing {recorded}, but this request names "
+                f"{requested}. A repair finishes the write that failed; writing a different "
+                "image is a flash of its own, asked for as itself"
+            )
+        return recorded
+
+    def _repair_plan(
+        self,
+        link: ef.KernelLink,
+        recipe: FlashRecipe,
+        rom_map: RomMap,
+        image: bytes,
+        progress: _Progress,
+    ) -> tuple[list[ef.FlashSector], IntentVerdict | None, None]:
+        """Read the whole flash and plan whatever is not yet the image.
+
+        The read covers everything, not only the sectors the marker lists. After
+        a write has failed in a way nobody has explained, the at-risk list is
+        the assumption most likely to be wrong -- and when the marker is
+        unreadable there is no list at all. Reading all of it costs about a
+        minute over CAN and is the only way the plan rests on what the module
+        holds rather than on what a failed run believed.
+
+        No return image is stored. ``whole_image`` keeps one because it is
+        about to replace something worth keeping; here the current contents are
+        a half-written mixture of two images, which is not a way back to
+        anywhere.
+
+        An unclassified layout is expected rather than refused: a write that
+        died in the sector holding the map selector leaves exactly that, and
+        writing a known image over it is the repair.
+        """
+        size = rom_map.image_size
+        self._update(
+            phase="preflight",
+            detail=f"reading all {size:,} bytes to see what the failed write actually left",
+        )
+        current = ef.read_region(link, 0, size)
+        target = image_format(image, rom_map)
+        intent = classify_intent(ecu=image_format(current, rom_map, source="ecu"), image=target)
+        self._update(phase="plan", detail=f"{intent.intent}: {intent.detail}")
+        if current == image:
+            # Nothing is wrong with the flash: the failed run wrote all of it
+            # and only failed to prove so. This read is that proof.
+            self._update(phase="plan", detail="the flash already equals the image")
+            return [], intent, None
+        return (
+            ef.plan_image_equality(
+                rom_map=rom_map,
+                image=image,
+                current=current,
+                protected=recipe.protect.erase_sectors,
+            ),
+            intent,
+            None,
+        )
+
     def _whole_image_plan(
         self,
         link: ef.KernelLink,
@@ -821,26 +1000,45 @@ class EcuFlashJob:
         confirmed_sha: str,
         confirmed_ecu: str,
         operation: FlashOperation,
+        stationary_attested_by: str,
         revision: str | None,
         notes: str,
         progress: _Progress,
     ) -> FlashOutcome:
+        repairing = operation == "repair"
         recipe = self._recipe()
         rom_map = self._rom_map()
+        if repairing:
+            image_sha256 = self._repair_target(image_sha256)
         image = self._image_for(image_sha256)
         actual = hashlib.sha256(image).hexdigest()
         if actual != image_sha256:
             raise FlashRefusedError(
                 f"the library returned an image whose sha256 is {actual}, not {image_sha256}"
             )
-        problem = self._calibration_problem(rom_map)
-        if problem is not None:
-            raise FlashRefusedError(problem)
-        # What the module itself reports, so the operator's ``confirm_ecu`` is
-        # compared against the ECU and never against itself.
-        live_ecu = self._ecu_calibration_id()
-        if live_ecu is None:
-            raise FlashRefusedError("the ECU's calibration id is no longer known")
+        if not repairing:
+            problem = self._calibration_problem(rom_map)
+            if problem is not None:
+                raise FlashRefusedError(problem)
+        if repairing:
+            # The module cannot be asked: a half-erased calibration reports no
+            # id, and that is the state a repair exists for. So the identity
+            # confirmed is the one the image carries -- what the module *will*
+            # hold once the repair finishes -- and it is read from the bytes
+            # rather than from the request, so the confirmation is still of
+            # something this code did not choose.
+            live_ecu = read_calibration_id(image, rom_map)
+            if live_ecu is None:
+                raise FlashRefusedError(
+                    "this image carries no calibration id at the offset the ROM map declares, so "
+                    "a repair toward it has nothing for the operator to confirm the target by"
+                )
+        else:
+            # What the module itself reports, so the operator's ``confirm_ecu``
+            # is compared against the ECU and never against itself.
+            live_ecu = self._ecu_calibration_id()
+            if live_ecu is None:
+                raise FlashRefusedError("the ECU's calibration id is no longer known")
         checksum = checksum_verdict(image, rom_map.checksums)
         if not checksum["ok"]:
             raise FlashRefusedError(
@@ -850,12 +1048,30 @@ class EcuFlashJob:
         kernel_bytes = self._kernel_bytes()
 
         # --- read-only, before any permission exists -----------------------
-        evidence = self._take_the_ecm(progress)
+        evidence = self._take_the_ecm(progress, stationary_attested_by=stationary_attested_by)
         self._update(phase="bringup", detail="K-line entry and kernel upload")
         progress.entry_started = True
         link = self._bring_up(self._flash_config.transport, kernel_bytes)
         try:
-            if operation == "whole_image":
+            if repairing:
+                plan, intent, return_sha = self._repair_plan(link, recipe, rom_map, image, progress)
+                if not plan:
+                    # The flash already equals the image, so the only thing
+                    # left is the record saying otherwise.
+                    progress.at_risk = not self._unverified_write.verified((), whole_flash=True)
+                    progress.reset = self._restart(link)
+                    return FlashOutcome(
+                        True,
+                        "the flash already equals the image: the failed write had written all of "
+                        "it and only failed to read it back. Nothing was erased"
+                        + (
+                            ""
+                            if progress.reset
+                            else "; the restart could not be sent, so cycle the key"
+                        ),
+                        reset=progress.reset,
+                    )
+            elif operation == "whole_image":
                 plan, intent, return_sha = self._whole_image_plan(
                     link, recipe, rom_map, image, progress
                 )
@@ -890,8 +1106,28 @@ class EcuFlashJob:
             # The erase-cycle budget is checked here, with the plan known and
             # before any permission exists: an exhausted sector is a refusal,
             # never a flash that stops half way.
+            overrun: list[int] = []
             if self._wear is not None:
-                self._wear.check(list(blocks))
+                if repairing:
+                    # A worn sector is a risk; a module left half-written is a
+                    # certainty, and refusing here would make an exhausted
+                    # sector permanent (operator decision, 2026-12-29). The
+                    # overrun is recorded and named in the outcome instead, and
+                    # only for the sectors this repair actually needs.
+                    overrun = self._wear.exhausted(list(blocks))
+                    if overrun:
+                        self._emit(
+                            "ecu_flash.wear_overrun",
+                            "ok",
+                            {"blocks": overrun, "operation": operation},
+                        )
+                        self._update(
+                            phase="plan",
+                            detail=f"blocks {tuple(overrun)} are past their erase budget; "
+                            "repairing anyway",
+                        )
+                else:
+                    self._wear.check(list(blocks))
 
             # --- the authorized window ------------------------------------
             request = NonvolatileWriteRequest(
@@ -903,6 +1139,7 @@ class EcuFlashJob:
                 kernel_window=KernelWindow(
                     evidence=evidence, kernel_answers=lambda: self._kernel_answers(link)
                 ),
+                repair=repairing,
             )
             authorization = self._guard.authorize(request)
 
@@ -960,8 +1197,11 @@ class EcuFlashJob:
 
             # Every planned block read back. The ECM may be restarted only if
             # that also covers whatever an earlier failed run left behind.
+            # A repair plans from a full read too, so every sector it did not
+            # write was already equal to the image: the same reasoning that
+            # lets a whole-image flash clear the whole record.
             progress.at_risk = not self._unverified_write.verified(
-                blocks, whole_flash=operation == "whole_image"
+                blocks, whole_flash=operation in ("whole_image", "repair")
             )
             if progress.at_risk:
                 return self._unverified(
@@ -981,6 +1221,12 @@ class EcuFlashJob:
                     ""
                     if return_sha is None
                     else f"; the flash it replaced is in the library as {return_sha}"
+                )
+                + (
+                    ""
+                    if not overrun
+                    else f"; blocks {tuple(overrun)} were erased past their budget to finish "
+                    "a repair, and the ledger records it"
                 )
                 + ("" if progress.reset else "; the restart could not be sent, so cycle the key"),
                 blocks=blocks,

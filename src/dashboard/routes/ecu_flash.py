@@ -82,16 +82,26 @@ class EcuFlashRequest(StrictModel):
     confirm_ecu: str = Field(min_length=1)
     #: Which operation this is. ``active_calibration`` writes whichever region
     #: the ECM currently reads; ``whole_image`` makes the module's flash equal
-    #: the image and writes erase sectors the other cannot reach.
+    #: the image and writes erase sectors the other cannot reach; ``repair``
+    #: finishes a write an earlier run left unverified.
     #:
     #: This one *does* default, where the confirmations above must not: the
     #: default is the operation that cannot change which program runs, and an
     #: image built for the other layout is refused by the plan either way. The
     #: write that needs naming is the other one, and it is named twice.
     operation: FlashOperation = "active_calibration"
-    #: Required to equal ``operation`` when it is ``whole_image``: the operator
-    #: naming a program write twice, as they already name the image twice.
+    #: Required to equal ``operation`` for ``whole_image`` and ``repair``: the
+    #: operator naming a program write twice, as they already name the image
+    #: twice.
     confirm_operation: FlashOperation | None = None
+    #: The operator stating that the vehicle is stationary with the key on.
+    #: Only a repair accepts it, and only while the module cannot answer OBD --
+    #: a module in the flash kernel reports no rpm and no speed, so the usual
+    #: engine-off check refuses every repair and would leave the module
+    #: half-written for good. Required for a repair, refused for anything else;
+    #: :mod:`src.control.nonvolatile_write` enforces both, so a caller cannot
+    #: spend attested evidence on an ordinary write.
+    stationary_attested_by: str = ""
     #: The revision name to record once the write has read back. Omitted, the
     #: flash still happens and is still in the sidecar; only the tune history
     #: goes unwritten.
@@ -100,10 +110,23 @@ class EcuFlashRequest(StrictModel):
 
     @model_validator(mode="after")
     def _confirm_a_program_write(self) -> EcuFlashRequest:
-        if self.operation == "whole_image" and self.confirm_operation != "whole_image":
+        if self.operation in ("whole_image", "repair") and (
+            self.confirm_operation != self.operation
+        ):
             raise ValueError(
-                "a whole_image flash writes erase sectors a calibration flash cannot reach, so "
-                "confirm_operation must also be 'whole_image'"
+                f"a {self.operation} flash writes erase sectors a calibration flash cannot "
+                f"reach, so confirm_operation must also be {self.operation!r}"
+            )
+        if self.operation == "repair" and not self.stationary_attested_by.strip():
+            raise ValueError(
+                "a repair needs stationary_attested_by: the module being repaired cannot answer "
+                "OBD, so nothing measures whether the vehicle is stationary and the operator has "
+                "to state it"
+            )
+        if self.operation != "repair" and self.stationary_attested_by.strip():
+            raise ValueError(
+                "stationary_attested_by is only accepted by a repair; an ordinary write needs "
+                "the module to answer OBD and show the vehicle is stationary"
             )
         return self
 
@@ -397,6 +420,7 @@ def register_ecu_flash_routes(app: FastAPI, ctx: AppContext) -> None:
                     operator_confirmed_image_sha256=request.confirm_image_sha256,
                     operator_confirmed_ecu=request.confirm_ecu,
                     operation=request.operation,
+                    stationary_attested_by=request.stationary_attested_by,
                     revision=request.revision,
                     notes=request.notes,
                 )
