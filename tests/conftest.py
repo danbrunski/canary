@@ -21,6 +21,9 @@ from src.paths import REPO_ROOT
 from tests import repo_guard
 from tests.repo_guard import GUARD, RepoTreeGuard
 
+# Nothing collected is garbage: pytest_collection_finish turns this back on.
+gc.disable()
+
 #: Tests measured slower than the push gate can afford (scripts/mark_slow_tests.py
 #: writes both lists from a ``--durations`` run), by the marker they get here.
 #: ``slow`` is run by hand (and by nightly-slow.yml when CI is on); ``after_push``
@@ -38,7 +41,8 @@ GATE_ALSO_ENV = "CANARY_GATE_ALSO"
 
 
 def _listed_tests(path: Path) -> frozenset[str]:
-    """The ids in a generated list: ``<node id> <seconds>``, the id may hold spaces."""
+    """The entries of a generated list, ``<entry> <seconds>``: a test id, which may hold
+    spaces, or a file's path for every test in it."""
     if not path.exists():
         return frozenset()
     return frozenset(
@@ -79,11 +83,13 @@ def in_shard(nodeid: str, index: int, count: int) -> bool:
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     listed = {marker: _listed_tests(path) for marker, path in _MEASURED_LISTS.items()}
-    listed["after_push"] -= _gate_also() | listed["slow"]
+    also = _gate_also()
     for item in items:
-        for marker, ids in listed.items():
-            if item.nodeid in ids:
-                item.add_marker(marker)
+        names = {item.nodeid, item.nodeid.split("::")[0]}
+        if names & listed["slow"]:
+            item.add_marker("slow")
+        elif names & listed["after_push"] and item.nodeid not in also:
+            item.add_marker("after_push")
     shard = os.environ.get(SHARD_ENV)
     if shard:
         index, count = parse_shard(shard)
@@ -95,16 +101,14 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:
-    """Stop the garbage collector rescanning what collection built.
+    """Turn the garbage collector on, for what the tests themselves make.
 
-    The items and modules of ~15,000 tests live to the end of the run, and every full
-    collection walked all of them again. They are moved out of its reach once, and it
-    runs less often. With ``mount_router`` this took the push gate's pytest from about
-    305 s to 256 s (12 workers, quiet laptop, 2026-12-29).
+    The items and modules of ~15,000 tests live to the end of the run, so it is off
+    while they load (see the imports) and never scans them after.
     """
     gc.collect()
     gc.freeze()
-    gc.set_threshold(50_000, 20, 50)
+    gc.enable()
 
 
 #: ``-n auto`` for a run that selects the ``ml_training`` tier spawns at most

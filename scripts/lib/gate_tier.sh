@@ -9,3 +9,11 @@
 #                 runs them after each push
 PUSH_GATE_TIER='not integration and not ml_training and not slow and not after_push'
 AFTER_PUSH_TIER='after_push'
+
+# How both are spread over the CPUs. Two workers for every three CPUs: every worker
+# loads all ~15,000 tests, and past the real cores (6 here, 12 with hyperthreading)
+# more of them only load slower and hold more memory. The after-push run takes half
+# that, so it fits in memory beside the next gate. `worksteal`: dealt out in batches
+# up front, one worker got the slow ones and ran on alone for 24 s (2026-12-29).
+GATE_SPREAD=(-n "$(($(nproc) * 2 / 3 > 0 ? $(nproc) * 2 / 3 : 1))" --dist worksteal)
+AFTER_PUSH_SPREAD=(-n "$(($(nproc) / 3 > 0 ? $(nproc) / 3 : 1))" --dist worksteal)

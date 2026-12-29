@@ -4,7 +4,8 @@
 #   scripts/push.sh            # gate HEAD (skipped if already stamped green), push to origin main
 #
 # The gate (scripts/ci_gate.sh) runs the whole CI gate on HEAD in a throwaway
-# worktree and stamps it green; the pre-push hook refuses anything unstamped.
+# worktree and stamps it green; the pre-push hook refuses anything unstamped. After
+# the push, scripts/after_push.sh runs the tests the gate leaves out for time.
 # If origin/main moved, rebase or merge first -- the gate must run on the
 # commit that will actually land.
 set -euo pipefail

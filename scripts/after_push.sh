@@ -11,7 +11,8 @@
 #   else reaches main until they pass. The next run here rewrites that list.
 # - One run at a time, in a worktree of its own. A push during a run is queued; two
 #   pushes during a run leave only the newer queued, because it contains the older.
-# - The lowest CPU priority, so a gate started meanwhile gets the cores.
+# - The lowest CPU priority and a few workers, so a gate started meanwhile gets the
+#   cores and there is memory for both.
 # - Failures are re-run serially once, as in the gate. Passing then is flaky under load.
 set -uo pipefail
 repo_root="$(git rev-parse --show-toplevel)"
@@ -42,7 +43,7 @@ run_one() {
   fi
   cd "$wt" || return
   export PYTHONPATH="$wt" # import this commit's src/, not the editable install's
-  "$pytest" -q -rfE -p no:cacheprovider -m "$AFTER_PUSH_TIER" >"$log" 2>&1
+  "$pytest" -q -rfE -p no:cacheprovider "${AFTER_PUSH_SPREAD[@]}" -m "$AFTER_PUSH_TIER" >"$log" 2>&1
   rc=$?
   mapfile -t failed < <(failed_tests "$log")
   if [[ $rc -eq 0 ]]; then

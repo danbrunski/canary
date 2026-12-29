@@ -3,12 +3,12 @@
 # origin. On success it stamps that exact commit, which is what the pre-push
 # hook checks. Usually run by scripts/push.sh rather than by hand.
 #
-# **About four minutes (operator, 2026-11-15; AGENTS.md "Lint/test gate").** The
-# gate runs lint, types, and the whole suite except the `slow` tier -- the
-# tests measured at 1.5 s or more (tests/slow_tests.txt), a few percent of the
-# tests and most of the time. GitHub CI is switched off (operator, 2026-10-13; see AGENTS.md), so
-# this gate is the only one: the slow tier, full lint, vitest and e2e are run by
-# hand after changing code they cover.
+# **About two minutes (operator, 2026-12-29; AGENTS.md "Lint/test gate").** The gate
+# runs lint, types, and the whole suite except two measured lists: `after_push`
+# (0.5 s or more), which scripts/after_push.sh runs once the commit is pushed, and
+# `slow` (1.5 s or more), which is run by hand. GitHub CI is switched off (operator,
+# 2026-10-13; see AGENTS.md), so this gate is the only one: the slow tier, full lint,
+# vitest and e2e are run by hand after changing code they cover.
 #
 #   scripts/ci_gate.sh [<commit>] [<base>]    # default: HEAD against origin/main
 #
@@ -20,8 +20,8 @@
 # - The venv must match constraints-dev.txt (scripts/check_dev_env.py), because
 #   that file is what CI installs. Green on other versions proves nothing.
 # - Python: ruff check, ruff format --check, mypy (with a cache kept between
-#   gates -- cold, it is 45 s of the budget), then pytest without
-#   `slow`/`integration`/`ml_training`. Parallel-run
+#   gates -- cold, it is 45 s of the budget), beside pytest without
+#   `slow`/`after_push`/`integration`/`ml_training`. Parallel-run
 #   failures are re-run serially once (see T01). The `ml_training` tier still
 #   runs here when <base>..<commit> touches scripts/ml_paths.txt, because CI
 #   has no torch (operator, 2026-09-23): those pushes take minutes, not one.
@@ -119,7 +119,7 @@ start=$(date +%s)
     # the gate. They finish long before it does; a failure there stops it.
     echo "==> pytest, in the background (after_push tests follow the push; run -m slow by hand)"
     log="$wt/.prepush-pytest.log"
-    "$venv/pytest" -q -rfE -p no:cacheprovider \
+    "$venv/pytest" -q -rfE -p no:cacheprovider "${GATE_SPREAD[@]}" \
       -m "$PUSH_GATE_TIER" >"$log" 2>&1 &
     tests=$!
     echo "==> ruff check .";          "$venv/ruff" check . || rc=1
@@ -222,8 +222,8 @@ elapsed=$(( $(date +%s) - start ))
 printf '%s green %s (%ss)%s%s\n' "$sha" "$(date -u +%FT%TZ)" "$elapsed" \
   "$ml_owed" "${flaky:+ flaky-under-load: $flaky}" >"$stamp_dir/$sha"
 echo "✓ ci_gate: ${sha:0:7} green in ${elapsed}s -- stamped; git push will accept it"
-# Budget: about four minutes, about six with the dashboard steps (operator,
-# 2026-11-15; AGENTS.md "Lint/test gate").
-if [[ $elapsed -gt 480 ]]; then
-  echo "  (well over the ~4 minute budget: if tests, re-measure with scripts/mark_slow_tests.py)" >&2
+# Budget: about two minutes, about four with the dashboard steps (operator,
+# 2026-12-29; AGENTS.md "Lint/test gate").
+if [[ $elapsed -gt 300 ]]; then
+  echo "  (well over the ~2 minute budget: if tests, re-measure with scripts/mark_slow_tests.py)" >&2
 fi

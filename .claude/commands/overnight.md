@@ -84,7 +84,8 @@ commit line up.
    the push gate's suite (`scripts/ci_gate.sh`, which needs a commit,
    runs the same thing): `ruff check . && ruff format --check . &&
    mypy src` and `.venv/bin/python -m pytest -m "not integration and
-   not slow"` (~1.5 min), plus by path any `slow` test covering the
+   not ml_training and not slow"` (~4 min; it includes the `after_push`
+   tests, which the gate leaves until after a push), plus by path any `slow` test covering the
    changed code, `pytest -m ml_training` when the checklist touched a
    path in `scripts/ml_paths.txt`, and `pnpm typecheck`, `pnpm lint`
    and `pnpm test` in `src/dashboard/static` for FE changes. Do not run

@@ -4017,24 +4017,25 @@
   },
   "mark_slow_tests.py": {
     "options": {
-      "--threshold": {
+      "list": {
         "action": "_StoreAction",
-        "choices": null,
-        "default": 1.5,
-        "dest": "threshold",
-        "nargs": null,
-        "option_strings": [
-          "--threshold"
+        "choices": [
+          "after_push",
+          "slow"
         ],
-        "required": false,
-        "type": "float"
+        "default": null,
+        "dest": "list",
+        "nargs": null,
+        "option_strings": [],
+        "required": true,
+        "type": null
       },
       "report": {
         "action": "_StoreAction",
         "choices": null,
         "default": null,
         "dest": "report",
-        "nargs": null,
+        "nargs": "+",
         "option_strings": [],
         "required": true,
         "type": "Path"

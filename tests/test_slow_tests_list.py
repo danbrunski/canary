@@ -16,7 +16,7 @@ from functools import cache
 
 import pytest
 
-from scripts.mark_slow_tests import ALWAYS_GATED, LISTS, read_report
+from scripts.mark_slow_tests import ALWAYS_GATED, LISTS, Report
 from src.paths import REPO_ROOT
 
 REGENERATE = "regenerate the list with scripts/mark_slow_tests.py"
@@ -64,6 +64,8 @@ def stale_ids(ids: list[str]) -> list[str]:
         if not (REPO_ROOT / relpath).is_file():
             stale.append(f"{node_id}: no such file")
             continue
+        if not rest:
+            continue  # the whole file
         qualified = tuple(rest.split("[", 1)[0].split("::"))
         if qualified not in _definitions(relpath):
             stale.append(f"{node_id}: no {'::'.join(qualified)} in {relpath}")
@@ -85,8 +87,11 @@ def test_a_renamed_or_deleted_test_is_reported_stale() -> None:
 
 def test_flash_and_rom_backup_tests_always_hold_up_the_push() -> None:
     assert not [i for i in _ids("after_push") if ALWAYS_GATED.search(i)]
-    seconds = {"tests/test_ecu_flash_job.py::test_a": 9.0, "tests/test_b.py::test_b": 0.5}
-    assert LISTS["after_push"].select(seconds) == [("tests/test_b.py::test_b", 0.5)]
+    report = Report.read(
+        "9.00s setup    tests/test_ecu_flash_job.py::test_a\n"
+        "0.50s call     tests/test_b.py::test_b\n"
+    )
+    assert LISTS["after_push"].select(report) == [("tests/test_b.py::test_b", 0.5)]
 
 
 def test_a_report_sums_the_phases_and_keeps_an_id_with_spaces() -> None:
@@ -95,6 +100,15 @@ def test_a_report_sums_the_phases_and_keeps_an_id_with_spaces() -> None:
 0.20s setup    tests/test_a.py::test_x[VIAS S/V-1]
 (3 durations < 0.005s hidden.)
 """
-    seconds = read_report(report)
-    assert list(seconds) == ["tests/test_a.py::test_x[VIAS S/V-1]"]
-    assert LISTS["after_push"].select(seconds)
+    [(node, seconds)] = LISTS["after_push"].select(Report.read(report))
+    assert node == "tests/test_a.py::test_x[VIAS S/V-1]"
+    assert seconds == pytest.approx(0.6)
+
+
+def test_a_shared_setup_lists_the_whole_file_and_reports_combine_at_their_slowest() -> None:
+    first = "3.00s setup    tests/test_a.py::test_x\n0.10s call     tests/test_b.py::test_y\n"
+    second = "0.70s call     tests/test_b.py::test_y\n0.60s call     tests/test_a.py::test_z\n"
+    assert LISTS["after_push"].select(Report.read(first, second)) == [
+        ("tests/test_a.py", 3.0),
+        ("tests/test_b.py::test_y", 0.7),
+    ]
