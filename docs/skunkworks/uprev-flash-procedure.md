@@ -39,6 +39,22 @@ Times are the 2026-11-11 flash (UTC); the K-line column is what
 From the first K-line wake-up to the last CRC is 13 seconds; flash memory is
 being erased or written for 4.4 of them.
 
+## Can it be flashed with the engine running?
+
+Not usefully, and the ECM appears to refuse. Read from the firmware 2026-12-29, never
+tried on a running engine.
+
+- **The engine would stop.** The ECM's own program, which runs fuel and spark, ends when
+  the loader upload begins (17:44:21.8 above), before anything is erased.
+- **The unlock refuses.** The seed handler (`FUN_00034398`) checks bit 5 of `0xFFFF282C`
+  and answers `7F 27 94` when it is set. That bit is set in states 2–4 of the state
+  machine at `0x027CC4`, which are the engine starting or running (inferred). Below
+  10.48 V it answers `7F 27 92`.
+- **The download checks again.** The `34` handler (`0x035230`) tests the same bits.
+
+CANary does not rely on this: it checks engine off and stationary itself just before the
+upload.
+
 ## What a flash resets
 
 From the firmware (`docs/ecu-firmware-analysis.md`, "What a flash or a

@@ -101,15 +101,48 @@ by byte, six changed only slot bytes and the checksum words: `20261225-4`, `2026
 enrichment hold limit or the torque cap, which are not in RAM. The same work would have
 taken about five flashes instead of ten.
 
-**The ECM can enforce "parked".** The receiver refuses unless road speed is zero and the
-engine is at idle. The boost cells aren't being read at idle, so changing them there
-can't disturb the running engine.
+**What it can change.** Rev limiter, fuel targets, both timing trims, Fuel Comp and the
+engine torque map. K is in the slot too, but stays out (see "Design rules"). Torque cap
+(`0x8EBC`, `0x9308`), injector constants, MAF curve and the hold limit (`0x8794`) still
+need a flash.
+
+**What the receiver must do**, in the ECM, so that a CANary bug can't get past it:
+
+- Refuse unless road speed is zero and the engine is at idle. The boost cells aren't
+  being read at idle, so changing them there can't disturb the running engine.
+- Write only inside the 2 KB live table, never K, and hold every cell to a minimum and
+  maximum set per table in the patch.
+- Take a change whole or not at all. If the last block or its checksum never arrives,
+  reload slot 1 from flash.
+- **Once a table is accepted, keep it when CANary goes quiet.** This is the exception to
+  "Silence returns to map 1" below. The operator approved the table and it was read
+  back, and swapping tunes halfway through a pull is worse than finishing on it.
+- Leave two ways back that don't need CANary: restarting the engine, and selecting map 1
+  with the buttons, which copies slot 1 from flash. Neither has been seen to work yet.
+
+At the 117 requests/s measured on the truck, a 256-cell table should take well under a
+second to send (estimated, not measured).
 
 **Keep the engine running between runs.** Whether a changed table survives a key-off is
 unknown: start-up copies slot 1 from flash only when its marker (`0xFFFFB004`) is gone
 from RAM. The receiver should clear the marker before its first write, so that any
 restart returns to the flashed tune. Nothing but the start-up code uses it. CANary reads
 the table back after every engine start either way.
+
+**What the bench has to show first**, on the unit converted to the truck's image:
+
+1. An accepted change reads back exactly, and nothing outside the table moved.
+2. Each refusal works: road speed, engine speed, a cell past its limit, K, an address
+   outside the table.
+3. Pulling CANary's plug halfway through a change leaves the flashed table loaded, and
+   pulling it after the change leaves the new one.
+4. A key cycle, a quick key blip and an ECM reset each end on the flashed table.
+5. Polling at full rate, with ordinary `22` and `23` reads beside it, loses nothing.
+6. An ordinary calibration flash leaves the patch in place and working.
+7. The original image goes back on, byte for byte.
+
+The bench can't show what a change does to fueling, timing or knock: there is no engine.
+Road speed, engine speed and any code that runs per crank tooth need simulated signals.
 
 **Where the patch could go** (read from the image, not tried):
 
@@ -239,7 +272,8 @@ changed, and prefer slot-switching over flashing for anything still being decide
 - **The ECM enforces the limits, not the Pi.** Clamps, allowed range and timeout live
   in the patch, so a CANary bug can't ask for more than the patch allows.
 - **Silence returns to map 1.** Trims fade out. A map change waits until the engine is
-  out of boost.
+  out of boost. A table the operator approved while parked is the exception ("First
+  use").
 - **Never switch mid-pull.** Change only out of boost, with hysteresis and a minimum
   time between changes.
 - **Cautious directions first.** Lower torque and small spark retard before anything
