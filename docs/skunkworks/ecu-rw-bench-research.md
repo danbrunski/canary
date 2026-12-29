@@ -328,12 +328,24 @@ Taking route 1 (clean-room npkern-on-CAN). Done:
   ECM healthy. npkern's full command protocol now runs over CAN after the
   K-line entry.
 
-Only step left for CAN-flash parity: the **erase/program path over CAN**
-(`SID_FLASH` / `cmd_flash_utils` — already compiled into the kernel, just driven
-over the CAN pipe instead of K-line). That is a non-volatile write, so it
-happens only with explicit per-operation operator permission, exact bytes
-confirmed, bench in `ignition_only` — and verified by a CAN read-back + revert,
-exactly as the K-line M4/M7 flashes were.
+- **CAN flash proven + reverted (bench 2026-12-28, explicit per-op permission,
+  `ignition_only`).** `canflash.py flash` drove npkern's whole flash cycle over
+  CAN: full pre-flight read `== stock8`, erase block 8, **program all 768 pages
+  (`BC 02`) over CAN**, full read-back `== edited8` (edit landed), then erase +
+  reprogram stock8, full read-back `== stock8` (reverted), SID 11 reset, ECM
+  healthy. Full block reads ran at ~19.3 KB/s (98304 B in 5.1 s). **Net ECU
+  change: zero** — block 8 verifies byte-for-byte back to stock. The single RX
+  mailbox (MB27) never overflowed because the kernel drains it far faster than
+  the host's 2 ms inter-frame pacing, and each page is gated by its own `FC`
+  reply. `edited8.bin` is the staged multi-cell fuel-target test edit (~33 cells
+  `0xA170–0xA1A8` + checksum words `0x9598`/`0x95A0`), the same file the K-line
+  M4 proof used — read its actual diff before quoting bytes.
+
+**Route 1 is complete: full read *and* write parity over CAN**, matching
+UpRev's own hybrid architecture (K-line entry, CAN flash). Any future
+non-volatile write still needs explicit per-operation operator permission with
+the exact bytes confirmed against the file, bench in `ignition_only`, verified
+by a CAN read-back + revert.
 
 ## Remaining gap, needing the truck
 
