@@ -78,19 +78,20 @@ def flash_unavailable_reason(config: CanaryConfig, job: EcuFlashJob | None) -> s
     )
 
 
-def register_ecu_flash_routes(
-    app: FastAPI, ctx: AppContext, job: EcuFlashJob | None = None
-) -> None:
+def register_ecu_flash_routes(app: FastAPI, ctx: AppContext) -> None:
     """Register the flash routes.
 
-    ``job`` is ``None`` on an install that cannot flash. The routes still exist
-    and still answer, because "this install cannot flash, and here is why" is a
-    better answer than a 404 that reads as a missing feature -- and the reason
-    differs: an unconfigured kernel is one thing to fix, a missing entry
+    The job comes from ``app.state.ecu_flash_job`` when something set it before
+    registration (the same way the ROM editor's routes take their images from
+    ``app.state.rom_library``), and is ``None`` otherwise. The routes exist
+    either way, because "this install cannot flash, and here is why" is a better
+    answer than a 404 that reads as a missing feature -- and the reason differs:
+    an unconfigured kernel is one thing to fix, a missing bootloader-entry
     provider another.
     """
     config: CanaryConfig = ctx.config
     router = ctx.router()
+    job: EcuFlashJob | None = getattr(app.state, "ecu_flash_job", None)
     app.state.ecu_flash_job = job
 
     def _unavailable() -> dict[str, Any]:
