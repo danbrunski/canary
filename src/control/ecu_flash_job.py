@@ -313,7 +313,7 @@ class EcuFlashJob:
         """Every start precondition, each ``{id, ok, detail}``; all are evaluated.
 
         These are the flash's *own* conditions, plus ``write_gate``: what the
-        engine-off, stationary, battery and UPS interlocks of
+        engine-off, stationary and battery interlocks of
         :mod:`src.control.nonvolatile_write` would refuse right now. The gate
         checks them itself before the kernel upload and again during the write;
         the row is there so a refusal is read before one is provoked.
@@ -396,7 +396,7 @@ class EcuFlashJob:
         check(
             "write_gate",
             gate_problem,
-            "engine off, stationary, battery and UPS all pass the write interlocks",
+            "engine off, stationary and battery all pass the write interlocks",
         )
 
         if self._wear is not None:

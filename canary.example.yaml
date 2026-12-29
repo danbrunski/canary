@@ -444,7 +444,7 @@ alerts:
   min_seconds_between_events: 30.0
 
 # Every ECU non-volatile write must pass this gate: exact-image permission, key
-# on, engine off, stationary, and the supply floors (W07, W10).
+# on, engine off, stationary, and the battery floor (W07, W10).
 nonvolatile_write:
   authorization_ttl_seconds: 120.0
   max_signal_age_seconds: 5.0
@@ -452,7 +452,6 @@ nonvolatile_write:
   # Rechecked before every block. The ECM itself refuses below 10.48 V; the rest
   # is margin for a write with no alternator.
   min_battery_voltage: 12.0
-  min_ups_soc_percent: 40.0
   # How old the full engine-off and stationary check may be when a flash asks
   # for permission. It runs just before the RAM kernel replaces the ECM's
   # program; after that the kernel answering stands in for it.

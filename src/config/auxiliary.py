@@ -136,7 +136,6 @@ class NonvolatileWriteConfig(StrictModel):
     #: DID 0x1103, 0.08 V per count); the 1.5 V above that is margin for a write
     #: with no alternator, so do not lower this toward the ECM's figure.
     min_battery_voltage: float = Field(default=12.0, gt=0.0)
-    min_ups_soc_percent: float = Field(default=40.0, ge=0.0, le=100.0)
     #: How old the last full look at the vehicle may be when a flash asks for
     #: permission. It is taken just before the RAM kernel replaces the ECM's
     #: program, because nothing answers OBD afterwards. The longest honest
@@ -145,21 +144,25 @@ class NonvolatileWriteConfig(StrictModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _retired_ups_runtime_margin(cls, data: Any) -> Any:
-        """``ups_runtime_margin_seconds`` is retired (operator, 2026-12-29).
+    def _retired_ups_rules(cls, data: Any) -> Any:
+        """The two UPS rules are retired (operator, 2026-12-29).
 
-        It was the margin on a UPS runtime estimate that nothing ever produced,
-        so the rule refused every write on every install. The example config
-        shipped the key, so a config that still sets it loads, and says so.
+        ``ups_runtime_margin_seconds`` judged an estimate nothing ever produced,
+        and ``min_ups_soc_percent`` a charge the truck's power board does not
+        report. Both watched the Pi's supply, not the ECM's. The example config
+        shipped the keys, so a config that still sets them loads, and says so.
         """
-        if isinstance(data, dict) and "ups_runtime_margin_seconds" in data:
-            data = dict(data)
-            del data["ups_runtime_margin_seconds"]
-            _log.warning(
-                "nonvolatile_write.ups_runtime_margin_seconds is retired and ignored: no UPS "
-                "runtime is required for an ECU write any more. Delete the key from this config."
-            )
-        return data
+        retired = ("min_ups_soc_percent", "ups_runtime_margin_seconds")
+        if not isinstance(data, dict) or not any(key in data for key in retired):
+            return data
+        for key in retired:
+            if key in data:
+                _log.warning(
+                    "nonvolatile_write.%s is retired and ignored: the UPS no longer decides "
+                    "whether an ECU write may run. Delete the key from this config.",
+                    key,
+                )
+        return {key: value for key, value in data.items() if key not in retired}
 
 
 class EcuFlashConfig(StrictModel):
@@ -245,8 +248,7 @@ class EcuFlashConfig(StrictModel):
 class TuningReadinessConfig(StrictModel):
     """Floors for the ``/status.tuning_readiness`` chips (W02.4).
 
-    Status only: nothing refuses an action on these. The flash interlocks
-    keep their own floors in ``nonvolatile_write``.
+    Status only: nothing refuses an action on these.
     """
 
     min_ups_soc_percent: float = Field(default=40.0, ge=0.0, le=100.0)

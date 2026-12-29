@@ -17,8 +17,8 @@ What is unaffected, and is what actually protects the hardware:
   "deploy", "proceed"), and never carries it from one write to the next. This
   tool existing does not change that, and no amount of plumbing could enforce
   it -- it is a rule about when the tool may be called at all.
-* **The interlocks.** Key on, engine off, vehicle stationary, battery and UPS
-  margin, re-checked by the guard when permission is minted and again between
+* **The interlocks.** Key on, engine off, vehicle stationary, battery
+  voltage, re-checked by the guard when permission is minted and again between
   blocks. The agent cannot supply these: they are read from live telemetry.
 * **The read-back.** Every planned block is verified before the ECM is reset.
 * **The erase budget**, and the refusal at it.

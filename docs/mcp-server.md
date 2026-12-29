@@ -198,7 +198,7 @@ not an independent check. The operator asked for the tool knowing that
 (2026-12-28). The bound on what it costs: the failure it stops catching is
 "wrote the wrong image". Everything that makes a flash *physically* unsafe is
 read from live telemetry and unaffected — key on, engine off
-(`vehicle_state == ignition_only`), stationary, battery and UPS charge,
+(`vehicle_state == ignition_only`), stationary, battery,
 re-checked when permission is minted and again between blocks — as are the
 full read-back before any reset and the ~100-cycle erase budget.
 

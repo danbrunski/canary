@@ -12,11 +12,11 @@ flash. The evidence is split instead, and neither half is relaxed silently:
 
 * **Before entry**, while the ECM still answers, the full rule set runs
   (:meth:`NonvolatileWriteGuard.check_before_entry`): key on, engine off,
-  stationary, battery, UPS, every reading fresh. The result is carried forward
+  stationary, battery, every reading fresh. The result is carried forward
   as :class:`PreEntryEvidence`, with its age in the audit log.
 * **At authorization and before every later block**, the kernel must answer.
   An ECM running the kernel is not running the engine, which is stronger than
-  any rpm reading. Battery and UPS are checked live as before, and any road
+  any rpm reading. Battery voltage is checked live as before, and any road
   speed or engine speed heard since entry still refuses. Speed that nothing
   broadcasts is recorded as not rechecked, never as zero.
 """
@@ -253,6 +253,8 @@ class NonvolatileWriteSignals:
     #: A reading, not a number: an unknown voltage carries its reason, and the
     #: guard re-checks the age itself (H03.2).
     battery_voltage: SupplyVoltageReading
+    #: Recorded, never a rule (operator, 2026-12-29): the UPS backs up the Pi, and
+    #: the supply a write depends on is the vehicle battery.
     ups_soc_percent: float | None
 
     def to_audit_dict(self) -> dict[str, Any]:
@@ -675,16 +677,6 @@ class NonvolatileWriteGuard:
                 "battery_low",
                 f"battery voltage {battery.volts:.2f} V ({battery.source}) is below "
                 f"{self.policy.min_battery_voltage:.2f} V",
-            )
-        if signals.ups_soc_percent is None:
-            raise AuthorizationRefusedError(
-                "ups_soc_unknown", "UPS state of charge is not reported"
-            )
-        if signals.ups_soc_percent < self.policy.min_ups_soc_percent:
-            raise AuthorizationRefusedError(
-                "ups_soc_low",
-                f"UPS state of charge {signals.ups_soc_percent:.1f}% is below "
-                f"{self.policy.min_ups_soc_percent:.1f}%",
             )
 
     def _refuse_use(self, authorization: Authorization, code: str, detail: str) -> None:

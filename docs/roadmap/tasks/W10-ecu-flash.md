@@ -418,11 +418,9 @@ The missing piece is the **authorized flash transport** that plugs into
     cost of the round trip: one cycle on each of six sectors, against a ~100
     budget.
   - **Two practical numbers for the bench run** (computed from the shipped
-    estimates, 2026-12-29). The authorized window a conversion asks the gate
-    for is **~7.3 min** (6 sectors, 753,664 B) against **~1.8 min** for an
-    ordinary calibration flash, and the gate checks the UPS runtime against
-    it -- so a conversion can be refused on UPS margin where a calibration
-    flash passes. And the pre-flight full read, which happens before any
+    estimates, 2026-12-29). A conversion's write takes
+    **~7.3 min** (6 sectors, 753,664 B) against **~1.8 min** for an ordinary
+    calibration flash. And the pre-flight full read, which happens before any
     permission exists, is **~191 s over K-line against ~53 s over CAN** at the
     measured rates, so prefer `transport: can` for a conversion. The K-line
     entry is unchanged either way.
@@ -474,7 +472,7 @@ The missing piece is the **authorized flash transport** that plugs into
     (`check_before_entry`) and is carried forward with its age in the audit log
     (`PreEntryEvidence`, at most `max_pre_entry_age_seconds`, judged before the
     first erase only); at authorization and before every block the kernel must
-    answer, 12 V and UPS are read live, and any engine or road speed heard since
+    answer, 12 V is read live, and any engine or road speed heard since
     entry refuses. Speed nothing broadcasts is recorded as
     `speed_rechecked: false`, never as zero. The flash tests' fake ECM now goes
     silent when the kernel is up.
@@ -485,22 +483,20 @@ The missing piece is the **authorized flash transport** that plugs into
     half-written on that alone. It reads the daemon's memory now (0.1 s and
     0.67 s between samples). Broadcast speed was also compared as raw counts of
     0.1 km/h.
-  - [x] **The UPS runtime rule is gone** (operator, 2026-12-29). Nothing ever
-    produced `runtime_seconds`, so `ups_runtime_unknown` refused every write on
-    every install. It also watched the wrong supply: on the truck the ECM runs
-    from the vehicle battery, which the UPS does not back up. The write-duration
-    estimate went with it. Configs that still set `ups_runtime_margin_seconds`
-    load, with a warning.
+  - [x] **The UPS rules are gone** (operator, 2026-12-29). Nothing ever produced
+    `runtime_seconds`, so `ups_runtime_unknown` refused every write on every
+    install, and CANary-PWR reports no state of charge by design (its hold-up
+    bank is ~25 s, not a battery), so `ups_soc_unknown` always refused on the
+    truck. Both watched the wrong supply: the ECM runs from the vehicle battery,
+    which the UPS does not back up. The charge is still written to the audit log.
+    Accepted risk: a Pi that loses power mid-write leaves the ECM half-written.
+    Configs that still set either key load, with a warning.
   - [x] **A falling-voltage forecast was tried and not built.** Projecting the
     pre-write drop to the end of the write, replayed over ten stored key-on,
     engine-off stretches (200-1583 s), missed every real fall below the floor (6
     of 6 for a 60 s write) and refused healthy windows instead: voltage drops
     right after key-on, then settles. The 12.0 V floor, read live before every
     block, is the check.
-  - [ ] **Operator decision: the UPS charge rule still refuses on the truck.**
-    `min_ups_soc_percent` passes on the bench, but CANary-PWR reports no state of
-    charge, by design (its hold-up bank is ~25 s, not a battery), so
-    `ups_soc_unknown` refuses there.
   - [ ] **The truck's 12 V sense must be calibrated first.** The ECM's own
     voltage stops with its program, so a flash needs the HAT's sense, and rev
     2.1's is withheld until `gain_trim` is measured against a meter

@@ -2366,7 +2366,6 @@
       "max_pre_entry_age_seconds": 600.0,
       "max_signal_age_seconds": 5.0,
       "min_battery_voltage": 12.0,
-      "min_ups_soc_percent": 40.0,
       "stationary_speed_max_kph": 0.5
      },
      "description": null,
@@ -6298,7 +6297,7 @@
     "model_serializers": [],
     "model_validators": [
      [
-      "_retired_ups_runtime_margin",
+      "_retired_ups_rules",
       "before"
      ]
     ]
@@ -6309,7 +6308,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     }
    },
@@ -6386,23 +6384,6 @@
      "alias": null,
      "annotation": "float",
      "constraints": [
-      "Ge(ge=0.0)",
-      "Le(le=100.0)"
-     ],
-     "default": 40.0,
-     "description": null,
-     "exclude": null,
-     "frozen": null,
-     "json_schema_extra": null,
-     "name": "min_ups_soc_percent",
-     "serialization_alias": null,
-     "title": null,
-     "validation_alias": null
-    },
-    {
-     "alias": null,
-     "annotation": "float",
-     "constraints": [
       "Gt(gt=0.0)",
       "Le(le=1800.0)"
      ],
@@ -6418,7 +6399,7 @@
     }
    ],
    "methods": [
-    "_retired_ups_runtime_margin"
+    "_retired_ups_rules"
    ],
    "model_config": {
     "extra": "forbid"
@@ -8018,7 +7999,7 @@
      "min_ups_soc_percent": 40.0
     }
    },
-   "doc": "Floors for the ``/status.tuning_readiness`` chips (W02.4).\n\nStatus only: nothing refuses an action on these. The flash interlocks\nkeep their own floors in ``nonvolatile_write``.",
+   "doc": "Floors for the ``/status.tuning_readiness`` chips (W02.4).\n\nStatus only: nothing refuses an action on these.",
    "fields": [
     {
      "alias": null,
@@ -9296,7 +9277,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -9815,7 +9795,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -10080,7 +10059,6 @@
      "max_pre_entry_age_seconds",
      "max_signal_age_seconds",
      "min_battery_voltage",
-     "min_ups_soc_percent",
      "stationary_speed_max_kph"
     ],
     "notifications": [
@@ -10460,7 +10438,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -10862,7 +10839,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -11127,7 +11103,6 @@
      "max_pre_entry_age_seconds",
      "max_signal_age_seconds",
      "min_battery_voltage",
-     "min_ups_soc_percent",
      "stationary_speed_max_kph"
     ],
     "notifications": [
@@ -11507,7 +11482,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -11923,7 +11897,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -12594,7 +12567,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -12910,7 +12882,6 @@
      "max_pre_entry_age_seconds",
      "max_signal_age_seconds",
      "min_battery_voltage",
-     "min_ups_soc_percent",
      "stationary_speed_max_kph"
     ],
     "notifications": [],
@@ -13096,7 +13067,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "preprocessing": {
@@ -13506,7 +13476,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -13852,7 +13821,6 @@
      "max_pre_entry_age_seconds",
      "max_signal_age_seconds",
      "min_battery_voltage",
-     "min_ups_soc_percent",
      "stationary_speed_max_kph"
     ],
     "notifications": [],
@@ -14069,7 +14037,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "preprocessing": {
@@ -14477,7 +14444,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -14794,7 +14760,6 @@
      "max_pre_entry_age_seconds",
      "max_signal_age_seconds",
      "min_battery_voltage",
-     "min_ups_soc_percent",
      "stationary_speed_max_kph"
     ],
     "notifications": [],
@@ -14982,7 +14947,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "preprocessing": {
@@ -15386,7 +15350,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -15651,7 +15614,6 @@
      "max_pre_entry_age_seconds",
      "max_signal_age_seconds",
      "min_battery_voltage",
-     "min_ups_soc_percent",
      "stationary_speed_max_kph"
     ],
     "notifications": [
@@ -16031,7 +15993,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -16456,7 +16417,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -16865,7 +16825,6 @@
      "max_pre_entry_age_seconds",
      "max_signal_age_seconds",
      "min_battery_voltage",
-     "min_ups_soc_percent",
      "stationary_speed_max_kph"
     ],
     "notifications": [
@@ -17254,7 +17213,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -17814,7 +17772,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -18062,7 +18019,6 @@
      "max_pre_entry_age_seconds",
      "max_signal_age_seconds",
      "min_battery_voltage",
-     "min_ups_soc_percent",
      "stationary_speed_max_kph"
     ],
     "notifications": [
@@ -18442,7 +18398,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -18841,7 +18796,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -19346,7 +19300,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -20152,7 +20105,6 @@
      "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
-     "min_ups_soc_percent": 40.0,
      "stationary_speed_max_kph": 0.5
     },
     "notifications": {
@@ -21118,7 +21070,6 @@
        "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
-       "min_ups_soc_percent",
        "stationary_speed_max_kph"
       ],
       "notifications": [],
@@ -21306,7 +21257,6 @@
        "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
-       "min_ups_soc_percent",
        "stationary_speed_max_kph"
       ],
       "notifications": [],
@@ -21494,7 +21444,6 @@
        "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
-       "min_ups_soc_percent",
        "stationary_speed_max_kph"
       ],
       "notifications": [],
@@ -21682,7 +21631,6 @@
        "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
-       "min_ups_soc_percent",
        "stationary_speed_max_kph"
       ],
       "notifications": [],
@@ -21871,7 +21819,6 @@
        "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
-       "min_ups_soc_percent",
        "stationary_speed_max_kph"
       ],
       "notifications": [],
@@ -22033,7 +21980,6 @@
        "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
-       "min_ups_soc_percent",
        "stationary_speed_max_kph"
       ],
       "notifications": [],
@@ -22191,7 +22137,6 @@
        "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
-       "min_ups_soc_percent",
        "stationary_speed_max_kph"
       ],
       "notifications": [],
@@ -22377,7 +22322,6 @@
        "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
-       "min_ups_soc_percent",
        "stationary_speed_max_kph"
       ],
       "notifications": [],
@@ -22629,7 +22573,6 @@
        "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
-       "min_ups_soc_percent",
        "stationary_speed_max_kph"
       ],
       "notifications": [
@@ -22818,7 +22761,6 @@
        "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
-       "min_ups_soc_percent",
        "stationary_speed_max_kph"
       ],
       "notifications": [],
@@ -23004,7 +22946,6 @@
        "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
-       "min_ups_soc_percent",
        "stationary_speed_max_kph"
       ],
       "notifications": [],
@@ -23050,7 +22991,7 @@
    "AlertsConfig": "40d2a25efded30311c3a2781c21f2d566f7c0c729af3e365be5c783a60281588",
    "AutoTagConfig": "854532402701043c94e3fbcbeabfcb4c55bf4dbe98e490628def8a6eddbf6879",
    "CanBusConfig": "bd87c3879adcff6ddc4a06b2ed1ae7f1a20625abca1fa40bf2b60e631c36053f",
-   "CanaryConfig": "4bf67e8ea4f7d46865e177f39e94c0f027f2c0f15d73accdbe5279a9fd07e705",
+   "CanaryConfig": "7b8c54f784aeb9a465f826f07109a45e12357e8aedd582acc306da207cce9419",
    "CollectionConfig": "68761c8c1f58cf521444cf2ac6d7aeddb216f9fae1f877b56a6bd7c615bbb7cf",
    "CommitteesConfig": "9eb7046514943dd0444615e211830127965478958085f3db5e1691964eab8cbc",
    "CompanionConfig": "8002ff2c0312e9cc9801f7b06f1928332bfec8e3df86d0e4cebded3ea1f5f9f9",
@@ -23069,7 +23010,7 @@
    "LLMAssistConfig": "1a94ebd77f540053c65afc6cc8fa6c41c10e0ae0e4d3ca4ec2387489a4b8dc15",
    "LSTMAutoencoderConfig": "8dddb0a4aeea2e856980d3343356db19b40879e3f5a05726f919aa9d3940dad2",
    "ModelsConfig": "f522d5aa269c7f08244ff4b59305cdcb66996ac85677256cc8039e16e65eb996",
-   "NonvolatileWriteConfig": "8d97cba123c42918a675b2b746faf557a18ff7c11be3f2f334a46525ea6e2411",
+   "NonvolatileWriteConfig": "b956dc7cc60538a43e33251bda9b109ef92c7a7cfffbc272a6e1ab68708e0a1d",
    "NotificationsConfig": "aa613d551cdd1dc5d66c7afedcbe8d76d38029658aac6c17298ee1819154d66d",
    "OnlineTrainingConfig": "96f1f1c24ca3697521593dfa1e76cd43b8845e4c1e32b8e5edb03f855347d36c",
    "OperatingModeSpec": "20da3cc56c2b566b02f6980de233f2c26f06cb6305fd351937be20771a8405a2",
@@ -23081,7 +23022,7 @@
    "SupplyVoltageConfig": "7619b40e2e58df92b4bdc81991e10ac1124c2ce8ff945020e913fbe60933219f",
    "TCNAutoencoderConfig": "1bb288c057292c2c46691143b700d520d21c3433b8f342e9a53384c4a965bc81",
    "TrendsConfig": "dcccb943e7f1dd23a7c9a171847d3ab9975cc4455ff75084852cc890ca5b708f",
-   "TuningReadinessConfig": "839b6f3ee87a1d1ea4b72442ee5958ee8fcddfa39f0767da8261b7b430cbdb6a",
+   "TuningReadinessConfig": "2ede090024aa79226cceab5e2eb373bc8332a209f702fd5b49e7062a1f93d159",
    "TwinLiveConfig": "6fb1ec2278c8adef87836892a9c23024fbe2ff6142d02e8e4ac1c5c6cda532a3",
    "UsbAdcConfig": "c7fa292a4742dea6f0e5f06a2f4f85ce49b80c8b3f5b0212488b2df8cc208e4f",
    "VehicleConfig": "6ee5cdcaf60c68e95479be785718dd748f782c555c2ad5e07e893bae8a987c49",
@@ -24791,13 +24732,6 @@
        "title": "Min Battery Voltage",
        "type": "number"
       },
-      "min_ups_soc_percent": {
-       "default": 40.0,
-       "maximum": 100.0,
-       "minimum": 0.0,
-       "title": "Min Ups Soc Percent",
-       "type": "number"
-      },
       "stationary_speed_max_kph": {
        "default": 0.5,
        "maximum": 2.0,
@@ -25478,7 +25412,7 @@
     },
     "TuningReadinessConfig": {
      "additionalProperties": false,
-     "description": "Floors for the ``/status.tuning_readiness`` chips (W02.4).\n\nStatus only: nothing refuses an action on these. The flash interlocks\nkeep their own floors in ``nonvolatile_write``.",
+     "description": "Floors for the ``/status.tuning_readiness`` chips (W02.4).\n\nStatus only: nothing refuses an action on these.",
      "properties": {
       "min_ups_soc_percent": {
        "default": 40.0,
@@ -25885,7 +25819,6 @@
       "max_pre_entry_age_seconds": 600.0,
       "max_signal_age_seconds": 5.0,
       "min_battery_voltage": 12.0,
-      "min_ups_soc_percent": 40.0,
       "stationary_speed_max_kph": 0.5
      }
     },
@@ -27666,13 +27599,6 @@
        "title": "Min Battery Voltage",
        "type": "number"
       },
-      "min_ups_soc_percent": {
-       "default": 40.0,
-       "maximum": 100.0,
-       "minimum": 0.0,
-       "title": "Min Ups Soc Percent",
-       "type": "number"
-      },
       "stationary_speed_max_kph": {
        "default": 0.5,
        "maximum": 2.0,
@@ -28353,7 +28279,7 @@
     },
     "TuningReadinessConfig": {
      "additionalProperties": false,
-     "description": "Floors for the ``/status.tuning_readiness`` chips (W02.4).\n\nStatus only: nothing refuses an action on these. The flash interlocks\nkeep their own floors in ``nonvolatile_write``.",
+     "description": "Floors for the ``/status.tuning_readiness`` chips (W02.4).\n\nStatus only: nothing refuses an action on these.",
      "properties": {
       "min_ups_soc_percent": {
        "default": 40.0,
@@ -28760,7 +28686,6 @@
       "max_pre_entry_age_seconds": 600.0,
       "max_signal_age_seconds": 5.0,
       "min_battery_voltage": 12.0,
-      "min_ups_soc_percent": 40.0,
       "stationary_speed_max_kph": 0.5
      }
     },

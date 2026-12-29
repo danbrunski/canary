@@ -138,7 +138,6 @@ def test_every_vehicle_state_literal_has_a_table_row() -> None:
         (lambda: signals(speed=1.0), "vehicle_moving"),
         (lambda: signals(battery_voltage=11.9), "battery_low"),
         (lambda: signals(battery_voltage=None), "battery_unknown"),
-        (lambda: signals(ups_soc=28.0), "ups_soc_low"),
     ],
 )
 def test_motion_and_supply_refusals_name_their_cause(
@@ -389,11 +388,11 @@ def test_every_authorization_request_is_audited(
     write_guard = guard(audit, clock)
     write_guard.authorize(request())
     with pytest.raises(AuthorizationRefusedError):
-        write_guard.authorize(request(lambda: signals(ups_soc=28.0)))
+        write_guard.authorize(request(lambda: signals(battery_voltage=11.0)))
     entries = [json.loads(line) for line in audit.path.read_text().splitlines()]
     assert [entry["result"] for entry in entries] == ["granted", "refused"]
     assert all(entry["payload"]["image_sha256"] == IMAGE for entry in entries)
-    assert entries[-1]["payload"]["reason_code"] == "ups_soc_low"
+    assert entries[-1]["payload"]["reason_code"] == "battery_low"
 
 
 def test_only_the_named_flash_route_mutates_and_the_mcp_path_is_the_declared_one(
@@ -828,7 +827,6 @@ def test_a_flash_is_authorized_after_the_ecm_stops_answering(
             replace(_after_entry(), battery_voltage=SupplyVoltageReading.unknown("gone")),
             "battery_unknown",
         ),
-        (replace(_after_entry(), ups_soc_percent=10.0), "ups_soc_low"),
     ],
 )
 def test_what_is_still_measured_after_entry_still_refuses(
@@ -905,13 +903,31 @@ def test_the_ecms_own_voltage_cannot_open_a_flash(
     assert not audit.path.exists()  # asking is not an attempt
 
 
-def test_a_config_that_still_sets_the_retired_ups_margin_loads(
+@pytest.mark.parametrize("charge", [None, 3.0])
+def test_the_ups_is_recorded_and_never_refuses(
+    charge: float | None, audit: ControlAuditLogger, clock: FakeClock
+) -> None:
+    """The truck's power board reports no charge at all."""
+    write_guard = guard(audit, clock)
+    assert write_guard.pre_entry_problem(lambda: signals(ups_soc=charge)) is None
+    write_guard.authorize(request(lambda: signals(ups_soc=charge)))
+    entry = json.loads(audit.path.read_text().splitlines()[-1])
+    assert entry["result"] == "granted"
+    assert entry["payload"]["signals"]["ups_soc_percent"] == charge
+
+
+def test_a_config_that_still_sets_the_retired_ups_rules_loads(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The example config shipped the key and the model forbids unknown ones, so
-    dropping it outright would have stopped an updated Pi's daemon from starting."""
+    """The example config shipped the keys and the model forbids unknown ones, so
+    dropping them outright would have stopped an updated Pi's daemon from starting."""
     policy = NonvolatileWriteConfig.model_validate(
-        {"ups_runtime_margin_seconds": 120.0, "min_battery_voltage": 12.2}
+        {
+            "ups_runtime_margin_seconds": 120.0,
+            "min_ups_soc_percent": 40.0,
+            "min_battery_voltage": 12.2,
+        }
     )
     assert policy.min_battery_voltage == 12.2
-    assert "ups_runtime_margin_seconds is retired" in caplog.text
+    for key in ("ups_runtime_margin_seconds", "min_ups_soc_percent"):
+        assert f"{key} is retired" in caplog.text
