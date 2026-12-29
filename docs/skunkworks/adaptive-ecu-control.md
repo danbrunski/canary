@@ -4,8 +4,9 @@
 > standing as [the bench ECU research](ecu-rw-bench-research.md): operator-driven,
 > by hand, on the operator's own schedule. No unattended run may start any of it.
 
-Status: **idea, written down 2026-12-26.** Nothing here is built, and nothing here
-changes the rules in force (see "Rules this would need").
+Status: **idea, written down 2026-12-26.** Nothing here is built. On 2026-12-29 the
+operator chose the first use ("First use: tune parked, flash once") and lifted the
+rule against adaptive writes, for RAM only (see "Rules").
 
 ## The idea
 
@@ -28,9 +29,11 @@ Read from the 2026-09-20 image. Later flashes changed only calibration sectors
 
 **The main tables already run from RAM.** UpRev's patch copies one of five 2 KB map
 slots from flash (`0x0E0000 + 0x800·(n−1)`) to RAM at `0xFFFFB040`, and the ECM's
-readers use that copy. A slot holds fuel targets, both timing trims, the engine
-torque map, Fuel Comp, the load scaler copy and K. The throttle cap, rev limit, MAF
-curve and injector constants are outside the slots.
+readers use that copy. A slot holds the rev limiter, fuel targets, both timing trims,
+the engine torque map, Fuel Comp, the load scaler copy and K. The throttle cap, MAF
+curve and injector constants are outside the slots. (Corrected 2026-12-29: this note
+had the rev limiter outside. The ECM reads it from `0xFFFFB040`–`46`, the slot's first
+four words.)
 
 **The five slots can be switched while running.** The switch code (`0x0DE358`,
 `0x0DE3E4`) watches bits 1 and 3 of `0xFFFF2EE0`: hold one input, tap the other N
@@ -74,6 +77,50 @@ among known tunes; it never invents one on the road.
 
 There is no level 5. CANary writing its own calibration and applying it unreviewed
 isn't a goal of this note.
+
+## First use: tune parked, flash once
+
+The operator's plan (2026-12-29): run a test, park, let CANary change the RAM tables,
+test again, and flash only the tune that wins. It is level 4 without the hard part,
+because nothing changes while the truck is moving.
+
+1. Park with the **engine left running**.
+2. CANary shows the cells it would change. The operator approves.
+3. It sends them, reads the whole 2 KB table back from the ECM, and stores its hash as
+   the tune id of the next run. A mismatch means no run.
+4. Drive the test. Repeat, going back to the starting table now and then: delivery has
+   moved about 14 % between drives at one request, and returning to a known table is
+   what separates that from the change.
+5. Flash the winner once, under the ordinary flash rules (engine off, explicit
+   permission), and check that the flashed slot equals the RAM table byte for byte.
+   Then confirm it with one drive, because a flash also clears the learned trims.
+
+**What it would have saved.** Comparing the ten images flashed 2026-12-25 to 12-27 byte
+by byte, six changed only slot bytes and the checksum words: `20261225-4`, `20261226-2`,
+`-3`, `-4`, `20261227-1` and `-3`. The other four touched injector constants, the
+enrichment hold limit or the torque cap, which are not in RAM. The same work would have
+taken about five flashes instead of ten.
+
+**The ECM can enforce "parked".** The receiver refuses unless road speed is zero and the
+engine is at idle. The boost cells aren't being read at idle, so changing them there
+can't disturb the running engine.
+
+**Keep the engine running between runs.** Whether a changed table survives a key-off is
+unknown: start-up copies slot 1 from flash only when its marker (`0xFFFFB004`) is gone
+from RAM. The receiver should clear the marker before its first write, so that any
+restart returns to the flashed tune. Nothing but the start-up code uses it. CANary reads
+the table back after every engine start either way.
+
+**Where the patch could go** (read from the image, not tried):
+
+- **Hook.** CAN services are looked up in a table of 22 entries, 24 bytes each, at
+  `0x24FB4`: response id, session mask, handler address. Service `2C`, which this ECM
+  refuses on CAN in every form, has its entry at `0x2505C`. Pointing that at new code is
+  a few bytes in sector 9.
+- **Code.** `0x0DE480`–`0x0DFFFF` is blank, 7,040 bytes straight after UpRev's own code
+  in sector 14. Calibration flashes erase only sectors 8 and 15, so they would leave it
+  in place. The blank space in sector 15 would not be: a flash of an image without the
+  patch would erase the code and leave the hook pointing at nothing.
 
 ## What is worth adapting to
 
@@ -240,28 +287,31 @@ Stop at any step that doesn't pay for the next one.
    the Pi unplugged mid-command, bad values, resets and a full bus. The bench unit
    must run the **same `ZS44A` program** as the truck for the patch's offsets
    (`0xFFFFB040`, the hook site, the `0x095F1` receive table) to carry over; any
-   other SH705x teaches the method but not the addresses.
+   other SH705x teaches the method but not the addresses. The bench unit is stock
+   (`1ZS02C`), with no RAM tables, so it is converted to the truck's image first.
 6. **Level 2 on the truck**, between maps that have each been driven on their own.
 7. **Level 3**, torque ceiling and retard only. **Level 4**, if the tuning loop still
    needs it by then.
 
 Steps 1–4 need no new ECM code. Step 2 needs an ordinary flash. **Step 5 needs our
-own flasher first**, not just UpRev: UpRev's flow only erases sectors 8 and 15, and
-the patch's hook almost certainly lands in another (program) sector, so installing
-it means erasing a sector UpRev never touches. That makes the bench read /
-brick-and-recover / write work ([bench research](ecu-rw-bench-research.md),
-M1–M6) a prerequisite for step 5, not a parallel track — the only escape is fitting
-the whole patch *and its hook* into sector 15's blank space, unlikely for the hook.
+own flasher**, not just UpRev: UpRev's flow only erases sectors 8 and 15, and the
+patch goes in 9 and 14. That flasher exists since 2026-12-28 (W10). It has written
+sectors 8 and 15 on the bench unit; its `whole_image` operation, which writes 9, 10,
+11 and 14 as well, has not run on hardware yet. The bench unit has no boot-mode
+recovery.
 
-## Rules this would need
+"First use" above is steps 5 and 7 with the engine idling and level 4 before level 3.
+On the truck it still comes after the bench has passed: writes land, limits hold, a
+restart returns to the flashed tune, and pulling CANary's plug mid-write is harmless.
 
-These are the operator's to decide. Until then the current rules stand.
+## Rules
 
-- `docs/roadmap/ecu-second-brain.md` says nothing adaptive writes the ECU. Levels 2–4
-  need that changed. Steps 1–4 above don't.
-- `AGENTS.md` lets volatile, reversible writes go ahead without conditions. It was
-  written about diagnostics. Changing fuel or spark under load deserves its own rule:
-  which values, what limits, and whether each change or only the feature is approved.
+- **Decided (operator, 2026-12-29): adaptive changes may write the ECM's RAM tables.**
+  This replaces "nothing adaptive writes the ECU" in `docs/roadmap/ecu-second-brain.md`,
+  and `AGENTS.md` now names RAM tables among the volatile writes.
+- **Starting point:** parked, engine running, the operator approving each change.
+- **Still to decide before anything changes while moving:** which values, what limits,
+  and whether each change or only the feature is approved.
 - `src/collection/isotp.py` and `data/dids.yaml` leave out service `3D` on purpose.
   That stays; a purpose-built receiver doesn't need it.
 - Flashing the patch is a non-volatile write like any other: explicit permission for
@@ -274,8 +324,9 @@ These are the operator's to decide. Until then the current rules stand.
   off?
 - Does a lamp confirm the selected map? The code starts a blink counter; the output
   isn't traced.
-- How should a patch receive messages: a new diagnostic service, or one of the ten
-  empty CAN receive slots in the table at `0x095F1`?
+- Does replacing service `2C`'s handler work as it reads, or is one of the ten empty CAN
+  receive slots in the table at `0x095F1` the better way in?
+- Does a changed RAM table survive a key-off? (See "First use".)
 - Will UpRev flash a program-sector edit? Likely not usefully — its flow only
   erases sectors 8 and 15, so a hook elsewhere waits for our own flasher (Path,
   step 5). Confirm on the bench before relying on either way.

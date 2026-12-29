@@ -292,9 +292,13 @@ Rules for the live loop:
 - **Deterministic decisions.** Nothing live waits on a language model.
 - **Learning is isolated.** The adaptive candidate learns live; a reference
   is replaced only after the drive, through held-out evaluation.
-- **No ECU writes.** Nothing adaptive writes the ECU. Non-volatile writes
-  stay forbidden while moving and always need the operator's explicit
-  permission for that operation.
+- **ECU writes go to RAM only.** An adaptive result may change the ECM's RAM
+  tables, with the engine running (operator, 2026-12-29; this replaces "nothing
+  adaptive writes the ECU"). No such path exists yet; its design, limits and
+  order of work are in `docs/skunkworks/adaptive-ecu-control.md`. It starts
+  parked, with the operator approving each change. Non-volatile writes are
+  unchanged: never on a model's initiative, forbidden while moving, and always
+  with the operator's explicit permission for that operation.
 
 ## Models that run on the Pi
 

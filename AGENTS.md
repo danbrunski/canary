@@ -60,7 +60,10 @@ Reflashing is a direction this project is moving in, not something it
 forbids (operator decision 2026-09-21, replacing the earlier blanket rule
 that `canary` never writes non-volatile memory). Reads of any depth remain
 fine, and so do volatile, reversible writes (clear DTC, actuation tests,
-session control) — those need neither condition. That covers **every module
+session control) — those need neither condition. Changing the ECM's RAM tables
+is one of these, engine running included, whether the operator or an adaptive
+model proposes it (operator, 2026-12-29; limits in
+`docs/skunkworks/adaptive-ecu-control.md`). That covers **every module
 on the vehicle, not only the ECM**: reading and clearing codes on the airbag
 (SRS), ABS, BCM or any other module, running their active tests, and
 observing a scan tool do the same so CANary can learn it, are routine
