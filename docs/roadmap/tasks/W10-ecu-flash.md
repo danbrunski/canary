@@ -614,6 +614,8 @@ The missing piece is the **authorized flash transport** that plugs into
     only the bench's baseline codes. The daemon had the new id 18 ms after the
     flash ended. Wear 2 of 100 on each of the six by the ledger, which does not
     count the erases of sectors 8 and 15 made by hand on 12-28.
+    An independent read-back through the ECM's own program, 585 s with no retry,
+    hashed to the backup exactly and was stored as verified.
   - [ ] **A backup of a converted ECM is stored as unverified.** Its integrity check
     uses the active profile's ROM map, which does not list the other program's
     calibration (`no map definition for calibration 1ZS44A00000`), where the flash
