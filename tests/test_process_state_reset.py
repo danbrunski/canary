@@ -218,6 +218,7 @@ NOT_STATE: dict[tuple[str, str], str] = {
         _READ_ONLY_TABLE,
     ),
     ("capture_profile_serving.py", "_SERVING_CACHE"): "keyed by both sources' mtimes; never stale",
+    ("can_bus.py", "_MEMINFO"): "a compiled struct format, immutable",
     ("gpio_lines.py", "GPIO_V2_GET_LINE_IOCTL"): "an int computed at import",
     ("gpio_lines.py", "GPIO_V2_LINE_SET_VALUES_IOCTL"): "an int computed at import",
     ("spi_dev.py", "SPI_IOC_MAGIC"): "an int computed at import",
