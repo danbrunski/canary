@@ -133,9 +133,12 @@ class NonvolatileWriteConfig(StrictModel):
     stationary_speed_max_kph: float = Field(default=0.5, ge=0.0, le=2.0)
     #: Checked before the first erase and again before every block. The ECM's own
     #: firmware refuses SecurityAccess below 10.48 V (raw 0x83 of the byte behind
-    #: DID 0x1103, 0.08 V per count); the 1.5 V above that is margin for a write
-    #: with no alternator, so do not lower this toward the ECM's figure.
-    min_battery_voltage: float = Field(default=12.0, gt=0.0)
+    #: DID 0x1103, 0.08 V per count); this keeps 1.0 V above it. It was 12.0,
+    #: inside the normal range: a healthy truck with the key on and the engine
+    #: off read below that in 11 of 19 stored sessions, and below 11.5 in one
+    #: (operator, 2026-12-29). A floor set too high is not the safe direction,
+    #: because between blocks a refusal is what leaves the ECU half-written.
+    min_battery_voltage: float = Field(default=11.5, gt=0.0)
     #: How old the last full look at the vehicle may be when a flash asks for
     #: permission. It is taken just before the RAM kernel replaces the ECM's
     #: program, because nothing answers OBD afterwards. The longest honest

@@ -136,7 +136,7 @@ def test_every_vehicle_state_literal_has_a_table_row() -> None:
         (lambda: signals(speed=None), "speed_unknown"),
         (lambda: signals(speed_fresh=False), "speed_unknown"),
         (lambda: signals(speed=1.0), "vehicle_moving"),
-        (lambda: signals(battery_voltage=11.9), "battery_low"),
+        (lambda: signals(battery_voltage=11.4), "battery_low"),
         (lambda: signals(battery_voltage=None), "battery_unknown"),
     ],
 )
@@ -901,6 +901,11 @@ def test_the_ecms_own_voltage_cannot_open_a_flash(
     problem = guard(audit, clock).pre_entry_problem(lambda: own)
     assert problem is not None and "12 V sense" in problem
     assert not audit.path.exists()  # asking is not an attempt
+
+
+def test_a_normal_key_on_battery_passes(audit: ControlAuditLogger, clock: FakeClock) -> None:
+    """The truck reads 11.8-12.4 V with the key on and the engine off."""
+    guard(audit, clock).authorize(request(lambda: signals(battery_voltage=11.8)))
 
 
 @pytest.mark.parametrize("charge", [None, 3.0])

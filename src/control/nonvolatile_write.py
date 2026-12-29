@@ -96,7 +96,7 @@ def supply_voltage_sources(hardware: HardwareConfig) -> SupplyVoltageSources:
 
     Rev 2.1's sense is the ADS8688A's CH0. Until its ``gain_trim`` is measured
     against a meter (open item 23), the divider's 1 % parts alone leave it
-    about ±1.6 % out, so an 11.8 V battery can read 12.0 V. That reading is
+    about ±1.6 % out, so an 11.3 V battery can read 11.5 V. That reading is
     still fine for telling parked from bench, but it must not pass a write's
     battery floor. The gate then falls back to the ECM's own reading, which a
     write's ``ignition_only`` state guarantees is awake."""

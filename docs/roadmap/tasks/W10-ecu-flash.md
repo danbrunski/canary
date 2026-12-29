@@ -495,13 +495,16 @@ The missing piece is the **authorized flash transport** that plugs into
     pre-write drop to the end of the write, replayed over ten stored key-on,
     engine-off stretches (200-1583 s), missed every real fall below the floor (6
     of 6 for a 60 s write) and refused healthy windows instead: voltage drops
-    right after key-on, then settles. The 12.0 V floor, read live before every
-    block, is the check.
+    right after key-on, then settles. The battery floor, read live before
+    every block, is the check.
+  - [x] **The battery floor is 11.5 V, not 12.0** (operator, 2026-12-29). 12.0 was
+    inside the normal range: over 19 stored key-on, engine-off sessions the truck
+    read 11.8-12.4 V, dipped below 12.0 in 11 and below 11.5 in one. The ECM's
+    own firmware refuses to unlock below 10.48 V.
   - [ ] **The truck's 12 V sense must be calibrated first.** The ECM's own
     voltage stops with its program, so a flash needs the HAT's sense, and rev
     2.1's is withheld until `gain_trim` is measured against a meter
-    (`data/hat_adc_rev2_1.yaml`, open item 23). The bench reads 12.11 V, close
-    to the 12.0 V floor.
+    (`data/hat_adc_rev2_1.yaml`, open item 23). The bench reads 12.1 V.
   - [ ] **No repair operation after a failed write.** The advice is to re-flash
     through the kernel that was left running. The bench entry provider already
     rejoins one (it tries `81` before entering), and a `whole_image` plan repairs
