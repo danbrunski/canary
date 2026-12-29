@@ -347,6 +347,21 @@ non-volatile write still needs explicit per-operation operator permission with
 the exact bytes confirmed against the file, bench in `ignition_only`, verified
 by a CAN read-back + revert.
 
+- **CAN folded into the flash tool as a selectable transport (bench 2026-12-28).**
+  `kflash.py` (in `canary-rw`, not this repo) now takes `--can`: a small
+  `KernelLink` abstraction (`SciLink` / `CanLink`, each a single `xfer()`) carries
+  the running-kernel conversation, so `kread_block` / `erase_and_write` /
+  `reset_to_stock` and every mode (`dryrun`/`bringup`/`write`/`restore`) work over
+  either transport. **K-line stays the default and unchanged**; the K-line entry
+  (SecurityAccess + kernel upload) is always K-line and only the post-RAMjump
+  conversation moves to CAN (the chosen build — `npk_SH7058.bin` or
+  `npk_SH7058_can.bin` — is uploaded accordingly). The never-reset-a-kernel-with-
+  block-8-unverified guard and the attach-running-kernel path are transport-aware
+  too. Validated by back-to-back `dryrun` and `dryrun --can` on the bench: both
+  brought up npkern, read block 8 `== stock8`, and reset cleanly, no flash
+  written. `kbridge.py` (the offline surface→ROM image builder) is unchanged — it
+  only produces `tuned8.bin`; the transport choice is the flasher's.
+
 ## Remaining gap, needing the truck
 
 - **Decode verification** for the tables still `confidence: inferred` that UpRev
