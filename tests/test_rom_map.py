@@ -269,7 +269,10 @@ def test_every_slot_table_is_verified_in_map_1_and_inferred_in_maps_2_to_5() -> 
     # No map switch has been observed live, so only the slot the ECM runs is verified.
     rom_map = load_rom_map(PROFILE)
     for kind in ("timing_trim_a", "timing_trim_b", "fuel_compensation"):
-        copies = [t for t in rom_map.tables if t.kind == kind]
+        # Only the map-slot copies; the offset-based calibration copy (the
+        # stock-read location, e.g. timing_trim_a_calibration) is a separate
+        # entry and is checked elsewhere.
+        copies = [t for t in rom_map.tables if t.kind == kind and t.slot_offset is not None]
         assert {t.confidence: t.slots for t in copies} == {
             "verified": [1],
             "inferred": [2, 3, 4, 5],

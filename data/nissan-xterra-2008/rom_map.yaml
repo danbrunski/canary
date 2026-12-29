@@ -344,8 +344,11 @@ tables:
     axes: {rows: fuel_targets_rpm_axis, cols: fuel_targets_bfs_axis}
     confidence: inferred
     evidence: >-
-      Equal to all five slot copies in the UpRev base. Whether the ECM reads it
-      while a map slot is active is not known.
+      Equal to all five slot copies in the UpRev base. The stock ECM reads it:
+      the fuel-target pointer at literal 0x55EC4 holds 0xA169 on the stock
+      1ZS02C bench ROM. The UpRev patch redirects that pointer to the RAM slot
+      copy 0xFFFFB260, so on a patched ROM (the truck) this copy is no longer
+      read. See docs/skunkworks/ecu-rw-bench-research.md step 3.
   - id: fuel_targets_rpm_axis
     name: Fuel Targets rpm axis
     offset: 0xCAA5
@@ -445,6 +448,34 @@ tables:
       0xFFFF2842 does not select the trim; its bit 2 gates the knock
       controller's trim-difference branch (0x04A512). An earlier note here
       said 2842 selected it; that was wrong.
+  - id: timing_trim_a_calibration
+    kind: timing_trim_a
+    name: Timing Main (trim A, calibration copy)
+    short_name: Timing A (cal copy)
+    group: ignition
+    offset: 0x9839
+    rows: 16
+    cols: 16
+    dtype: u8
+    decode:
+      kind: linear
+      quantity: timing trim
+      unit: count
+      scale: 1
+      mask: 0x7F
+      confidence: inferred
+      evidence: The trim A decode, assumed for an identical copy.
+    axes: {rows: timing_trim_rpm_axis, cols: timing_trim_load_axis}
+    confidence: inferred
+    evidence: >-
+      Stock-read location of trim A: where the unpatched ECM reads the table
+      that the UpRev-patched truck reads from its RAM slot copy 0xFFFFB060. The
+      two literal-pool slots that load 0xFFFFB060 on the truck (0x04A5B4,
+      0x04E990) hold 0x9839 in the stock 1ZS02C bench ROM, the unredirected
+      calibration address. First row [64, 64, 66, 65, ...] is identical to the
+      truck's populated slot-1 trim A at 0xE0020, a known-answer cross-check (a
+      neighbouring timing table at 0x9739 shares the same first row). Found
+      2026-12-28; see docs/skunkworks/ecu-rw-bench-research.md step 4.
   - id: timing_trim_a_maps_2_5
     kind: timing_trim_a
     name: Timing Main (trim A)
@@ -495,6 +526,31 @@ tables:
       0xFFFF283F bit 6 (HI DET latch) is set and A otherwise (FUN_0004e6d8,
       0x04E6FE), so B is the high-detonation table (UpRev's High Det; role
       name inferred). See timing_trim_a.
+  - id: timing_trim_b_calibration
+    kind: timing_trim_b
+    name: Timing High Det (trim B, calibration copy)
+    short_name: Timing B (cal copy)
+    group: ignition
+    offset: 0x9939
+    rows: 16
+    cols: 16
+    dtype: u8
+    decode:
+      kind: linear
+      quantity: timing trim
+      unit: count
+      scale: 1
+      mask: 0x7F
+      confidence: inferred
+      evidence: The trim A decode; the same interpolator reads both tables.
+    axes: {rows: timing_trim_rpm_axis, cols: timing_trim_load_axis}
+    confidence: inferred
+    evidence: >-
+      Stock-read location of trim B. The patched truck loads its RAM slot copy
+      0xFFFFB160; the two literal-pool slots that load it (0x04A5C4, 0x04E98C)
+      hold 0x9939 in the stock 1ZS02C bench ROM, 0x100 after trim A's 0x9839,
+      matching the A->B spacing inside the map slot (+0x020 to +0x120). Found
+      2026-12-28; see docs/skunkworks/ecu-rw-bench-research.md step 4.
   - id: timing_trim_b_maps_2_5
     kind: timing_trim_b
     name: Timing High Det (trim B)
@@ -1025,6 +1081,29 @@ tables:
         0xCB29 x 50 (800-12,750) and its column list 0xCACD / 256
         (3.13-50.00 %). The code reads 0xCACD as rpm and 0xCB29 as load (call
         site 0x02DC34-46, wrapper 0x026A24).
+  - id: fuel_compensation_calibration
+    kind: fuel_compensation
+    name: Fuel Compensation (calibration copy)
+    group: fuel
+    offset: 0x9ED9
+    rows: 16
+    cols: 16
+    dtype: u8
+    decode:
+      kind: linear
+      quantity: fuel compensation
+      unit: '%'
+      scale: 0.78125
+      confidence: inferred
+      evidence: The Fuel Compensation decode, assumed for an identical copy.
+    axes: {rows: fuel_comp_engine_speed_axis, cols: fuel_comp_flow_axis}
+    confidence: inferred
+    evidence: >-
+      Stock-read location of Fuel Compensation. The patched truck loads its RAM
+      slot copy 0xFFFFB6A0; the two literal-pool slots that load it (0x02DEAC,
+      0x03D188) hold 0x9ED9 in the stock 1ZS02C bench ROM, the unredirected
+      calibration address, which decodes to ~97.6-101.6 % across its first row.
+      Found 2026-12-28; see docs/skunkworks/ecu-rw-bench-research.md step 4.
   - id: fuel_compensation_maps_2_5
     kind: fuel_compensation
     name: Fuel Compensation
@@ -1185,6 +1264,22 @@ tables:
       1.0600 matches the registry's K 1.06 for k106, and UpRev wrote the K
       edit to every slot. Raw only: K is relative to an injector the ECM
       does not name, so no scale is declared.
+  - id: k_constant_calibration
+    kind: k_constant
+    name: K (injector constant, calibration copy)
+    short_name: K constant (cal copy)
+    group: fuel
+    offset: 0x91CC
+    rows: 1
+    cols: 1
+    dtype: be16
+    confidence: inferred
+    evidence: >-
+      Stock-read location of K. The patched truck loads its RAM slot copy
+      0xFFFFB7A2; the two literal-pool slots that load it (0x03C87C, 0x05E8E0)
+      hold 0x91CC in the stock 1ZS02C bench ROM, the unredirected calibration
+      address; it reads 27,089 (be16), the UpRev base value. Found 2026-12-28;
+      see docs/skunkworks/ecu-rw-bench-research.md step 4.
   # -- The short-pulse linearisation (F01.4): INJ_short_pulse_linearize
   # 0x05B8B0 makes each cylinder's final pulse y = max(x, a, b) from its pulse
   # word x (10 us counts, after the per-cylinder terms), with
