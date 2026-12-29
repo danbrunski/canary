@@ -476,13 +476,14 @@ The missing piece is the **authorized flash transport** that plugs into
     bench flash can succeed through the product until this is settled.** The
     tests did not see it because they inject 0.1 s-old signals. Raising the age
     limit is not the fix: it would pass stale data off as fresh.
-  - [ ] **No way back in after a failed write.** The advice is to re-flash
-    through the kernel that was left running, but `start()` needs
-    `ignition_only` and the entry provider begins at the stock program, so the
-    product cannot rejoin that kernel. `open_sci_kernel_link` can (it only sends
-    `81`); nothing calls it that way. The session claim is also released, so
-    OBD polling resumes toward an ECM that is still in the kernel. Needs a
-    rejoin path before the first bench write.
+  - [ ] **No repair operation after a failed write.** The advice is to re-flash
+    through the kernel that was left running. The bench entry provider already
+    rejoins one (it tries `81` before entering), and a `whole_image` plan repairs
+    a half-written flash, but `start()` cannot reach either: it needs
+    `ignition_only` and a calibration id, and an ECM in the kernel gives neither
+    (a daemon restart drops the cached id too). The session claim is also
+    released, so OBD polling resumes toward the kernel. Needs an operation that
+    resumes against `unverified_write.json`, before the first bench write.
   - [ ] **An unreadable wear ledger reads as zero erases** and the next save
     replaces it. Deliberate and pinned by a test ("must not make the flash
     surface unanswerable"), but it undercounts, which is the direction the

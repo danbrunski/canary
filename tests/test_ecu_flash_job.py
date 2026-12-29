@@ -1018,3 +1018,23 @@ def test_a_full_read_that_matches_clears_an_unverified_write(tmp_path: Path) -> 
     assert "already equals" in state["detail"]
     assert recorder.events[-1] == "reset"
     assert marker.at_risk() == frozenset()
+
+
+@pytest.mark.parametrize("at_risk", [True, False])
+def test_a_half_written_selector_sector_can_be_repaired(tmp_path: Path, at_risk: bool) -> None:
+    """The selector is in sector 10, which a conversion erases: dying there
+    leaves an ECU no layout matches. Only a known failed write excuses that."""
+    _current, target = _whole_image_pair()
+    start, end = erase_sectors()[10]
+    half = bytearray(target)
+    half[start : end + 1] = b"\xff" * (end + 1 - start)
+    recorder = Recorder(bytes(half))
+    if at_risk:
+        UnverifiedWrite(tmp_path / "flash_jobs").mark(
+            (10,), image_sha256="a" * 64, at="2026-12-29T00:00:00+00:00"
+        )
+    job = _job(tmp_path, recorder, image=target, stored=[])
+    state = _run(job, image_sha256=hashlib.sha256(target).hexdigest(), operation="whole_image")
+    assert (state["status"] == "ok") is at_risk, state["detail"]
+    assert (bytes(recorder.ecu.mem) == target) is at_risk
+    assert recorder.events[-1] == "reset"

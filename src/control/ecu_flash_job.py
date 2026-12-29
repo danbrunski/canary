@@ -743,9 +743,10 @@ class EcuFlashJob:
                 "the bytes that were read"
             )
 
+        target = image_format(image, rom_map)
         intent = classify_intent(
             ecu=image_format(current, rom_map, source="ecu"),
-            image=image_format(image, rom_map),
+            image=target,
         )
         self._emit(
             "ecu_flash.return_image",
@@ -753,7 +754,11 @@ class EcuFlashJob:
             {"return_image_sha256": return_sha, "intent": intent.as_dict()},
         )
         self._update(phase="plan", detail=f"{intent.intent}: {intent.detail}")
-        if intent.intent == "unclassified":
+        # An unclassified state never gets a write, with one exception: a write
+        # that died in the sector holding the selector leaves the ECU reading as
+        # unclassified, and writing a known image over it is the repair.
+        repairing = progress.at_risk and target.known
+        if intent.intent == "unclassified" and not repairing:
             raise FlashRefusedError(intent.detail)
         if progress.at_risk and current == image:
             # An earlier run wrote all of it and only failed to read it back.
