@@ -235,3 +235,60 @@ def test_the_pi_still_refuses_another_vehicles_rom_its_map_does_not_describe(
         tables = pi.get(f"/control/rom/library/{entry['sha256']}/tables", headers=AUTH).json()
         assert tables["tables"] == [] and tables["reason"] == entry["map_reason"]
         assert read_calibration_id(image_2013(), load_rom_map(PROFILE)) == CALIBRATION_2013
+
+
+# -- RomLibrary.map_for_calibration -------------------------------------------------------------
+# The same question for the module on the bus rather than for a file: the flash
+# path used to load the active profile's map and refuse every ECU it did not
+# name, so the bench ECM was refused because nobody looked (W10.E).
+
+
+def test_the_ecu_on_the_bus_is_matched_by_the_calibration_it_reports(tmp_path: Path) -> None:
+    lib = library(tmp_path, "calibration_id")
+    match = lib.map_for_calibration(CALIBRATION_2013)
+    assert (match.profile_dir, match.calibration_id, match.reason) == (
+        PROFILE_2013,
+        CALIBRATION_2013,
+        None,
+    )
+    assert isinstance(match.rom_map, RomMap)
+    assert match.rom_map.calibration_ids == [CALIBRATION_2013]
+
+
+def test_the_active_profiles_own_ecu_still_matches_its_own_map(tmp_path: Path) -> None:
+    match = library(tmp_path, "calibration_id").map_for_calibration("1ZS44A00000")
+    assert (match.profile_dir, match.reason) == (PROFILE, None)
+
+
+def test_an_ecu_no_map_describes_is_unmapped_rather_than_mismatched(tmp_path: Path) -> None:
+    """ "Needs its own map" and "is the wrong map" are different answers; the
+    caller has to be able to tell them apart, so the reason says which."""
+    match = library(tmp_path, "calibration_id").map_for_calibration("1ZS02C00000")
+    assert match.profile_dir == PROFILE
+    assert match.reason == "no map definition for calibration 1ZS02C00000"
+
+
+def test_an_ecu_that_reports_no_calibration_at_all_is_unmapped(tmp_path: Path) -> None:
+    match = library(tmp_path, "calibration_id").map_for_calibration(None)
+    assert match.reason is not None
+    assert "no ASCII calibration ID" in match.reason
+
+
+def test_a_pi_scoped_to_one_vehicle_only_offers_its_own_map(tmp_path: Path) -> None:
+    """``active_profile`` is right for a truck that only ever sees its own ECM.
+    A bench Pi that converts an ECU between programs needs
+    ``daemon.rom_map_lookup: calibration_id``, because the same module reports
+    a different calibration before and after."""
+    match = library(tmp_path, "active_profile").map_for_calibration(CALIBRATION_2013)
+    assert match.profile_dir == PROFILE
+    assert match.reason == f"no map definition for calibration {CALIBRATION_2013}"
+
+
+def test_two_maps_naming_the_live_calibration_are_refused(tmp_path: Path) -> None:
+    root = tmp_path / "data"
+    for name in (PROFILE.name, "clone"):
+        (root / name).mkdir(parents=True)
+        shutil.copy(PROFILE / ROM_MAP_FILE, root / name / ROM_MAP_FILE)
+    lib = library(tmp_path, "calibration_id", profiles_root=root)
+    with pytest.raises(RomMapLookupError, match="more than one map"):
+        lib.map_for_calibration("1ZS44A00000")

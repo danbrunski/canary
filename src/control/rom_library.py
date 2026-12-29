@@ -202,6 +202,40 @@ class RomLibrary:
             self.profile_dir, fallback, calibration_id, map_applies(calibration_id, fallback)
         )
 
+    def map_for_calibration(self, calibration_id: str | None) -> MapMatch:
+        """The profile and map that describe the ECU *on the bus*, by the
+        calibration id it reports.
+
+        :meth:`map_for` answers the same question for a file. This one exists
+        because the flash path asked a third question by accident: it loaded
+        the active profile's map and then refused any ECU the map did not
+        name. That is right for the truck, which is the active profile, and
+        wrong for every other module -- the bench ECM (1ZS02C) was refused not
+        because nothing described it but because nobody looked.
+
+        An id no map names returns the active profile's map with ``reason``
+        set, exactly as :meth:`map_for` does for an unmapped file: "needs its
+        own map" and "is the wrong map" are different answers and the caller
+        must be able to tell them apart.
+        """
+        maps = self.profile_maps()
+        found = [(d, m) for d, m in maps if calibration_id in m.calibration_ids]
+        if len(found) > 1:
+            files = ", ".join(str(d / ROM_MAP_FILE) for d, _ in found)
+            raise RomMapLookupError(
+                f"calibration {calibration_id} is in more than one map ({files}): "
+                "a calibration has one map; remove it from all but one"
+            )
+        if found:
+            profile, rom_map = found[0]
+            return MapMatch(profile, rom_map, calibration_id, None)
+        fallback = next((m for d, m in maps if d == self.profile_dir), None)
+        if fallback is None and maps:
+            fallback = maps[0][1]
+        return MapMatch(
+            self.profile_dir, fallback, calibration_id, map_applies(calibration_id, fallback)
+        )
+
     def registry(self, profile_dir: Path | None = None) -> TuneRevisionRegistry | None:
         """The flash history of ``profile_dir`` (default the active vehicle):
         the active one's tracked and operational files merged; another
