@@ -51,6 +51,7 @@ from src.dashboard.readers import read_latest_per_channel, read_vehicle_reading
 from src.dashboard.routes.rom_library import capture_activity
 from src.dashboard.status import derive_vehicle_state_from_storage
 from src.strict_model import StrictModel
+from src.timefmt import utc_datetime
 from src.vehicle.platforms import vehicle_data_file
 from src.vehicle.profiles import active_registry
 from src.vehicle.profiles import profile_dir as vehicle_profile_dir
@@ -108,14 +109,13 @@ def _speed_from_rows(
         value = row.get("value")
         if not isinstance(value, int | float) or isinstance(value, bool):
             continue
-        stamp = row.get("timestamp")
-        if not isinstance(stamp, datetime):
-            try:
-                stamp = datetime.fromisoformat(str(stamp))
-            except ValueError:
-                continue
-        if stamp.tzinfo is None:
-            stamp = stamp.replace(tzinfo=UTC)
+        raw = row.get("timestamp")
+        if raw is None:
+            continue
+        try:
+            stamp = utc_datetime(raw)
+        except (TypeError, ValueError):
+            continue
         age = (now - stamp).total_seconds()
         if age < 0:  # a clock fault, not a fresh reading
             continue

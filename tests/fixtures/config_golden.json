@@ -12872,6 +12872,8 @@
      "port"
     ],
     "ecu_flash": [
+     "entry_provider",
+     "erase_cycle_budget",
      "kernel_path",
      "kernel_sha256",
      "transport"
@@ -12975,6 +12977,8 @@
      "port": 8000
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -13810,6 +13814,8 @@
      "port"
     ],
     "ecu_flash": [
+     "entry_provider",
+     "erase_cycle_budget",
      "kernel_path",
      "kernel_sha256",
      "transport"
@@ -13944,6 +13950,8 @@
      "port": 8000
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -14748,6 +14756,8 @@
      "port"
     ],
     "ecu_flash": [
+     "entry_provider",
+     "erase_cycle_budget",
      "kernel_path",
      "kernel_sha256",
      "transport"
@@ -14853,6 +14863,8 @@
      "port": 8000
     },
     "ecu_flash": {
+     "entry_provider": null,
+     "erase_cycle_budget": 100,
      "kernel_path": null,
      "kernel_sha256": null,
      "transport": "kline"
@@ -21066,6 +21078,8 @@
        "port"
       ],
       "ecu_flash": [
+       "entry_provider",
+       "erase_cycle_budget",
        "kernel_path",
        "kernel_sha256",
        "transport"
@@ -21252,6 +21266,8 @@
        "port"
       ],
       "ecu_flash": [
+       "entry_provider",
+       "erase_cycle_budget",
        "kernel_path",
        "kernel_sha256",
        "transport"
@@ -21438,6 +21454,8 @@
        "port"
       ],
       "ecu_flash": [
+       "entry_provider",
+       "erase_cycle_budget",
        "kernel_path",
        "kernel_sha256",
        "transport"
@@ -21624,6 +21642,8 @@
        "port"
       ],
       "ecu_flash": [
+       "entry_provider",
+       "erase_cycle_budget",
        "kernel_path",
        "kernel_sha256",
        "transport"
@@ -21811,6 +21831,8 @@
        "port"
       ],
       "ecu_flash": [
+       "entry_provider",
+       "erase_cycle_budget",
        "kernel_path",
        "kernel_sha256",
        "transport"
@@ -21973,6 +21995,8 @@
        "port"
       ],
       "ecu_flash": [
+       "entry_provider",
+       "erase_cycle_budget",
        "kernel_path",
        "kernel_sha256",
        "transport"
@@ -22129,6 +22153,8 @@
        "port"
       ],
       "ecu_flash": [
+       "entry_provider",
+       "erase_cycle_budget",
        "kernel_path",
        "kernel_sha256",
        "transport"
@@ -22311,6 +22337,8 @@
        "port"
       ],
       "ecu_flash": [
+       "entry_provider",
+       "erase_cycle_budget",
        "kernel_path",
        "kernel_sha256",
        "transport"
@@ -22752,6 +22780,8 @@
        "port"
       ],
       "ecu_flash": [
+       "entry_provider",
+       "erase_cycle_budget",
        "kernel_path",
        "kernel_sha256",
        "transport"
@@ -22934,6 +22964,8 @@
        "port"
       ],
       "ecu_flash": [
+       "entry_provider",
+       "erase_cycle_budget",
        "kernel_path",
        "kernel_sha256",
        "transport"
