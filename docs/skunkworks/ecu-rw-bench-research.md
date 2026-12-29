@@ -247,37 +247,51 @@ table is editable.
   production data; adding these `inferred` `_calibration` entries is an operator
   decision, not a bench change).
 
-## Flash transport: K-line works, CAN is blocked by the ECU (2026-12-28)
+## Flash transport: CAN flash works on this ECU — UpRev proves it (2026-12-28)
 
-Can the flash run over CAN instead of K-line, to use the HAT's primary
-transport? Investigated on the bench; the answer is **no, not on this ECU**, and
-the block is the ECU's architecture, not CANary's tooling:
+Can the flash run over CAN, to use the HAT's primary transport? **Yes** — and
+UpRev already does it, as a **hybrid**: K-line for the *entry*, CAN for the
+*flash itself*. Our own flash captures and decoder settle this (see
+`scripts/decode_uprev_flash.py`, `docs/skunkworks/uprev-flash-procedure.md`,
+captures under `~/canary-data/flash-captures/`):
 
-- **The stock ECM has no CAN reflash path.** A read-only UDS probe over CAN
-  (`7E0`/`7E8`) got OBD Mode 01 answered (`41 00 ...`, the link is live) but
-  every enhanced service refused: DiagnosticSessionControl `0x10` returns NRC
-  `0x12` for every sub-function including default (no session opens),
-  SecurityAccess `0x27` is rejected, and RequestDownload `0x34` returns NRC
-  `0x11` **serviceNotSupported**. Enhanced diagnostics and reprogramming on this
-  generation live on **K-line/CONSULT**, not CAN. (ECM healthy after: all
-  requests were negative responses, no state change.)
-- **The kernel toolchain is K-line only.** npkern and nisprog have no CAN mode
-  in docs or code; the kernel's comms is SCI (`platf_7050.c init_sci()`,
-  "continue comms on K line"). The SH7058's on-chip HCAN2 controllers
-  (`0xFFFFD000`) appear only in register headers, unused by the command loop.
-- **The reprogramming entry point is K-line.** npkern bootstraps via the Nissan
-  KWP `34 80` marker over K-line; there is no CAN equivalent, and boot mode is
-  not wired on the bench. So the kernel can only be *got into* the ECU over
-  K-line.
+- **Entry is K-line.** SecurityAccess and uploading the loader into RAM happen
+  over K-line (the daemon's sniffer records them as `source='kline'`). This is
+  the only way *in*: the loader can be got into the ECU only over K-line.
+- **The flash is CAN.** Once the loader is running it drives the whole program
+  cycle over CAN on three ids — `0x742` tester→loader, `0x762` loader→tester,
+  `0x743` raw page data (8 KiB / 1024 frames per page). Confirmed in the
+  2026-11-11 capture: `04`→status, `20 <addr><len>`→range CRC-32, `50 SS` erase
+  sector, `64` open page buffer, `55 <addr>` program it, `67 <crc>` finalize
+  (whole-image CRC), `66` exit. This protocol is fully reverse-engineered in
+  `decode_uprev_flash.py` across the 2026-09-20 / 10-04 / 11-11 flashes.
 
-The only CAN variant physically possible is a **hybrid**: bootstrap npkern over
-K-line (a few-KB upload, unavoidable), then run a modified kernel whose flash
-comms — erase/write/verify commands and page data — go over CAN by driving the
-HCAN2 controller. That is a firmware-development milestone (write HCAN2 init +
-TX/RX into npkern, rebuild, test live with the usual brick risk) and it buys
-only the bulk-transfer path over CAN (~500 k vs the kernel's 62500-baud SCI),
-not a CAN bootstrap. Flash stays on the proven K-line path unless that hybrid is
-explicitly wanted.
+What my first probe found still holds but was the wrong endpoint: the **stock
+OBD endpoint** `7E0`/`7E8` has no programming path (DiagnosticSessionControl
+`0x10`→NRC `0x12` for every sub-function, SecurityAccess rejected,
+RequestDownload `0x34`→NRC `0x11` serviceNotSupported). UpRev's CAN flash does
+not use that endpoint — it uses the **loader's** ids `0x742`/`0x762`/`0x743`,
+which exist only after the K-line entry. So "no stock CAN reflash path" is true
+and irrelevant to CAN-flash parity.
+
+**CANary's flash is K-line-only today** (npkern/nisprog have no CAN mode; the
+kernel's comms is SCI, `platf_7050.c init_sci()`; the SH7058's HCAN2 controllers
+at `0xFFFFD000` are defined but unused by the command loop). **CAN-flash parity
+with UpRev is therefore achievable**, and it is UpRev's own architecture, not a
+speculative milestone: keep the K-line entry (upload a loader to RAM), then run
+the erase/program/verify + page data over CAN. Two ways to get the CAN loader:
+
+1. **Port npkern's comms to HCAN2** — add CAN init + TX/RX to the open (GPL)
+   kernel, keeping its erase/write back-end, and flash over our own CAN ids.
+   Clean-room; the firmware work is the HCAN2 driver.
+2. **Drive UpRev's loader** — its CAN protocol is already decoded and its entry
+   is captured; replicate the K-line upload, then issue the `0x742`/`0x743`
+   command+data stream. Less firmware, but leans on UpRev's proprietary loader
+   bytes (bench/own-ECU use only; distribution stays out of scope).
+
+Either way the write boundary is unchanged (non-volatile write → explicit
+per-operation permission, bench in `ignition_only`). Flash stays on the proven
+K-line path until a CAN loader is built and verified on the bench.
 
 ## Remaining gap, needing the truck
 
