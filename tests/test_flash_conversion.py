@@ -16,7 +16,12 @@ from __future__ import annotations
 import pytest
 
 from src.analysis.rom_map import RomMap
-from src.control.ecu_flash import KernelFlashError, plan_image_equality
+from src.control.ecu_flash import (
+    FlashDifference,
+    KernelFlashError,
+    flash_difference,
+    plan_image_equality,
+)
 from tests.ecu_flash_builders import populated_image
 from tests.rom_fixtures import xterra_map
 
@@ -41,6 +46,17 @@ def changed_in(image: bytearray, index: int, *, byte: int = 0x5A) -> bytearray:
     return out
 
 
+def difference(
+    current: bytes | bytearray, image: bytes | bytearray, *, of: RomMap | None = None
+) -> FlashDifference:
+    """``image`` against a module holding ``current``."""
+    return flash_difference(
+        rom_map=of or rom_map(),
+        image=bytes(image),
+        holds=lambda start, data: bytes(current[start : start + len(data)]) == data,
+    )
+
+
 def plan(
     current: bytes | bytearray,
     image: bytes | bytearray,
@@ -51,7 +67,10 @@ def plan(
     return [
         block.index
         for block in plan_image_equality(
-            rom_map=rom_map(), image=bytes(image), current=bytes(current), protected=protected
+            rom_map=rom_map(),
+            image=bytes(image),
+            difference=difference(current, image),
+            protected=protected,
         )
     ]
 
@@ -94,7 +113,10 @@ def test_the_planned_bytes_are_the_images_own() -> None:
     current = populated_image()
     target = changed_in(current, 12)
     (block,) = plan_image_equality(
-        rom_map=rom_map(), image=bytes(target), current=bytes(current), protected=BOOT
+        rom_map=rom_map(),
+        image=bytes(target),
+        difference=difference(current, target),
+        protected=BOOT,
     )
     start, end = sector_span(12)
     assert block.start == start
@@ -163,14 +185,6 @@ def test_an_image_of_the_wrong_size_is_refused() -> None:
         plan(current, bytes(16))
 
 
-def test_a_short_read_of_the_current_flash_is_refused() -> None:
-    """A partial read would make every unread sector look like a difference
-    and plan a write across the whole module."""
-    current = populated_image()
-    with pytest.raises(KernelFlashError, match="current flash read is 16 bytes"):
-        plan(bytes(16), changed_in(current, 10))
-
-
 def test_a_difference_outside_every_erase_sector_is_refused() -> None:
     """The flash would report success and leave the module *not* equal to the
     image -- the one thing the plan promises. Checked against a map whose
@@ -185,7 +199,10 @@ def test_a_difference_outside_every_erase_sector_is_refused() -> None:
     target[start] ^= 0xFF
     with pytest.raises(KernelFlashError, match="outside every erase sector"):
         plan_image_equality(
-            rom_map=holed, image=bytes(target), current=bytes(current), protected=BOOT
+            rom_map=holed,
+            image=bytes(target),
+            difference=difference(current, target, of=holed),
+            protected=BOOT,
         )
 
 
@@ -196,10 +213,11 @@ def test_a_gap_in_the_geometry_is_fine_while_nothing_there_differs() -> None:
         update={"erase_sectors": [s for s in full.erase_sectors if s.index != 12]}
     )
     current = populated_image()
+    target = changed_in(current, 10)
     blocks = plan_image_equality(
         rom_map=holed,
-        image=bytes(changed_in(current, 10)),
-        current=bytes(current),
+        image=bytes(target),
+        difference=difference(current, target, of=holed),
         protected=BOOT,
     )
     assert [b.index for b in blocks] == [10]

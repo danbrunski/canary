@@ -9,10 +9,10 @@ else is production code and real images.
 What it proves before any hardware is touched:
 
 * which erase sectors a conversion writes, and that boot is not among them;
-* that the module's own flash is captured as the way back *before* the plan
-  exists, byte for byte;
-* that reverting is the same operation with the stored image as its target,
-  and lands the module back on the bytes it started from;
+* that the plan comes from comparing the module's live flash, so nothing is read
+  out of it or stored on the way;
+* that reverting is the same operation with the backup as its target, and lands
+  the module back on the bytes it started from;
 * that the map resolved for the module follows the calibration it reports, so
   the ECM is read through the bench map before the conversion and the truck's
   after it.
@@ -183,12 +183,8 @@ def test_a_tune_goes_onto_the_stock_bench_ecm_and_the_module_comes_back(
     assert out["verified"] == EXPECTED_SECTORS
     assert set(out["verified"]) == DIFFERING_SECTORS
     assert bytes(ecu.mem) == tune, "the module holds the tune byte for byte"
-    # The way back was captured before the plan existed, and is the flash as it
-    # was -- not a re-read afterwards, which would record the new bytes.
-    assert library.stored == [stock_sha]
-    assert library.by_sha[stock_sha] == stock
 
-    # --- back: the same operation, with the stored image as its target ------
+    # --- back: the same operation, with the backup as its target ------------
     # The module now reports the truck's calibration, so the truck's map is the
     # one that describes it: map_for_calibration is why this works at all.
     back = _flash(
@@ -207,8 +203,7 @@ def test_a_tune_goes_onto_the_stock_bench_ecm_and_the_module_comes_back(
     assert back["verified"] == EXPECTED_SECTORS
     assert bytes(ecu.mem) == stock, "the module is back on the bytes it started from"
     assert hashlib.sha256(bytes(ecu.mem)).hexdigest() == stock_sha
-    # And the return path for the revert is the tune, kept the same way.
-    assert library.stored == [stock_sha, tune_sha]
+    assert library.stored == []
 
 
 def test_the_round_trip_never_erases_the_boot_block(tmp_path: Path) -> None:

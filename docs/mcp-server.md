@@ -211,7 +211,11 @@ not an independent check. The operator asked for the tool knowing that
 read from live telemetry and unaffected — key on, engine off
 (`vehicle_state == ignition_only`), stationary, battery,
 re-checked when permission is minted and again between blocks — as are the
-full read-back before any reset and the ~100-cycle erase budget.
+verify of every written block before any reset and the ~100-cycle erase budget.
+
+`get_ecu_flash_status` also returns `warnings`, which refuse nothing: today the
+one there is says the ROM library holds no intact backup of this ECU. Read it to
+the operator before a flash.
 
 If a reply carries `kernel_left_running`, a write was attempted and the
 calibration's state is unknown. Do not reset the ECM, cut its power, or start

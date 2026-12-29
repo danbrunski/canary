@@ -31,12 +31,19 @@ entry:
   security_level: 0x01
   security_algorithm: npt_ddl
   # The ECM refuses SecurityAccess for ~11 s after boot (7F 27 37); the flasher
-  # waits and retries before failing the seed.
+  # waits and retries before failing the seed. An ECM that has been awake longer
+  # grants it at once, so a flash normally never waits.
   boot_delay_seconds: 11.0
+  # Between requests during the upload. 5 and 2 ms both ran at 51 ms a block (the
+  # wire and the ECM's own reply), 10 ms at 61, and the profile's 55 at 102.
+  inter_request_ms: 5.0
   evidence: >-
     SID 0x27 level 1 solved and validated 4/4 against the published keyset
     (reference_ecu_seedkey); the boot-delay refusal (7F 27 37) was observed on
-    every bench bring-up and is handled by waiting 11 s and retrying.
+    every bench bring-up and is handled by waiting 11 s and retrying. Upload gap
+    swept on canary-0750, 2026-12-29: the 3,960-byte CAN kernel (124 blocks) took
+    12.7 s at 55 ms, 7.6 s at 10 ms and 6.35 s at 5 ms and at 2 ms, and the kernel
+    ran after every one.
 
 target:
   # The calibration the ECM currently reads, resolved at flash time from the
@@ -52,9 +59,15 @@ target:
     addresses come from rom_map.yaml (erase_sectors, regions, map_slots).
 
 verify:
-  # Always: read the whole programmed region back and compare it byte for byte
-  # with the image before the flasher reports success or reverts.
-  full_readback: true
+  # Always: every sector written is compared with the image before the next one
+  # is erased, and again before the restart.
+  method: kernel_crc16
+  evidence: >-
+    npkern compares each 128-byte page with the bytes it was sent as it programs
+    it, and its CRC command (BE 03) then checks 1 KiB a request from flash.
+    canary-0750, 2026-12-29: the whole 1 MiB matched the stored stock read in all
+    1,024 requests, in 1.2 s over CAN, and an altered CRC was refused (7F BE 77).
+    Reading the same megabyte back took 188 s over K-line.
 
 # Every calibration flash erases both of these whatever the edit touched:
 # sector 15 holds the 2 KB map slots, sector 8 the checksum words at

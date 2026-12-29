@@ -20,7 +20,8 @@ What is unaffected, and is what actually protects the hardware:
 * **The interlocks.** Key on, engine off, vehicle stationary, battery
   voltage, re-checked by the guard when permission is minted and again between
   blocks. The agent cannot supply these: they are read from live telemetry.
-* **The read-back.** Every planned block is verified before the ECM is reset.
+* **The verify.** Every written block is compared with the image before the ECM
+  is reset.
 * **The erase budget**, and the refusal at it.
 
 So the failure this opens is "flashed the wrong image", not "flashed a moving
@@ -67,14 +68,16 @@ async def start_ecu_flash(
     did not.
 
     Before calling: read ``get_ecu_flash_status`` and tell the operator what it
-    reports. ``image_sha256`` must be a library entry (``/control/rom/library``)
-    -- check that the sha you were given is really the image you both mean.
+    reports, ``warnings`` included (no backup of this ECU in the ROM library is
+    one; it does not refuse the flash). ``image_sha256`` must be a library entry
+    (``/control/rom/library``) -- check that the sha you were given is really the
+    image you both mean.
     ``confirm_ecu`` is the ECU's own calibration id as the module reports it, not
     a label you chose. Both confirmations are compared against what the daemon
     resolved independently; a mismatch is refused.
 
     ``revision`` names the entry written to the tune history once the write has
-    read back. Omitted, the flash still happens and is still in the sidecar;
+    verified. Omitted, the flash still happens and is still in the sidecar;
     only the history goes unwritten.
 
     Refusals come back as 409 and name *every* failing precondition, including

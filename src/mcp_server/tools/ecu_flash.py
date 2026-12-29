@@ -24,6 +24,10 @@ async def get_ecu_flash_status(client: DaemonClient) -> dict[str, Any]:
     ``detail`` says which of the two reasons it is: no kernel configured, or no
     bootloader-entry provider. Neither is a fault to work around.
 
+    ``warnings`` refuse nothing, and the operator should hear them before a
+    flash: the ROM library holding no intact backup of this ECU is the one there
+    is. ``backup`` names the image to go back to otherwise.
+
     ``flash_wear`` reports erase cycles against the ~100-per-sector budget. A
     worn sector still flashes; an exhausted one refuses.
     """
@@ -33,7 +37,7 @@ async def get_ecu_flash_status(client: DaemonClient) -> dict[str, Any]:
 async def get_ecu_flash_history(client: DaemonClient) -> dict[str, Any]:
     """Past flash attempts, newest first, from their sidecars.
 
-    Each carries what was written, which blocks read back, whether the ECM was
+    Each carries what was written, which blocks were verified, whether the ECM was
     reset, and -- the one that matters on a bad ending --
     ``kernel_left_running``, meaning a write was attempted and the calibration
     is of unknown state.

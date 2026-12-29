@@ -407,7 +407,8 @@ The missing piece is the **authorized flash transport** that plugs into
     5. **`canary-rw/flash_dryrun.py` still references the deleted
        `ef.MapSelector`** and must read `rom_map.map_selector`.
   - **Blocked on step F's two open items** as well as the list above.
-  - **The bench test, once the above is in place**, in order: `GET
+  - **The bench test, once the above is in place** (superseded in part: the full
+    read and its library entry are gone, see step F), in order: `GET
     /control/ecu/flash` green (it will report the bench map and `stock`); then
     `POST /control/ecu/flash` with `operation: whole_image`,
     `confirm_operation: whole_image`, the tune's sha and `confirm_ecu:
@@ -561,9 +562,48 @@ The missing piece is the **authorized flash transport** that plugs into
     `pre_entry` record is the flash's own claim, taken before that last look;
     the `passive` start check asks about the operator's switch. The sidecar and
     state now carry `phase_seconds`, with the full read as its own `read` phase.
-  - [ ] **On the bench: a rehearsal, over the configured transport.** Record the
-    `phase_seconds` and the evidence age it reports, that the ECM answers OBD again after the restart
-    with no key cycle, and that the session claim is gone and polling resumed.
+  - [x] **On the bench: a rehearsal over K-line** (canary-0750, 2026-12-29
+    19:17Z). Passed: blocks 9, 10, 11, 14, 15, 8 planned, nothing written, the
+    ECM back on OBD with no key cycle, session released, polling resumed. It took
+    **336.6 s**: bring-up 13.8, the full read 187.8, and a second read of the
+    six sectors 135.0, whose result was logged and compared with nothing. Hence
+    the next item.
+  - [x] **The flash path's wasted time** (operator, 2026-12-29: "remove the
+    inefficiencies, use CAN path"). Measured on canary-0750 before the change,
+    with the kernel loaded and no flash command sent:
+
+    | step | before | after |
+    |---|---|---|
+    | kernel upload, 124 blocks (K-line) | 12.7 s, 55 ms gap | 6.35 s, 5 ms gap |
+    | what the module holds vs the image | 188 s full read | 1.2 s CRC compare |
+    | second read of the planned sectors | 135 s | removed |
+    | one page-sized request (CAN) | 41 ms, 2 ms a frame | 5.7 ms, 0.2 ms |
+    | read rate (CAN) | 19.3 KB/s, 48 B | 25.1 KB/s, 240 B |
+
+    - *The compare* is npkern's own `BE 03`, which its host tool uses for the same
+      purpose: CRC16 per 256 bytes, computed from flash. `FlashCompare` can only
+      be built by showing that it accepts bytes just read and refuses them
+      altered. It replaces everything the full read decided: boot and uncovered
+      differences refuse, which sectors differ, an earlier write proven complete.
+    - *The verify* is the kernel's byte-for-byte check of each page as it programs
+      it, the compare of each sector before the next erase, then the whole flash
+      (`whole_image`) or the written sectors before the restart. The recipe's
+      `verify.full_readback` is now `verify.method: kernel_crc16`.
+    - *Blank pages are not programmed.* 1,477 of 5,888 going to UpRev and 1,558
+      coming back; the sector compare covers them.
+    - *The CAN link* waits when can0's 10-frame queue is full instead of failing
+      with half a request sent, and filters for the kernel's frames.
+    - 5,000 page-sized requests ran at the new gap without a loss.
+  - [x] **A backup is advised, not taken** (operator, 2026-12-29: "the tool should
+    warn the user that an existing backup should exist", "but not block on it").
+    Replaces step E's rule that a conversion first stores its own way back.
+    `RomLibrary.backup_for` finds an intact image for the calibration the ECU
+    reports, never the one being written; `warnings` carries its absence in the
+    status, the reply, the sidecar and the audit log, and refuses nothing. The
+    one repair whose record is unreadable still reads the module out first.
+    The bench's backup is `cdec70b9...`: read twice by independent paths with one
+    sha, and the kernel's CRCs agreed with it for all 1,024 KiB.
+  - [ ] **On the bench: a rehearsal over CAN, then the round trip.**
   - [x] **A repair operation finishes a write that stopped part-way**
     (`operation: repair`, 2026-12-29). It refuses unless
     `unverified_write.json` exists, takes its target from the image that record

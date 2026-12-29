@@ -103,7 +103,7 @@ class EcuFlashRequest(StrictModel):
     #: :mod:`src.control.nonvolatile_write` enforces both, so a caller cannot
     #: spend attested evidence on an ordinary write.
     stationary_attested_by: str = ""
-    #: The revision name to record once the write has read back. Omitted, the
+    #: The revision name to record once the write has verified. Omitted, the
     #: flash still happens and is still in the sidecar; only the tune history
     #: goes unwritten.
     revision: str | None = None
@@ -348,6 +348,7 @@ def build_flash_job(app: FastAPI, ctx: AppContext) -> EcuFlashJob | None:
         kline_profile=lambda: load_kline_profile(config.daemon.kline_profile),
         map_for_image=rom_map_for_image,
         image_for=library.image,
+        backup_for=library.backup_for,
         store_image=lambda data: str(
             library.add_image(data, source="ecu_read", label="pre-flash return image")[0]["sha256"]
         ),
@@ -409,6 +410,7 @@ def register_ecu_flash_routes(app: FastAPI, ctx: AppContext) -> None:
             "status": "unavailable",
             "detail": flash_unavailable_reason(config, job) or "",
             "preconditions": [],
+            "warnings": [],
         }
 
     @router.get("/control/ecu/flash")
@@ -417,16 +419,25 @@ def register_ecu_flash_routes(app: FastAPI, ctx: AppContext) -> None:
             return _unavailable()
         state: dict[str, Any] = await run_in_threadpool(job.state)
         checks = await run_in_threadpool(job.preconditions)
+        backup = await run_in_threadpool(job.backup)
         return {
             **state,
             "preconditions": checks,
+            # What a flash started now would warn about; the warnings a past run
+            # started with are in its history entry.
+            "backup": backup,
+            "warnings": backup["warnings"],
             "transport": config.ecu_flash.transport,
             "repair_owed": await run_in_threadpool(job.repair_owed),
         }
 
     @router.post("/control/ecu/flash", status_code=202)
     async def post_ecu_flash(request: EcuFlashRequest) -> dict[str, Any]:
-        """Start one flash. 409 names every precondition that refused it."""
+        """Start one flash. 409 names every precondition that refused it.
+
+        ``warnings`` in the reply did not refuse it: no backup of this ECU in the
+        ROM library is the one there is.
+        """
         if job is None:
             raise HTTPException(409, _unavailable()["detail"])
         try:

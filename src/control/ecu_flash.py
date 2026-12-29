@@ -21,10 +21,13 @@ The flow, once a kernel link is in hand (:class:`SciKernelLink` over K-line or
 1. :func:`resolve_flash_plan` reads the ECM's map-selector pointer and returns
    the exact erase sectors to program for ``active_calibration`` -- the block-8
    calibration copy on a stock ROM, the map-slot sector(s) on a patched one.
-2. :class:`FlashWriter` (the ``AuthorizedBlockWriter``) erases and programs one
-   sector per call and reads it straight back, so a write that did not land
-   never advances. The caller (step C) does the whole-region read-back the
-   recipe's ``verify.full_readback`` demands and decides reset policy.
+2. :class:`FlashCompare` compares the module's flash with bytes in hand, using
+   the kernel's own CRC command: the whole 1 MiB in 1.2 s, where reading it back
+   takes 42 s over CAN and 188 s over K-line.
+3. :class:`FlashWriter` (the ``AuthorizedBlockWriter``) erases and programs one
+   sector per call and compares it straight after, so a write that did not land
+   never advances. The caller (step C) compares again once every sector is
+   written, and decides reset policy.
 
 No bus, serial, GPIO or ``can`` import happens at module load: the hardware is
 reached only through an injected :class:`KlineTransport` or ``can`` bus, so the
@@ -33,6 +36,7 @@ module imports and unit-tests without any of it.
 
 from __future__ import annotations
 
+import errno
 import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
@@ -48,7 +52,7 @@ if TYPE_CHECKING:  # hardware-only; never needed to import or unit-test this mod
 
 
 class KernelFlashError(RuntimeError):
-    """The RAM kernel refused a step, or a read-back did not match."""
+    """The RAM kernel refused a step, or the flash did not match the image."""
 
 
 # --------------------------------------------------------------------------- framing
@@ -169,9 +173,9 @@ class SciKernelLink:
     """The running kernel, or the stock application, over K-line/SCI.
 
     ``inter_request_s`` has no default on purpose. The stock application (the
-    entry) needs the vehicle profile's ``p3_min_ms``; the kernel does not, and
-    silently inheriting it cost 8x on every read-back. Both callers must say
-    which they are talking to.
+    entry) and the kernel need different gaps, and silently inheriting the
+    vehicle profile's ``p3_min_ms`` cost 8x on every read-back and then 2x on
+    every kernel upload. Both callers must say which they are talking to.
     """
 
     kind = "kline"
@@ -225,6 +229,18 @@ class SciKernelLink:
         pass
 
 
+#: Pause after each frame to the kernel, measured on the bench (2026-12-29) with
+#: requests the size of a page program (20 frames): 5,000 of 5,000 answered at
+#: this gap, 5.7 ms each, against 41 ms at the 2 ms used before. The wire itself
+#: takes about 5 ms, so there is nothing left to gain below this.
+CAN_INTER_FRAME_S = 0.0002
+#: A frame the interface has no queue space for was never sent, so it is sent
+#: again. can0 queues 10 frames and a page is 20: with no gap at all, every page
+#: filled the queue and python-can raised.
+CAN_QUEUE_FULL_WAIT_S = 0.0005
+CAN_QUEUE_FULL_TRIES = 400
+
+
 class CanKernelLink:
     """The running kernel over the HCAN byte-pipe on can0.
 
@@ -234,16 +250,14 @@ class CanKernelLink:
     """
 
     kind = "can"
-    #: The step the CAN byte-pipe is measured at (2026-12-28, 19.6 KB/s). Left
-    #: where it was proven: a 240-byte reply is 35 back-to-back frames out of the
-    #: kernel's single mailbox, and whether the host keeps up has not been tested.
-    max_read_step = 48
+    #: 25.1 KB/s, byte-correct over 32 KiB (bench, 2026-12-29); 48 gave 19.3.
+    max_read_step = 240
 
     def __init__(
         self,
         bus: can.BusABC,
         *,
-        inter_frame_s: float = 0.002,
+        inter_frame_s: float = CAN_INTER_FRAME_S,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -252,20 +266,36 @@ class CanKernelLink:
         self._clock = clock
         self._sleep = sleep
 
+    def _send(self, message: can.Message) -> None:
+        """Queue one frame, waiting while the interface's queue is full."""
+        for _ in range(CAN_QUEUE_FULL_TRIES):
+            try:
+                self._bus.send(message)
+                return
+            except Exception as exc:
+                # python-can's CanOperationError carries the errno; its class is
+                # not imported here, and every other failure is the caller's.
+                if getattr(exc, "error_code", None) != errno.ENOBUFS:
+                    raise
+            self._sleep(CAN_QUEUE_FULL_WAIT_S)
+        raise KernelFlashError(
+            "the CAN interface's send queue stayed full: nothing on the bus is taking frames"
+        )
+
     def xfer(self, payload: bytes, timeout: float = 0.8) -> bytes:
         import can  # local: only the CAN path needs python-can
 
         while self._bus.recv(timeout=0):  # drop stale frames
             pass
         for chunk in _chunks(encode_frame(payload)):
-            self._bus.send(
+            self._send(
                 can.Message(
                     arbitration_id=CAN_REQUEST_ID,
                     data=bytes([len(chunk)]) + chunk,
                     is_extended_id=False,
                 )
             )
-            self._sleep(self._gap)  # the kernel drains the mailbox far faster
+            self._sleep(self._gap)
         buf = bytearray()
         need: int | None = None
         pending_until = self._clock() + RESPONSE_PENDING_MAX_S
@@ -374,7 +404,153 @@ def reset_ecu(link: KernelLink) -> None:
         pass  # a missing reply is the expected case: the ECM is resetting
 
 
+# ------------------------------------------------------------- the flash compare
+
+SID_CONFIG = 0xBE
+CONFIG_CRC_COMPARE = 0x03
+NRC_CRC_MISMATCH = 0x77
+#: npkern's CRC compare covers four 256-byte chunks a request, numbered from
+#: address 0 in 256-byte units.
+CRC_CHUNK = 256
+CRC_SPAN = 4 * CRC_CHUNK
+
+
+def _crc16_table() -> tuple[int, ...]:
+    table = []
+    for value in range(256):
+        for _ in range(8):
+            value = (value >> 1) ^ 0xBAAD if value & 1 else value >> 1
+        table.append(value)
+    return tuple(table)
+
+
+_CRC16_TABLE = _crc16_table()
+
+
+def crc16(data: bytes) -> int:
+    """npkern's CRC16 (reflected, polynomial 0xBAAD, initial value 0).
+
+    Koopman's choice for blocks of up to 2,048 bits, which is one chunk: it
+    detects every change of up to three bits, and every burst of up to 16.
+    """
+    crc = 0
+    for byte in data:
+        crc = (crc >> 8) ^ _CRC16_TABLE[(crc ^ byte) & 0xFF]
+    return crc
+
+
+class FlashCompare:
+    """Compares the module's flash with bytes in hand, inside the kernel.
+
+    The kernel computes the CRCs from flash, so nothing is read over the bus:
+    1.2 s for the whole 1 MiB over CAN (bench, 2026-12-29).
+
+    Built by proving itself: it reads 1 KiB the ordinary way, and the compare
+    must accept the CRCs of those bytes and reject them with any chunk altered.
+    A compare that always agreed would otherwise plan nothing and verify
+    everything, so one that has not been shown to refuse cannot be had.
+    """
+
+    def __init__(self, link: KernelLink, *, prove_at: int) -> None:
+        self._link = link
+        start = prove_at - prove_at % CRC_SPAN
+        known = read_region(link, start, CRC_SPAN)
+        if not self._span_matches(start, known):
+            raise KernelFlashError(
+                f"the kernel's CRC compare rejects the bytes it just read at 0x{start:06X}, so it "
+                "cannot say what the flash holds"
+            )
+        for chunk in range(0, CRC_SPAN, CRC_CHUNK):
+            altered = bytearray(known)
+            altered[chunk] ^= 0x01
+            if self._span_matches(start, bytes(altered)):
+                raise KernelFlashError(
+                    f"the kernel's CRC compare accepts altered bytes at 0x{start + chunk:06X}, so "
+                    "its agreement means nothing"
+                )
+
+    def _span_matches(self, start: int, expected: bytes) -> bool:
+        body = bytes([SID_CONFIG, CONFIG_CRC_COMPARE]) + (start // CRC_CHUNK).to_bytes(2, "big")
+        for offset in range(0, CRC_SPAN, CRC_CHUNK):
+            body += crc16(expected[offset : offset + CRC_CHUNK]).to_bytes(2, "big")
+        reply = self._link.xfer(body)
+        if reply[:1] == bytes([SID_CONFIG + 0x40]):
+            return True
+        if reply[:3] == bytes([SID_NEGATIVE, SID_CONFIG, NRC_CRC_MISMATCH]):
+            return False
+        raise KernelFlashError(
+            f"CRC compare @0x{start:06X} failed: {reply[:8].hex(' ') or 'no answer'}"
+        )
+
+    def first_difference(self, start: int, expected: bytes) -> int | None:
+        """Where the first 1 KiB that differs begins, or ``None`` when none does."""
+        if start % CRC_CHUNK or len(expected) % CRC_SPAN:
+            raise KernelFlashError(
+                f"0x{start:06X}+{len(expected):#x} is not whole {CRC_SPAN}-byte spans"
+            )
+        for offset in range(0, len(expected), CRC_SPAN):
+            if not self._span_matches(start + offset, expected[offset : offset + CRC_SPAN]):
+                return start + offset
+        return None
+
+    def holds(self, start: int, expected: bytes) -> bool:
+        """Whether the flash at ``start`` holds ``expected``.
+
+        A range the CRC command cannot address is read and compared instead.
+        """
+        if start % CRC_CHUNK or len(expected) % CRC_SPAN:
+            return read_region(self._link, start, len(expected)) == expected
+        return self.first_difference(start, expected) is None
+
+
 # ------------------------------------------------------------------- the flash plan
+
+
+@dataclass(frozen=True)
+class FlashDifference:
+    """Where the module's flash is not the image."""
+
+    #: Erase sectors holding at least one different byte.
+    sectors: frozenset[int]
+    #: Inclusive spans outside every erase sector that differ, which no write
+    #: could reach.
+    uncovered: tuple[tuple[int, int], ...] = ()
+
+    @property
+    def equal(self) -> bool:
+        return not self.sectors and not self.uncovered
+
+
+def flash_difference(
+    *,
+    rom_map: RomMap,
+    image: bytes,
+    holds: Callable[[int, bytes], bool],
+    only: Collection[int] | None = None,
+) -> FlashDifference:
+    """Compare the module's flash with ``image``, every byte the map describes.
+
+    ``holds`` answers whether the flash at an address holds these bytes
+    (:meth:`FlashCompare.holds`). ``only`` limits the comparison to those erase
+    sectors, for a write that owned no others.
+    """
+    if len(image) != rom_map.image_size:
+        raise KernelFlashError(
+            f"image is {len(image):,} bytes; rom_map says {rom_map.image_size:,}"
+        )
+    return FlashDifference(
+        sectors=frozenset(
+            sector.index
+            for sector in rom_map.erase_sectors
+            if (only is None or sector.index in only)
+            and not holds(sector.start, image[sector.start : sector.end + 1])
+        ),
+        uncovered=tuple(
+            (start, end)
+            for start, end in (_uncovered_spans(rom_map) if only is None else ())
+            if not holds(start, image[start : end + 1])
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -430,7 +606,7 @@ def plan_image_equality(
     *,
     rom_map: RomMap,
     image: bytes,
-    current: bytes,
+    difference: FlashDifference,
     protected: Collection[int],
     only: Collection[int] | None = None,
 ) -> list[FlashSector]:
@@ -443,10 +619,9 @@ def plan_image_equality(
     operation -- make this flash equal this image -- and differ only in which
     image is which.
 
-    ``current`` is a full read of the ECU's flash taken by the caller, and is
-    the reason this is safe to do at all: it both plans the write and *is* the
-    return path. Nothing is planned from an assumption about what the module
-    holds.
+    ``difference`` is this module's live flash compared with ``image``
+    (:func:`flash_difference`), boot sectors included. Nothing is planned from
+    an assumption about what the module holds, a stored backup's included.
 
     Only sectors whose bytes differ are programmed. On the bench ECM measured
     2026-12-29 that is 6 of 16 sectors for a stock -> UpRev conversion (8, 9,
@@ -473,16 +648,15 @@ def plan_image_equality(
     checksum does not match its contents, rather than one that claims to be
     valid and is not.
     """
-    size = rom_map.image_size
-    for name, data in (("image", image), ("current flash read", current)):
-        if len(data) != size:
-            raise KernelFlashError(f"{name} is {len(data):,} bytes; rom_map says {size:,}")
+    if len(image) != rom_map.image_size:
+        raise KernelFlashError(
+            f"image is {len(image):,} bytes; rom_map says {rom_map.image_size:,}"
+        )
 
     differing = [
         sector
         for sector in rom_map.erase_sectors
-        if (only is None or sector.index in only)
-        and image[sector.start : sector.end + 1] != current[sector.start : sector.end + 1]
+        if sector.index in difference.sectors and (only is None or sector.index in only)
     ]
 
     blocked = sorted(sector.index for sector in differing if sector.index in protected)
@@ -496,18 +670,17 @@ def plan_image_equality(
             "before any erase."
         )
 
-    for gap_start, gap_end in _uncovered_spans(rom_map) if only is None else ():
-        if image[gap_start : gap_end + 1] != current[gap_start : gap_end + 1]:
-            raise KernelFlashError(
-                f"the image differs from the ECU inside 0x{gap_start:06X}-0x{gap_end:06X}, which "
-                "lies outside every erase sector this rom_map declares, so no write could ever "
-                "reach it. The flash would report success and still not equal the image; this "
-                "rom_map's erase_sectors do not cover its image_size."
-            )
+    for gap_start, gap_end in difference.uncovered if only is None else ():
+        raise KernelFlashError(
+            f"the image differs from the ECU inside 0x{gap_start:06X}-0x{gap_end:06X}, which "
+            "lies outside every erase sector this rom_map declares, so no write could ever "
+            "reach it. The flash would report success and still not equal the image; this "
+            "rom_map's erase_sectors do not cover its image_size."
+        )
 
     if not differing:
         raise KernelFlashError(
-            "the ECU's flash already equals this image byte for byte; there is nothing to write"
+            "the ECU's flash already equals this image; there is nothing to write"
         )
 
     checksum_sector = _sector_containing(rom_map, rom_map.checksums.sum_offset).index
@@ -615,14 +788,18 @@ def resolve_flash_plan(
 
 
 class FlashWriter:
-    """Erase + program + read back one sector per call.
+    """Erase + program + compare one sector per call.
 
     Satisfies :class:`~src.control.nonvolatile_write.AuthorizedBlockWriter`
     (``__call__(authorization, index, block)``), so step C hands it to
     ``execute_authorized_blocks`` and the gate re-checks the engine-off /
-    stationary interlocks between sectors. A sector that does not read back
-    byte-identical raises before any further sector or reset -- a failed write
-    leaves the kernel live and re-flashable, never a reset onto bad bytes.
+    stationary interlocks between sectors. A sector that does not match the image
+    raises before any further sector or reset -- a failed write leaves the kernel
+    live and re-flashable, never a reset onto bad bytes.
+
+    Two checks, both of flash itself: the kernel compares every page it programs
+    with the bytes it was sent, and ``compare`` then covers the whole sector,
+    including the pages left as the erase made them.
     """
 
     def __init__(
@@ -631,6 +808,7 @@ class FlashWriter:
         *,
         rom_map: RomMap,
         page_size: int,
+        compare: FlashCompare,
         erase_timeout_s: float = 6.0,
         page_timeout_s: float = 3.0,
     ) -> None:
@@ -640,6 +818,7 @@ class FlashWriter:
                 "would be refused after the erase, leaving the sector blank"
             )
         self._link = link
+        self._compare = compare
         #: Erase-block index -> (start, end inclusive), from the rom_map.
         self._spans = {s.index: (s.start, s.end) for s in rom_map.erase_sectors}
         self._page_size = page_size
@@ -697,9 +876,17 @@ class FlashWriter:
             raise KernelFlashError(f"erase of sector {sector.index} refused: {reply[:4].hex(' ')}")
 
     def _program(self, sector: FlashSector) -> None:
+        """Program every page that is not blank: the erase already made those.
+
+        A quarter of a stock <-> UpRev conversion, and 13 of 14 pages of the
+        map-slot sector.
+        """
+        blank = b"\xff" * self._page_size
         for offset in range(0, sector.length, self._page_size):
             addr = sector.start + offset
             page = sector.data[offset : offset + self._page_size]
+            if page == blank:
+                continue
             body = (
                 bytes(
                     [SID_FLASH, FLASH_WRITE, (addr >> 16) & 0xFF, (addr >> 8) & 0xFF, addr & 0xFF]
@@ -714,18 +901,19 @@ class FlashWriter:
                 )
 
     def _verify(self, sector: FlashSector) -> None:
-        back = read_region(self._link, sector.start, sector.length)
-        if back != sector.data:
-            first = next(i for i in range(len(back)) if back[i] != sector.data[i])
-            raise KernelFlashError(
-                f"sector {sector.index} read back differs at 0x{sector.start + first:06X} "
-                f"({back[first]:02X} != {sector.data[first]:02X}); not resetting"
-            )
-
-
-def verify_region(link: KernelLink, start: int, expected: bytes) -> bool:
-    """Read ``start`` back and compare byte for byte (the recipe's full_readback)."""
-    return read_region(link, start, len(expected)) == expected
+        span = self._compare.first_difference(sector.start, sector.data)
+        if span is None:
+            return
+        where = f"in the 1 KiB at 0x{span:06X}"
+        back = read_region(self._link, span, CRC_SPAN)
+        want = sector.data[span - sector.start : span - sector.start + CRC_SPAN]
+        for offset, (got, meant) in enumerate(zip(back, want, strict=True)):
+            if got != meant:
+                where = f"at 0x{span + offset:06X} ({got:02X} != {meant:02X})"
+                break
+        raise KernelFlashError(
+            f"sector {sector.index} differs from the image {where}; not resetting"
+        )
 
 
 # --------------------------------------------------------------- the K-line entry
@@ -741,6 +929,7 @@ def upload_kernel(
     encrypt_kernel: Callable[[bytes], tuple[bytes, int]],
     sign_seed: Callable[[bytes], bytes],
     boot_delay_seconds: float,
+    inter_request_s: float,
     start_comm_attempts: int = 6,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
@@ -757,16 +946,14 @@ def upload_kernel(
     which. Open the matching link next: :func:`open_sci_kernel_link` or
     :func:`open_can_kernel_link`, chosen from the recipe's transport.
 
+    ``inter_request_s`` is the recipe's ``entry.inter_request_ms``: what this
+    ECM's own program needs between requests while it takes the kernel, which is
+    most of the entry's time and far less than the profile's ``p3_min_ms``.
+
     Raises :class:`KernelFlashError` at the first step the ECM refuses; it never
     erases or programs anything -- that is :class:`FlashWriter`.
     """
-    # The stock app speaks the same framing over SCI as the SCI kernel does, but
-    # it is the one side that really does need the profile's inter-request gap.
-    entry = SciKernelLink(
-        transport,
-        inter_request_s=transport.profile.timing.p3_min_ms / 1000.0,
-        sleep=sleep,
-    )
+    entry = SciKernelLink(transport, inter_request_s=inter_request_s, sleep=sleep)
     seed = _request_seed(transport, entry, boot_delay_seconds, start_comm_attempts, sleep)
     key = sign_seed(seed[2:6])
     if entry.xfer(bytes([0x27, 0x02]) + key)[:2] != b"\x67\x02":
@@ -827,6 +1014,8 @@ def open_can_kernel_link(
     """The running CAN-build kernel over the can0 byte-pipe, confirmed by
     StartCommunication. The bus stays the caller's to shut down."""
     sleep(settle_s)
+    # Every other module's broadcast would otherwise be read and thrown away here.
+    bus.set_filters([{"can_id": CAN_RESPONSE_ID, "can_mask": 0x7FF, "extended": False}])
     link = CanKernelLink(bus, sleep=sleep, clock=clock)
     if not kernel_present(link):
         raise KernelFlashError("no CAN kernel answered StartCommunication on the byte-pipe")
@@ -875,6 +1064,8 @@ __all__ = [
     "CAN_REQUEST_ID",
     "CAN_RESPONSE_ID",
     "CanKernelLink",
+    "FlashCompare",
+    "FlashDifference",
     "FlashSector",
     "FlashWriter",
     "KernelFlashError",
@@ -886,8 +1077,10 @@ __all__ = [
     "SCI_MAX_READ_STEP",
     "SciKernelLink",
     "cks_add8",
+    "crc16",
     "decode_frame",
     "encode_frame",
+    "flash_difference",
     "open_can_kernel_link",
     "open_sci_kernel_link",
     "upload_kernel",
@@ -897,5 +1090,4 @@ __all__ = [
     "reset_ecu",
     "plan_image_equality",
     "resolve_flash_plan",
-    "verify_region",
 ]

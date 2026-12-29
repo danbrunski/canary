@@ -493,6 +493,51 @@ class RomLibrary:
             out.append(self._entry_from(self._read_meta(sha), self._bin(sha).read_bytes(), maps))
         return sorted(out, key=lambda e: e["last_added_at"], reverse=True)
 
+    def backup_for(self, calibration_id: str, excluding: str | None) -> dict[str, Any] | None:
+        """The image to go back to on an ECU reporting ``calibration_id``.
+
+        One read out of an ECU before an uploaded file, then the newest, never
+        ``excluding``. Only an intact one: bytes that are still their own
+        sha256, a full image by the map that describes it, and checksum words
+        that hold. ``None`` when the library has none.
+
+        By calibration id, which is all the ECU reports: every tune of one
+        program shares it, so this is *a* way back, and not proof of what the
+        module holds this minute.
+        """
+        if not self.root.exists():
+            return None
+        maps = self.profile_maps()
+        found: list[tuple[bool, str, dict[str, Any]]] = []
+        for meta_path in self.root.glob("*.json"):
+            sha = meta_path.stem
+            if sha == excluding or not valid_sha(sha) or not self._bin(sha).exists():
+                continue
+            image = self._bin(sha).read_bytes()
+            match = self.map_for(image, maps)
+            if match.calibration_id != calibration_id or sha256_hex(image) != sha:
+                continue
+            if (
+                match.rom_map is None
+                or match.reason is not None
+                or len(image) != match.rom_map.image_size
+                or not checksum_verdict(image, match.rom_map.checksums)["ok"]
+            ):
+                continue
+            meta = self._read_meta(sha)
+            records = meta.get("sources") or []
+            read = any(record.get("source") == "ecu_read" for record in records)
+            added_at = records[-1]["added_at"] if records else meta["added_at"]
+            backup = {
+                "sha256": sha,
+                "label": meta.get("label"),
+                "filename": next((r["filename"] for r in records if r.get("filename")), None),
+                "read_from_ecu": read,
+                "added_at": added_at,
+            }
+            found.append((read, added_at, backup))
+        return max(found, key=lambda item: item[:2])[2] if found else None
+
     def describe(self, sha: str) -> dict[str, Any]:
         """The full W08.2 description, plus this entry's library metadata."""
         image = self.image(sha)

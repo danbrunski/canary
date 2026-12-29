@@ -4,7 +4,7 @@ The recipe is vehicle data (``rom_flash.yaml``, the profile's own or its
 platform's: :func:`src.vehicle.platforms.vehicle_data_file`). It names *how*
 this ECU is reprogrammed — the transports allowed, the RAM flash kernel the
 flasher uploads, the K-line SecurityAccess entry, the program page size, and
-the read-back verify — while the flash *geometry* (which sectors to erase, the
+how the write is verified — while the flash *geometry* (which sectors to erase, the
 calibration/map-slot regions, the checksum words) stays in ``rom_map.yaml`` so
 it is stated once. A future transport in :mod:`src.control` runs the recipe,
 gated by :mod:`src.control.nonvolatile_write`; this module only validates it.
@@ -65,6 +65,10 @@ class FlashEntry(StrictModel):
     #: The ECM refuses SecurityAccess for a while after boot (7F 27 37); the
     #: flasher waits this long and retries before failing the seed.
     boot_delay_seconds: float = Field(ge=0, le=60)
+    #: Gap between requests while the ECM's own program takes the kernel. Not
+    #: the K-line profile's ``p3_min_ms``, which is what a diagnostic session
+    #: needs; at 124 blocks this gap is most of the entry's time.
+    inter_request_ms: float = Field(ge=0, le=100)
     evidence: str = Field(min_length=1)
 
 
@@ -90,12 +94,14 @@ class FlashTarget(StrictModel):
 
 
 class FlashVerify(StrictModel):
-    """How the write is confirmed. The only safe default is a full read-back."""
+    """How the write is confirmed: always, and always against flash itself."""
 
-    #: Read the whole programmed region back and compare it byte for byte with
-    #: the image. False is refused: a flash this project performs is always
-    #: verified against the exact bytes it meant to write.
-    full_readback: Literal[True]
+    #: Every sector written is compared with the image before the next one is
+    #: erased, and again before the restart, by CRC16 over each 256 bytes,
+    #: computed by the kernel from flash. The only method there is; a flash this
+    #: project performs is always checked against the bytes it meant to write.
+    method: Literal["kernel_crc16"]
+    evidence: str = Field(min_length=1)
 
 
 class FlashWear(StrictModel):

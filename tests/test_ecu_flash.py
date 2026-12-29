@@ -10,6 +10,7 @@ the K-line entry are all exercised with no serial port, CAN controller or ECU.
 
 from __future__ import annotations
 
+import errno
 from typing import Any
 
 import pytest
@@ -21,12 +22,14 @@ from src.control.ecu_flash import (
     SCI_KERNEL_BAUD,
     SCI_MAX_READ_STEP,
     CanKernelLink,
+    FlashCompare,
     FlashSector,
     FlashWriter,
     KernelFlashError,
     KernelLink,
     SciKernelLink,
     cks_add8,
+    crc16,
     decode_frame,
     encode_frame,
     kernel_present,
@@ -37,7 +40,6 @@ from src.control.ecu_flash import (
     reset_ecu,
     resolve_flash_plan,
     upload_kernel,
-    verify_region,
 )
 from src.control.nonvolatile_write import AuthorizedBlockWriter
 from tests.ecu_flash_builders import (
@@ -168,7 +170,11 @@ def _edited_sector(index: int = 8) -> tuple[FakeEcu, FlashSector]:
 
 
 def _writer(link: Any) -> FlashWriter:
-    return FlashWriter(link, rom_map=load_rom_map(PROFILE), page_size=NPKERN_PAGE_SIZE)
+    rom_map = load_rom_map(PROFILE)
+    compare = FlashCompare(link, prove_at=rom_map.checksums.sum_offset)
+    if isinstance(link, FakeLink):
+        link.log.clear()  # the proof only reads; the tests look at what follows it
+    return FlashWriter(link, rom_map=rom_map, page_size=NPKERN_PAGE_SIZE, compare=compare)
 
 
 def test_write_sector_erases_programs_and_verifies() -> None:
@@ -191,7 +197,7 @@ def test_writer_is_an_authorized_block_writer() -> None:
 def test_write_sector_raises_and_never_resets_on_a_bad_readback() -> None:
     ecu, sector = _edited_sector()
     ecu.corrupt[sector.start + 0x200] = 0x5A  # flip a byte as it is programmed
-    with pytest.raises(KernelFlashError, match="read back differs"):
+    with pytest.raises(KernelFlashError, match="differs from the image at 0x008200 .5A != 00."):
         _writer(FakeLink(ecu)).write_sector(sector)
     assert ecu.reset_count == 0
 
@@ -229,8 +235,10 @@ def test_a_page_size_the_kernel_cannot_take_is_refused_at_construction(page_size
     # npkern accepts only 128-byte pages; any other size would be refused page by
     # page *after* the erase, leaving the sector blank.
     link = FakeLink(FakeEcu(bytes(blank_image()), erase_sectors()))
+    compare = FlashCompare(link, prove_at=0x9598)
+    link.log.clear()
     with pytest.raises(KernelFlashError, match="kernel's 128"):
-        FlashWriter(link, rom_map=load_rom_map(PROFILE), page_size=page_size)
+        FlashWriter(link, rom_map=load_rom_map(PROFILE), page_size=page_size, compare=compare)
     assert link.log == []
 
 
@@ -242,12 +250,80 @@ def test_erase_is_refused_without_unprotect() -> None:
     assert link.xfer(bytes([0xBC, 0x01, 8]))[:1] == b"\x7f"
 
 
-def test_verify_region() -> None:
+def test_blank_pages_are_left_as_the_erase_made_them() -> None:
+    # 0x400 bytes of the edit are not blank: 8 pages of the sector's 768.
     ecu, sector = _edited_sector()
-    _writer(FakeLink(ecu)).write_sector(sector)
     link = FakeLink(ecu)
-    assert verify_region(link, sector.start, sector.data) is True
-    assert verify_region(link, sector.start, b"\x00" * sector.length) is False
+    _writer(link).write_sector(sector)
+    assert sum(sent[:2] == b"\xbc\x02" for sent in link.log) == 8
+    assert bytes(ecu.mem[sector.start : sector.start + sector.length]) == sector.data
+
+
+def test_a_blank_page_that_did_not_erase_is_still_caught() -> None:
+    # Skipped pages are never sent, so only the compare of the sector sees them.
+    class StuckBit(FakeEcu):
+        def _flash(self, payload: bytes) -> bytes:
+            reply = super()._flash(payload)
+            if payload[1] == 0x01:
+                self.mem[0x1F000] = 0xFE
+            return reply
+
+    ecu, sector = _edited_sector()
+    stuck = StuckBit(bytes(ecu.mem), erase_sectors())
+    with pytest.raises(KernelFlashError, match="at 0x01F000 .FE != FF."):
+        _writer(FakeLink(stuck)).write_sector(sector)
+
+
+# --------------------------------------------------------------- the CRC compare
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [(b"123456789", 0x4B67), (b"\xff" * 256, 0x18F0), (bytes(range(256)), 0x2511)],
+)
+def test_crc16_is_the_kernels(data: bytes, expected: int) -> None:
+    # From npkern's own crc.c, compiled and run on the laptop (2026-12-29). The
+    # bench ECM then accepted this function's CRCs for its whole 1 MiB.
+    assert crc16(data) == expected
+
+
+def test_the_compare_finds_the_span_that_differs() -> None:
+    ecu, sector = _edited_sector()
+    ecu.mem[sector.start : sector.start + sector.length] = sector.data
+    compare = FlashCompare(FakeLink(ecu), prove_at=0x9598)
+    assert compare.holds(sector.start, sector.data)
+    ecu.mem[sector.start + 0x1234] ^= 0x01
+    assert compare.first_difference(sector.start, sector.data) == sector.start + 0x1000
+    assert not compare.holds(sector.start, sector.data)
+
+
+def test_a_range_the_crc_cannot_address_is_read_instead() -> None:
+    ecu, sector = _edited_sector()
+    ecu.mem[sector.start : sector.start + sector.length] = sector.data
+    compare = FlashCompare(FakeLink(ecu), prove_at=0x9598)
+    assert compare.holds(sector.start + 3, sector.data[3:50])
+    assert not compare.holds(sector.start + 3, sector.data[3:49] + b"\x00")
+    with pytest.raises(KernelFlashError, match="not whole 1024-byte spans"):
+        compare.first_difference(sector.start + 3, sector.data[3:50])
+
+
+@pytest.mark.parametrize(("answer", "says"), [(True, "accepts altered"), (False, "rejects the")])
+def test_a_compare_that_cannot_tell_the_difference_is_never_had(answer: bool, says: str) -> None:
+    # One that always agreed would plan nothing and verify everything.
+    ecu = FakeEcu(bytes(populated_image()), erase_sectors())
+    ecu.crc_always = answer
+    with pytest.raises(KernelFlashError, match=says):
+        FlashCompare(FakeLink(ecu), prove_at=0x9598)
+
+
+def test_a_kernel_without_the_crc_command_is_an_error_not_a_difference() -> None:
+    class Older(FakeEcu):
+        def _crc_compare(self, payload: bytes) -> bytes:
+            return b"\x7f\xbe\x12"
+
+    ecu = Older(bytes(populated_image()), erase_sectors())
+    with pytest.raises(KernelFlashError, match="CRC compare @0x009400 failed: 7f be 12"):
+        FlashCompare(FakeLink(ecu), prove_at=0x9598)
 
 
 # ------------------------------------------------------------ the links end to end
@@ -266,6 +342,41 @@ def test_full_write_over_the_sci_framing() -> None:
     link = SciKernelLink(FakeTransport(ecu), inter_request_s=0.0, sleep=lambda _: None)  # type: ignore[arg-type]
     _writer(link).write_sector(sector)
     assert bytes(ecu.mem[sector.start : sector.start + sector.length]) == sector.data
+
+
+def _queue_full() -> Exception:
+    failed = RuntimeError("Failed to transmit: No buffer space available")
+    failed.error_code = errno.ENOBUFS  # type: ignore[attr-defined]  # as python-can sets it
+    return failed
+
+
+def test_a_full_send_queue_is_waited_out_not_lost() -> None:
+    # can0 queues 10 frames and a page is 20. The frame python-can refused was
+    # never sent, so the request must still arrive whole and once.
+    class Full(FakeBus):
+        refusals = 0
+
+        def send(self, message: Any) -> None:
+            Full.refusals += 1
+            if Full.refusals % 3:
+                raise _queue_full()
+            super().send(message)
+
+    ecu, sector = _edited_sector()
+    link = CanKernelLink(Full(ecu), sleep=lambda _: None)  # type: ignore[arg-type]
+    _writer(link).write_sector(sector)
+    assert bytes(ecu.mem[sector.start : sector.start + sector.length]) == sector.data
+
+
+def test_a_send_queue_that_never_drains_is_reported() -> None:
+    class Stuck(FakeBus):
+        def send(self, message: Any) -> None:
+            raise _queue_full()
+
+    bus: Any = Stuck(FakeEcu(bytes(blank_image()), erase_sectors()))
+    link = CanKernelLink(bus, sleep=lambda _: None)
+    with pytest.raises(KernelFlashError, match="send queue stayed full"):
+        link.xfer(b"\x81")
 
 
 @pytest.mark.parametrize("bus", ["kline", "can"])
@@ -312,6 +423,7 @@ def _upload(transport: FakeTransport, *, sign: bytes = KEY) -> None:
         encrypt_kernel=lambda b: (b, sum(b) & 0xFFFF),
         sign_seed=lambda seed: sign,
         boot_delay_seconds=0.0,
+        inter_request_s=0.0,
         sleep=lambda _: None,
     )
 
@@ -383,6 +495,13 @@ def test_open_the_can_link() -> None:
     assert read_region(link, 0x8000, 4) == b"\xff\xff\xff\xff"
 
 
+def test_the_can_link_asks_only_for_the_kernels_frames() -> None:
+    # A vehicle's bus carries a thousand frames a second from other modules.
+    bus: Any = FakeBus(FakeEcu(bytes(blank_image()), erase_sectors()))
+    open_can_kernel_link(bus, sleep=lambda _: None)
+    assert bus.filters == [{"can_id": 0x7E8, "can_mask": 0x7FF, "extended": False}]
+
+
 def test_open_can_link_raises_when_no_kernel_answers() -> None:
     class QuietBus:
         def send(self, message: Any) -> None:
@@ -390,6 +509,9 @@ def test_open_can_link_raises_when_no_kernel_answers() -> None:
 
         def recv(self, timeout: float = 0) -> None:
             return None
+
+        def set_filters(self, filters: Any) -> None:
+            pass
 
     ticks = iter(range(10_000))
     with pytest.raises(KernelFlashError, match="no CAN kernel"):
@@ -446,11 +568,10 @@ def test_a_long_read_uses_the_extended_header_and_lands_byte_exact() -> None:
 
 
 def test_read_region_defaults_to_each_links_own_measured_step() -> None:
-    # SCI is measured clean at 240, the CAN byte-pipe only at 48: a 240-byte
-    # reply is 35 back-to-back frames out of the kernel's single mailbox, which
-    # was never tested. One bus's number must not become the other's.
+    # Each was measured on its own bus (the CAN byte-pipe ran at 48 until 240 had
+    # been read clean there too). One bus's number must not become the other's.
     assert SciKernelLink.max_read_step == SCI_MAX_READ_STEP == 240
-    assert CanKernelLink.max_read_step == 48
+    assert CanKernelLink.max_read_step == 240
     ecu = FakeEcu(bytes(blank_image()), erase_sectors())
     sci = SciKernelLink(FakeTransport(ecu), inter_request_s=0.0, sleep=lambda _: None)  # type: ignore[arg-type]
     read_region(sci, 0x8000, 300)
@@ -458,8 +579,8 @@ def test_read_region_defaults_to_each_links_own_measured_step() -> None:
 
     can_ecu = FakeEcu(bytes(blank_image()), erase_sectors())
     can = CanKernelLink(FakeBus(can_ecu), sleep=lambda _: None)  # type: ignore[arg-type]
-    read_region(can, 0x8000, 100)
-    assert can_ecu.seen_steps == [48, 48, 4]
+    read_region(can, 0x8000, 500)
+    assert can_ecu.seen_steps == [240, 240, 20]
 
 
 @pytest.mark.parametrize("step", [0, 252, 1000])
@@ -488,8 +609,9 @@ def test_the_kernel_link_does_not_inherit_the_stock_apps_gap() -> None:
     assert napped.count(KERNEL_INTER_REQUEST_S) >= 1
 
 
-def test_the_entry_does_pay_the_stock_applications_gap() -> None:
-    # The other side of the split: the stock application really does need it.
+def test_the_entry_pays_the_gap_it_is_given_not_the_profiles() -> None:
+    # The profile's 55 ms before each of 124 upload blocks was half of a 14 s
+    # bring-up; the bench ECM takes the kernel as fast at 5 ms as at 2.
     ecu = FakeEcu(bytes(blank_image()), erase_sectors())
     napped: list[float] = []
     upload_kernel(
@@ -498,9 +620,11 @@ def test_the_entry_does_pay_the_stock_applications_gap() -> None:
         encrypt_kernel=lambda b: (b, 0),
         sign_seed=lambda seed: KEY,
         boot_delay_seconds=0.0,
+        inter_request_s=0.005,
         sleep=napped.append,
     )
-    assert napped.count(0.055) >= 5  # one per entry request
+    assert napped.count(0.005) >= 5  # one per entry request
+    assert 0.055 not in napped
 
 
 def test_a_kernel_link_cannot_be_built_without_saying_which_side_it_talks_to() -> None:

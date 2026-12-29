@@ -20,6 +20,7 @@ from src.analysis.rom_map import load_rom_map
 from src.control.rom_flash_recipe import ROM_FLASH_FILE, FlashRecipe, load_flash_recipe
 from src.vehicle.platforms import vehicle_data_file
 from src.yaml_load import load_yaml
+from tests.kline_builders import PROFILE as KLINE
 from tests.rom_fixtures import PROFILE
 
 PLATFORM_FLASH = PROFILE.parent / "platforms" / "nissan-xterra-n50" / ROM_FLASH_FILE
@@ -41,7 +42,8 @@ def test_shipped_n50_recipe_loads_and_cross_checks_against_the_rom_map() -> None
     assert recipe.entry.boot_delay_seconds > 0
     assert recipe.target.region == "active_calibration"
     assert recipe.target.page_size == 128
-    assert recipe.verify.full_readback is True
+    assert recipe.entry.inter_request_ms < KLINE.timing.p3_min_ms
+    assert recipe.verify.method == "kernel_crc16"
 
 
 def test_the_2008_profile_resolves_to_the_shared_platform_recipe() -> None:
@@ -72,10 +74,10 @@ def test_page_size_must_be_a_power_of_two() -> None:
         FlashRecipe.model_validate(bad)
 
 
-def test_verify_must_be_a_full_readback() -> None:
+def test_a_recipe_cannot_ask_for_an_unverified_flash() -> None:
     # A flash this project performs is always verified against the exact bytes.
     bad = _recipe_dict()
-    bad["verify"]["full_readback"] = False
+    bad["verify"]["method"] = "none"
     with pytest.raises(ValidationError):
         FlashRecipe.model_validate(bad)
 

@@ -120,6 +120,7 @@ def _job(
     wear: FlashWearLedger | None = None,
     stored: list[bytes] | None = None,
     store_fails: bool = False,
+    backup_for: Callable[[str, str | None], dict[str, Any] | None] | None = None,
     kline_profile: Callable[[], KlineProfile] | None = None,
 ) -> EcuFlashJob:
     kernel = kernel_file or (tmp_path / "npk.bin")
@@ -157,6 +158,7 @@ def _job(
         capture_active=lambda: None,
         ecu_calibration_id=lambda: ECU,
         sidecar_dir=tmp_path / "flash_jobs",
+        backup_for=backup_for,
         store_image=None if stored is None else _store(stored, fails=store_fails),
         wear=wear,
         record_revision=(revisions.append if revisions is not None else None),
@@ -243,7 +245,7 @@ def test_permission_is_requested_only_after_the_read_only_phase(tmp_path: Path) 
     _run(job, image_sha256=hashlib.sha256(image).hexdigest())
 
     # The full check is the last thing before the kernel upload; permission is
-    # asked for after it and the pre-flight read, and before the first erase.
+    # asked for after it and the plan, and before the first erase.
     bringup = next(i for i, e in enumerate(recorder.events) if e.startswith("bringup:"))
     assert recorder.events[bringup - 1] == "signals:obd"
     asked = recorder.events.index("signals:kernel")
@@ -674,48 +676,104 @@ def test_a_whole_image_flash_writes_only_the_sectors_that_differ(tmp_path: Path)
     assert bytes(recorder.ecu.mem) == target
 
 
-def test_the_module_is_read_and_kept_before_anything_is_erased(tmp_path: Path) -> None:
-    """The way back. A conversion whose return path was never captured is one
-    this tool does not perform, so the store happens before the plan exists."""
+def test_a_whole_image_flash_reads_no_flash_out(tmp_path: Path) -> None:
+    """Reading all of it first took 188 s of the 337 before the first erase
+    (bench, 2026-12-29). What decides the plan is compared inside the kernel."""
     current, target = _whole_image_pair()
-    sha = hashlib.sha256(target).hexdigest()
     recorder = Recorder(current)
     stored: list[bytes] = []
     job = _job(tmp_path, recorder, image=target, stored=stored)
 
-    state = _run(job, image_sha256=sha, operation="whole_image")
+    state = _run(job, image_sha256=hashlib.sha256(target).hexdigest(), operation="whole_image")
 
     assert state["status"] == "ok", state["detail"]
-    assert stored == [current], "the stored image is the flash as it was, byte for byte"
-    assert hashlib.sha256(current).hexdigest() in state["detail"]
+    assert stored == []
+    # The 1 KiB the compare proves itself on, and the selector word.
+    assert sum(recorder.ecu.seen_steps) == 1024 + 4
 
 
-def test_a_whole_image_flash_with_nowhere_to_keep_the_way_back_is_refused(
-    tmp_path: Path,
-) -> None:
+def test_a_conversion_ends_by_comparing_every_sector(tmp_path: Path) -> None:
+    """Its promise is that the flash equals the image, not that the sectors it
+    wrote do. Here writing sector 14 disturbs sector 12, which it never erased."""
+    current, target = _whole_image_pair()
+    recorder = Recorder(current)
+    aside = erase_sectors()[12][0]
+    flash = recorder.ecu._flash
+
+    def disturbs(payload: bytes) -> bytes:
+        reply = flash(payload)
+        if payload[1:3] == bytes([0x01, 14]):
+            recorder.ecu.mem[aside] ^= 0x01
+        return reply
+
+    recorder.ecu._flash = disturbs  # type: ignore[method-assign]
+    job = _job(tmp_path, recorder, image=target)
+
+    state = _run(job, image_sha256=hashlib.sha256(target).hexdigest(), operation="whole_image")
+
+    assert state["status"] == "failed" and state["kernel_left_running"] is True
+    assert "(12,) do not match the image" in state["detail"]
+    assert state["verified"] == [10, 14]
+    assert "reset" not in recorder.events
+    owed = job.repair_owed()
+    assert owed is not None and owed["whole_flash"], "so the repair may write sector 12"
+
+
+# --- the backup: advised, never required --------------------------------------
+
+
+def _backup(sha: str) -> dict[str, Any]:
+    return {"sha256": sha, "label": "stock", "read_from_ecu": True, "added_at": "2026-12-28"}
+
+
+@pytest.mark.parametrize("operation", ["active_calibration", "whole_image"])
+def test_a_flash_with_no_backup_warns_and_goes_ahead(tmp_path: Path, operation: Any) -> None:
+    """Operator, 2026-12-29: "warn the user that an existing backup should exist
+    before running the flash", "but not block on it"."""
+    if operation == "whole_image":
+        current, target = _whole_image_pair()
+    else:
+        target = _edited_image()
+        current = target[:0x8000] + bytes(0x400) + target[0x8400:]
+    job = _job(tmp_path, Recorder(current), image=target, backup_for=lambda ecu, sha: None)
+    (before,) = job.backup()["warnings"]
+    assert ECU in before and "/control/rom/backup" in before and "not stop" in before
+    assert all(c["ok"] for c in job.preconditions()), "a warning is not a refusal"
+
+    state = _run(job, image_sha256=hashlib.sha256(target).hexdigest(), operation=operation)
+
+    assert state["status"] == "ok", state["detail"]
+    assert state["warnings"] == [before]
+    sidecar = json.loads(next((tmp_path / "flash_jobs").glob("flash-*.json")).read_text())
+    assert sidecar["warnings"] == [before] and sidecar["backup_sha256"] is None
+
+
+def test_a_backup_in_the_library_is_named_and_is_never_the_image_itself(tmp_path: Path) -> None:
     current, target = _whole_image_pair()
     sha = hashlib.sha256(target).hexdigest()
-    recorder = Recorder(current)
-    job = _job(tmp_path, recorder, image=target, stored=None)
+    asked: list[tuple[str, str | None]] = []
 
+    def backup_for(ecu: str, excluding: str | None) -> dict[str, Any]:
+        asked.append((ecu, excluding))
+        return _backup("c" * 64)
+
+    job = _job(tmp_path, Recorder(current), image=target, backup_for=backup_for)
     state = _run(job, image_sha256=sha, operation="whole_image")
+    assert state["status"] == "ok", state["detail"]
+    assert state["backup_sha256"] == "c" * 64 and state["warnings"] == []
+    assert asked == [(ECU, sha)]
 
-    assert state["status"] == "failed", state["detail"]
-    assert "way back" in state["detail"]
-    assert recorder.touched == []
 
-
-def test_a_store_that_fails_refuses_before_any_erase(tmp_path: Path) -> None:
+def test_a_backup_lookup_that_fails_warns_too(tmp_path: Path) -> None:
     current, target = _whole_image_pair()
-    sha = hashlib.sha256(target).hexdigest()
-    recorder = Recorder(current)
-    job = _job(tmp_path, recorder, image=target, stored=[], store_fails=True)
 
-    state = _run(job, image_sha256=sha, operation="whole_image")
+    def broken(ecu: str, excluding: str | None) -> dict[str, Any]:
+        raise OSError("library unreadable")
 
-    assert state["status"] == "failed", state["detail"]
-    assert "would not be reversible" in state["detail"]
-    assert not [e for e in recorder.events if e.startswith("erase:")]
+    job = _job(tmp_path, Recorder(current), image=target, backup_for=broken)
+    state = _run(job, image_sha256=hashlib.sha256(target).hexdigest(), operation="whole_image")
+    assert state["status"] == "ok", state["detail"]
+    assert "library unreadable" in state["warnings"][0]
 
 
 def test_a_difference_in_the_boot_block_is_refused(tmp_path: Path) -> None:
@@ -726,15 +784,13 @@ def test_a_difference_in_the_boot_block_is_refused(tmp_path: Path) -> None:
     target[0] ^= 0xFF
     sha = hashlib.sha256(bytes(target)).hexdigest()
     recorder = Recorder(current)
-    stored: list[bytes] = []
-    job = _job(tmp_path, recorder, image=bytes(target), stored=stored)
+    job = _job(tmp_path, recorder, image=bytes(target))
 
     state = _run(job, image_sha256=sha, operation="whole_image")
 
     assert state["status"] == "failed", state["detail"]
     assert "protected erase sector 0" in state["detail"]
     assert not [e for e in recorder.events if e.startswith("erase:")]
-    assert stored == [current], "the way back was still captured before the refusal"
 
 
 def test_a_module_that_already_holds_the_image_is_refused(tmp_path: Path) -> None:
@@ -798,7 +854,7 @@ def test_a_confirmation_naming_another_ecu_is_refused(tmp_path: Path) -> None:
     assert recorder.touched == []
 
 
-@pytest.mark.parametrize("fails_on", [bytes([0xBC, 0x02]), b"\x23"])
+@pytest.mark.parametrize("fails_on", [bytes([0xBC, 0x02]), b"\xbe\x03"])
 def test_a_link_failure_after_the_erase_reports_the_kernel_left_running(
     tmp_path: Path, fails_on: bytes
 ) -> None:
@@ -825,7 +881,23 @@ def test_a_link_failure_after_the_erase_reports_the_kernel_left_running(
     assert "reset" not in recorder.events
 
 
-def test_a_link_failure_in_the_final_read_back_reports_it_too(
+def _final_compare_says(monkeypatch: pytest.MonkeyPatch, answer: Callable[[], Any]) -> None:
+    """Replace the compare after the last write, and no earlier one."""
+    compare, write = ef.flash_difference, ef.FlashWriter.write_sector
+    written: list[int] = []
+
+    def writes(self: ef.FlashWriter, sector: ef.FlashSector) -> None:
+        write(self, sector)
+        written.append(sector.index)
+
+    def compares(**kw: Any) -> ef.FlashDifference:
+        return answer() if written else compare(**kw)
+
+    monkeypatch.setattr(ef.FlashWriter, "write_sector", writes)
+    monkeypatch.setattr(ef, "flash_difference", compares)
+
+
+def test_a_link_failure_in_the_final_compare_reports_it_too(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     image = _edited_image()
@@ -833,13 +905,13 @@ def test_a_link_failure_in_the_final_read_back_reports_it_too(
     recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
     job = _job(tmp_path, recorder, image=image)
 
-    def verify(*_args: object) -> bool:
+    def silent() -> Any:
         raise KlineTimeoutError("no reply")
 
-    monkeypatch.setattr(ef, "verify_region", verify)
+    _final_compare_says(monkeypatch, silent)
     state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
     assert state["kernel_left_running"] is True
-    assert "could not be read back" in state["detail"]
+    assert "could not be verified" in state["detail"]
     assert "reset" not in recorder.events
 
 
@@ -891,7 +963,7 @@ def test_the_recorded_revision_names_the_written_images_calibration(tmp_path: Pa
 # --- what each ending leaves the ECM running ---------------------------------
 
 
-@pytest.mark.parametrize("cause", ["already_equal", "protected", "store_fails", "read_times_out"])
+@pytest.mark.parametrize("cause", ["already_equal", "protected", "read_times_out"])
 def test_every_whole_image_refusal_hands_the_ecm_back(tmp_path: Path, cause: str) -> None:
     """These refusals come after the kernel is up and before any erase. The ECM
     used to be left in the kernel, answering nothing, with nothing saying so."""
@@ -907,7 +979,7 @@ def test_every_whole_image_refusal_hands_the_ecm_back(tmp_path: Path, cause: str
         swapped[0x100:0x104], swapped[0x200:0x204] = current[0x200:0x204], current[0x100:0x104]
         target = bytes(swapped)
     recorder = Recorder(current)
-    job = _job(tmp_path, recorder, image=target, stored=[], store_fails=cause == "store_fails")
+    job = _job(tmp_path, recorder, image=target)
     if cause == "read_times_out":
         link = job._bring_up("kline", KERNEL)
         recorder.events.clear()
@@ -995,7 +1067,7 @@ def test_an_ending_is_audited_once(tmp_path: Path, published: bool) -> None:
         job._publish = publish
     _run(job, image_sha256=hashlib.sha256(target).hexdigest(), operation="whole_image")
     actions = [json.loads(x)["action"] for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
-    for action in ("ecu_flash.preflight", "ecu_flash.return_image", "ecu_flash.finish"):
+    for action in ("ecu_flash.preflight", "ecu_flash.finish"):
         assert actions.count(action) == 1, action
 
 
@@ -1084,7 +1156,7 @@ def test_a_re_flash_that_misses_a_sector_at_risk_does_not_restart(tmp_path: Path
 
 
 def test_a_verified_whole_image_flash_clears_every_sector(tmp_path: Path) -> None:
-    """Its plan came from a full read, so what it did not write was equal."""
+    """Its plan came from a compare of all of it, so what it left alone was equal."""
     current, target = _whole_image_pair()
     recorder = Recorder(current)
     marker = UnverifiedWrite(tmp_path / "flash_jobs")
@@ -1115,8 +1187,8 @@ def test_a_marker_that_cannot_be_written_refuses_before_any_erase(
     assert recorder.events[-1] == "reset"
 
 
-def test_a_full_read_that_matches_clears_an_unverified_write(tmp_path: Path) -> None:
-    """The earlier run wrote everything and lost the link reading it back."""
+def test_a_full_compare_that_matches_clears_an_unverified_write(tmp_path: Path) -> None:
+    """The earlier run wrote everything and lost the link verifying it."""
     current, _target = _whole_image_pair()
     recorder = Recorder(current)
     marker = UnverifiedWrite(tmp_path / "flash_jobs")
@@ -1521,12 +1593,14 @@ def test_a_failed_flash_says_which_kind_it_was(
 ) -> None:
     """The marker a real run writes, not one a test wrote for it."""
     current, target = _whole_image_pair()
-    monkeypatch.setattr(ef, "verify_region", lambda *a, **k: False)
+    wrong = ef.FlashDifference(sectors=frozenset({8}))
     for operation, scope in (("whole_image", None), ("active_calibration", frozenset({8}))):
         directory = tmp_path / operation
         directory.mkdir()
         job = _job(directory, Recorder(current), image=target, stored=[])
-        state = _run(job, image_sha256=hashlib.sha256(target).hexdigest(), operation=operation)
+        with monkeypatch.context() as broken:
+            _final_compare_says(broken, lambda: wrong)
+            state = _run(job, image_sha256=hashlib.sha256(target).hexdigest(), operation=operation)
         assert state["kernel_left_running"], state["detail"]
         assert UnverifiedWrite(directory / "flash_jobs").repair_scope() == scope
 
@@ -1623,7 +1697,7 @@ def test_a_failed_flash_holds_the_ecm_without_saying_a_flash_is_running(
     recorder = Recorder(current)
     job = _job(tmp_path, recorder, image=target, stored=[])
     with monkeypatch.context() as broken:
-        broken.setattr(ef, "verify_region", lambda *a, **k: False)
+        _final_compare_says(broken, lambda: ef.FlashDifference(sectors=frozenset({10})))
         state = _run(job, image_sha256=sha, operation="whole_image")
 
     assert state["kernel_left_running"], state["detail"]
@@ -1683,14 +1757,13 @@ def test_a_rehearsal_runs_every_step_and_writes_nothing(tmp_path: Path, operatio
     assert any(e.startswith("bringup:") for e in recorder.events)
     assert recorder.events[-1] == "reset" and recorder.events.count("reset") == 1
     assert _erased(recorder) == [] and bytes(recorder.ecu.mem) == before
-    # Nothing that only a write leaves behind; the way back is kept, as in a flash.
+    # Nothing that only a write leaves behind.
     assert revisions == [] and wear.snapshot()["sectors"] == []
     assert not (tmp_path / "flash_jobs" / UnverifiedWrite.FILENAME).exists()
-    assert stored == ([before] if operation == "whole_image" else [])
+    assert stored == []
     sidecar = json.loads(next((tmp_path / "flash_jobs").glob("flash-*.json")).read_text())
     assert sidecar["rehearsal"] is True
-    phases = {"bringup", "plan", "preflight"} | ({"read"} if operation == "whole_image" else set())
-    assert set(sidecar["phase_seconds"]) == phases
+    assert set(sidecar["phase_seconds"]) == {"bringup", "plan"}
     actions = [json.loads(x)["action"] for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
     assert "nonvolatile_write.rehearse" in actions
     assert "nonvolatile_write.authorize" not in actions

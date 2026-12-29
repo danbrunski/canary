@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 from collections import deque
+from functools import lru_cache
 from types import SimpleNamespace
 from typing import Any
 
@@ -20,6 +21,7 @@ from src.control.ecu_flash import (
     CAN_RESPONSE_ID,
     _chunks,
     cks_add8,
+    crc16,
     decode_frame,
     encode_frame,
 )
@@ -30,6 +32,9 @@ from src.control.nonvolatile_write import (
 from src.control.rom_backup import VehicleReading
 from src.vehicle_state import VehicleState
 from tests.rom_fixtures import PROFILE
+
+#: The same chunks are compared several times a flash, and most are blank.
+_chunk_crc = lru_cache(maxsize=8192)(crc16)
 
 #: Seed and key the fake's SecurityAccess expects.
 SEED = b"\x11\x22\x33\x44"
@@ -94,6 +99,9 @@ class FakeEcu:
         self.reset_count = 0
         #: address -> value to force on the next program, to fake a bad write.
         self.corrupt: dict[int, int] = {}
+        #: What the CRC compare answers instead of the truth: ``True`` agrees with
+        #: anything, ``False`` with nothing.
+        self.crc_always: bool | None = None
         #: SIZ of every SID 23 read, in order.
         self.seen_steps: list[int] = []
         #: number of leading ``27 01`` requests to refuse with the boot delay.
@@ -122,6 +130,8 @@ class FakeEcu:
             return b"\x74"
         if sid == 0xBC:  # flash sub-commands
             return self._flash(payload)
+        if sid == 0xBE:  # kernel configuration; only the CRC compare is modelled
+            return self._crc_compare(payload)
         if sid == 0x27:  # SecurityAccess
             return self._security(payload)
         if sid == 0x36:  # upload TransferData
@@ -131,6 +141,20 @@ class FakeEcu:
         if sid == 0xBF:  # RAMjump
             return b"\xff"
         return bytes([0x7F, sid, 0x11])  # serviceNotSupported
+
+    def _crc_compare(self, payload: bytes) -> bytes:
+        """``BE 03 <chunk:2> <crc:2>x4``: npkern's ``cmd_romcrc``."""
+        if payload[1] != 0x03 or len(payload) != 12:
+            return b"\x7f\xbe\x12"
+        start = int.from_bytes(payload[2:4], "big") * 256
+        same = all(
+            _chunk_crc(bytes(self.mem[start + i * 256 : start + (i + 1) * 256]))
+            == int.from_bytes(payload[4 + 2 * i : 6 + 2 * i], "big")
+            for i in range(4)
+        )
+        if self.crc_always is not None:
+            same = self.crc_always
+        return b"\xfe" if same else b"\x7f\xbe\x77"
 
     def _security(self, payload: bytes) -> bytes:
         if payload[1] == 0x01:
@@ -192,6 +216,10 @@ class FakeBus:
         self._rx: deque[SimpleNamespace] = deque()
         self._inbuf = bytearray()
         self._need: int | None = None
+        self.filters: list[dict[str, Any]] | None = None
+
+    def set_filters(self, filters: list[dict[str, Any]]) -> None:
+        self.filters = filters
 
     def send(self, message: Any) -> None:
         count = message.data[0]
