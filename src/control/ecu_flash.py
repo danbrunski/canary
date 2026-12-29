@@ -113,6 +113,11 @@ def cks_add8(data: bytes) -> int:
     return total
 
 
+def _response_pending(reply: bytes) -> bool:
+    """``7F <sid> 78``: the kernel is still working and the real reply follows."""
+    return reply[:1] == bytes([SID_NEGATIVE]) and reply[2:3] == bytes([NRC_RESPONSE_PENDING])
+
+
 def _chunks(data: bytes, size: int = 7) -> list[bytes]:
     return [data[i : i + size] for i in range(0, len(data), size)]
 
@@ -212,10 +217,7 @@ class SciKernelLink:
         deadline = self._clock() + RESPONSE_PENDING_MAX_S
         while True:
             reply = decode_frame(self._read_frame(timeout))
-            pending = reply[:1] == bytes([SID_NEGATIVE]) and reply[2:3] == bytes(
-                [NRC_RESPONSE_PENDING]
-            )
-            if not pending or self._clock() > deadline:
+            if not _response_pending(reply) or self._clock() > deadline:
                 return reply
 
     def close(self) -> None:
@@ -266,6 +268,7 @@ class CanKernelLink:
             self._sleep(self._gap)  # the kernel drains the mailbox far faster
         buf = bytearray()
         need: int | None = None
+        pending_until = self._clock() + RESPONSE_PENDING_MAX_S
         deadline = self._clock() + timeout
         while self._clock() < deadline:
             message = self._bus.recv(timeout=timeout)
@@ -276,7 +279,14 @@ class CanKernelLink:
             if need is None and buf:
                 need = (2 + buf[1] + 1) if buf[0] == 0x00 else (1 + buf[0] + 1)
             if need is not None and len(buf) >= need:
-                return decode_frame(bytes(buf[:need]))
+                reply = decode_frame(bytes(buf[:need]))
+                if not _response_pending(reply) or self._clock() > pending_until:
+                    return reply
+                # Still working: as on K-line, the request stays open. Each
+                # reply starts its own CAN frame, so nothing is left in ``buf``.
+                buf.clear()
+                need = None
+                deadline = self._clock() + timeout
         return b""
 
     def close(self) -> None:

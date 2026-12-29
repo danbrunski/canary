@@ -97,12 +97,13 @@ class FlashWearLedger:
         try:
             raw = json.loads(self._path.read_text())
         except (OSError, ValueError):
-            return {"observed": {}, "seeded": {}, "events": []}
+            return {"observed": {}, "seeded": {}, "events": [], "revisions": []}
         if not isinstance(raw, dict):
-            return {"observed": {}, "seeded": {}, "events": []}
+            return {"observed": {}, "seeded": {}, "events": [], "revisions": []}
         raw.setdefault("observed", {})
         raw.setdefault("seeded", {})
         raw.setdefault("events", [])
+        raw.setdefault("revisions", [])
         return raw
 
     def _save(self, state: dict[str, Any]) -> None:
@@ -171,8 +172,23 @@ class FlashWearLedger:
         state["events"] = state["events"][-200:]
         self._save(state)
 
+    def note_revision(self, revision: str) -> None:
+        """Remember that ``revision`` in the tune history is a flash whose
+        erases this ledger counted itself, so the seed must not count it again."""
+        state = self._load()
+        if revision not in state["revisions"]:
+            state["revisions"].append(revision)
+            self._save(state)
+
+    def noted_revisions(self) -> frozenset[str]:
+        """The revisions :meth:`note_revision` recorded."""
+        return frozenset(self._load()["revisions"])
+
     def seed_from_revisions(self, *, sectors: list[int], flashes: int) -> None:
         """Set the pre-ledger count for ``sectors`` from the tune history.
+
+        ``flashes`` excludes :meth:`noted_revisions`: those erases are already
+        in the observed count.
 
         Idempotent and non-decreasing: re-running it with a larger history
         raises the seed, and a smaller one leaves it alone, so a revision file

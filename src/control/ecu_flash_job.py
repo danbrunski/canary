@@ -18,6 +18,19 @@ running and says so, because the kernel is what can re-flash it -- a reset onto
 a half-written calibration is how an ECU becomes unrecoverable, and the bench
 unit has no boot-mode recovery.
 
+**A run that wrote nothing hands the ECM back.** The kernel replaces the ECM's
+own program in RAM, so a refusal after the upload would otherwise leave it
+answering nothing until the key was cycled. With flash untouched a restart is
+safe, so every such ending sends one. Which of the two endings applies is read
+from :class:`_Progress`, never from which exception happened to arrive.
+
+**"Flash untouched" is a fact about the ECU, not about this run.** An earlier
+run may have failed half-way and left the kernel up; a restart sent by a later
+run that was itself refused would boot what the first one left. So the sectors
+a write puts at risk are on disk (:class:`UnverifiedWrite`) from before the
+first erase until they verify, across runs and daemon restarts, and no restart
+is sent while any remain.
+
 Like :class:`src.control.rom_backup.RomBackupJob`, every daemon-facing thing is
 injected, so the whole sequence runs against a fake ECU in tests.
 """
@@ -25,6 +38,7 @@ injected, so the whole sequence runs against a fake ECU in tests.
 from __future__ import annotations
 
 import hashlib
+import json
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -34,6 +48,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from src.analysis.rom_format import IntentVerdict, classify_intent, image_format
+from src.analysis.rom_image import checksum_verdict, read_calibration_id
 from src.analysis.rom_map import RomMap
 from src.atomic_write import atomic_write_text
 from src.collection import tx_gate
@@ -89,6 +104,93 @@ class FlashOutcome:
     kernel_left_running: bool = False
 
 
+class UnverifiedWrite:
+    """The erase sectors a write put at risk and nothing has verified since.
+
+    One small file beside the sidecars. Written before the first erase, so a
+    daemon that dies mid-flash leaves it behind, which its sidecar (written at
+    the end) cannot.
+    """
+
+    FILENAME = "unverified_write.json"
+
+    def __init__(self, directory: Path) -> None:
+        self._path = directory / self.FILENAME
+
+    def at_risk(self) -> frozenset[int] | None:
+        """The sectors, empty when none are; ``None`` if the file is there but
+        cannot be read, which means *some* are and which is unknown."""
+        try:
+            raw = json.loads(self._path.read_text())
+            return frozenset(int(index) for index in raw["sectors"])
+        except FileNotFoundError:
+            return frozenset()
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def mark(self, sectors: tuple[int, ...], *, image_sha256: str, at: str) -> None:
+        """Add ``sectors``. Raises if it cannot be written, before any erase."""
+        known = self.at_risk()
+        if known is None:
+            return  # already says "unknown", which covers these too
+        record = {
+            "sectors": sorted(known | set(sectors)),
+            "image_sha256": image_sha256,
+            "at": at,
+        }
+        atomic_write_text(self._path, json.dumps(record, indent=2) + "\n", mkdir=True)
+
+    def verified(self, sectors: tuple[int, ...], *, whole_flash: bool) -> bool:
+        """Clear what a verified write covers; whether nothing is left at risk.
+
+        ``whole_flash`` is a write planned from a full read: every sector it did
+        not write was already equal to the image, so all of them are known good.
+        """
+        known = self.at_risk()
+        if not whole_flash and (known is None or not known <= set(sectors)):
+            return False
+        self._path.unlink(missing_ok=True)
+        return True
+
+
+@dataclass
+class _Progress:
+    """How far one run got: the facts its ending is decided from.
+
+    Kept outside the exceptions on purpose. Which advice the operator gets
+    ("restart it" or "do not restart it") depends on whether flash was touched,
+    and until 2026-12-29 that was inferred from the exception type: a K-line
+    timeout is not a :class:`~src.control.ecu_flash.KernelFlashError`, so one
+    that landed between an erase and its program was reported as a run that had
+    written nothing.
+    """
+
+    blocks: tuple[int, ...] = ()
+    verified: tuple[int, ...] = ()
+    #: The K-line entry began, so the ECM may have left its own program.
+    entry_started: bool = False
+    #: The block writer was entered: flash may no longer be what it was.
+    write_attempted: bool = False
+    #: The ECM was sent its restart.
+    reset: bool = False
+    #: Sectors are at risk (:class:`UnverifiedWrite`), from this run or an
+    #: earlier one. Nothing restarts the ECM while this is set.
+    at_risk: bool = False
+
+    @property
+    def kernel_left_running(self) -> bool:
+        """Flash is not known good, so nothing may restart the ECM."""
+        return self.at_risk
+
+
+#: What the operator must do when a write began and was not verified.
+KERNEL_LEFT_RUNNING_ADVICE = (
+    "The kernel is LEFT RUNNING on purpose: it is what can re-flash this block, and a reset "
+    "now could boot a half-written calibration. Re-flash a known image through it before "
+    "resetting or removing power."
+)
+
+
 def _now_iso(wall: float) -> str:
     return datetime.fromtimestamp(wall, UTC).isoformat()
 
@@ -107,14 +209,24 @@ class _AttemptWatcher:
     """
 
     def __init__(
-        self, inner: ef.FlashWriter, record_erase: Callable[[int], None] | None = None
+        self,
+        inner: ef.FlashWriter,
+        progress: _Progress,
+        mark_at_risk: Callable[[], None],
+        record_erase: Callable[[int], None] | None = None,
     ) -> None:
         self._inner = inner
+        self._progress = progress
+        self._mark_at_risk = mark_at_risk
         self._record_erase = record_erase
-        self.attempted = False
 
     def __call__(self, authorization: object, position: int, block: ef.FlashSector) -> None:
-        self.attempted = True
+        if not self._progress.write_attempted:
+            # On disk before the first erase. If it cannot be written, this
+            # raises with flash untouched and the run is an ordinary refusal.
+            self._mark_at_risk()
+        self._progress.at_risk = True
+        self._progress.write_attempted = True
         # ``block.index`` is the erase-sector number; ``position`` is only where
         # this block sits in the plan. Counting the position would have charged
         # the wear of sector 15 to sector 0 -- which is what it did until a test
@@ -165,6 +277,7 @@ class EcuFlashJob:
         self._capture_active = capture_active
         self._ecu_calibration_id = ecu_calibration_id
         self._sidecar_dir = sidecar_dir
+        self._unverified_write = UnverifiedWrite(sidecar_dir)
         #: Keeps the module's pre-flash image as the way back from a
         #: whole-image flash; returns its sha256. Without one, a whole-image
         #: flash is refused rather than performed irreversibly.
@@ -477,12 +590,12 @@ class EcuFlashJob:
         notes: str,
     ) -> None:
         started = self._now()
-        link: ef.KernelLink | None = None
+        progress = _Progress()
         outcome = FlashOutcome(False, "did not start")
         tx_gate.claim_ecm_session(HOLDER)
         try:
             outcome = self._sequence(
-                image_sha256, confirmed_sha, confirmed_ecu, operation, revision, notes
+                image_sha256, confirmed_sha, confirmed_ecu, operation, revision, notes, progress
             )
         except (
             FlashRefusedError,
@@ -490,14 +603,61 @@ class EcuFlashJob:
             FlashWearExhaustedError,
             ef.KernelFlashError,
         ) as exc:
-            outcome = FlashOutcome(False, f"{type(exc).__name__}: {exc}")
+            outcome = self._stopped(progress, f"{type(exc).__name__}: {exc}")
         except Exception as exc:  # noqa: BLE001 - the sidecar must record any ending
-            outcome = FlashOutcome(False, f"unexpected {type(exc).__name__}: {exc}")
+            outcome = self._stopped(progress, f"unexpected {type(exc).__name__}: {exc}")
         finally:
-            if link is not None:
-                link.close()
             tx_gate.release_ecm_session(HOLDER)
             self._finish(outcome, image_sha256, started)
+
+    @staticmethod
+    def _restart(link: ef.KernelLink) -> bool:
+        """Send the ECM its restart; ``False`` if the link could not carry it.
+
+        Never raises. Both callers have something more important to report: the
+        error that ended the run, or a flash that has already verified. A
+        missing *answer* is normal and is ``reset_ecu``'s business; this covers
+        the bus itself failing (python-can's errors are neither of the types
+        ``reset_ecu`` expects).
+        """
+        try:
+            ef.reset_ecu(link)
+        except Exception:  # noqa: BLE001 - see above
+            return False
+        return True
+
+    @staticmethod
+    def _stopped(progress: _Progress, cause: str) -> FlashOutcome:
+        """The outcome of a run an exception ended, from how far it got."""
+        if progress.kernel_left_running and not progress.write_attempted:
+            detail = (
+                f"{cause}. This run wrote nothing, but an earlier flash was never verified, so "
+                f"the ECM was not restarted. {KERNEL_LEFT_RUNNING_ADVICE}"
+            )
+        elif progress.kernel_left_running:
+            detail = f"{cause}. {KERNEL_LEFT_RUNNING_ADVICE}"
+        elif progress.write_attempted:
+            detail = (
+                f"{cause}. Every block had already been written and read back; if the ECM does "
+                "not answer, cycle the key."
+            )
+        elif not progress.entry_started:
+            detail = cause
+        elif progress.reset:
+            detail = (
+                f"{cause}. Nothing was written, and the ECM was told to restart its own program; "
+                "if it does not answer, cycle the key."
+            )
+        else:
+            detail = f"{cause}. Nothing was written; if the ECM does not answer, cycle the key."
+        return FlashOutcome(
+            False,
+            detail,
+            blocks=progress.blocks,
+            verified=progress.verified,
+            reset=progress.reset,
+            kernel_left_running=progress.kernel_left_running,
+        )
 
     def _finish(self, outcome: FlashOutcome, image_sha256: str, started: float) -> None:
         finished = self._now()
@@ -529,8 +689,6 @@ class EcuFlashJob:
         stamp = datetime.fromtimestamp(started, UTC).strftime("%Y%m%dT%H%M%SZ")
         path = self._sidecar_dir / f"flash-{stamp}.json"
         try:
-            import json
-
             atomic_write_text(path, json.dumps(jsonable(dict(record)), indent=2) + "\n", mkdir=True)
         except OSError:
             # A sidecar that cannot be written must not change what happened on
@@ -543,6 +701,7 @@ class EcuFlashJob:
         recipe: FlashRecipe,
         rom_map: RomMap,
         image: bytes,
+        progress: _Progress,
     ) -> tuple[list[ef.FlashSector], IntentVerdict, str]:
         """Read the module's whole flash, keep it, and plan the difference.
 
@@ -594,6 +753,13 @@ class EcuFlashJob:
             {"return_image_sha256": return_sha, "intent": intent.as_dict()},
         )
         self._update(phase="plan", detail=f"{intent.intent}: {intent.detail}")
+        if intent.intent == "unclassified":
+            raise FlashRefusedError(intent.detail)
+        if progress.at_risk and current == image:
+            # An earlier run wrote all of it and only failed to read it back.
+            # This read is that proof, so the ECM may have its restart; the plan
+            # below still refuses, because there is nothing left to write.
+            progress.at_risk = not self._unverified_write.verified((), whole_flash=True)
         plan = ef.plan_image_equality(
             rom_map=rom_map,
             image=image,
@@ -610,6 +776,7 @@ class EcuFlashJob:
         operation: FlashOperation,
         revision: str | None,
         notes: str,
+        progress: _Progress,
     ) -> FlashOutcome:
         recipe = self._recipe()
         rom_map = self._rom_map()
@@ -622,19 +789,34 @@ class EcuFlashJob:
         problem = self._calibration_problem(rom_map)
         if problem is not None:
             raise FlashRefusedError(problem)
+        # What the module itself reports, so the operator's ``confirm_ecu`` is
+        # compared against the ECU and never against itself.
+        live_ecu = self._ecu_calibration_id()
+        if live_ecu is None:
+            raise FlashRefusedError("the ECU's calibration id is no longer known")
+        checksum = checksum_verdict(image, rom_map.checksums)
+        if not checksum["ok"]:
+            raise FlashRefusedError(
+                f"the image's own checksum words do not hold ({checksum['reason']}), so the ECM "
+                "would be left with a calibration that fails its self-check"
+            )
         kernel_bytes = self._kernel_bytes()
 
         # --- read-only, before any permission exists -----------------------
         self._update(phase="bringup", detail="K-line entry and kernel upload")
+        progress.at_risk = self._unverified_write.at_risk() != frozenset()
+        progress.entry_started = True
         link = self._bring_up(self._flash_config.transport, kernel_bytes)
         try:
             if operation == "whole_image":
-                plan, intent, return_sha = self._whole_image_plan(link, recipe, rom_map, image)
+                plan, intent, return_sha = self._whole_image_plan(
+                    link, recipe, rom_map, image, progress
+                )
             else:
                 self._update(phase="plan", detail="resolving the live calibration")
                 plan = ef.resolve_flash_plan(link, rom_map=rom_map, image=image)
                 intent, return_sha = None, None
-            blocks = tuple(sector.index for sector in plan)
+            blocks = progress.blocks = tuple(sector.index for sector in plan)
             self._update(
                 phase="preflight", detail=f"reading blocks {blocks} back", blocks=list(blocks)
             )
@@ -668,7 +850,7 @@ class EcuFlashJob:
             written = sum(sector.length for sector in plan)
             request = NonvolatileWriteRequest(
                 image_sha256=image_sha256,
-                ecu=confirmed_ecu,
+                ecu=live_ecu,
                 operator_confirmed_image_sha256=confirmed_sha,
                 operator_confirmed_ecu=confirmed_ecu,
                 expected_duration_seconds=(
@@ -687,6 +869,10 @@ class EcuFlashJob:
             # and its result is unknown".
             writer = _AttemptWatcher(
                 ef.FlashWriter(link, rom_map=rom_map, page_size=recipe.target.page_size),
+                progress,
+                lambda: self._unverified_write.mark(
+                    blocks, image_sha256=image_sha256, at=_now_iso(self._now())
+                ),
                 None
                 if self._wear is None
                 else (lambda index: self._wear.record_erase(index, image_sha256=image_sha256)),  # type: ignore[union-attr]
@@ -695,12 +881,15 @@ class EcuFlashJob:
                 execute_authorized_blocks(
                     authorization,
                     image_sha256=image_sha256,
-                    ecu=confirmed_ecu,
+                    ecu=live_ecu,
                     blocks=plan,
                     write_block=writer,
                 )
-            except (ef.KernelFlashError, AuthorizationRefusedError) as exc:
-                if not writer.attempted:
+            except Exception as exc:  # noqa: BLE001 - see below
+                # Every type, not only the flasher's own: a K-line timeout, a
+                # CAN send error or a ledger that cannot be written, once a
+                # write was attempted, all leave the same unknown calibration.
+                if not progress.write_attempted:
                     raise  # nothing was written: the ordinary refusal path
                 return self._unverified(
                     image_sha256, blocks, f"{type(exc).__name__} while writing: {exc}"
@@ -708,20 +897,38 @@ class EcuFlashJob:
 
             # --- the recipe's full read-back ------------------------------
             self._update(phase="verify", detail=f"reading blocks {blocks} back")
-            verified: list[int] = []
             for sector in plan:
-                if not ef.verify_region(link, sector.start, sector.data):
+                cause: str | None = None
+                try:
+                    if not ef.verify_region(link, sector.start, sector.data):
+                        cause = "did not read back as the image after writing"
+                except Exception as exc:  # noqa: BLE001 - unread is unverified, whatever the cause
+                    cause = f"could not be read back after writing ({type(exc).__name__}: {exc})"
+                if cause is not None:
                     return self._unverified(
                         image_sha256,
                         blocks,
-                        f"block {sector.index} did not read back as the image after writing",
-                        verified=tuple(verified),
+                        f"block {sector.index} {cause}",
+                        verified=progress.verified,
                     )
-                verified.append(sector.index)
+                progress.verified += (sector.index,)
 
-            # Every planned block read back: only now may the ECM be restarted.
-            ef.reset_ecu(link)
-            self._record(image_sha256, confirmed_ecu, revision, notes)
+            # Every planned block read back. The ECM may be restarted only if
+            # that also covers whatever an earlier failed run left behind.
+            progress.at_risk = not self._unverified_write.verified(
+                blocks, whole_flash=operation == "whole_image"
+            )
+            if progress.at_risk:
+                return self._unverified(
+                    image_sha256,
+                    blocks,
+                    f"blocks {blocks} verified, but an earlier flash left other sectors unverified",
+                    verified=progress.verified,
+                )
+            progress.reset = self._restart(link)
+            self._record(
+                image_sha256, live_ecu, read_calibration_id(image, rom_map), revision, notes
+            )
             return FlashOutcome(
                 True,
                 f"blocks {blocks} written and read back byte-identical"
@@ -729,12 +936,17 @@ class EcuFlashJob:
                     ""
                     if return_sha is None
                     else f"; the flash it replaced is in the library as {return_sha}"
-                ),
+                )
+                + ("" if progress.reset else "; the restart could not be sent, so cycle the key"),
                 blocks=blocks,
-                verified=tuple(verified),
-                reset=True,
+                verified=progress.verified,
+                reset=progress.reset,
             )
         finally:
+            if not progress.write_attempted and not progress.at_risk:
+                # Refused, or failed, with flash untouched: give the ECM its own
+                # program back rather than leave it in the kernel.
+                progress.reset = self._restart(link)
             link.close()
 
     def _unverified(
@@ -752,11 +964,7 @@ class EcuFlashJob:
         recovery. The operator re-flashes a known image through the running
         kernel, and only then resets.
         """
-        detail = (
-            f"{cause}. The kernel is LEFT RUNNING on purpose: it is what can re-flash this "
-            "block, and a reset now could boot a half-written calibration. Re-flash a known "
-            "image through it before resetting or removing power."
-        )
+        detail = f"{cause}. {KERNEL_LEFT_RUNNING_ADVICE}"
         self._emit(
             "ecu_flash.verify",
             "failed",
@@ -772,21 +980,35 @@ class EcuFlashJob:
             False, detail, blocks=blocks, verified=verified, kernel_left_running=True
         )
 
-    def _record(self, image_sha256: str, ecu: str, revision: str | None, notes: str) -> None:
-        """Record the new calibration in the revision history, if asked to."""
+    def _record(
+        self,
+        image_sha256: str,
+        ecu: str,
+        calibration_id: str | None,
+        revision: str | None,
+        notes: str,
+    ) -> None:
+        """Record the new calibration in the revision history, if asked to.
+
+        ``calibration_id`` is the written image's own. The id the daemon holds
+        was read before the flash, so after a conversion it names the program
+        that was just replaced.
+        """
         if self._record_revision is None or revision is None:
             return
         try:
             self._record_revision(
                 TuneRevision(
                     revision=revision,
-                    calibration_id=self._ecu_calibration_id(),
+                    calibration_id=calibration_id,
                     flashed_at=datetime.fromtimestamp(self._now(), UTC),
                     flashed_at_precision="exact",
                     image_sha256=image_sha256,
                     notes=notes,
                 )
             )
+            if self._wear is not None:
+                self._wear.note_revision(revision)
         except Exception as exc:  # noqa: BLE001 - the flash itself succeeded
             self._emit(
                 "ecu_flash.record",
@@ -802,4 +1024,5 @@ __all__ = [
     "EcuFlashJob",
     "FlashOutcome",
     "FlashRefusedError",
+    "UnverifiedWrite",
 ]

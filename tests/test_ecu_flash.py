@@ -24,6 +24,7 @@ from src.control.ecu_flash import (
     FlashSector,
     FlashWriter,
     KernelFlashError,
+    KernelLink,
     SciKernelLink,
     cks_add8,
     decode_frame,
@@ -267,7 +268,8 @@ def test_full_write_over_the_sci_framing() -> None:
     assert bytes(ecu.mem[sector.start : sector.start + sector.length]) == sector.data
 
 
-def test_sci_link_waits_out_response_pending() -> None:
+@pytest.mark.parametrize("bus", ["kline", "can"])
+def test_a_link_waits_out_response_pending(bus: str) -> None:
     class PendingOnce(FakeEcu):
         def __init__(self, *a: Any, **k: Any) -> None:
             super().__init__(*a, **k)
@@ -281,7 +283,11 @@ def test_sci_link_waits_out_response_pending() -> None:
             return super().replies(payload)
 
     ecu = PendingOnce(bytes(blank_image()), erase_sectors())
-    link = SciKernelLink(FakeTransport(ecu), inter_request_s=0.0, sleep=lambda _: None)  # type: ignore[arg-type]
+    link: KernelLink = (
+        CanKernelLink(FakeBus(ecu), sleep=lambda _: None)  # type: ignore[arg-type]
+        if bus == "can"
+        else SciKernelLink(FakeTransport(ecu), inter_request_s=0.0, sleep=lambda _: None)  # type: ignore[arg-type]
+    )
     assert read_region(link, 0x8000, 4) == b"\xff\xff\xff\xff"
     assert ecu.requests == 1  # the link kept reading; it did not resend
 

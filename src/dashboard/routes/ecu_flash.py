@@ -15,15 +15,16 @@ start a write:
 There is no cancel route. A flash is interruptible only in the sense that
 makes an ECU unrecoverable; the job's own refusals are the way to not flash.
 
-**No MCP tool mirrors these.** Every other control route has one, but an
-agent-callable flash would let the agent supply both the request and its
-confirmations, which is exactly the hole the confirmations exist to close.
-The read side (``/control/rom/backup``) set the same precedent with no MCP
-tool. ``tests/test_nonvolatile_write.py`` pins it.
+**MCP mirrors these** (``start_ecu_flash``; operator decision, 2026-12-28),
+through this route and nothing deeper. Called from there the agent supplies both
+the request and its confirmations, so they are a transcription rather than a
+person's check, and that tool therefore cannot ask for ``whole_image``.
+``tests/test_nonvolatile_write.py`` pins both.
 """
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 from typing import Any
 
@@ -56,6 +57,8 @@ from src.vehicle.platforms import vehicle_data_file
 from src.vehicle.profiles import active_registry
 from src.vehicle.profiles import profile_dir as vehicle_profile_dir
 from src.vehicle_state import derive_from_live_source
+
+log = logging.getLogger(__name__)
 
 #: Routes that start a non-volatile write. Named here so the guardrail test can
 #: assert the set is exactly this, rather than merely non-empty.
@@ -230,14 +233,27 @@ def build_flash_job(app: FastAPI, ctx: AppContext) -> EcuFlashJob | None:
     )
     # Seed the pre-ledger count from the tune history: flashes made before this
     # ledger existed still spent cycles. A lower bound, and the ledger says so.
+    # Revisions this job recorded are left out: the ledger saw those erases.
     registry = active_registry(config)
-    recorded = len(registry.revisions) if registry is not None else 0
+    noted = wear.noted_revisions()
+    recorded = (
+        0
+        if registry is None
+        else sum(1 for item in registry.revisions if item.revision not in noted)
+    )
     if recorded:
         # Every recorded flash erased the sectors this platform's recipe names,
         # whatever bytes it changed -- the map slots and the block holding the
         # checksum words, which move every time. The recipe says which; nothing
         # here hard-codes them.
-        wear.seed_from_revisions(sectors=sorted(recipe().wear.erase_sectors), flashes=recorded)
+        try:
+            sectors = sorted(recipe().wear.erase_sectors)
+        except (OSError, ValueError) as exc:
+            # The job's ``recipe`` precondition refuses every flash with this
+            # reason. Raising here would take the whole dashboard down instead.
+            log.warning("no usable flash recipe for this vehicle: %s", exc)
+        else:
+            wear.seed_from_revisions(sectors=sectors, flashes=recorded)
 
     audit = ctx.audit_logger
     if audit is None:

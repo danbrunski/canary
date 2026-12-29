@@ -14,6 +14,7 @@ from collections import deque
 from types import SimpleNamespace
 from typing import Any
 
+from src.analysis.rom_image import checksum_values
 from src.analysis.rom_map import load_rom_map
 from src.control.ecu_flash import (
     CAN_RESPONSE_ID,
@@ -68,6 +69,19 @@ def populated_image(*, patched: bool = False) -> bytearray:
     # but a map that placed it differently must not silently disagree).
     image[selector.offset : selector.offset + 4] = pointer.to_bytes(4, "big")
     return image
+
+
+def stamp_checksums(image: bytes) -> bytes:
+    """``image`` with its marker and checksum words made valid, as every image
+    a flash may write must be."""
+    spec = load_rom_map(PROFILE).checksums
+    out = bytearray(image)
+    for offset, value in spec.markers.items():
+        out[offset : offset + 4] = value.to_bytes(4, "big")
+    total, xor = checksum_values(bytes(out), spec)
+    out[spec.sum_offset : spec.sum_offset + 4] = total.to_bytes(4, "big")
+    out[spec.xor_offset : spec.xor_offset + 4] = xor.to_bytes(4, "big")
+    return bytes(out)
 
 
 class FakeEcu:
@@ -190,13 +204,13 @@ class FakeBus:
             frame = bytes(self._inbuf[: self._need])
             self._inbuf = bytearray()
             self._need = None
-            reply = encode_frame(self.ecu.handle(decode_frame(frame)))
-            for chunk in _chunks(reply):
-                self._rx.append(
-                    SimpleNamespace(
-                        arbitration_id=CAN_RESPONSE_ID, data=bytes([len(chunk)]) + chunk
+            for reply in self.ecu.replies(decode_frame(frame)):
+                for chunk in _chunks(encode_frame(reply)):
+                    self._rx.append(
+                        SimpleNamespace(
+                            arbitration_id=CAN_RESPONSE_ID, data=bytes([len(chunk)]) + chunk
+                        )
                     )
-                )
 
     def recv(self, timeout: float = 0) -> SimpleNamespace | None:
         return self._rx.popleft() if self._rx else None

@@ -11,6 +11,7 @@ from __future__ import annotations
 import inspect
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -18,6 +19,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.config import CanaryConfig, EcuFlashConfig
+from src.control.flash_wear import FlashWearLedger
 from src.dashboard.api import create_app
 from src.dashboard.routes.ecu_flash import (
     FLASH_MUTATION_ROUTES,
@@ -214,3 +216,56 @@ def test_the_job_resolves_the_map_for_the_module_not_the_active_profile() -> Non
     source = inspect.getsource(build_flash_job)
     assert "map_for_calibration" in source
     assert "load_rom_map(profile)" not in source
+
+
+def _enterable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, revisions: list[str]) -> Any:
+    """Flash config whose provider loads, over a tune history of ``revisions``."""
+    import hashlib
+
+    from src.dashboard.routes import ecu_flash as routes
+
+    kernel = tmp_path / "npk.bin"
+    kernel.write_bytes(b"\x00" * 16)
+    history = SimpleNamespace(revisions=[SimpleNamespace(revision=name) for name in revisions])
+    monkeypatch.setattr(routes, "active_registry", lambda _config: history)
+    monkeypatch.setattr(routes, "load_entry_provider", lambda _flash, _config: lambda *_a: None)
+    return {
+        "kernel_path": kernel,
+        "kernel_sha256": hashlib.sha256(kernel.read_bytes()).hexdigest(),
+        "entry_provider": "canary_rw_fake:build",
+    }
+
+
+def test_a_vehicle_with_no_flash_recipe_still_gets_a_dashboard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.dashboard.routes import ecu_flash as routes
+
+    def missing(*_args: object, **_kwargs: object) -> Any:
+        raise FileNotFoundError("no platform has a rom_flash.yaml")
+
+    flash = _enterable(tmp_path, monkeypatch, ["tune-1"])
+    monkeypatch.setattr(routes, "vehicle_data_file", missing)
+    client, _config = _client(tmp_path, **flash)
+    assert client.get("/control/ecu/flash", headers=auth_headers()).status_code == 200
+
+
+def test_the_wear_seed_leaves_out_flashes_the_ledger_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A flash CANary made is in the ledger and in the tune history; counting
+    both charged it twice after every restart."""
+    from src.dashboard.routes import ecu_flash as routes
+
+    flash = _enterable(tmp_path, monkeypatch, ["old-1", "old-2", "canary-1"])
+    recipe = SimpleNamespace(wear=SimpleNamespace(erase_sectors=[8]))
+    monkeypatch.setattr(routes, "vehicle_data_file", lambda *_a, **_k: SimpleNamespace(path=None))
+    monkeypatch.setattr(routes, "load_flash_recipe", lambda _path, _map: recipe)
+    path = daemon_test_config(tmp_path).daemon.flash_jobs_dir / "erase_cycles.json"
+    ledger = FlashWearLedger(path)
+    ledger.record_erase(8, image_sha256=SHA)
+    ledger.note_revision("canary-1")
+
+    _app(tmp_path, **flash)
+
+    assert (ledger.wear(8).seeded, ledger.wear(8).observed) == (2, 1)

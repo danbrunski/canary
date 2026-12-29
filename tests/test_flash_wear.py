@@ -94,6 +94,13 @@ def test_the_seed_is_a_lower_bound_that_never_decreases(tmp_path: Path) -> None:
     assert ledger.wear(8).seeded == 24
 
 
+def test_a_noted_revision_survives_a_reload(tmp_path: Path) -> None:
+    _ledger(tmp_path).note_revision("tune-1")
+    ledger = _ledger(tmp_path)
+    ledger.note_revision("tune-1")
+    assert ledger.noted_revisions() == {"tune-1"}
+
+
 def test_seeded_and_observed_are_added_but_reported_apart(tmp_path: Path) -> None:
     ledger = _ledger(tmp_path, budget=25)
     ledger.seed_from_revisions(sectors=[8], flashes=20)

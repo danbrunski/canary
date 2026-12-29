@@ -21,10 +21,11 @@ import pytest
 
 from src.analysis.rom_map import load_rom_map
 from src.collection import tx_gate
+from src.collection.kline.transport import KlineTimeoutError
 from src.config import EcuFlashConfig, NonvolatileWriteConfig
 from src.control import ecu_flash as ef
 from src.control.audit import ControlAuditLogger
-from src.control.ecu_flash_job import EcuFlashJob, FlashRefusedError
+from src.control.ecu_flash_job import EcuFlashJob, FlashRefusedError, UnverifiedWrite
 from src.control.flash_wear import FlashWearLedger
 from src.control.nonvolatile_write import (
     NonvolatileWriteSignals,
@@ -41,6 +42,7 @@ from tests.ecu_flash_builders import (
     blank_image,
     erase_sectors,
     populated_image,
+    stamp_checksums,
 )
 from tests.ecu_flash_builders import (
     signals as _signals,
@@ -161,7 +163,7 @@ def _edited_image() -> bytes:
     selector = load_rom_map(PROFILE).map_selector
     assert selector is not None
     image[selector.offset : selector.offset + 4] = selector.stock_pointer.to_bytes(4, "big")
-    return bytes(image)
+    return stamp_checksums(bytes(image))
 
 
 def _run(job: EcuFlashJob, **kw: Any) -> dict[str, Any]:
@@ -279,7 +281,10 @@ def test_an_engine_that_is_running_is_refused_without_writing(tmp_path: Path) ->
     assert state["status"] == "failed"
     assert "engine" in state["detail"].lower()
     assert "erase:8" not in recorder.events  # nothing was erased
-    assert "reset" not in recorder.events
+    # ... so the ECM gets its own program back instead of staying in the kernel.
+    assert recorder.events[-1] == "reset"
+    assert state["kernel_left_running"] is False
+    assert "Nothing was written" in state["detail"]
 
 
 def test_an_image_whose_sha_does_not_match_its_bytes_is_refused(tmp_path: Path) -> None:
@@ -403,7 +408,7 @@ def _patched_image() -> bytes:
     assert selector is not None
     image[selector.offset : selector.offset + 4] = selector.patched_pointer.to_bytes(4, "big")
     image[0xE0000:0xE0400] = bytes((i * 11) & 0xFF for i in range(0x400))
-    return bytes(image)
+    return stamp_checksums(bytes(image))
 
 
 def test_a_patched_rom_writes_the_map_slot_then_the_calibration(tmp_path: Path) -> None:
@@ -570,12 +575,18 @@ def test_the_matching_calibration_passes(tmp_path: Path) -> None:
 
 
 def _whole_image_pair() -> tuple[bytes, bytes]:
-    """(what the ECU holds, what it should hold) differing in sectors 10 and 14."""
-    current = bytes(populated_image())
+    """(what the ECU holds, what it should hold) differing in sectors 10 and 14.
+
+    The two differ by swapping a word between those sectors, which leaves the
+    sum and the XOR alone, so both images are valid and sector 8 is not touched.
+    """
+    first, second = (erase_sectors()[sector][0] for sector in (10, 14))
+    base = populated_image()
+    base[first : first + 4] = b"\x12\x34\x56\x78"
+    current = stamp_checksums(bytes(base))
     target = bytearray(current)
-    for sector in (10, 14):
-        (span,) = [s for s in load_rom_map(PROFILE).erase_sectors if s.index == sector]
-        target[span.start] ^= 0xFF
+    target[first : first + 4] = current[second : second + 4]
+    target[second : second + 4] = current[first : first + 4]
     return current, bytes(target)
 
 
@@ -641,7 +652,7 @@ def test_a_store_that_fails_refuses_before_any_erase(tmp_path: Path) -> None:
 def test_a_difference_in_the_boot_block_is_refused(tmp_path: Path) -> None:
     """The recipe protects sectors 0-7: the code that accepts a kernel upload
     sits behind them, so a failed write there has no way back."""
-    current = bytes(populated_image())
+    current = stamp_checksums(bytes(populated_image()))
     target = bytearray(current)
     target[0] ^= 0xFF
     sha = hashlib.sha256(bytes(target)).hexdigest()
@@ -658,7 +669,7 @@ def test_a_difference_in_the_boot_block_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_module_that_already_holds_the_image_is_refused(tmp_path: Path) -> None:
-    image = bytes(populated_image())
+    image = stamp_checksums(bytes(populated_image()))
     sha = hashlib.sha256(image).hexdigest()
     recorder = Recorder(image)
     job = _job(tmp_path, recorder, image=image, stored=[])
@@ -700,3 +711,310 @@ def test_the_default_operation_is_the_calibration_flash(tmp_path: Path) -> None:
     assert state["status"] == "ok", state["detail"]
     assert state["verified"] == [8]
     assert state["detail"] and "library as" not in state["detail"]
+
+
+# --- found in review, 2026-12-29 --------------------------------------------
+
+
+def test_a_confirmation_naming_another_ecu_is_refused(tmp_path: Path) -> None:
+    """``confirm_ecu`` is compared with what the module reports. It used to be
+    compared with itself, so any text at all passed."""
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    job = _job(tmp_path, recorder, image=image)
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest(), confirmed_ecu=BENCH_ECU)
+    assert state["status"] == "failed"
+    assert "does not name this ECU" in state["detail"]
+    assert not any(e.startswith("erase") for e in recorder.events)
+
+
+@pytest.mark.parametrize("fails_on", [bytes([0xBC, 0x02]), b"\x23"])
+def test_a_link_failure_after_the_erase_reports_the_kernel_left_running(
+    tmp_path: Path, fails_on: bytes
+) -> None:
+    """A K-line timeout is not a ``KernelFlashError``, but once a block was
+    erased it leaves the same unknown calibration, and must say so."""
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    job = _job(tmp_path, recorder, image=image)
+    link = job._bring_up("kline", KERNEL)
+    send = link.xfer
+
+    def xfer(payload: bytes, timeout: float = 0.8) -> bytes:
+        if "erase:8" in recorder.events and payload.startswith(fails_on):
+            raise KlineTimeoutError("no reply")
+        return send(payload, timeout)
+
+    link.xfer = xfer  # type: ignore[method-assign]
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+    assert state["status"] == "failed"
+    assert state["kernel_left_running"] is True
+    assert state["blocks"] == [8]
+    assert "reset" not in recorder.events
+
+
+def test_a_link_failure_in_the_final_read_back_reports_it_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    job = _job(tmp_path, recorder, image=image)
+
+    def verify(*_args: object) -> bool:
+        raise KlineTimeoutError("no reply")
+
+    monkeypatch.setattr(ef, "verify_region", verify)
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+    assert state["kernel_left_running"] is True
+    assert "could not be read back" in state["detail"]
+    assert "reset" not in recorder.events
+
+
+def test_an_image_whose_checksum_words_do_not_hold_is_refused(tmp_path: Path) -> None:
+    image = bytearray(_edited_image())
+    image[0x8300] ^= 0xFF
+    recorder = Recorder(bytes(image))
+    job = _job(tmp_path, recorder, image=bytes(image))
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+    assert state["status"] == "failed"
+    assert "checksum" in state["detail"]
+    assert recorder.events == []
+
+
+def test_a_whole_image_flash_of_an_unclassified_layout_is_refused(tmp_path: Path) -> None:
+    current, target = _whole_image_pair()
+    selector = load_rom_map(PROFILE).map_selector
+    assert selector is not None
+    odd = bytearray(target)
+    odd[selector.offset : selector.offset + 4] = b"\x00\x00\x12\x34"
+    image = stamp_checksums(bytes(odd))
+    recorder = Recorder(current)
+    job = _job(tmp_path, recorder, image=image, stored=[])
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest(), operation="whole_image")
+    assert state["status"] == "failed"
+    assert "neither the stock" in state["detail"]
+    assert not any(e.startswith("erase") for e in recorder.events)
+
+
+def test_the_recorded_revision_names_the_written_images_calibration(tmp_path: Path) -> None:
+    """After a conversion the daemon still holds the id it read before the
+    flash, which names the program that was just replaced."""
+    where = load_rom_map(PROFILE).calibration_id
+    edited = bytearray(_edited_image())
+    edited[where.offset : where.offset + where.length] = b"1ZS02C00000"
+    image = stamp_checksums(bytes(edited))
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8200] = b"\x00" * 0x200
+    revisions: list[TuneRevision] = []
+    wear = FlashWearLedger(tmp_path / "wear.json")
+    job = _job(tmp_path, recorder, image=image, revisions=revisions, wear=wear)
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest(), revision="conv-1")
+    assert state["status"] == "ok", state["detail"]
+    assert revisions[0].calibration_id == "1ZS02C00000"
+    # Its erases are in the observed count, so the seed must leave it out.
+    assert wear.noted_revisions() == {"conv-1"}
+
+
+# --- what each ending leaves the ECM running ---------------------------------
+
+
+@pytest.mark.parametrize("cause", ["already_equal", "protected", "store_fails", "read_times_out"])
+def test_every_whole_image_refusal_hands_the_ecm_back(tmp_path: Path, cause: str) -> None:
+    """These refusals come after the kernel is up and before any erase. The ECM
+    used to be left in the kernel, answering nothing, with nothing saying so."""
+    current, target = _whole_image_pair()
+    if cause == "already_equal":
+        target = current
+    elif cause == "protected":
+        # Swapped words inside boot, so the checksums still hold.
+        boot = bytearray(current)
+        boot[0x100:0x104], boot[0x200:0x204] = b"\x01\x02\x03\x04", b"\x05\x06\x07\x08"
+        current = stamp_checksums(bytes(boot))
+        swapped = bytearray(current)
+        swapped[0x100:0x104], swapped[0x200:0x204] = current[0x200:0x204], current[0x100:0x104]
+        target = bytes(swapped)
+    recorder = Recorder(current)
+    job = _job(tmp_path, recorder, image=target, stored=[], store_fails=cause == "store_fails")
+    if cause == "read_times_out":
+        link = job._bring_up("kline", KERNEL)
+        send = link.xfer
+
+        def xfer(payload: bytes, timeout: float = 0.8) -> bytes:
+            if payload[:1] == b"\x23":
+                raise KlineTimeoutError("no reply")
+            return send(payload, timeout)
+
+        link.xfer = xfer  # type: ignore[method-assign]
+
+    state = _run(job, image_sha256=hashlib.sha256(target).hexdigest(), operation="whole_image")
+
+    assert state["status"] == "failed"
+    assert not any(e.startswith("erase") for e in recorder.events)
+    assert recorder.events[-1] == "reset"
+    assert state["kernel_left_running"] is False
+    assert "told to restart" in state["detail"]
+
+
+def test_a_refusal_before_the_entry_says_nothing_about_the_ecm(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    job = _job(tmp_path, recorder, image=image)
+    state = _run(job, image_sha256="0" * 64)
+    assert recorder.events == []
+    assert "key" not in state["detail"]
+
+
+def test_a_restart_the_bus_cannot_carry_does_not_hide_the_refusal(tmp_path: Path) -> None:
+    """python-can's errors are neither type ``reset_ecu`` treats as no answer."""
+    image = _edited_image()
+    recorder = Recorder(image)
+    job = _job(tmp_path, recorder, image=image, signals=_signals(state="engine_running", rpm=800.0))
+    link = job._bring_up("can", KERNEL)
+    send = link.xfer
+
+    def xfer(payload: bytes, timeout: float = 0.8) -> bytes:
+        if payload[:1] == b"\x11":
+            raise OSError("network is down")
+        return send(payload, timeout)
+
+    link.xfer = xfer  # type: ignore[method-assign]
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+    assert "engine is running" in state["detail"]
+    assert "cycle the key" in state["detail"]
+    assert "told to restart" not in state["detail"]
+
+
+def test_an_audit_failure_after_a_failed_write_still_warns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The warning comes from how far the run got, so an error raised while
+    reporting the first error cannot turn it into "nothing was written"."""
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    recorder.ecu.corrupt[0x8200] = 0x5A
+    job = _job(tmp_path, recorder, image=image)
+
+    def unverified(*_args: object, **_kw: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(job, "_unverified", unverified)
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+    assert state["kernel_left_running"] is True
+    assert state["blocks"] == [8]
+    assert "LEFT RUNNING" in state["detail"]
+    assert "reset" not in recorder.events
+
+
+def _fail_mid_write(tmp_path: Path, recorder: Recorder, image: bytes) -> None:
+    """One run that erases and then cannot verify, leaving the kernel up."""
+    recorder.ecu.corrupt[0x8200] = 0x5A
+    job = _job(tmp_path, recorder, image=image)
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+    assert state["kernel_left_running"] is True
+    recorder.ecu.corrupt.clear()
+    recorder.events.clear()
+
+
+@pytest.mark.parametrize("damage", [None, "{ not json"])
+def test_a_later_refusal_never_restarts_onto_an_earlier_half_written_flash(
+    tmp_path: Path, damage: str | None
+) -> None:
+    """The second run wrote nothing itself, but the ECU still holds what the
+    first one left. A new job each time: a daemon restart must not forget."""
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    _fail_mid_write(tmp_path, recorder, image)
+    if damage is not None:
+        (tmp_path / "flash_jobs" / "unverified_write.json").write_text(damage)
+
+    refused = _job(
+        tmp_path, recorder, image=image, signals=_signals(state="engine_running", rpm=800.0)
+    )
+    state = _run(refused, image_sha256=hashlib.sha256(image).hexdigest())
+
+    assert "reset" not in recorder.events
+    assert state["kernel_left_running"] is True
+    assert "earlier flash was never verified" in state["detail"]
+
+
+def test_a_verified_re_flash_clears_the_earlier_failure(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    _fail_mid_write(tmp_path, recorder, image)
+
+    state = _run(
+        _job(tmp_path, recorder, image=image), image_sha256=hashlib.sha256(image).hexdigest()
+    )
+    assert state["status"] == "ok", state["detail"]
+    assert recorder.events[-1] == "reset"
+    assert not (tmp_path / "flash_jobs" / "unverified_write.json").exists()
+
+
+def test_a_re_flash_that_misses_a_sector_at_risk_does_not_restart(tmp_path: Path) -> None:
+    """A conversion that died in sector 10 is not repaired by a calibration
+    flash of sector 8, however well sector 8 verifies."""
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    marker = UnverifiedWrite(tmp_path / "flash_jobs")
+    marker.mark((10, 8), image_sha256="a" * 64, at="2026-12-29T00:00:00+00:00")
+
+    state = _run(
+        _job(tmp_path, recorder, image=image), image_sha256=hashlib.sha256(image).hexdigest()
+    )
+    assert state["status"] == "failed"
+    assert state["verified"] == [8]
+    assert state["kernel_left_running"] is True
+    assert "reset" not in recorder.events
+    assert marker.at_risk() == frozenset({8, 10})
+
+
+def test_a_verified_whole_image_flash_clears_every_sector(tmp_path: Path) -> None:
+    """Its plan came from a full read, so what it did not write was equal."""
+    current, target = _whole_image_pair()
+    recorder = Recorder(current)
+    marker = UnverifiedWrite(tmp_path / "flash_jobs")
+    marker.mark((9,), image_sha256="a" * 64, at="2026-12-29T00:00:00+00:00")
+    job = _job(tmp_path, recorder, image=target, stored=[])
+    state = _run(job, image_sha256=hashlib.sha256(target).hexdigest(), operation="whole_image")
+    assert state["status"] == "ok", state["detail"]
+    assert recorder.events[-1] == "reset"
+    assert marker.at_risk() == frozenset()
+
+
+def test_a_marker_that_cannot_be_written_refuses_before_any_erase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+
+    def full(*_args: object, **_kw: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(UnverifiedWrite, "mark", full)
+    state = _run(
+        _job(tmp_path, recorder, image=image), image_sha256=hashlib.sha256(image).hexdigest()
+    )
+    assert state["status"] == "failed"
+    assert not any(e.startswith("erase") for e in recorder.events)
+    assert recorder.events[-1] == "reset"
+
+
+def test_a_full_read_that_matches_clears_an_unverified_write(tmp_path: Path) -> None:
+    """The earlier run wrote everything and lost the link reading it back."""
+    current, _target = _whole_image_pair()
+    recorder = Recorder(current)
+    marker = UnverifiedWrite(tmp_path / "flash_jobs")
+    marker.mark((8, 10), image_sha256="a" * 64, at="2026-12-29T00:00:00+00:00")
+    job = _job(tmp_path, recorder, image=current, stored=[])
+    state = _run(job, image_sha256=hashlib.sha256(current).hexdigest(), operation="whole_image")
+    assert "already equals" in state["detail"]
+    assert recorder.events[-1] == "reset"
+    assert marker.at_risk() == frozenset()
