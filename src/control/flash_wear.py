@@ -54,6 +54,11 @@ class FlashWearUnreadableError(RuntimeError):
             "flash is is unknown. Restore it from a copy, or move it aside to start counting "
             "again from the tune history"
         )
+        self.path = path
+        self.cause = str(cause)
+
+    def __reduce__(self) -> tuple[object, ...]:
+        return (type(self), (self.path, self.cause))
 
 
 @dataclass(frozen=True)
