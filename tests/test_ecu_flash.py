@@ -1,0 +1,518 @@
+"""W10 step B: the authorized ECU flash transport, against an in-memory ECU.
+
+A :class:`FakeEcu` models the npkern command subset over a 1 MiB flash with the
+real SH7058 erase geometry; it is driven directly (:class:`FakeLink`), through
+the CAN byte-pipe (:class:`FakeBus` + :class:`CanKernelLink`) and through the
+K-line framing (:class:`FakeTransport` + :class:`SciKernelLink`), so the framing,
+the flash command sequence, the read-back verify, the live target resolution and
+the K-line entry are all exercised with no serial port, CAN controller or ECU.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from src.analysis.rom_map import load_rom_map
+from src.control.ecu_flash import (
+    CAN_RESPONSE_ID,
+    NPKERN_PAGE_SIZE,
+    CanKernelLink,
+    FlashSector,
+    FlashWriter,
+    KernelFlashError,
+    MapSelector,
+    SciKernelLink,
+    _chunks,
+    cks_add8,
+    decode_frame,
+    encode_frame,
+    enter_and_upload,
+    kernel_present,
+    read_pointer_be32,
+    read_region,
+    reset_ecu,
+    resolve_flash_plan,
+    verify_region,
+)
+from src.control.nonvolatile_write import AuthorizedBlockWriter
+from tests.rom_fixtures import PROFILE
+
+# The N50 map selector (ECU geometry; step C sources it from vehicle data).
+SELECTOR = MapSelector(offset=0x055EC4, stock_pointer=0x00A169, patched_pointer=0xFFFFB260)
+SEED = b"\x11\x22\x33\x44"
+KEY = b"\xaa\xbb\xcc\xdd"
+
+
+# --------------------------------------------------------------------------- the fake ECU
+
+
+class FakeEcu:
+    """A 1 MiB flash answering the npkern/entry command subset."""
+
+    def __init__(self, image: bytes, sectors: dict[int, tuple[int, int]]) -> None:
+        self.mem = bytearray(image)
+        self.sectors = sectors  # index -> (start, end inclusive)
+        self.unprotected = False
+        self.reset_count = 0
+        #: address -> value to force on the next program, to fake a bad write.
+        self.corrupt: dict[int, int] = {}
+        #: number of leading ``27 01`` requests to refuse with the boot delay.
+        self.boot_delay = 0
+
+    def replies(self, payload: bytes) -> list[bytes]:
+        """Every frame one request draws; a responsePending ECU sends two."""
+        return [self.handle(payload)]
+
+    def handle(self, payload: bytes) -> bytes:
+        sid = payload[0]
+        if sid == 0x81:  # StartCommunication
+            return b"\xc1\x67\x8f"
+        if sid == 0x23:  # ReadMemoryByAddress
+            addr = (payload[1] << 16) | (payload[2] << 8) | payload[3]
+            n = payload[4]
+            return b"\x63" + bytes(self.mem[addr : addr + n])
+        if sid == 0x11:  # reset
+            self.reset_count += 1
+            return b"\x51"
+        if sid == 0x34:  # RequestDownload / FLREQ
+            return b"\x74"
+        if sid == 0xBC:  # flash sub-commands
+            return self._flash(payload)
+        if sid == 0x27:  # SecurityAccess
+            return self._security(payload)
+        if sid == 0x36:  # upload TransferData
+            return b"\x76"
+        if sid == 0x37:  # TransferExit
+            return b"\x77"
+        if sid == 0xBF:  # RAMjump
+            return b"\xff"
+        return bytes([0x7F, sid, 0x11])  # serviceNotSupported
+
+    def _security(self, payload: bytes) -> bytes:
+        if payload[1] == 0x01:
+            if self.boot_delay > 0:
+                self.boot_delay -= 1
+                return b"\x7f\x27\x37"  # requiredTimeDelayNotExpired
+            return b"\x67\x01" + SEED
+        if payload[1] == 0x02:
+            return b"\x67\x02" if payload[2:] == KEY else b"\x7f\x27\x35"
+        return bytes([0x7F, 0x27, 0x12])
+
+    def _flash(self, payload: bytes) -> bytes:
+        sub = payload[1]
+        if sub == 0x55:  # unprotect
+            self.unprotected = True
+            return b"\xfc"
+        if not self.unprotected:
+            return b"\x7f\xbc\x22"  # conditionsNotCorrect
+        if sub == 0x01:  # erase block
+            start, end = self.sectors[payload[2]]
+            self.mem[start : end + 1] = b"\xff" * (end + 1 - start)
+            return b"\xfc"
+        if sub == 0x02:  # write page
+            addr = (payload[2] << 16) | (payload[3] << 8) | payload[4]
+            data = payload[5:-1]
+            if (cks_add8(payload[2:-1])) != payload[-1]:
+                return b"\x7f\xbc\x33"  # checksum error
+            self.mem[addr : addr + len(data)] = data
+            for a, v in self.corrupt.items():
+                if addr <= a < addr + len(data):
+                    self.mem[a] = v
+            return b"\xfc"
+        return bytes([0x7F, 0xBC, 0x12])
+
+
+class FakeLink:
+    """A kernel link straight to a :class:`FakeEcu` (no framing)."""
+
+    kind = "fake"
+
+    def __init__(self, ecu: FakeEcu) -> None:
+        self.ecu = ecu
+        self.log: list[bytes] = []
+
+    def xfer(self, payload: bytes, timeout: float = 0.8) -> bytes:
+        self.log.append(payload)
+        return self.ecu.handle(payload)
+
+    def close(self) -> None:
+        pass
+
+
+class FakeBus:
+    """A socketcan-shaped bus running the byte-pipe through a :class:`FakeEcu`."""
+
+    def __init__(self, ecu: FakeEcu) -> None:
+        self.ecu = ecu
+        self._rx: deque[SimpleNamespace] = deque()
+        self._inbuf = bytearray()
+        self._need: int | None = None
+
+    def send(self, message: Any) -> None:
+        count = message.data[0]
+        self._inbuf += bytes(message.data[1 : 1 + count])
+        if self._need is None and self._inbuf:
+            self._need = (
+                (2 + self._inbuf[1] + 1) if self._inbuf[0] == 0 else (1 + self._inbuf[0] + 1)
+            )
+        if self._need is not None and len(self._inbuf) >= self._need:
+            frame = bytes(self._inbuf[: self._need])
+            self._inbuf = bytearray()
+            self._need = None
+            reply = encode_frame(self.ecu.handle(decode_frame(frame)))
+            for chunk in _chunks(reply):
+                self._rx.append(
+                    SimpleNamespace(
+                        arbitration_id=CAN_RESPONSE_ID, data=bytes([len(chunk)]) + chunk
+                    )
+                )
+
+    def recv(self, timeout: float = 0) -> SimpleNamespace | None:
+        return self._rx.popleft() if self._rx else None
+
+    def shutdown(self) -> None:
+        pass
+
+
+class FakeTransport:
+    """A KlineTransport-shaped object running frames through a :class:`FakeEcu`."""
+
+    def __init__(self, ecu: FakeEcu) -> None:
+        self.ecu = ecu
+        self._frames: deque[bytes] = deque()
+        self.baud = 10400
+        self.bauds: list[int] = []  # every re-time, in order
+        self.profile = SimpleNamespace(timing=SimpleNamespace(p3_min_ms=0.0))
+        self.start_comm_calls = 0
+
+    def send_frame(self, frame: bytes) -> None:
+        self._frames.extend(encode_frame(r) for r in self.ecu.replies(decode_frame(frame)))
+
+    def read_frame(self, kind: str, timeout: float) -> bytes:
+        assert self._frames, "read_frame with nothing on the line"
+        return self._frames.popleft()
+
+    def set_baud(self, baud: int, *, inter_byte_gap_ms: float = 0.0) -> None:
+        self.baud = baud
+        self.bauds.append(baud)
+
+    def start_communication(self, target: int | None = None) -> None:
+        self.start_comm_calls += 1
+
+
+def _sectors() -> dict[int, tuple[int, int]]:
+    rom_map = load_rom_map(PROFILE)
+    return {s.index: (s.start, s.end) for s in rom_map.erase_sectors}
+
+
+def _blank_image() -> bytearray:
+    rom_map = load_rom_map(PROFILE)
+    return bytearray(b"\xff" * rom_map.image_size)
+
+
+# --------------------------------------------------------------------------- framing
+
+
+def test_encode_decode_roundtrip_small_and_extended() -> None:
+    for payload in (
+        b"\x81",
+        b"\x23\x00\xa1\x69\x30",
+        bytes(range(100)),
+        bytes([0xBC, 0x02]) + b"\x00" * 131,
+    ):
+        assert decode_frame(encode_frame(payload)) == payload
+    # A 1..63 byte payload is the single-length form; 64+ uses the extended form.
+    assert encode_frame(b"\x81")[0] == 0x01
+    assert encode_frame(bytes(64))[0] == 0x00
+
+
+def test_decode_frame_rejects_a_bad_checksum() -> None:
+    frame = bytearray(encode_frame(b"\x81"))
+    frame[-1] ^= 0xFF
+    with pytest.raises(KernelFlashError, match="checksum"):
+        decode_frame(bytes(frame))
+
+
+def test_cks_add8_uses_end_around_carry() -> None:
+    assert cks_add8(b"\xff\x02") == 0x02  # 0xFF + 0x02 = 0x101 -> +1 -> 0x02
+    assert cks_add8(b"\x01\x02\x03") == 0x06
+    assert cks_add8(b"") == 0x00
+
+
+# --------------------------------------------------------------------------- kernel ops
+
+
+def test_read_region_spans_multiple_requests() -> None:
+    image = _blank_image()
+    image[0x8000:0x8080] = bytes((i * 7) & 0xFF for i in range(0x80))
+    link = FakeLink(FakeEcu(bytes(image), _sectors()))
+    assert read_region(link, 0x8000, 0x80) == bytes(image[0x8000:0x8080])
+    assert all(payload[4] <= 48 for payload in link.log)  # within the single-frame limit
+
+
+def test_read_pointer_is_big_endian() -> None:
+    image = _blank_image()
+    image[SELECTOR.offset : SELECTOR.offset + 4] = (0x0000A169).to_bytes(4, "big")
+    link = FakeLink(FakeEcu(bytes(image), _sectors()))
+    assert read_pointer_be32(link, SELECTOR.offset) == 0x00A169
+
+
+def test_kernel_present_and_reset() -> None:
+    ecu = FakeEcu(bytes(_blank_image()), _sectors())
+    link = FakeLink(ecu)
+    assert kernel_present(link) is True
+    reset_ecu(link)
+    assert ecu.reset_count == 1
+
+
+# --------------------------------------------------------------------------- the plan
+
+
+def test_resolve_stock_pointer_flashes_the_calibration_sector() -> None:
+    rom_map = load_rom_map(PROFILE)
+    image = _blank_image()
+    image[SELECTOR.offset : SELECTOR.offset + 4] = SELECTOR.stock_pointer.to_bytes(4, "big")
+    link = FakeLink(FakeEcu(bytes(image), _sectors()))
+    plan = resolve_flash_plan(link, rom_map=rom_map, selector=SELECTOR, image=bytes(image))
+    assert [s.index for s in plan] == [8]
+    assert plan[0].start == 0x08000
+    assert plan[0].length == 0x18000
+
+
+def test_resolve_patched_pointer_flashes_map_slot_then_calibration() -> None:
+    rom_map = load_rom_map(PROFILE)
+    image = _blank_image()
+    image[SELECTOR.offset : SELECTOR.offset + 4] = SELECTOR.patched_pointer.to_bytes(4, "big")
+    link = FakeLink(FakeEcu(bytes(image), _sectors()))
+    plan = resolve_flash_plan(link, rom_map=rom_map, selector=SELECTOR, image=bytes(image))
+    assert [s.index for s in plan] == [15, 8]  # map slot first, then checksum sector
+
+
+def test_resolve_refuses_an_unclassified_selector() -> None:
+    rom_map = load_rom_map(PROFILE)
+    image = _blank_image()
+    image[SELECTOR.offset : SELECTOR.offset + 4] = (0x00DEAD00).to_bytes(4, "big")
+    link = FakeLink(FakeEcu(bytes(image), _sectors()))
+    with pytest.raises(KernelFlashError, match="unclassified"):
+        resolve_flash_plan(link, rom_map=rom_map, selector=SELECTOR, image=bytes(image))
+
+
+def test_resolve_refuses_a_mismatched_image_size() -> None:
+    rom_map = load_rom_map(PROFILE)
+    link = FakeLink(FakeEcu(bytes(_blank_image()), _sectors()))
+    with pytest.raises(KernelFlashError, match="bytes"):
+        resolve_flash_plan(link, rom_map=rom_map, selector=SELECTOR, image=b"\x00" * 16)
+
+
+# --------------------------------------------------------------------------- the writer
+
+
+def _edited_sector(index: int = 8) -> tuple[FakeEcu, FlashSector]:
+    start, end = _sectors()[index]
+    image = _blank_image()
+    image[start : start + 0x400] = bytes((i * 3) & 0xFF for i in range(0x400))
+    ecu = FakeEcu(b"\x00" * len(image), _sectors())  # stock memory differs from the edit
+    return ecu, FlashSector(index=index, start=start, data=bytes(image[start : end + 1]))
+
+
+def _writer(link: Any) -> FlashWriter:
+    return FlashWriter(link, rom_map=load_rom_map(PROFILE), page_size=NPKERN_PAGE_SIZE)
+
+
+def test_write_sector_erases_programs_and_verifies() -> None:
+    ecu, sector = _edited_sector()
+    _writer(FakeLink(ecu)).write_sector(sector)
+    assert bytes(ecu.mem[sector.start : sector.start + sector.length]) == sector.data
+    assert ecu.reset_count == 0  # the writer never resets
+
+
+def test_writer_is_an_authorized_block_writer() -> None:
+    ecu, sector = _edited_sector()
+    writer = _writer(FakeLink(ecu))
+    # Type-checked: step C hands this to nonvolatile_write.execute_authorized_blocks.
+    seam: AuthorizedBlockWriter[FlashSector] = writer
+    assert seam is writer
+    writer(object(), 0, sector)  # AuthorizedBlockWriter.__call__
+    assert bytes(ecu.mem[sector.start : sector.start + sector.length]) == sector.data
+
+
+def test_write_sector_raises_and_never_resets_on_a_bad_readback() -> None:
+    ecu, sector = _edited_sector()
+    ecu.corrupt[sector.start + 0x200] = 0x5A  # flip a byte as it is programmed
+    with pytest.raises(KernelFlashError, match="read back differs"):
+        _writer(FakeLink(ecu)).write_sector(sector)
+    assert ecu.reset_count == 0
+
+
+def test_a_partial_sector_is_refused_before_anything_is_erased() -> None:
+    # Erase is per whole block: 1 KiB of data for block 8 would erase 96 KiB and
+    # program 1 KiB. Refused before the first request, so the flash is untouched.
+    ecu = FakeEcu(b"\x00" * len(_blank_image()), _sectors())
+    link = FakeLink(ecu)
+    sector = FlashSector(index=8, start=0x8000, data=b"\x11" * 0x400)
+    with pytest.raises(KernelFlashError, match="whole erase block"):
+        _writer(link).write_sector(sector)
+    assert link.log == []
+    assert bytes(ecu.mem[0x8000:0x20000]) == b"\x00" * 0x18000
+
+
+def test_a_sector_at_the_wrong_start_is_refused() -> None:
+    ecu = FakeEcu(b"\x00" * len(_blank_image()), _sectors())
+    link = FakeLink(ecu)
+    sector = FlashSector(index=8, start=0x8080, data=b"\x11" * 0x18000)
+    with pytest.raises(KernelFlashError, match="whole erase block"):
+        _writer(link).write_sector(sector)
+    assert link.log == []
+
+
+def test_an_unknown_erase_block_is_refused() -> None:
+    link = FakeLink(FakeEcu(bytes(_blank_image()), _sectors()))
+    with pytest.raises(KernelFlashError, match="not in the rom_map"):
+        _writer(link).write_sector(FlashSector(index=99, start=0, data=b""))
+    assert link.log == []
+
+
+@pytest.mark.parametrize("page_size", [64, 256])
+def test_a_page_size_the_kernel_cannot_take_is_refused_at_construction(page_size: int) -> None:
+    # npkern accepts only 128-byte pages; any other size would be refused page by
+    # page *after* the erase, leaving the sector blank.
+    link = FakeLink(FakeEcu(bytes(_blank_image()), _sectors()))
+    with pytest.raises(KernelFlashError, match="kernel's 128"):
+        FlashWriter(link, rom_map=load_rom_map(PROFILE), page_size=page_size)
+    assert link.log == []
+
+
+def test_erase_is_refused_without_unprotect() -> None:
+    # The FakeEcu refuses flash sub-commands until unprotect; the writer always
+    # sends FLREQ + unprotect first, so a plain erase call (bypassing it) fails.
+    ecu, sector = _edited_sector()
+    link = FakeLink(ecu)
+    assert link.xfer(bytes([0xBC, 0x01, 8]))[:1] == b"\x7f"
+
+
+def test_verify_region() -> None:
+    ecu, sector = _edited_sector()
+    _writer(FakeLink(ecu)).write_sector(sector)
+    link = FakeLink(ecu)
+    assert verify_region(link, sector.start, sector.data) is True
+    assert verify_region(link, sector.start, b"\x00" * sector.length) is False
+
+
+# ------------------------------------------------------------ the links end to end
+
+
+def test_full_write_over_the_can_byte_pipe() -> None:
+    ecu, sector = _edited_sector()
+    link = CanKernelLink(FakeBus(ecu), sleep=lambda _: None)  # type: ignore[arg-type]
+    assert kernel_present(link) is True
+    _writer(link).write_sector(sector)  # exercises extended 134-byte frames
+    assert bytes(ecu.mem[sector.start : sector.start + sector.length]) == sector.data
+
+
+def test_full_write_over_the_sci_framing() -> None:
+    ecu, sector = _edited_sector()
+    link = SciKernelLink(FakeTransport(ecu), sleep=lambda _: None)  # type: ignore[arg-type]
+    _writer(link).write_sector(sector)
+    assert bytes(ecu.mem[sector.start : sector.start + sector.length]) == sector.data
+
+
+def test_sci_link_waits_out_response_pending() -> None:
+    class PendingOnce(FakeEcu):
+        def __init__(self, *a: Any, **k: Any) -> None:
+            super().__init__(*a, **k)
+            self.requests = 0
+
+        def replies(self, payload: bytes) -> list[bytes]:
+            self.requests += 1
+            if payload[0] == 0x23 and self.requests == 1:
+                # responsePending, then the real reply -- no second request.
+                return [b"\x7f\x23\x78", self.handle(payload)]
+            return super().replies(payload)
+
+    ecu = PendingOnce(bytes(_blank_image()), _sectors())
+    link = SciKernelLink(FakeTransport(ecu), sleep=lambda _: None)  # type: ignore[arg-type]
+    assert read_region(link, 0x8000, 4) == b"\xff\xff\xff\xff"
+    assert ecu.requests == 1  # the link kept reading; it did not resend
+
+
+# --------------------------------------------------------------- the K-line entry
+
+
+def _enter(ecu: FakeEcu, **kw: Any) -> SciKernelLink:
+    return enter_and_upload(
+        FakeTransport(ecu),  # type: ignore[arg-type]
+        kernel_bytes=b"\xde\xad\xbe\xef" * 16,  # 64 bytes -> two 32-byte upload blocks
+        encrypt_kernel=lambda b: (b, sum(b) & 0xFFFF),
+        sign_seed=lambda seed: KEY,
+        boot_delay_seconds=0.0,
+        sleep=lambda _: None,
+        **kw,
+    )
+
+
+def test_enter_and_upload_returns_a_running_link() -> None:
+    ecu = FakeEcu(bytes(_blank_image()), _sectors())
+    transport = FakeTransport(ecu)
+    link = enter_and_upload(
+        transport,  # type: ignore[arg-type]
+        kernel_bytes=b"\xde\xad\xbe\xef" * 16,
+        encrypt_kernel=lambda b: (b, sum(b) & 0xFFFF),
+        sign_seed=lambda seed: KEY,
+        boot_delay_seconds=0.0,
+        sleep=lambda _: None,
+    )
+    assert transport.bauds == [62500]  # re-timed once, to the kernel's speed
+    assert isinstance(link, SciKernelLink)
+    assert kernel_present(link) is True
+
+
+def test_enter_and_upload_waits_out_the_boot_delay() -> None:
+    ecu = FakeEcu(bytes(_blank_image()), _sectors())
+    ecu.boot_delay = 2  # first two 27 01 return 7F 27 37
+    assert isinstance(_enter(ecu), SciKernelLink)
+
+
+def test_enter_and_upload_raises_on_a_rejected_key() -> None:
+    ecu = FakeEcu(bytes(_blank_image()), _sectors())
+    with pytest.raises(KernelFlashError, match="key rejected"):
+        enter_and_upload(
+            FakeTransport(ecu),  # type: ignore[arg-type]
+            kernel_bytes=b"\x00" * 32,
+            encrypt_kernel=lambda b: (b, 0),
+            sign_seed=lambda seed: b"\x00\x00\x00\x00",  # wrong key
+            boot_delay_seconds=0.0,
+            sleep=lambda _: None,
+        )
+
+
+class SilentLink:
+    """A link whose ECM never answers, raising as a real K-line transport does."""
+
+    kind = "kline"
+
+    def __init__(self) -> None:
+        self.sent: list[bytes] = []
+
+    def xfer(self, payload: bytes, timeout: float = 0.8) -> bytes:
+        self.sent.append(payload)
+        # src.collection.kline.transport.KlineTimeoutError is a RuntimeError.
+        raise RuntimeError("0 of 1 bytes within 0.600 s")
+
+    def close(self) -> None:
+        pass
+
+
+def test_reset_tolerates_the_silence_that_follows_it() -> None:
+    # After SID 11 the ECM is rebooting, so the SCI path times out. That is the
+    # expected outcome, not a failure: reset must not raise on it.
+    link = SilentLink()
+    reset_ecu(link)
+    assert link.sent == [b"\x11"]
+
+
+def test_kernel_present_is_false_on_a_timeout() -> None:
+    assert kernel_present(SilentLink()) is False

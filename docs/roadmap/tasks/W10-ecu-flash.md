@@ -56,13 +56,34 @@ The missing piece is the **authorized flash transport** that plugs into
   `tests/test_rom_flash_recipe.py`. Schema makes an in-Git kernel, a
   non-full-readback verify, and a missing K-line entry unrepresentable.
   (4c9a3dd, 2026-12-28.)
-- [ ] **B. The transport** (layer 6, `src/control/`). Implements
-  `AuthorizedBlockWriter`: K-line entry (reuse `src/collection/kline`), upload
-  the recipe's kernel (sha-checked, from config), resolve the live target
-  region, erase + program over K-line or CAN, read-back verify per block. Uses
-  `tx_gate.claim_ecm_session`. Unit-tested against `tools/bench_ecu_twin.py` /
-  a fake bus; no real ECU in CI. The clean-room host logic proven in
-  `canary-rw/kflash.py` moves here; the kernel binary does not.
+- [x] **B. The transport** (layer 6). `src/control/ecu_flash.py`:
+  `FlashWriter` is the `AuthorizedBlockWriter` (erase + program + read back one
+  erase block per call; type-checked against `AuthorizedBlockWriter[FlashSector]`),
+  `resolve_flash_plan` reads the live map-selector pointer and returns the blocks
+  for `active_calibration` (stock: calibration block; patched: map-slot block then
+  calibration block; any other pointer refused), `SciKernelLink` / `CanKernelLink`
+  carry the kernel conversation, and `enter_and_upload` is the K-line entry. The
+  kernel bytes, the seed->key signer and the upload transform are **injected**, so
+  nothing GPL or secret is in the module. Refused before any bus traffic, so a bad
+  plan can never erase: a page size other than npkern's fixed 128 (it would refuse
+  every page *after* the erase) and a sector that is not its erase block's exact
+  full span (the erase would blank the rest). `KlineTransport.set_baud` / `.baud`
+  added so the transport keeps `char_s` and the inter-byte gap in step with its own
+  speed instead of the flasher poking its internals. Tests: `tests/test_ecu_flash.py`
+  (28, against an in-memory npkern `FakeEcu` driven directly, through the CAN
+  byte-pipe and through the SCI framing, incl. 134-byte extended frames and
+  responsePending) and `tests/test_kline_transport.py::test_set_baud_*`. No ECU in CI.
+  (Fixed on the way: `reset_ecu` treated the timeout a real K-line link raises after
+  SID 11 as an error.)
+  - *Not yet run on hardware.* It reproduces `canary-rw/kflash.py`'s bench-proven
+    sequence, but this module itself has only met fakes. A read-only bench dryrun
+    through it (entry + upload + plan + full read-back, no erase) is the next proof.
+  - *Carried into C:* source `MapSelector` from vehicle data, not shared code
+    (candidate: a `map_selector` block in `rom_map.yaml`, which `rom_targets.yaml`
+    must match); check the kernel's sha256 against daemon config before upload;
+    wire `sign_seed` / `encrypt_kernel` from the out-of-Git helper; pick the link
+    from `recipe.transports`; and enforce *never reset until every planned block
+    has read back*.
 - [ ] **C. Orchestration + control surface.** A flash job (jobs.py pattern):
   load the image from the library by sha, authorize via `nonvolatile_write`
   (operator restates image sha + ECU), run `execute_authorized_blocks` with the

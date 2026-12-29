@@ -1,0 +1,620 @@
+"""The authorized ECU flash transport (W10 step B).
+
+This is the bus-facing half of the reflash path. :mod:`src.control.nonvolatile_write`
+owns the operator permission and the live-state interlocks and exposes the
+:class:`~src.control.nonvolatile_write.AuthorizedBlockWriter` seam; this module
+is the writer that plugs into it, plus the kernel conversation it drives.
+
+**What stays out of here.** The stock ECM exposes no standard-UDS programming
+path for the calibration blocks, so a small RAM kernel (npkern, GPLv3) is
+uploaded over the K-line entry and run from RAM to erase/program. That binary,
+the SecurityAccess seed->key algorithm, and the kernel-upload encryption are all
+**injected** -- :func:`enter_and_upload` takes them as callables/bytes. Nothing
+GPL-licensed or secret is committed here; the kernel travels out-of-band and its
+sha256 is pinned in daemon config and checked by the caller (step C). What *is*
+here is CANary's own clean-room host logic: framing, the flash command sequence,
+read-back verify, and the live target resolution.
+
+The flow, once a kernel link is in hand (:class:`SciKernelLink` over K-line or
+:class:`CanKernelLink` over can0):
+
+1. :func:`resolve_flash_plan` reads the ECM's map-selector pointer and returns
+   the exact erase sectors to program for ``active_calibration`` -- the block-8
+   calibration copy on a stock ROM, the map-slot sector(s) on a patched one.
+2. :class:`FlashWriter` (the ``AuthorizedBlockWriter``) erases and programs one
+   sector per call and reads it straight back, so a write that did not land
+   never advances. The caller (step C) does the whole-region read-back the
+   recipe's ``verify.full_readback`` demands and decides reset policy.
+
+No bus, serial, GPIO or ``can`` import happens at module load: the hardware is
+reached only through an injected :class:`KlineTransport` or ``can`` bus, so the
+module imports and unit-tests without any of it.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Protocol
+
+from src.analysis.rom_map import EraseSector, RomMap
+from src.collection.kline import protocol as kp
+
+if TYPE_CHECKING:  # hardware-only; never needed to import or unit-test this module
+    import can
+
+    from src.collection.kline.transport import KlineTransport
+
+
+class KernelFlashError(RuntimeError):
+    """The RAM kernel refused a step, or a read-back did not match."""
+
+
+# --------------------------------------------------------------------------- framing
+
+#: npkern replies ``7F <sid> 78`` (responsePending, ISO P2*) while it works; the
+#: request stays open until a real reply or this timeout.
+RESPONSE_PENDING_MAX_S = 6.0
+NRC_RESPONSE_PENDING = 0x78
+SID_NEGATIVE = 0x7F
+
+
+def encode_frame(payload: bytes) -> bytes:
+    """Wrap ``payload`` in npkern's ISO-14230 framing.
+
+    ``<len> <payload> <cks>`` for 1..63 bytes, ``00 <len> <payload> <cks>`` for
+    64..255 (the extended form the kernel needs for a full flash page), where
+    ``cks`` is the 8-bit sum of every preceding byte. This is exactly the byte
+    stream the kernel sees whether it arrives over K-line or the CAN byte-pipe.
+    """
+    n = len(payload)
+    if n == 0:
+        raise KernelFlashError("empty kernel request")
+    if n <= 0x3F:
+        return kp.encode_length_frame(payload)
+    if n > 0xFF:
+        raise KernelFlashError(f"kernel request of {n} bytes exceeds 255")
+    body = bytes([0x00, n]) + payload
+    return body + bytes([sum(body) & 0xFF])
+
+
+def decode_frame(frame: bytes) -> bytes:
+    """The payload carried by a single-length or extended npkern frame.
+
+    Inverse of :func:`encode_frame`; raises on a short frame or a bad checksum.
+    """
+    if not frame:
+        raise KernelFlashError("empty kernel reply")
+    if frame[0] == 0x00:
+        if len(frame) < 2:
+            raise KernelFlashError(f"truncated extended frame: {frame.hex(' ')}")
+        length = frame[1]
+        head = 2
+    else:
+        length = frame[0]
+        head = 1
+    end = head + length
+    if len(frame) < end + 1:
+        raise KernelFlashError(f"truncated frame ({len(frame)} bytes): {frame.hex(' ')}")
+    if (sum(frame[:end]) & 0xFF) != frame[end]:
+        raise KernelFlashError(f"bad checksum: {frame.hex(' ')}")
+    return frame[head:end]
+
+
+def cks_add8(data: bytes) -> int:
+    """npkern's flash-page check byte: an 8-bit sum with end-around carry."""
+    total = 0
+    for byte in data:
+        total += byte
+        if total & 0x100:
+            total += 1
+        total &= 0xFF
+    return total
+
+
+def _chunks(data: bytes, size: int = 7) -> list[bytes]:
+    return [data[i : i + size] for i in range(0, len(data), size)]
+
+
+# ----------------------------------------------------------------- the kernel link
+
+#: CAN ids the npkern CAN build inherits from the stock OBD mailboxes: host ->
+#: kernel on the functional request id, kernel -> host on the first response id.
+CAN_REQUEST_ID = 0x7DF
+CAN_RESPONSE_ID = 0x7E8
+
+
+class KernelLink(Protocol):
+    """One request/response to the running kernel, transport-neutral.
+
+    The bootstrap (SecurityAccess + kernel upload) is always K-line; a link
+    carries the conversation with the *running* kernel, over SCI or CAN. ``xfer``
+    returns the decoded payload (service byte first) or ``b""`` if nothing
+    usable came back -- callers test the service echo and bail.
+    """
+
+    #: ``"kline"`` or ``"can"``; named so audit and errors can say which path.
+    kind: str
+
+    def xfer(self, payload: bytes, timeout: float = 0.8) -> bytes: ...
+
+    def close(self) -> None: ...
+
+
+class SciKernelLink:
+    """The running kernel over K-line/SCI (62500 baud)."""
+
+    kind = "kline"
+
+    def __init__(
+        self,
+        transport: KlineTransport,
+        *,
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._t = transport
+        self._sleep = sleep
+        self._clock = clock
+
+    def xfer(self, payload: bytes, timeout: float = 0.8) -> bytes:
+        self._sleep(self._t.profile.timing.p3_min_ms / 1000.0)
+        self._t.send_frame(encode_frame(payload))
+        deadline = self._clock() + RESPONSE_PENDING_MAX_S
+        while True:
+            reply = decode_frame(self._t.read_frame("length", timeout))
+            pending = reply[:1] == bytes([SID_NEGATIVE]) and reply[2:3] == bytes(
+                [NRC_RESPONSE_PENDING]
+            )
+            if not pending or self._clock() > deadline:
+                return reply
+
+    def close(self) -> None:
+        # The KlineTransport's lifetime belongs to the caller.
+        pass
+
+
+class CanKernelLink:
+    """The running kernel over the HCAN byte-pipe on can0.
+
+    Each CAN frame carries ``[count][<=7 bytes]``; this tunnels exactly the
+    ISO-14230 byte stream the kernel would see on K-line, so the framing and the
+    whole command protocol are identical to the SCI path.
+    """
+
+    kind = "can"
+
+    def __init__(
+        self,
+        bus: can.BusABC,
+        *,
+        inter_frame_s: float = 0.002,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._bus = bus
+        self._gap = inter_frame_s
+        self._clock = clock
+        self._sleep = sleep
+
+    def xfer(self, payload: bytes, timeout: float = 0.8) -> bytes:
+        import can  # local: only the CAN path needs python-can
+
+        while self._bus.recv(timeout=0):  # drop stale frames
+            pass
+        for chunk in _chunks(encode_frame(payload)):
+            self._bus.send(
+                can.Message(
+                    arbitration_id=CAN_REQUEST_ID,
+                    data=bytes([len(chunk)]) + chunk,
+                    is_extended_id=False,
+                )
+            )
+            self._sleep(self._gap)  # the kernel drains the mailbox far faster
+        buf = bytearray()
+        need: int | None = None
+        deadline = self._clock() + timeout
+        while self._clock() < deadline:
+            message = self._bus.recv(timeout=timeout)
+            if message is None or message.arbitration_id != CAN_RESPONSE_ID:
+                continue
+            count = message.data[0]
+            buf += bytes(message.data[1 : 1 + count])
+            if need is None and buf:
+                need = (2 + buf[1] + 1) if buf[0] == 0x00 else (1 + buf[0] + 1)
+            if need is not None and len(buf) >= need:
+                return decode_frame(bytes(buf[:need]))
+        return b""
+
+    def close(self) -> None:
+        shutdown = getattr(self._bus, "shutdown", None)
+        if shutdown is not None:
+            shutdown()
+
+
+# --------------------------------------------------------------------- kernel ops
+
+#: SID 23 single-length-byte reply (``63`` + SIZ + 3 addr bytes) stays inside
+#: one ISO-14230 length frame while SIZ <= 59; 48 leaves margin.
+READ_STEP = 48
+SID_READ = 0x23
+SID_RESET = 0x11
+SID_START = 0x81
+SID_FLASH_REQUEST = 0x34
+SID_FLASH = 0xBC
+FLASH_UNPROTECT = (0x55, 0xAA)
+FLASH_ERASE = 0x01
+FLASH_WRITE = 0x02
+#: The only page size npkern's program command accepts (``SIDFL_WB_DLEN``,
+#: fixed in the kernel). Any other size would be refused page by page *after*
+#: the erase, leaving the sector blank, so :class:`FlashWriter` refuses it first.
+NPKERN_PAGE_SIZE = 128
+
+
+#: What a link raises when the ECM does not (usefully) answer: our own
+#: :class:`KernelFlashError`, K-line's ``KlineTimeoutError`` / ``KlineTransportError``
+#: (``RuntimeError`` subclasses; the SCI path raises one when the line stays
+#: silent, which is exactly what follows a reset) and ``KlineProtocolError``
+#: (``ValueError``). Named by base class so the transport need not be imported.
+_NO_ANSWER: tuple[type[Exception], ...] = (RuntimeError, ValueError)
+
+
+def kernel_present(link: KernelLink, *, timeout: float = 0.8) -> bool:
+    """Whether the kernel answers StartCommunication (``81`` -> ``C1``)."""
+    try:
+        return link.xfer(bytes([SID_START]), timeout)[:1] == b"\xc1"
+    except _NO_ANSWER:
+        return False
+
+
+def read_region(link: KernelLink, start: int, length: int, *, step: int = READ_STEP) -> bytes:
+    """Read ``length`` bytes from ``start`` with SID 23, ``step`` bytes a request."""
+    out = bytearray()
+    offset = 0
+    while offset < length:
+        want = min(step, length - offset)
+        addr = start + offset
+        reply = link.xfer(
+            bytes([SID_READ, (addr >> 16) & 0xFF, (addr >> 8) & 0xFF, addr & 0xFF, want])
+        )
+        if reply[:1] != b"\x63" or len(reply) < 1 + want:
+            raise KernelFlashError(f"SID 23 read @0x{addr:06X} failed: {reply[:8].hex(' ')}")
+        out += reply[1 : 1 + want]
+        offset += want
+    return bytes(out)
+
+
+def read_pointer_be32(link: KernelLink, offset: int) -> int:
+    """Read a big-endian 32-bit pointer stored at ``offset`` (SH-2 is BE)."""
+    return int.from_bytes(read_region(link, offset, 4), "big")
+
+
+def reset_ecu(link: KernelLink) -> None:
+    """Send SID 11 (restart). The ECM stops answering, so no reply is required.
+
+    Never call this with a sector erased or half-written: a reset then boots an
+    empty calibration, and the bench unit has no boot-mode recovery. The caller
+    enforces that (write + verify every planned sector first)."""
+    try:
+        link.xfer(bytes([SID_RESET]), 0.6)
+    except _NO_ANSWER:
+        pass  # a missing reply is the expected case: the ECM is resetting
+
+
+# ------------------------------------------------------------------- the flash plan
+
+
+@dataclass(frozen=True)
+class FlashSector:
+    """One erase block to program, with the exact bytes it must end up holding.
+
+    ``index`` is the SH7058 erase-block number (npkern ``BC 01 <index>``), equal
+    to the ``rom_map`` erase-sector index. ``data`` is that sector's span of the
+    full image.
+    """
+
+    index: int
+    start: int
+    data: bytes
+
+    @property
+    def length(self) -> int:
+        return len(self.data)
+
+
+@dataclass(frozen=True)
+class MapSelector:
+    """The ECM's map-selector pointer: where it lives and what its two states mean.
+
+    ``offset`` is the literal the application reads the live fuel-target pointer
+    from; it holds ``stock_pointer`` on a stock ROM (the ECM reads the block-8
+    calibration copy) or ``patched_pointer`` on a map-switching (UpRev-patched)
+    ROM (the ECM reads the active map slot). This is ECU geometry; step C sources
+    it from vehicle data rather than hard-coding it in shared code.
+    """
+
+    offset: int
+    stock_pointer: int
+    patched_pointer: int
+
+
+def _sector_containing(rom_map: RomMap, address: int) -> EraseSector:
+    for sector in rom_map.erase_sectors:
+        if sector.start <= address <= sector.end:
+            return sector
+    raise KernelFlashError(f"no erase sector contains 0x{address:06X}")
+
+
+def _sector_work(rom_map: RomMap, sector: EraseSector, image: bytes) -> FlashSector:
+    end = sector.end + 1  # erase-sector spans are inclusive
+    return FlashSector(index=sector.index, start=sector.start, data=image[sector.start : end])
+
+
+def resolve_flash_plan(
+    link: KernelLink,
+    *,
+    rom_map: RomMap,
+    selector: MapSelector,
+    image: bytes,
+) -> list[FlashSector]:
+    """The erase sectors to program for ``active_calibration``, read live.
+
+    Reads the selector pointer and classifies the ROM. A stock ROM flashes only
+    the calibration sector (the one holding the checksum words). A patched ROM
+    flashes the map-slot sector and then the calibration sector (the checksum
+    words move with it). A pointer that is neither known value is refused rather
+    than guessed -- an unclassified ECU state never gets a write.
+    """
+    if len(image) != rom_map.image_size:
+        raise KernelFlashError(f"image is {len(image)} bytes; rom_map says {rom_map.image_size}")
+    pointer = read_pointer_be32(link, selector.offset)
+    calibration = _sector_containing(rom_map, rom_map.checksums.sum_offset)
+    if pointer == selector.stock_pointer:
+        sectors = [calibration]
+    elif pointer == selector.patched_pointer:
+        if rom_map.map_slots is None:
+            raise KernelFlashError(
+                "map-selector reads patched but the rom_map declares no map_slots"
+            )
+        map_sector = _sector_containing(rom_map, rom_map.map_slots.base)
+        sectors = [map_sector, calibration]
+    else:
+        raise KernelFlashError(
+            f"map-selector @0x{selector.offset:06X} = 0x{pointer:08X} is neither the stock "
+            f"(0x{selector.stock_pointer:08X}) nor patched (0x{selector.patched_pointer:08X}) "
+            "pointer; refusing to flash an unclassified ECU state"
+        )
+    return [_sector_work(rom_map, sector, image) for sector in sectors]
+
+
+# ----------------------------------------------------------------------- the writer
+
+
+class FlashWriter:
+    """Erase + program + read back one sector per call.
+
+    Satisfies :class:`~src.control.nonvolatile_write.AuthorizedBlockWriter`
+    (``__call__(authorization, index, block)``), so step C hands it to
+    ``execute_authorized_blocks`` and the gate re-checks the engine-off /
+    stationary interlocks between sectors. A sector that does not read back
+    byte-identical raises before any further sector or reset -- a failed write
+    leaves the kernel live and re-flashable, never a reset onto bad bytes.
+    """
+
+    def __init__(
+        self,
+        link: KernelLink,
+        *,
+        rom_map: RomMap,
+        page_size: int,
+        erase_timeout_s: float = 6.0,
+        page_timeout_s: float = 3.0,
+    ) -> None:
+        if page_size != NPKERN_PAGE_SIZE:
+            raise KernelFlashError(
+                f"page_size {page_size} is not the kernel's {NPKERN_PAGE_SIZE}: every page "
+                "would be refused after the erase, leaving the sector blank"
+            )
+        self._link = link
+        #: Erase-block index -> (start, end inclusive), from the rom_map.
+        self._spans = {s.index: (s.start, s.end) for s in rom_map.erase_sectors}
+        self._page_size = page_size
+        self._erase_timeout = erase_timeout_s
+        self._page_timeout = page_timeout_s
+
+    def write_sector(self, sector: FlashSector) -> None:
+        self._check_span(sector)  # before any bus traffic: nothing is erased on a refusal
+        self._enable_flash(sector)
+        self._erase(sector)
+        self._program(sector)
+        self._verify(sector)
+
+    # AuthorizedBlockWriter: the gate has already re-checked the interlocks.
+    def __call__(self, authorization: object, index: int, block: FlashSector) -> None:
+        self.write_sector(block)
+
+    def _check_span(self, sector: FlashSector) -> None:
+        """Refuse a sector that is not exactly one whole erase block.
+
+        Erase is per block: a sector carrying less than its block's full span
+        would erase all of it and program only part, leaving the rest blank.
+        """
+        span = self._spans.get(sector.index)
+        if span is None:
+            raise KernelFlashError(f"erase block {sector.index} is not in the rom_map")
+        start, end = span
+        if sector.start != start or sector.length != end + 1 - start:
+            raise KernelFlashError(
+                f"sector {sector.index} carries 0x{sector.start:06X}+{sector.length:#x}, not its "
+                f"whole erase block 0x{start:06X}-0x{end:06X}: the erase would blank the rest"
+            )
+        if sector.length % self._page_size:
+            raise KernelFlashError(
+                f"erase block {sector.index} ({sector.length} bytes) is not a whole number of "
+                f"{self._page_size}-byte pages"
+            )
+
+    def _enable_flash(self, sector: FlashSector) -> None:
+        if self._link.xfer(bytes([SID_FLASH_REQUEST]))[:1] != b"\x74":
+            raise KernelFlashError(f"FLREQ (34) refused before sector {sector.index}")
+        if self._link.xfer(bytes([SID_FLASH, *FLASH_UNPROTECT]))[:1] != b"\xfc":
+            raise KernelFlashError(f"unprotect (BC 55 AA) refused before sector {sector.index}")
+
+    def _erase(self, sector: FlashSector) -> None:
+        reply = self._link.xfer(bytes([SID_FLASH, FLASH_ERASE, sector.index]), self._erase_timeout)
+        if reply[:1] != b"\xfc":
+            raise KernelFlashError(f"erase of sector {sector.index} refused: {reply[:4].hex(' ')}")
+
+    def _program(self, sector: FlashSector) -> None:
+        for offset in range(0, sector.length, self._page_size):
+            addr = sector.start + offset
+            page = sector.data[offset : offset + self._page_size]
+            body = (
+                bytes(
+                    [SID_FLASH, FLASH_WRITE, (addr >> 16) & 0xFF, (addr >> 8) & 0xFF, addr & 0xFF]
+                )
+                + page
+            )
+            body += bytes([cks_add8(body[2:])])  # check byte over address + data
+            reply = self._link.xfer(body, self._page_timeout)
+            if reply[:1] != b"\xfc":
+                raise KernelFlashError(
+                    f"program page @0x{addr:06X} failed ({reply[:4].hex(' ')}); not resetting"
+                )
+
+    def _verify(self, sector: FlashSector) -> None:
+        back = read_region(self._link, sector.start, sector.length)
+        if back != sector.data:
+            first = next(i for i in range(len(back)) if back[i] != sector.data[i])
+            raise KernelFlashError(
+                f"sector {sector.index} read back differs at 0x{sector.start + first:06X} "
+                f"({back[first]:02X} != {sector.data[first]:02X}); not resetting"
+            )
+
+
+def verify_region(link: KernelLink, start: int, expected: bytes) -> bool:
+    """Read ``start`` back and compare byte for byte (the recipe's full_readback)."""
+    return read_region(link, start, len(expected)) == expected
+
+
+# --------------------------------------------------------------- the K-line entry
+
+#: npkern upload block size for the stock app's TransferData (36) step.
+UPLOAD_BLOCK = 32
+
+
+def enter_and_upload(
+    transport: KlineTransport,
+    *,
+    kernel_bytes: bytes,
+    encrypt_kernel: Callable[[bytes], tuple[bytes, int]],
+    sign_seed: Callable[[bytes], bytes],
+    boot_delay_seconds: float,
+    kernel_baud: int = 62500,
+    start_comm_attempts: int = 6,
+    sleep: Callable[[float], None] = time.sleep,
+) -> SciKernelLink:
+    """SecurityAccess + upload the RAM kernel over K-line, return a running link.
+
+    The entry is always K-line. ``sign_seed`` (the external, out-of-Git seed->key
+    for this ECU) and ``encrypt_kernel`` (the kernel-upload transform) are
+    injected, so no secret or GPL-derived code lives here; ``kernel_bytes`` is
+    the out-of-band kernel the caller has sha-checked against daemon config.
+
+    Raises :class:`KernelFlashError` at the first step the ECM refuses; it never
+    erases or programs anything -- that is :class:`FlashWriter`.
+    """
+    base_baud = transport.baud
+    # The stock app (entry) and the running kernel share one framing over SCI,
+    # so one link carries both; only the baud changes underneath it.
+    link = SciKernelLink(transport, sleep=sleep)
+    seed = _request_seed(transport, link, boot_delay_seconds, start_comm_attempts, sleep)
+    key = sign_seed(seed[2:6])
+    if link.xfer(bytes([0x27, 0x02]) + key)[:2] != b"\x67\x02":
+        raise KernelFlashError("SecurityAccess key rejected")
+
+    encrypted, checksum = encrypt_kernel(kernel_bytes)
+    if link.xfer(bytes([0x34, 0x80]))[:1] != b"\x74":
+        raise KernelFlashError("kernel RequestDownload (34 80) refused")
+    for block in range(len(encrypted) // UPLOAD_BLOCK):
+        chunk = encrypted[block * UPLOAD_BLOCK : (block + 1) * UPLOAD_BLOCK]
+        body = bytes([0x36, block >> 8, block & 0xFF, 0x20]) + chunk
+        if link.xfer(body)[:1] != b"\x76":
+            raise KernelFlashError(f"kernel upload block {block} refused")
+    if link.xfer(bytes([0x37, checksum >> 8, checksum & 0xFF]))[:1] != b"\x77":
+        raise KernelFlashError("kernel TransferExit (37) refused")
+    if (
+        link.xfer(bytes([0xBF, 0x00]))[:1] != b"\xff"
+        or link.xfer(bytes([0xBF, 0x01]))[:1] != b"\xff"
+    ):
+        raise KernelFlashError("kernel RAMjump (BF) refused")
+
+    sleep(0.15)
+    transport.set_baud(kernel_baud)  # the kernel reads bytes back to back
+    if not kernel_present(link):
+        transport.set_baud(base_baud)
+        raise KernelFlashError("kernel did not answer StartCommunication after RAMjump")
+    return link
+
+
+def _request_seed(
+    transport: KlineTransport,
+    link: SciKernelLink,
+    boot_delay_seconds: float,
+    start_comm_attempts: int,
+    sleep: Callable[[float], None],
+) -> bytes:
+    """Open the session and read a SecurityAccess seed, waiting out the boot delay.
+
+    The ECM refuses SecurityAccess for a while after boot (``7F 27 37``); retry
+    after ``boot_delay_seconds`` rather than failing the seed on it.
+    """
+    seed = b""
+    for _ in range(4):
+        _start_communication(transport, start_comm_attempts, sleep)
+        seed = link.xfer(bytes([0x27, 0x01]))
+        if seed[:3] != b"\x7f\x27\x37":
+            break
+        sleep(boot_delay_seconds)
+    if seed[:2] != b"\x67\x01" or len(seed) < 6:
+        raise KernelFlashError(f"SecurityAccess seed not granted: {seed[:6].hex(' ')}")
+    return seed
+
+
+def _start_communication(
+    transport: KlineTransport, attempts: int, sleep: Callable[[float], None]
+) -> None:
+    last: Exception | None = None
+    for _ in range(attempts):
+        try:
+            transport.start_communication()
+            return
+        except Exception as exc:  # noqa: BLE001  K-line StartCommunication is intermittent
+            last = exc
+            sleep(0.8)
+    raise KernelFlashError(f"StartCommunication failed after {attempts} tries: {last}")
+
+
+__all__ = [
+    "CAN_REQUEST_ID",
+    "CAN_RESPONSE_ID",
+    "CanKernelLink",
+    "FlashSector",
+    "FlashWriter",
+    "KernelFlashError",
+    "KernelLink",
+    "MapSelector",
+    "NPKERN_PAGE_SIZE",
+    "SciKernelLink",
+    "cks_add8",
+    "decode_frame",
+    "encode_frame",
+    "enter_and_upload",
+    "kernel_present",
+    "read_pointer_be32",
+    "read_region",
+    "reset_ecu",
+    "resolve_flash_plan",
+    "verify_region",
+]

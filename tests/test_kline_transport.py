@@ -579,3 +579,26 @@ def test_a_gap_the_host_stretched_past_p4max_is_named_not_read_as_silence() -> N
         pytest.raises(KlineTimeoutError, match="stretched a gap to 23.0 ms"),
     ):
         transport.start_communication(SRS)
+
+
+# --- W10: re-timing an open line (the flash kernel answers at 62500 baud) -----
+
+
+def test_set_baud_retimes_the_line_and_drops_what_was_in_flight() -> None:
+    world = World()
+    port = FakePort(world)
+    with make(world, port=port) as transport:
+        assert transport.baud == PROFILE.baud
+        port.rx += b"\x55\xaa"  # bytes already received at the old speed
+        transport.set_baud(62500)
+        assert transport.baud == 62500
+        assert port.baudrate == 62500  # type: ignore[attr-defined]
+        assert transport.char_s == pytest.approx(10.0 / 62500)
+        assert port.rx == bytearray()  # flushed, not misread at the new speed
+        assert ("reset_input",) in world.log
+
+
+def test_set_baud_refuses_a_non_positive_speed() -> None:
+    world = World()
+    with make(world) as transport, pytest.raises(KlineTransportError, match="positive"):
+        transport.set_baud(0)

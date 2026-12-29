@@ -45,7 +45,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
-from typing import Literal, Protocol
+from typing import Literal, Protocol, cast
 
 from src.collection import tx_gate
 from src.collection.kline import protocol as kp
@@ -167,6 +167,12 @@ class SerialPort(Protocol):
     def flush(self) -> None: ...
 
     def close(self) -> None: ...
+
+
+class _BaudPort(SerialPort, Protocol):
+    """A port whose speed can be changed while open (pyserial's is)."""
+
+    baudrate: int
 
 
 class OutputLines(Protocol):
@@ -314,6 +320,9 @@ class KlineTransport:
         self._mark_port = mark_port
         self._marked = False
         self._last_rx = float("-inf")
+        #: The line speed now; the port opens at the profile's. Only
+        #: :meth:`set_baud` changes it, keeping ``char_s`` in step.
+        self._baud = profile.baud
         self.char_s = 10.0 / profile.baud  # 8N1: ten bit times per byte
         self._pulses: list[WakePulse] = []
         #: The inter-byte gap of the module being talked to; set by
@@ -373,6 +382,31 @@ class KlineTransport:
         if self._port is None:
             raise KlineTransportError("transport is not open")
         return self._port
+
+    @property
+    def baud(self) -> int:
+        """The line speed the port is running at."""
+        return self._baud
+
+    def set_baud(self, baud: int, *, inter_byte_gap_ms: float = 0.0) -> None:
+        """Re-time the open line to ``baud`` and drop whatever was in flight.
+
+        For a module that changes speed mid-session: the ECM's RAM flash kernel
+        answers at 62500 baud once it is running, and reads request bytes back
+        to back (``inter_byte_gap_ms`` 0). ``char_s`` and the inter-byte gap are
+        derived from the speed, so they change here, together, rather than at
+        each caller. :meth:`start_communication` sets the gap afresh from the
+        profile, so call this after it, not before.
+        """
+        if baud <= 0:
+            raise KlineTransportError(f"baud must be positive, not {baud!r}")
+        # Every real port (pyserial) has ``baudrate``; the ``SerialPort`` protocol
+        # does not demand it because nothing but this method ever re-times one.
+        cast(_BaudPort, self.port).baudrate = baud
+        self._baud = baud
+        self.char_s = 10.0 / baud
+        self._p4_s = inter_byte_gap_ms / 1000.0
+        self.port.reset_input_buffer()
 
     def _require_command(self) -> None:
         if self.mode is not Mode.COMMAND:
