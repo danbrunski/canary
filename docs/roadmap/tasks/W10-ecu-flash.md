@@ -401,12 +401,15 @@ The missing piece is the **authorized flash transport** that plugs into
     image's sha twice, and `confirm_ecu` naming what the module reports *now*:
     `1ZS02C00000` going out, `1ZS44A00000` coming back. `rehearsal: true` stops it
     before the first erase.
-  - [ ] **A kernel-free format check on the live bus.** Detection is kernel-free by
-    design and `rom_backup.yaml` proves the selector is readable with plain
-    `10 85` / `10 FB` / `23` reads, but nothing calls it that way: the ECU-side
-    verdict still needs the kernel up. A small probe over `MemoryReader` would
-    answer "what format is this ECU in?" without a flash session. Not required for
-    a flash.
+  - [x] **A kernel-free format check on the live bus** (2026-12-29).
+    `POST /control/ecu/format` and the MCP tool `read_ecu_format` read the four
+    selector bytes with plain `10 85` / `10 FB` / `23`
+    (`src/control/ecu_format.py`), at the address in the map that names the
+    calibration the ECU reports; with no such map they refuse. The read is
+    `RomBackupJob.read_memory`, so it has the backup's preconditions, session and
+    release, and the two exclude each other. On the bench: `stock`, `0x0000A169` at
+    `0x055EC4`, 0.53 s, four times of four, with polling back after each. After a
+    daemon restart it refuses until the calibration id has been read (49 s here).
 
 - [~] **F. Review of steps A-E (2026-12-29).** Everything below was reproduced
   against the fake ECU or the production gate class before anything ran on
@@ -616,10 +619,14 @@ The missing piece is the **authorized flash transport** that plugs into
     count the erases of sectors 8 and 15 made by hand on 12-28.
     An independent read-back through the ECM's own program, 585 s with no retry,
     hashed to the backup exactly and was stored as verified.
-  - [ ] **A backup of a converted ECM is stored as unverified.** Its integrity check
-    uses the active profile's ROM map, which does not list the other program's
-    calibration (`no map definition for calibration 1ZS44A00000`), where the flash
-    asks the library for the map that does. The bytes were right.
+  - [x] **A backup of a converted ECM was stored as unverified** (fixed
+    2026-12-29). Its integrity check used the active profile's ROM map, which does
+    not list the other program's calibration (`no map definition for calibration
+    1ZS44A00000`). `store_image` now looks the map up from the image itself. Run
+    over the three images on the bench Pi, both tuned ones went from unverified to
+    verified and the stock one is unchanged. Found with it: a calibration that two
+    maps name made the library refuse the image *after* the ten-minute read, so the
+    read was lost. The `recipe` precondition refuses that before it starts.
   - [x] **A repair operation finishes a write that stopped part-way**
     (`operation: repair`, 2026-12-29). It refuses unless
     `unverified_write.json` exists, takes its target from the image that record
@@ -678,13 +685,34 @@ The missing piece is the **authorized flash transport** that plugs into
       refused before entry audited a session hold it never took.
     - `GET /control/ecu/flash` now carries `repair_owed`, and the failure text
       names the operation.
-  - [ ] **On the bench: rejoin a CAN kernel after a daemon restart.** The restart
-    drops the hold, so polling resumes on the bus the kernel listens to, and
-    whether it still answers `81` after that is untested.
-  - [ ] **An unreadable wear ledger reads as zero erases** and the next save
-    replaces it. Deliberate and pinned by a test ("must not make the flash
-    surface unanswerable"), but it undercounts, which is the direction the
-    ledger itself calls dangerous. Operator's choice whether to refuse instead.
+  - [x] **Rejoin a CAN kernel after a daemon restart** (2026-12-29, on the bench,
+    nothing erased or written). Restarting the daemon with the kernel running
+    failed in two ways, and a repair would have been impossible after either:
+    - *The kernel hung.* Polling goes out on `0x7DF`, the id the kernel listens
+      to. It took the bytes for the start of a message, has no timeout, and
+      answered none of eight `81` requests. `CanKernelLink.resync` sends 266 bytes
+      of `55`, which end any message and cannot begin one: 80 of 80 cut-off
+      messages cleared with 0.15 s to settle (22 of 25 with 0.05 s; the code waits
+      0.3). `open_can_kernel_link` does it once before it decides there is no
+      kernel.
+    - *The wrong vehicle was served.* The kernel answers no VIN request, so the
+      start fell back to the `vehicle:` block, which on the bench Pi names the
+      truck, and there no repair was owed. A start that reads no VIN now serves the
+      vehicle whose flash never verified (`resolution.how: unverified_flash`). A
+      VIN that is read still wins.
+
+    The start also takes the `ecu_repair` hold again before any collector exists
+    (`src/control/unverified_write.py`). Repeated with a hand-placed marker: the
+    bench ECU's profile, `repair_owed` filled in, one VIN request on the bus and no
+    polling. The kernel was then jammed on purpose, rejoined on the first try, and
+    the flash still equaled stock. The K-line kernel has the same parser and no
+    such recovery; only a flash transmits there.
+  - [x] **An unreadable wear ledger refuses a flash** (operator, 2026-12-29). It
+    read as zero erases and the next save replaced it. Now only a missing file is
+    empty: a damaged one is never written to, and the `flash_wear` precondition
+    names the file and what to do (restore it, or move it aside to count again from
+    the tune history). A repair still goes ahead, and a count that fails during a
+    write does not stop the write; both say in the outcome what went uncounted.
   - [x] **The K-line sniffer takes a moment to close its port** after a flash
     claims the line, so an entry provider that opens the port at once can fail
     bring-up. Nothing is written when it does. The bench provider now retries a

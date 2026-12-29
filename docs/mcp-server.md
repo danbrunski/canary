@@ -93,6 +93,7 @@ Write tools (audit-logged with `actor="mcp"` via
 | `trigger_poll` | `POST /control/trigger_poll` — force specific channels due on the OBD scheduler's next tick instead of waiting out their tier cadence (DTC/Mode 06 sit on a 5-minute interval by default). Channel names match `get_status`'s `obd_scheduler.requests[].channel` (`RPM`, `DTC_STORED`, `MONITOR_RESULTS`, `DID_1101`, ...), matched case-insensitively; an unknown name is silently never matched. Only nudges the scheduler — read the result back with `get_status`/`get_dtc`/`get_recent_telemetry`/`query_telemetry` a few seconds later. 409 when `collection.obd_source != canable`, 503 when the collector isn't running |
 | `can_activity` | `POST /control/can_activity` — capture N seconds (capped at 30) of raw CAN traffic; per-arbitration-id frame rate plus which byte positions actually changed. The RE workhorse: bracket a physical action (press the brake, flip a switch — tag what you *did*, per AGENTS.md's "tag physical actions" convention) and `changed_byte_indices` on each id answers "which ID carries that signal," without an offline candump-and-diff round trip. `ids` restricts the capture to specific arbitration ids. Pure listen — no frames transmitted, no interaction with passive mode |
 | `obd_request` | `POST /control/obd_request` — one-shot OBD/UDS request. Details: [below](#obd_request). |
+| `read_ecu_format` | `POST /control/ecu/format` — whether the ECU on the bus is in the `stock` or `patched` (UpRev) format, from four bytes of its flash. Writes nothing; pauses polling for about a second, so it needs key on, engine off and no capture. A 409 names what is missing. |
 | `upload_model_artifact` | base64-encodes a local artifact + `POST /control/models/{type}/artifact` |
 | `replay_window` | submits a `replay_window` daemon job, polls until done, returns the inference report |
 | `start_replay` / `stop_replay` / `get_replay_status` | `POST /control/replay[...]` — runtime replay-into-collector with isolated outputs (see "End-to-end session replay" below) |
@@ -197,7 +198,8 @@ operator, at the vehicle.
 Call it only when the operator has asked for *that* write, in those words, at
 that time. Never on your own initiative, never inferred from a broader
 instruction ("tune it", "fix the fuelling", "deploy"), never carried from one
-flash to the next. Read `get_ecu_flash_status` first and tell the operator what
+flash to the next. Read `get_ecu_flash_status` first (and `read_ecu_format` when
+which program the ECU runs is in question) and tell the operator what
 it reports: it lists every precondition with its own verdict, so a refusal can
 be seen before it is provoked.
 
