@@ -91,7 +91,7 @@ proven on the Pi.** H10.1 does that.
 
   At 4× speed, without live inference: 18 stalls over 60 ms became 0. Passes still reached
   43 ms there, because more rows were waiting to be written.
-  **On the truck, 2026-12-29** (`_capture-tuning-2026-12-29T220313`, 18 min, up to at least
+  **On the truck, 2026-12-29** (`_capture-tuning-2026-12-29T220313`, 19 min, up to at least
   4,950 rpm, live inference on, one `/ws/telemetry` client; `python -m tools.daemon_stalls`):
 
   | | Stalls | Per hour | CAN silent |
@@ -99,10 +99,13 @@ proven on the Pi.** H10.1 does that.
   | 12-26 to 12-28, 17 captures, 4.3 h | 268 | 62 | 56.9 s (0.37 %) |
   | With the freeze | **0** | 0 | 0 |
 
-  At the old rate 18 minutes would hold about 18. The longest gap between any two of 1,238,492
+  At the old rate 19 minutes would hold about 19. The longest gap between any two of 1,238,492
   CAN records was 11 ms, and between sensor records 48 ms. The longest collection after the
   freeze was 16.0 ms, a generation-1 pass. The tool still finds the stalls it should: the same
   day's first capture, opened during start-up, is full of them.
+  Its verdict still fails, on `rate_shortfall` alone (8 Mode 01 channels), which all 15 earlier
+  captures with a verdict fail too. Those also failed `acquisition_gap` on 31–36 channels; this
+  one has none. It opened after start-up's losses, so it lost no CAN frames.
   **Owed (Pi):** memory flat over two hours, and after a model swap and a profile change.
 - [~] **H10.3 A CAN socket buffer that outlasts a stall, and a counter.** Built 2026-12-29. Every
   CAN socket asks for 1.5 MiB (the kernel grants double, about 2 s of this bus) through one
