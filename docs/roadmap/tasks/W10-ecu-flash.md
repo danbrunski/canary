@@ -543,6 +543,19 @@ The missing piece is the **authorized flash transport** that plugs into
     will. Tests: `test_vehicle_platforms.py`,
     `test_missing_kline_facts_refuse_the_start_not_the_bring_up`,
     `test_the_kline_check_reads_the_file_the_entry_will`.
+  - [x] **A rehearsal** (`rehearsal: true`, 2026-12-29): the same request up to
+    the first erase, then a restart. The daemon's own job had never sent the ECM
+    a byte (`canary-rw` and the ROM backup prove other paths), so the first real
+    flash would also have been the first test of the entry, the upload, the reads
+    over the kernel link, the evidence age and the restart. It grants no
+    permission and builds no writer. Refused for a repair and while a write is
+    unverified, because it ends in a restart. The confirmations, the image's
+    layout and the library for the way back are now also checked before the
+    entry instead of after the full read. Tests: `test_ecu_flash_job.py`
+    (rehearsal section), `test_only_a_request_that_says_rehearsal_is_one`.
+  - [ ] **On the bench: a rehearsal, over the configured transport.** Record the
+    evidence age it reports, that the ECM answers OBD again after the restart
+    with no key cycle, and that the session claim is gone and polling resumed.
   - [x] **A repair operation finishes a write that stopped part-way**
     (`operation: repair`, 2026-12-29). It refuses unless
     `unverified_write.json` exists, takes its target from the image that record

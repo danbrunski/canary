@@ -69,6 +69,7 @@ from src.control.nonvolatile_write import (
     NonvolatileWriteRequest,
     NonvolatileWriteSignals,
     PreEntryEvidence,
+    check_operator_confirmation,
     execute_authorized_blocks,
 )
 from src.control.rom_backup import VehicleReading
@@ -556,6 +557,7 @@ class EcuFlashJob:
         stationary_attested_by: str = "",
         revision: str | None = None,
         notes: str = "",
+        rehearsal: bool = False,
     ) -> dict[str, Any]:
         """Begin a flash, or raise :class:`FlashRefusedError` naming every cause.
 
@@ -590,6 +592,12 @@ class EcuFlashJob:
         that the vehicle is stationary with the key on. Only a repair may use
         it, and only while the module cannot answer OBD; the guard refuses it
         anywhere else.
+
+        ``rehearsal`` runs the same request up to the first erase and stops: the
+        entry, the kernel upload, the reads, the plan, the stored return image
+        and every check the permission makes, then the restart. No permission is
+        granted and no writer is built, so it cannot write. It ends in a restart,
+        so it is refused while an earlier write is unverified, and for a repair.
         """
         refusals = [c for c in self.preconditions() if not c["ok"]]
         if operation == "repair":
@@ -621,6 +629,15 @@ class EcuFlashJob:
                 "stationary_attested_by is only accepted by a repair; an ordinary write needs "
                 "the module to answer OBD and show the vehicle is stationary"
             )
+        if rehearsal and (operation == "repair" or self._unverified_write.at_risk() != frozenset()):
+            refusals.append(
+                {
+                    "id": "rehearsal",
+                    "ok": False,
+                    "detail": "a rehearsal ends by restarting the ECM, which must not happen "
+                    "while an earlier write is unverified; finish that with a repair first",
+                }
+            )
         if refusals:
             raise FlashRefusedError("; ".join(f"{c['id']}: {c['detail']}" for c in refusals))
         with self._lock:
@@ -633,6 +650,7 @@ class EcuFlashJob:
                 "finished_at": None,
                 "image_sha256": image_sha256,
                 "phase": "bringup",
+                "rehearsal": rehearsal,
             }
         thread = threading.Thread(
             target=self._run,
@@ -644,6 +662,7 @@ class EcuFlashJob:
                 stationary_attested_by,
                 revision,
                 notes,
+                rehearsal,
             ),
             name="ecu-flash",
             daemon=True,
@@ -743,6 +762,7 @@ class EcuFlashJob:
         stationary_attested_by: str,
         revision: str | None,
         notes: str,
+        rehearsal: bool,
     ) -> None:
         started = self._now()
         progress = _Progress(at_risk=self._unverified_write.at_risk() != frozenset())
@@ -757,6 +777,7 @@ class EcuFlashJob:
                 revision,
                 notes,
                 progress,
+                rehearsal=rehearsal,
             )
         except (
             FlashRefusedError,
@@ -787,7 +808,9 @@ class EcuFlashJob:
                     },
                 )
             tx_gate.release_ecm_session(HOLDER)
-            self._finish(outcome, image_sha256, started, progress.engine_off_checked_at)
+            self._finish(
+                outcome, image_sha256, started, progress.engine_off_checked_at, rehearsal=rehearsal
+            )
 
     def _take_the_ecm(
         self, progress: _Progress, *, stationary_attested_by: str = ""
@@ -875,10 +898,14 @@ class EcuFlashJob:
         image_sha256: str,
         started: float,
         engine_off_checked_at: str | None,
+        *,
+        rehearsal: bool,
     ) -> None:
         finished = self._now()
         record = {
             "ok": outcome.ok,
+            # A rehearsal's ``blocks`` are what a flash would write.
+            "rehearsal": rehearsal,
             "detail": outcome.detail,
             "image_sha256": image_sha256,
             "blocks": list(outcome.blocks),
@@ -1126,6 +1153,8 @@ class EcuFlashJob:
         revision: str | None,
         notes: str,
         progress: _Progress,
+        *,
+        rehearsal: bool,
     ) -> FlashOutcome:
         repairing = operation == "repair"
         recipe = self._recipe()
@@ -1170,6 +1199,26 @@ class EcuFlashJob:
                 f"the image's own checksum words do not hold ({checksum['reason']}), so the ECM "
                 "would be left with a calibration that fails its self-check"
             )
+        # Everything the request alone can get wrong is asked before the entry.
+        # The plan and the permission check it again, but by then the kernel is
+        # up and the whole flash may have been read.
+        check_operator_confirmation(
+            image_sha256=image_sha256,
+            confirmed_image_sha256=confirmed_sha,
+            ecu=live_ecu,
+            confirmed_ecu=confirmed_ecu,
+        )
+        if operation == "whole_image":
+            self._require_library()
+        if operation != "active_calibration":
+            layout = image_format(image, rom_map)
+            if not layout.known:
+                raise FlashRefusedError(
+                    "the image reads a selector that is neither the stock "
+                    f"(0x{layout.stock_pointer:08X}) nor the patched "
+                    f"(0x{layout.patched_pointer:08X}) pointer, so what writing it would change "
+                    "is unknown"
+                )
         kernel_bytes = self._kernel_bytes()
 
         # --- read-only, before any permission exists -----------------------
@@ -1230,6 +1279,7 @@ class EcuFlashJob:
                     "live_sha256": live,
                     "transport": link.kind,
                     "operation": operation,
+                    "rehearsal": rehearsal,
                     "intent": None if intent is None else intent.as_dict(),
                     "return_image_sha256": return_sha,
                     "left_alone": list(left_alone),
@@ -1274,6 +1324,18 @@ class EcuFlashJob:
                 ),
                 repair=repairing,
             )
+            if rehearsal:
+                age = self._guard.rehearse(request)
+                progress.reset = self._restart(link)
+                restart = "" if progress.reset else "; the restart could not be sent, cycle the key"
+                return FlashOutcome(
+                    True,
+                    "rehearsal: every step before the first erase passed and nothing was written. "
+                    f"A flash would write blocks {blocks}, starting {age:.0f} s after the "
+                    f"engine-off check{restart}",
+                    blocks=blocks,
+                    reset=progress.reset,
+                )
             authorization = self._guard.authorize(request)
 
             self._update(phase="write", detail=f"erasing and programming blocks {blocks}")
@@ -1371,7 +1433,7 @@ class EcuFlashJob:
                 reset=progress.reset,
             )
         finally:
-            if not progress.write_attempted and not progress.at_risk:
+            if not (progress.write_attempted or progress.at_risk or progress.reset):
                 # Refused, or failed, with flash untouched: give the ECM its own
                 # program back rather than leave it in the kernel.
                 progress.reset = self._restart(link)

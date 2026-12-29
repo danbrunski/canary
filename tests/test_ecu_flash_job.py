@@ -374,7 +374,8 @@ def test_a_mismatched_operator_confirmation_is_refused(tmp_path: Path) -> None:
         confirmed_sha="f" * 64,
     )
     assert state["status"] == "failed"
-    assert "erase:8" not in recorder.events
+    assert "does not name this image hash" in state["detail"]
+    assert recorder.touched == []
 
 
 # --- the rule that matters most ---------------------------------------------
@@ -701,7 +702,7 @@ def test_a_whole_image_flash_with_nowhere_to_keep_the_way_back_is_refused(
 
     assert state["status"] == "failed", state["detail"]
     assert "way back" in state["detail"]
-    assert not [e for e in recorder.events if e.startswith("erase:")]
+    assert recorder.touched == []
 
 
 def test_a_store_that_fails_refuses_before_any_erase(tmp_path: Path) -> None:
@@ -794,7 +795,7 @@ def test_a_confirmation_naming_another_ecu_is_refused(tmp_path: Path) -> None:
     state = _run(job, image_sha256=hashlib.sha256(image).hexdigest(), confirmed_ecu=BENCH_ECU)
     assert state["status"] == "failed"
     assert "does not name this ECU" in state["detail"]
-    assert not any(e.startswith("erase") for e in recorder.events)
+    assert recorder.touched == []
 
 
 @pytest.mark.parametrize("fails_on", [bytes([0xBC, 0x02]), b"\x23"])
@@ -865,7 +866,7 @@ def test_a_whole_image_flash_of_an_unclassified_layout_is_refused(tmp_path: Path
     state = _run(job, image_sha256=hashlib.sha256(image).hexdigest(), operation="whole_image")
     assert state["status"] == "failed"
     assert "neither the stock" in state["detail"]
-    assert not any(e.startswith("erase") for e in recorder.events)
+    assert recorder.touched == []
 
 
 def test_the_recorded_revision_names_the_written_images_calibration(tmp_path: Path) -> None:
@@ -1322,11 +1323,12 @@ def test_a_repair_whose_flash_already_matches_erases_nothing(tmp_path: Path) -> 
     job = _job(tmp_path, recorder, image=target)
     _marked(job, tmp_path, sha, (8, 9))
 
-    state = _run(job, image_sha256=sha, operation="repair", stationary_attested_by="parked, key on")
+    state = _repair(job, target)
 
     assert state["status"] == "ok", state["detail"]
     assert "already equals the image" in state["detail"]
     assert not any(e.startswith("erase:") for e in recorder.events), recorder.events
+    assert recorder.events.count("reset") == 1
     assert not (tmp_path / "flash_jobs" / UnverifiedWrite.FILENAME).exists()
 
 
@@ -1611,3 +1613,75 @@ def test_a_repair_refused_before_entry_does_not_claim_to_hold_the_session(tmp_pa
     assert state["status"] == "failed"
     assert not tx_gate.is_passive()
     assert "ecm_session_held" not in (tmp_path / "audit.jsonl").read_text()
+
+
+# --- the rehearsal: everything a flash does, up to the first erase -----------
+
+
+@pytest.mark.parametrize("operation", ["active_calibration", "whole_image"])
+def test_a_rehearsal_runs_every_step_and_writes_nothing(tmp_path: Path, operation: Any) -> None:
+    current, target = _whole_image_pair()
+    if operation == "active_calibration":
+        target = _edited_image()
+        current = target[:0x8000] + bytes(0x400) + target[0x8400:]
+    recorder = Recorder(current)
+    before = bytes(recorder.ecu.mem)
+    revisions: list[TuneRevision] = []
+    stored: list[bytes] = []
+    wear = FlashWearLedger(tmp_path / "wear.json")
+    job = _job(tmp_path, recorder, image=target, revisions=revisions, stored=stored, wear=wear)
+
+    state = _run(
+        job,
+        image_sha256=hashlib.sha256(target).hexdigest(),
+        operation=operation,
+        revision="never",
+        rehearsal=True,
+    )
+
+    assert state["status"] == "ok", state["detail"]
+    assert "nothing was written" in state["detail"] and state["rehearsal"] is True
+    assert state["blocks"] and state["verified"] == []
+    assert any(e.startswith("bringup:") for e in recorder.events)
+    assert recorder.events[-1] == "reset" and recorder.events.count("reset") == 1
+    assert _erased(recorder) == [] and bytes(recorder.ecu.mem) == before
+    # Nothing that only a write leaves behind; the way back is kept, as in a flash.
+    assert revisions == [] and wear.snapshot()["sectors"] == []
+    assert not (tmp_path / "flash_jobs" / UnverifiedWrite.FILENAME).exists()
+    assert stored == ([before] if operation == "whole_image" else [])
+    sidecar = json.loads(next((tmp_path / "flash_jobs").glob("flash-*.json")).read_text())
+    assert sidecar["rehearsal"] is True
+    actions = [json.loads(x)["action"] for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    assert "nonvolatile_write.rehearse" in actions
+    assert "nonvolatile_write.authorize" not in actions
+    assert "ecu_flash" not in tx_gate.snapshot()["ecm_session_claims"]
+
+
+def test_a_rehearsal_refuses_what_the_flash_would(tmp_path: Path) -> None:
+    """A battery that sags while the kernel runs is only seen after the entry."""
+    current, target = _whole_image_pair()
+    recorder = Recorder(current)
+    job = _job(
+        tmp_path, recorder, image=target, stored=[], kernel_signals=_kernel_signals(volts=11.1)
+    )
+    state = _run(
+        job,
+        image_sha256=hashlib.sha256(target).hexdigest(),
+        operation="whole_image",
+        rehearsal=True,
+    )
+    assert state["status"] == "failed" and "11.10 V" in state["detail"]
+    assert _erased(recorder) == [] and recorder.events.count("reset") == 1
+
+
+def test_a_rehearsal_never_restarts_onto_an_unverified_write(tmp_path: Path) -> None:
+    current, target = _whole_image_pair()
+    sha = hashlib.sha256(target).hexdigest()
+    recorder = Recorder(current)
+    job = _job(tmp_path, recorder, image=target, stored=[])
+    _marked(job, tmp_path, sha, (8, 9))
+    with pytest.raises(FlashRefusedError, match="rehearsal ends by restarting"):
+        _run(job, image_sha256=sha, operation="whole_image", rehearsal=True)
+    with pytest.raises(FlashRefusedError, match="rehearsal ends by restarting"):
+        _repair(job, target, rehearsal=True)
+    assert recorder.touched == []

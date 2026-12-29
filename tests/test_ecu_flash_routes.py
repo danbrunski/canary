@@ -21,6 +21,7 @@ from pydantic import ValidationError
 
 from src.config import CanaryConfig, EcuFlashConfig
 from src.control.audit import ControlAuditLogger
+from src.control.ecu_flash_job import EcuFlashJob
 from src.control.flash_wear import FlashWearLedger
 from src.dashboard.api import create_app
 from src.dashboard.routes.ecu_flash import (
@@ -181,6 +182,30 @@ def test_a_whole_image_flash_must_be_confirmed_as_one(tmp_path: Path, body: dict
     client, _config = _client(tmp_path)
     reply = client.post("/control/ecu/flash", headers=auth_headers(), json=body)
     assert reply.status_code == 422, reply.text
+
+
+@pytest.mark.parametrize("rehearsal", [None, True])
+def test_only_a_request_that_says_rehearsal_is_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rehearsal: bool | None
+) -> None:
+    client, _config = _client(tmp_path, **_enterable(tmp_path, monkeypatch, []))
+    started: list[dict[str, Any]] = []
+
+    def start(_self: EcuFlashJob, **kw: Any) -> dict[str, Any]:
+        started.append(kw)
+        return {}
+
+    monkeypatch.setattr(EcuFlashJob, "start", start)
+    body: dict[str, Any] = {
+        "image_sha256": SHA,
+        "confirm_image_sha256": SHA,
+        "confirm_ecu": "1ZS02C",
+    }
+    if rehearsal is not None:
+        body["rehearsal"] = rehearsal
+    reply = client.post("/control/ecu/flash", headers=auth_headers(), json=body)
+    assert reply.status_code == 202, reply.text
+    assert [kw["rehearsal"] for kw in started] == [rehearsal is True]
 
 
 def test_an_unknown_operation_is_refused(tmp_path: Path) -> None:

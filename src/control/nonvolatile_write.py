@@ -462,21 +462,49 @@ class NonvolatileWriteGuard:
             return exc.detail
         return None
 
+    def rehearse(self, request: NonvolatileWriteRequest) -> float:
+        """Every check :meth:`authorize` makes, granting nothing.
+
+        Returns the age in seconds of the evidence the request carries, which is
+        what a slow entry and read put against ``max_pre_entry_age_seconds``.
+        """
+        _image, payload = self._checked(request, action="nonvolatile_write.rehearse")
+        self.audit.record(action="nonvolatile_write.rehearse", result="ok", payload=payload)
+        return float(payload["pre_entry"]["age_seconds"]) if "pre_entry" in payload else 0.0
+
     def authorize(self, request: NonvolatileWriteRequest) -> Authorization:
+        image_sha256, payload = self._checked(request, action="nonvolatile_write.authorize")
+        token = secrets.token_urlsafe(32)
+        expires = self._monotonic() + self.policy.authorization_ttl_seconds
+        with self._lock:
+            self._readers[token] = request.read_signals
+            self._windows[token] = request.kernel_window
+        self.audit.record(
+            action="nonvolatile_write.authorize",
+            result="granted",
+            payload={**payload, "ttl_seconds": self.policy.authorization_ttl_seconds},
+        )
+        return Authorization(
+            image_sha256=image_sha256,
+            ecu=request.ecu,
+            expires_monotonic=expires,
+            _token=token,
+            _guard=self,
+        )
+
+    def _checked(
+        self, request: NonvolatileWriteRequest, *, action: str
+    ) -> tuple[str, dict[str, Any]]:
+        """The image's hash and the audit payload, or a refusal audited as ``action``."""
         image_sha256 = request.image_sha256.strip().lower()
         payload: dict[str, Any] = {"image_sha256": image_sha256, "ecu": request.ecu}
         try:
-            image_sha256 = _normalise_sha256(request.image_sha256)
-            if _normalise_sha256(request.operator_confirmed_image_sha256) != image_sha256:
-                raise AuthorizationRefusedError(
-                    "permission_image_mismatch",
-                    "operator confirmation does not name this image hash",
-                )
-            if request.operator_confirmed_ecu != request.ecu:
-                raise AuthorizationRefusedError(
-                    "permission_ecu_mismatch",
-                    "operator confirmation does not name this ECU",
-                )
+            image_sha256 = check_operator_confirmation(
+                image_sha256=request.image_sha256,
+                confirmed_image_sha256=request.operator_confirmed_image_sha256,
+                ecu=request.ecu,
+                confirmed_ecu=request.operator_confirmed_ecu,
+            )
             signals = request.read_signals()
             payload["signals"] = signals.to_audit_dict()
             window = request.kernel_window
@@ -499,28 +527,9 @@ class NonvolatileWriteGuard:
                 self._check_in_kernel(signals, window)
         except AuthorizationRefusedError as exc:
             payload.update({"reason_code": exc.code, "reason": exc.detail})
-            self.audit.record(
-                action="nonvolatile_write.authorize", result="refused", payload=payload
-            )
+            self.audit.record(action=action, result="refused", payload=payload)
             raise
-
-        token = secrets.token_urlsafe(32)
-        expires = self._monotonic() + self.policy.authorization_ttl_seconds
-        with self._lock:
-            self._readers[token] = request.read_signals
-            self._windows[token] = request.kernel_window
-        self.audit.record(
-            action="nonvolatile_write.authorize",
-            result="granted",
-            payload={**payload, "ttl_seconds": self.policy.authorization_ttl_seconds},
-        )
-        return Authorization(
-            image_sha256=image_sha256,
-            ecu=request.ecu,
-            expires_monotonic=expires,
-            _token=token,
-            _guard=self,
-        )
+        return image_sha256, payload
 
     def begin(self, authorization: Authorization, *, image_sha256: str, ecu: str) -> None:
         """Consume once and check the state immediately before block zero."""
@@ -858,6 +867,26 @@ def sha256_image(image: bytes) -> str:
     return hashlib.sha256(image).hexdigest()
 
 
+def check_operator_confirmation(
+    *, image_sha256: str, confirmed_image_sha256: str, ecu: str, confirmed_ecu: str
+) -> str:
+    """The image's normalised hash, once the operator's words name it and this ECU.
+
+    :meth:`NonvolatileWriteGuard.authorize` always asks. A caller with slow work
+    to do first asks here as well, so a typing slip is not found after it.
+    """
+    image = _normalise_sha256(image_sha256)
+    if _normalise_sha256(confirmed_image_sha256) != image:
+        raise AuthorizationRefusedError(
+            "permission_image_mismatch", "operator confirmation does not name this image hash"
+        )
+    if confirmed_ecu != ecu:
+        raise AuthorizationRefusedError(
+            "permission_ecu_mismatch", "operator confirmation does not name this ECU"
+        )
+    return image
+
+
 def _normalise_sha256(value: str) -> str:
     normalised = value.strip().lower()
     if not _SHA256_RE.fullmatch(normalised):
@@ -879,6 +908,7 @@ __all__ = [
     "SupplyVoltageReading",
     "VOLTAGE_SOURCES_DURING_A_WRITE",
     "authorize_nonvolatile_write",
+    "check_operator_confirmation",
     "execute_authorized_blocks",
     "sha256_image",
     "supply_voltage_from_latest_rows",

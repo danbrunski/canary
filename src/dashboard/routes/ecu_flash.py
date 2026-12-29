@@ -108,6 +108,9 @@ class EcuFlashRequest(StrictModel):
     #: goes unwritten.
     revision: str | None = None
     notes: str = ""
+    #: Do everything up to the first erase, then restart the ECM: nothing is
+    #: written. The same request with this unset is the flash it rehearsed.
+    rehearsal: bool = False
 
     @model_validator(mode="after")
     def _confirm_a_program_write(self) -> EcuFlashRequest:
@@ -436,6 +439,7 @@ def register_ecu_flash_routes(app: FastAPI, ctx: AppContext) -> None:
                     stationary_attested_by=request.stationary_attested_by,
                     revision=request.revision,
                     notes=request.notes,
+                    rehearsal=request.rehearsal,
                 )
             )
         except FlashRefusedError as exc:
