@@ -406,6 +406,7 @@ The missing piece is the **authorized flash transport** that plugs into
        calls detection cheap.
     5. **`canary-rw/flash_dryrun.py` still references the deleted
        `ef.MapSelector`** and must read `rom_map.map_selector`.
+  - **Blocked on step F's two open items** as well as the list above.
   - **The bench test, once the above is in place**, in order: `GET
     /control/ecu/flash` green (it will report the bench map and `stock`); then
     `POST /control/ecu/flash` with `operation: whole_image`,
@@ -429,6 +430,66 @@ The missing piece is the **authorized flash transport** that plugs into
     the fake ECU and the real image bytes; none of it has run against a module.
     The conversion itself is a separate, separately-permissioned event -- bench
     first, truck after, each asked for in those words at that time.
+
+- [~] **F. Review of steps A-E (2026-12-29).** Everything below was reproduced
+  against the fake ECU or the production gate class; nothing ran on hardware.
+  - [x] **A link failure during a write was reported as "nothing written".**
+    Only `KernelFlashError` was treated as a failed write, and a K-line timeout
+    is a plain `RuntimeError`: cut after one erase and 5 of 1,792 pages, the job
+    reported `kernel_left_running: false`, `blocks: []` and no warning against a
+    reset. The final read-back had the same hole. The ending is now decided from
+    `_Progress` (what was erased and verified), never from the exception type.
+  - [x] **A refusal after the kernel upload left the ECM in the kernel**,
+    answering nothing, with nothing saying so. Every ending that touched no
+    flash now sends the restart and says it did. `tests/test_ecu_flash_job.py`
+    ("what each ending leaves the ECM running").
+  - [x] **A restart is never sent onto an earlier run's half-written flash.**
+    `UnverifiedWrite` (`flash_jobs/unverified_write.json`) names the sectors at
+    risk from before the first erase until they verify, across runs and daemon
+    restarts. A later flash clears it only if it covers every one of them; a
+    whole-image flash always does, because its plan comes from a full read.
+  - [x] **The CAN kernel link took `7F xx 78` (still working) as the final
+    reply**, so an erase answered that way would have read as refused. It now
+    waits it out like the K-line link. Whether the CAN kernel build sends one
+    was not checked on hardware.
+  - [x] **`confirm_ecu` was compared with itself**, so any text passed. It is
+    compared with the calibration id the module reported.
+  - [x] **An image whose checksum words do not hold is refused** before entry,
+    and so is a whole-image flash whose layout classifies as `unclassified`
+    (it was named and then written anyway).
+  - [x] **Nothing stopped a restart or an update during a flash**, and the
+    K-line collector could transmit on the flasher's wire.
+    `restart_canary.sh` refuses, `--force` included; the updater refuses; the
+    collector gives up the whole line, sniffing included.
+  - [x] **The tune history recorded the calibration that was just replaced**
+    after a conversion, and each flash CANary made was charged to the wear
+    ledger twice after a restart.
+  - [x] **A vehicle with a tune history but no `rom_flash.yaml` lost its whole
+    dashboard** at start-up; now only the flash's `recipe` precondition fails.
+  - [ ] **Operator decision: the gate cannot authorize any real flash.**
+    `nonvolatile_write` requires OBD data no older than
+    `max_signal_age_seconds` (5 s) and `ignition_only`, at authorization and
+    again before every later block. By then the RAM kernel has replaced the
+    program that answers OBD, so there is no such data to have: at 5.1 s the
+    gate refuses with `engine_state_unknown`, and bring-up alone takes longer.
+    It fails safe (nothing is erased, and the ECM is now restarted), but **no
+    bench flash can succeed through the product until this is settled.** The
+    tests did not see it because they inject 0.1 s-old signals. Raising the age
+    limit is not the fix: it would pass stale data off as fresh.
+  - [ ] **No way back in after a failed write.** The advice is to re-flash
+    through the kernel that was left running, but `start()` needs
+    `ignition_only` and the entry provider begins at the stock program, so the
+    product cannot rejoin that kernel. `open_sci_kernel_link` can (it only sends
+    `81`); nothing calls it that way. The session claim is also released, so
+    OBD polling resumes toward an ECM that is still in the kernel. Needs a
+    rejoin path before the first bench write.
+  - [ ] **An unreadable wear ledger reads as zero erases** and the next save
+    replaces it. Deliberate and pinned by a test ("must not make the flash
+    surface unanswerable"), but it undercounts, which is the direction the
+    ledger itself calls dangerous. Operator's choice whether to refuse instead.
+  - [ ] **The K-line sniffer takes a moment to close its port** after a flash
+    claims the line, so an entry provider that opens the port at once can fail
+    bring-up. Nothing is written when it does.
 
 Task-level truth is these checkboxes. `[x]` only with the code landed and the
 tests named.
