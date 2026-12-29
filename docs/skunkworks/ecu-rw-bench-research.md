@@ -191,6 +191,40 @@ hand if desired — never by automation.
     engine); on the truck the input would be a real Phase-2 surface, and its
     live targets sit in a populated map slot (sector 15), not the cal copy.
 
+## Toward UpRev parity (post-M7, 2026-12-28)
+
+Goal: edit any table (fuel, timing, AFR, MAF, injectors, …) and flash it with
+CANary, as UpRev does. Two steps done on the bench:
+
+- **Step 1 — generic rom_map-driven editor.** `canary-rw/romedit.py` decodes and
+  encodes *any* table in `rom_map.yaml` by its own spec (dtype `u8`/`be16`;
+  decode `linear` with optional `mask` / `reciprocal` / raw; absolute or
+  map-slot-relative offsets), emits a modified image with the `be32_sum_xor`
+  checksum recomputed, and guards that only the edited cells and the two
+  checksum words move. **All 90 catalog tables round-trip** (encode∘decode is
+  the identity), and it applied an arbitrary 4-table edit (first-gear ratio,
+  MAF curve, injector flow, dead-time — both dtypes, blocks 8 and 15) cleanly.
+- **Step 2 — block-15 (map-slot) flashing + the multi-block flow.**
+  `canary-rw/kflash15.py` proved the first erase of **block 15**
+  (`0xE0000–0xFFFFF`, 1024 pages): it populated fuel_targets **map slot 1** at
+  `0xE0220` (blank `0xFF` on the stock ROM — UpRev territory), and because the
+  checksum words live in block 8 it flashed block 8 too, verified both, then
+  reverted both to stock. ECM healthy throughout. Added a **block-8-and-15 reset
+  guard** (never resets unless both blocks match a known image) and a **5×
+  faster reader** (240 B/request via npkern's extended-length reply frame).
+
+Both blocks UpRev touches (8 and 15) are now provably flashable and every mapped
+table is editable. Remaining parity gaps, both needing more than the bench:
+
+- **Map-slot semantics** — which of the five slots (or the block-8 cal copy) the
+  ECM actually reads live, and how the active slot is selected, so a slot edit
+  *takes effect*. Populating a slot is not activating it. A firmware (Ghidra)
+  question first.
+- **Decode verification** for the tables still `confidence: inferred` that UpRev
+  exposes (cam, idle targets, base-timing maps, enrichment-retard): each needs a
+  verified scale/offset and a known-answer check before the editor may write it.
+  Needs the truck and logs.
+
 ## Explicitly out of scope
 
 - Anything on the vehicle's bus or a driven tune (that's UpRev + the main
