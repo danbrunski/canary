@@ -949,6 +949,20 @@
       "type": "object"
     }
   },
+  "get_ram_tables": {
+    "description": "What the ECM was last read to run, and how the last operation ended.\n\n    ``tables`` is ``null`` until ``read_ram_tables`` has run. ``live_id`` is the\n    table running, ``flashed_id`` the one an ECM restart loads, ``changes`` every\n    cell between them, and ``image_sha256`` the library image last sent as the\n    live table. ``running`` names an operation in progress; poll this until it is\n    ``null`` and then read ``last``.\n\n    ``last.outcome`` ``unknown`` means a change failed and what the ECM holds\n    could not be confirmed: tell the operator at once, and quote ``last.detail``.\n    ",
+    "inputSchema": {
+      "properties": {},
+      "title": "get_ram_tablesArguments",
+      "type": "object"
+    },
+    "name": "get_ram_tables",
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "get_ram_tablesDictOutput",
+      "type": "object"
+    }
+  },
   "get_recent_anomalies": {
     "description": "Anomaly events from the JSONL log, newest ``limit`` returned oldest-first.\n\n    Parameters\n    ----------\n    since:\n        ISO-8601 timestamp; the daemon returns events with timestamp >= since\n        and skips daily log files dated more than a day before it. ``None``\n        applies no time bound: the daemon walks the log newest-day-first\n        until it has ``limit`` events.\n    limit:\n        Newest N events, sent to the daemon so it stops reading early. ``0``\n        or less removes the cap, and with no ``since`` that parses the whole\n        anomaly history inside the collecting daemon.\n    source:\n        ``\"isolation_forest\"`` or ``\"lstm_autoencoder\"`` to filter by detector.\n        Applied by the daemon before ``limit`` counts.\n    mode:\n        Operating mode (``idle``, ``city``, ``highway``, ``wot``, ``off_road``)\n        to filter by \u2014 useful when a problem only appears in one regime.\n        Applied by the daemon before ``limit`` counts.\n    ",
     "inputSchema": {
@@ -1626,6 +1640,35 @@
       "type": "object"
     }
   },
+  "preview_ram_tables": {
+    "description": "What sending this library image's tables to RAM would change. Sends nothing.\n\n    ``image_sha256=None`` previews going back to the flashed table. ``target_id``\n    is what ``set_ram_tables`` must be given back. Show the operator ``changes``\n    and ``warnings`` before sending. A 409 names the cell and the limit.\n    ",
+    "inputSchema": {
+      "properties": {
+        "image_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Image Sha256"
+        }
+      },
+      "required": [
+        "image_sha256"
+      ],
+      "title": "preview_ram_tablesArguments",
+      "type": "object"
+    },
+    "name": "preview_ram_tables",
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "preview_ram_tablesDictOutput",
+      "type": "object"
+    }
+  },
   "preview_rom_edit": {
     "description": "Preview edits to a ROM library image: the edit spec and the edited tables.\n\n    Nothing is stored, added to the library or offered for download, and a\n    candidate is ``flashable: false`` on purpose. What to keep is the response's\n    ``spec_yaml`` (hash: ``spec_sha256``): the same input the simulator takes on\n    the laptop. A flash stays the Flash page's own explicit, per-operation act.\n\n    ``sha`` is a library entry's sha256 (``GET /control/rom/library``). ``edits``\n    is a list of E08.1 ``Edit`` objects, each ``{table, slot, <selector>,\n    <operation>}``: one selector of ``cells: [[row, col], ...]``, ``all: true``\n    or ``region: {rpm: [lo, hi], load: [lo, hi], units: {rpm: \"rpm\", load:\n    \"%\"}}``, and one operation of ``set_raw: int``, ``add_raw: int`` or\n    ``scale: float`` with ``rounding: \"nearest\" | \"floor\" | \"ceil\"`` (no default\n    rounding). Editable: the tables ``rom_map.yaml`` marks ``editable: true``\n    (``table_not_editable`` otherwise), a slotted copy only in the slot the\n    profile's ``fuel_comp_fit.yaml`` declares (slot 1 when none;\n    ``slot_not_simulated`` otherwise) and a single-copy table with\n    ``slot: null``.\n\n    The response carries ``spec``, ``spec_yaml``, ``export``, ``spec_sha256``,\n    ``candidate_sha256``, ``provenance`` (old -> new raw values per cell, the\n    changed ranges, ``effect.changed_nodes`` and ``moved_lookups``), ``tables``\n    (the candidate's edited tables), ``levers`` and ``sim_base``. ``levers`` says\n    which lever the edit pulls and, per output, whether a number can be given or\n    what blocks it (not mapped, plant not qualified, closed loop: trim\n    authority undecoded, and for the ignition outputs the torque stage's\n    blockers: \"torque production built, not validated (owed H07.10, ...)\",\n    \"spark response unmeasured\", \"no torque plant\" while that stage is\n    unbuilt). The last line refuses a torque/power claim for the edit by name\n    (\"torque/power claim for this edit (<controls>): refused; ...\"). Read\n    ``levers.messages``, one line each, the same text ``rom_sim inspect``\n    prints. ``sim_base.ok`` is whether\n    ``simulate_rom_edit`` is offered: false unless the image is a recorded\n    revision (``reason: \"base_not_a_recorded_revision\"``) and the vehicle has a\n    simulator (``\"sim_kit_undeclared\"``, when ``levers`` and\n    ``provenance.effect`` are null: nothing was traced). ``spec_yaml`` is null\n    unless every edited table is ``confidence: verified``; ``export`` names the\n    rest (``reason: \"table_not_verified\"``, ``tables``).\n\n    Refusals are raised as :class:`~src.mcp_server.client.DaemonError` with the\n    daemon's body in the message; read the status. **400** ``edit_refused`` with\n    ``kind`` (``edit_spec`` / ``rom_effect``), ``reason`` (``table_not_editable``,\n    ``slot_not_simulated``, ``no_edits``, ``duplicate_edit``, ``no_op_edit``,\n    ``value_out_of_range``, ``rounding_undeclared``, ``selector_ambiguous``,\n    ``region_unbounded``, ``wrong_program``, ...) and ``message``. **404**: unknown\n    or malformed sha. **409**: no ROM map or Editor definition for this vehicle.\n    **422**: a missing or unknown body field.\n    ",
     "inputSchema": {
@@ -1919,6 +1962,20 @@
     "outputSchema": {
       "additionalProperties": true,
       "title": "read_ecu_formatDictOutput",
+      "type": "object"
+    }
+  },
+  "read_ram_tables": {
+    "description": "Ask the ECM which tables it runs, and which a restart would load. Writes nothing.\n\n    Starts the read and returns; poll ``get_ram_tables`` until ``running`` is\n    ``null``. CAN polling pauses for about 15 seconds. Run it before the first\n    change and after every ECM restart: a restart puts the flashed table back.\n    ",
+    "inputSchema": {
+      "properties": {},
+      "title": "read_ram_tablesArguments",
+      "type": "object"
+    },
+    "name": "read_ram_tables",
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "read_ram_tablesDictOutput",
       "type": "object"
     }
   },
@@ -2655,6 +2712,40 @@
     "outputSchema": {
       "additionalProperties": true,
       "title": "set_passive_modeDictOutput",
+      "type": "object"
+    }
+  },
+  "set_ram_tables": {
+    "description": "Load a library image's tables into the ECM's RAM. **Volatile, not a flash.**\n\n    Only after the operator approved this change from ``preview_ram_tables``;\n    ``confirm_target_id`` is that preview's ``target_id``. ``image_sha256=None``\n    goes back to the flashed table. The vehicle must be parked, idling or with\n    the key on and the engine off.\n\n    Starts the change and returns; poll ``get_ram_tables``. ``applied`` means the\n    whole table was read back and matches. ``restored`` means it failed and the\n    earlier table is back. ``unknown`` means neither could be confirmed: tell the\n    operator not to drive and quote ``last.detail``.\n    ",
+    "inputSchema": {
+      "properties": {
+        "confirm_target_id": {
+          "title": "Confirm Target Id",
+          "type": "string"
+        },
+        "image_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Image Sha256"
+        }
+      },
+      "required": [
+        "image_sha256",
+        "confirm_target_id"
+      ],
+      "title": "set_ram_tablesArguments",
+      "type": "object"
+    },
+    "name": "set_ram_tables",
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "set_ram_tablesDictOutput",
       "type": "object"
     }
   },

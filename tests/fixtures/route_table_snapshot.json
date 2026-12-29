@@ -661,6 +661,38 @@
       "auth": "control",
       "body": false,
       "method": "GET",
+      "path": "/control/ecu/ram-tables",
+      "query": [],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": true,
+      "method": "POST",
+      "path": "/control/ecu/ram-tables",
+      "query": [],
+      "status_code": 202
+    },
+    {
+      "auth": "control",
+      "body": true,
+      "method": "POST",
+      "path": "/control/ecu/ram-tables/preview",
+      "query": [],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": false,
+      "method": "POST",
+      "path": "/control/ecu/ram-tables/read",
+      "query": [],
+      "status_code": 202
+    },
+    {
+      "auth": "control",
+      "body": false,
+      "method": "GET",
       "path": "/control/feedback",
       "query": [],
       "status_code": null

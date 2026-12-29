@@ -124,6 +124,7 @@ def link_to(ecm: PatchedEcm) -> tuple[KlineTableLink, World]:
         mark_port=lambda _: True,
     )
     transport.open()
+    transport.start_communication()
     return KlineTableLink(transport, ecm.spec, sleep=world.sleep, clock=world.clock), world
 
 

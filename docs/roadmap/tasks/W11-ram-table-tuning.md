@@ -10,8 +10,9 @@ to flash once. Design and reasoning:
 flashed tune again. The final flash is W10's operation, with its own explicit
 permission. **No unattended run may send anything to an ECM from this checklist.**
 
-**Status (2026-12-29).** The planner, limits and writer are built (A, B). Nothing has
-been written to any ECM's RAM. Next is the daemon job (C), then the bench (D).
+**Status (2026-12-29).** The planner, limits, writer and daemon job are built, with HTTP
+routes and MCP tools (A, B, C1–C4). Nothing has been written to any ECM's RAM. Next is
+the bench (D), then the truck (E).
 
 ## What makes it possible
 
@@ -73,22 +74,31 @@ The truck's UpRev program already contains a memory write on the K-line, service
   runs the dispatcher and start-up routine out of the operator's image and compares.
   Skips where that image is absent.
 
-## C. The daemon job (next)
+## C. The daemon job
 
-- [ ] **C1. Claims.** A `ram_tables` ECM-session holder that also takes the K-line, so
-  the K-line collector neither talks nor listens during a change. Refused during a
-  flash, a repair, a ROM backup or passive mode, and while another tester is active.
-- [ ] **C2. The job.** Read the live table; preview a change; send the previewed change,
-  confirmed by its target id; go back to the flashed table. The flashed image comes from
-  the ROM library by the vehicle's current tune revision.
-- [ ] **C3. HTTP routes, MCP tools and docs** (`docs/headless-api.md`,
-  `docs/mcp-server.md`).
-- [ ] **C4. Each session records the tune it ran.** The table id, and the 2 KB itself,
-  as read from the ECM: at session start, after each change, and at the end. Analysis
-  matches sessions to a tune by flash time today, so a RAM tune would be credited to the
-  flashed one. K matters most here: the fuel analyses take K from the tune's record.
+A change is always **an image from the ROM library**, not cells typed in here: the ROM
+Editor builds it as it does for a flash, and its map slot goes to RAM. The winner is then
+already the file to flash. An image that also changes something outside the map slots (an
+injector constant, the torque cap) is refused, because it would be driven without that
+change.
+
+- [x] **C1. The K-line.** The conversation runs as a function of the K-line collector,
+  which owns the port (`KLINE_ACTIONS`, kind `ram_tables`). It takes the ECM session, so
+  CAN polling stands aside, and it is refused during a flash, a repair, a ROM backup or
+  passive mode, and while another tester is on the line.
+- [x] **C2. The job.** `src/control/ram_table_job.py`: read, preview, send the previewed
+  change (confirmed by its target id), go back to the flashed table. The flashed table is
+  read from the ECM, not taken from the flash history.
+- [x] **C3. HTTP routes, MCP tools and docs.** `/control/ecu/ram-tables`;
+  `get_`/`preview_`/`read_`/`set_ram_tables`.
+- [~] **C4. Each session records the tune it ran.** Every read and change appends the
+  table id, the image and the whole table to `ram_tables.jsonl` in the live session.
+  Owed: a row at the start of a session nobody has read the tables in, and analysis that
+  uses the file. Until then a RAM tune is still credited to the flashed one. K matters
+  most here: the fuel analyses take K from the tune's record.
 - [ ] **C5. After an engine restart, say so.** The flashed tune is back. Read the table,
   record it, and offer to send the last approved change again. Never send it unasked.
+  Today a change sent without a new read is refused (`table_moved`).
 - [ ] **C6. A Tuning page panel:** the cells that differ from flash, the preview, send,
   and go back.
 

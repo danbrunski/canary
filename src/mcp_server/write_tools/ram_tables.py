@@ -1,0 +1,57 @@
+"""Read and change the ECM's RAM tables from the MCP surface (W11).
+
+Volatile: an ECM restart loads the flashed table again, so this needs none of a
+flash's permission. The operator still approves each change (their plan,
+2026-12-29): show them the preview, and send only what they said yes to.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from src.mcp_server.audit import MCPAuditLogger
+from src.mcp_server.client import DaemonClient
+from src.mcp_server.write_tools._shared import audited_post
+
+
+async def read_ram_tables(client: DaemonClient, audit: MCPAuditLogger) -> dict[str, Any]:
+    """Ask the ECM which tables it runs, and which a restart would load. Writes nothing.
+
+    Starts the read and returns; poll ``get_ram_tables`` until ``running`` is
+    ``null``. CAN polling pauses for about 15 seconds. Run it before the first
+    change and after every ECM restart: a restart puts the flashed table back.
+    """
+    return await audited_post(
+        client, audit, tool="read_ram_tables", path="/control/ecu/ram-tables/read", body={}
+    )
+
+
+async def set_ram_tables(
+    client: DaemonClient,
+    audit: MCPAuditLogger,
+    *,
+    image_sha256: str | None,
+    confirm_target_id: str,
+) -> dict[str, Any]:
+    """Load a library image's tables into the ECM's RAM. **Volatile, not a flash.**
+
+    Only after the operator approved this change from ``preview_ram_tables``;
+    ``confirm_target_id`` is that preview's ``target_id``. ``image_sha256=None``
+    goes back to the flashed table. The vehicle must be parked, idling or with
+    the key on and the engine off.
+
+    Starts the change and returns; poll ``get_ram_tables``. ``applied`` means the
+    whole table was read back and matches. ``restored`` means it failed and the
+    earlier table is back. ``unknown`` means neither could be confirmed: tell the
+    operator not to drive and quote ``last.detail``.
+    """
+    return await audited_post(
+        client,
+        audit,
+        tool="set_ram_tables",
+        path="/control/ecu/ram-tables",
+        body={"image_sha256": image_sha256, "confirm_target_id": confirm_target_id},
+    )
+
+
+__all__ = ["read_ram_tables", "set_ram_tables"]

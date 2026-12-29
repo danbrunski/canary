@@ -1,0 +1,436 @@
+"""Read, preview and change the ECM's RAM tables from the daemon (W11.C).
+
+The loop this serves: send a ROM image's tables to RAM, drive, park, analyze,
+send the next image, and flash the one that wins. A change is always *an image
+from the ROM library*, never cells typed in here, so the winner is already the
+file to flash and what was driven is what gets written.
+
+* :meth:`RamTableJob.read` asks the ECM what it runs and what it would load at a
+  restart. Both come from the ECM, so nothing depends on the flash history being
+  up to date. Needed before anything else, and again whenever the ECM restarts.
+* :meth:`RamTableJob.preview` plans a change against that read. It sends nothing.
+* :meth:`RamTableJob.apply` sends a change whose target the operator has seen.
+
+The K-line port belongs to the collector, so each conversation runs there
+(:func:`run_on_ecm`) in a session of its own. CANary's CAN polling pauses for it:
+about 15 seconds, estimated. Every result is appended to the vehicle's ledger and
+to the live session's ``ram_tables.jsonl`` with the whole table, so a session
+pulled to a laptop says which tables it ran.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from collections.abc import Callable
+from concurrent.futures import TimeoutError as FutureTimeoutError
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+from src.analysis.ram_tables import (
+    CellChange,
+    RamTableRefusalError,
+    RamTables,
+    TableChangePlan,
+    changes_from_flashed,
+    plan_table_change,
+    table_from_image,
+    table_id,
+)
+from src.analysis.rom_map import RomMap
+from src.collection.kline.actions import (
+    KLINE_ACTIONS,
+    KlineAction,
+    KlineActionBusyError,
+    KlineActions,
+    KlineActionUnavailableError,
+)
+from src.collection.kline.transport import KlineTransport
+from src.control.audit import ControlAuditLogger
+from src.control.nonvolatile_write import NonvolatileWriteSignals
+from src.control.ram_table_writer import (
+    KlineTableLink,
+    TableLink,
+    apply_table_change,
+    parked_refusal,
+    require_identity,
+)
+from src.jsonl_store import TailIndex, append_jsonl_line
+
+logger = logging.getLogger(__name__)
+
+#: The ledger's name, in the vehicle's flash-job directory and in each session.
+RAM_TABLES_LEDGER = "ram_tables.jsonl"
+#: The collector looks for work every 0.5 s; past this it is not going to.
+PICKUP_TIMEOUT_S = 10.0
+#: A change, its read-backs and both tries at undoing it, with room to spare.
+FINISH_TIMEOUT_S = 180.0
+
+Operation = Literal["read", "apply"]
+
+
+def run_on_ecm[T](
+    spec: RamTables,
+    ecm_address: int,
+    work: Callable[[TableLink], T],
+    *,
+    actions: KlineActions = KLINE_ACTIONS,
+    pickup_timeout: float = PICKUP_TIMEOUT_S,
+    make_link: Callable[[KlineTransport, RamTables], TableLink] = KlineTableLink,
+) -> T:
+    """``work`` over the K-line, in a session the collector opens and closes.
+
+    Raises what ``work`` raised, or a refusal when it never ran.
+    """
+    done: list[T] = []
+    failed: list[Exception] = []
+
+    def run(transport: KlineTransport) -> str:
+        try:
+            done.append(work(make_link(transport, spec)))
+        except Exception as exc:
+            failed.append(exc)
+            raise
+        return "finished"
+
+    action = KlineAction(kind="ram_tables", module="ECM", address=ecm_address, run=run)
+    try:
+        future = actions.submit(action)
+    except (KlineActionBusyError, KlineActionUnavailableError) as exc:
+        raise RamTableRefusalError("line_unavailable", str(exc)) from exc
+    try:
+        result = future.result(timeout=pickup_timeout)
+    except FutureTimeoutError as exc:
+        if actions.cancel(action):
+            raise RamTableRefusalError(
+                "line_unavailable", "the K-line collector did not take the request; nothing sent"
+            ) from exc
+        result = future.result(timeout=FINISH_TIMEOUT_S)
+    if done:
+        return done[0]
+    if failed:
+        raise failed[0]
+    raise RamTableRefusalError("line_unavailable", result.detail)
+
+
+@dataclass(frozen=True)
+class VehicleTables:
+    """What this vehicle's files say about the ECM on the bus."""
+
+    spec: RamTables
+    rom_map: RomMap
+    ecm_address: int
+
+    @property
+    def flashed_address(self) -> int:
+        slots = self.rom_map.map_slots
+        assert slots is not None  # check_against_rom_map
+        return slots.slot_base(self.spec.window.slot)
+
+
+@dataclass(frozen=True)
+class SeenTables:
+    """The ECM's own answer to what it runs, and what a restart would load."""
+
+    flashed: bytes
+    live: bytes
+    #: Whether a restart reloads the flashed table (its marker is cleared).
+    restart_reloads: bool
+    read_at: str
+
+
+class RamTableJob:
+    """One conversation with the ECM at a time, on a thread of its own."""
+
+    def __init__(
+        self,
+        *,
+        vehicle: Callable[[], VehicleTables],
+        image_for: Callable[[str], bytes],
+        flashed_image: Callable[[], tuple[str, bytes] | None],
+        signals: Callable[[], NonvolatileWriteSignals],
+        audit: ControlAuditLogger,
+        ledger: Path,
+        session_dir: Callable[[], Path | None],
+        publish: Callable[[str, str, dict[str, Any]], None],
+        on_ecm: Callable[..., Any] = run_on_ecm,
+    ) -> None:
+        self._vehicle = vehicle
+        self._image_for = image_for
+        self._flashed_image = flashed_image
+        self._signals = signals
+        self._audit = audit
+        self._ledger = ledger
+        self._session_dir = session_dir
+        self._publish = publish
+        self._on_ecm = on_ecm
+        self._lock = threading.Lock()
+        self._running: Operation | None = None
+        self._thread: threading.Thread | None = None
+        self._seen: SeenTables | None = None
+        self._last: dict[str, Any] | None = None
+
+    # -- what is known -------------------------------------------------------
+
+    def state(self) -> dict[str, Any]:
+        """What is running, what the ECM was last read to hold, and the last result."""
+        with self._lock:
+            running, seen, last = self._running, self._seen, self._last
+        return {
+            "running": running,
+            "tables": None if seen is None else self._describe(seen),
+            "last": last,
+        }
+
+    def _describe(self, seen: SeenTables) -> dict[str, Any]:
+        described: dict[str, Any] = {
+            "read_at": seen.read_at,
+            "live_id": table_id(seen.live),
+            "flashed_id": table_id(seen.flashed),
+            "runs_flashed_table": seen.live == seen.flashed,
+            "restart_reloads_flashed": seen.restart_reloads,
+            "image_sha256": self._image_sent_as(table_id(seen.live)),
+            "changes": [],
+            "not_understood": None,
+        }
+        try:
+            vehicle = self._vehicle()
+            described["changes"] = _cells(
+                changes_from_flashed(
+                    spec=vehicle.spec, rom_map=vehicle.rom_map, flashed=seen.flashed, live=seen.live
+                )
+            )
+        except (RamTableRefusalError, FileNotFoundError) as exc:
+            described["not_understood"] = str(exc)
+        return described
+
+    def _image_sent_as(self, live_id: str) -> str | None:
+        """The library image last sent as this table, across daemon restarts."""
+        found: str | None = None
+        for line in TailIndex().read_new(self._ledger).lines:
+            row = json.loads(line)
+            if row.get("event") == "applied" and row.get("table_id") == live_id:
+                found = row.get("image_sha256")
+        return found
+
+    # -- reading -------------------------------------------------------------
+
+    def start_read(self) -> dict[str, Any]:
+        """Ask the ECM what it runs. Writes nothing; allowed in any state."""
+        vehicle = self._vehicle()
+        self._start("read", lambda: self._read(vehicle))
+        return self.state()
+
+    def _read(self, vehicle: VehicleTables) -> dict[str, Any]:
+        def ask(link: TableLink) -> tuple[bytes, bytes, int]:
+            require_identity(vehicle.spec, link)
+            return link.read_table(), link.read_window(vehicle.flashed_address), link.read_marker()
+
+        live, flashed, marker = self._on_ecm(vehicle.spec, vehicle.ecm_address, ask)
+        seen = SeenTables(
+            flashed=flashed,
+            live=live,
+            restart_reloads=marker != vehicle.spec.restart_marker.loaded_value,
+            read_at=_now(),
+        )
+        with self._lock:
+            self._seen = seen
+        image = self._image_sent_as(table_id(live))
+        self._note("read", live, flashed, image)
+        return {"outcome": "read", "detail": f"the ECM runs {table_id(live)}"}
+
+    # -- changing ------------------------------------------------------------
+
+    def preview(self, image_sha256: str | None) -> dict[str, Any]:
+        """What sending ``image_sha256`` would change; ``None`` is the flashed table."""
+        plan, warnings = self._plan(image_sha256)
+        return {
+            **plan.summary(),
+            "image_sha256": image_sha256,
+            "changes": _cells(plan.cells),
+            "warnings": warnings,
+        }
+
+    def _plan(self, image_sha256: str | None) -> tuple[TableChangePlan, list[str]]:
+        with self._lock:
+            seen = self._seen
+        if seen is None:
+            raise RamTableRefusalError(
+                "not_read",
+                "the ECM's tables have not been read since CANary started or last failed",
+            )
+        vehicle = self._vehicle()
+        warnings: list[str] = []
+        target = seen.flashed
+        if image_sha256 is not None:
+            flashed_image = self._confirmed_flashed_image(vehicle, seen, warnings)
+            target = table_from_image(
+                spec=vehicle.spec,
+                rom_map=vehicle.rom_map,
+                image=self._image_for(image_sha256),
+                flashed_image=flashed_image,
+            )
+        plan = plan_table_change(
+            spec=vehicle.spec,
+            rom_map=vehicle.rom_map,
+            flashed=seen.flashed,
+            live=seen.live,
+            target=target,
+        )
+        return plan, warnings
+
+    def _confirmed_flashed_image(
+        self, vehicle: VehicleTables, seen: SeenTables, warnings: list[str]
+    ) -> bytes | None:
+        """The recorded flash, if the ECM's own flashed table agrees with it."""
+        unchecked = (
+            "Not checked: whether this image also changes something only a flash can carry "
+            "(an injector constant, the torque cap). "
+        )
+        recorded = self._flashed_image()
+        if recorded is None:
+            warnings.append(unchecked + "The image now flashed is not in the ROM library.")
+            return None
+        name, image = recorded
+        base = vehicle.flashed_address
+        if image[base : base + vehicle.spec.window.size] != seen.flashed:
+            warnings.append(
+                unchecked
+                + f"The flash history says {name}, but the ECM's flashed table is another."
+            )
+            return None
+        return image
+
+    def start_apply(self, image_sha256: str | None, confirm_target_id: str) -> dict[str, Any]:
+        """Send the change :meth:`preview` showed. ``confirm_target_id`` is its
+        ``target_id``: what was looked at is what is sent."""
+        plan, warnings = self._plan(image_sha256)
+        if confirm_target_id != plan.target_id:
+            raise RamTableRefusalError(
+                "not_the_previewed_change",
+                f"this would load {plan.target_id}, not the confirmed {confirm_target_id}; "
+                "preview it again",
+            )
+        reason = parked_refusal(self._signals())  # checked again before every request
+        if reason is not None:
+            raise RamTableRefusalError("not_parked", reason)
+        vehicle = self._vehicle()
+        self._start("apply", lambda: self._apply(vehicle, plan, image_sha256, warnings))
+        return self.state()
+
+    def _apply(
+        self,
+        vehicle: VehicleTables,
+        plan: TableChangePlan,
+        image_sha256: str | None,
+        warnings: list[str],
+    ) -> dict[str, Any]:
+        with self._lock:
+            before, self._seen = self._seen, None  # unknown until the read-back says otherwise
+        assert before is not None  # _plan refused without one
+        sending = False
+
+        def send(link: TableLink) -> Any:
+            nonlocal sending
+            sending = True
+            return apply_table_change(plan, link, read_signals=self._signals, audit=self._audit)
+
+        try:
+            result = self._on_ecm(vehicle.spec, vehicle.ecm_address, send)
+        except RamTableRefusalError as exc:
+            if not sending or exc.reason == "not_parked":
+                with self._lock:  # no byte was sent: what was read still stands
+                    self._seen = before
+            raise
+        held = {"applied": plan.target, "restored": plan.live}.get(result.outcome)
+        if held is not None:
+            with self._lock:
+                self._seen = SeenTables(before.flashed, held, True, _now())
+        sent_as = image_sha256 if result.outcome == "applied" else None
+        self._note(result.outcome, held, before.flashed, sent_as)
+        return {**result.to_dict(), "image_sha256": image_sha256, "warnings": warnings}
+
+    # -- plumbing ------------------------------------------------------------
+
+    def _start(self, operation: Operation, work: Callable[[], dict[str, Any]]) -> None:
+        with self._lock:
+            if self._running is not None:
+                raise RamTableRefusalError("busy", f"a RAM table {self._running} is running")
+            self._running = operation
+        self._thread = threading.Thread(
+            target=self._run, args=(operation, work), name=f"ram-tables-{operation}", daemon=True
+        )
+        self._thread.start()
+
+    def _run(self, operation: Operation, work: Callable[[], dict[str, Any]]) -> None:
+        started = _now()
+        try:
+            last = work()
+        except RamTableRefusalError as exc:
+            last = {"outcome": "refused", "reason": exc.reason, "detail": exc.detail}
+        except Exception as exc:  # noqa: BLE001 - a thread's error is only ever seen here
+            logger.exception("RAM table %s failed", operation)
+            last = {"outcome": "failed", "detail": str(exc) or type(exc).__name__}
+        last = {"operation": operation, "started_at": started, "finished_at": _now(), **last}
+        with self._lock:
+            self._last, self._running = last, None
+        self._publish(f"ram_tables.{operation}", last["outcome"], last)
+
+    def join(self, timeout: float | None = None) -> None:
+        """Wait for the running operation (tests)."""
+        if self._thread is not None:
+            self._thread.join(timeout)
+
+    def _note(
+        self, event: str, live: bytes | None, flashed: bytes, image_sha256: str | None
+    ) -> None:
+        row = {
+            "at": _now(),
+            "event": event,
+            "table_id": None if live is None else table_id(live),
+            "flashed_table_id": table_id(flashed),
+            "image_sha256": image_sha256,
+            "table_hex": None if live is None else live.hex(),
+        }
+        session = self._session_dir()
+        for path in (self._ledger, None if session is None else session / RAM_TABLES_LEDGER):
+            if path is None:
+                logger.warning("no live session to record the RAM table %s in", event)
+                continue
+            try:
+                append_jsonl_line(path, row, sort_keys=False)
+            except OSError:
+                logger.exception("could not record the RAM table %s in %s", event, path)
+
+
+def _cells(cells: Any) -> list[dict[str, Any]]:
+    def one(cell: CellChange) -> dict[str, Any]:
+        return {
+            "table": cell.table,
+            "row": cell.row,
+            "col": cell.col,
+            "flashed": cell.flashed,
+            "live": cell.live,
+            "target": cell.target,
+            "live_value": cell.live_value,
+            "target_value": cell.target_value,
+            "unit": cell.unit,
+        }
+
+    return [one(cell) for cell in cells]
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+__all__ = [
+    "RAM_TABLES_LEDGER",
+    "RamTableJob",
+    "SeenTables",
+    "VehicleTables",
+    "run_on_ecm",
+]

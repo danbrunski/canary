@@ -27,9 +27,12 @@ Each record carries the raw value bytes (``payload``) and their hex
 clock. Decoding to engineering units is the profile's bindings, not the
 collector's.
 
-Everything it sends goes through :class:`KlineTransport`, which enforces the
-TLIN1027's order and the read-only allowlist: this module cannot write any
-module's memory, and cannot send the IOControl a scan tool uses to calibrate.
+Everything it sends of its own goes through :meth:`KlineTransport.request`, which
+enforces the TLIN1027's order and the read-only allowlist: this module cannot
+write any module's memory, and cannot send the IOControl a scan tool uses to
+calibrate. The one conversation it hosts that can write is the ``ram_tables``
+function (W11): RAM only, inside the limits of
+:mod:`src.control.ram_table_writer`.
 
 **It starts nothing** while passive mode is armed (``tx_gate.passive_armed``:
 the operator armed it for another tool) or while another tester is on the
@@ -635,6 +638,11 @@ class KlineCollector:
         """Send ``action``'s requests inside an open session. A module's
         refusal or a malformed reply ends the function as a named failure
         (StopCommunication still follows); a transport failure propagates."""
+        if action.run is not None:
+            try:
+                return _Outcome(ok=True, detail=await asyncio.to_thread(action.run, transport))
+            except Exception as exc:  # noqa: BLE001 - its caller holds the outcome; the port must close
+                return _Outcome(ok=False, detail=str(exc) or type(exc).__name__)
         raw: list[ActionExchange] = []
         replies: list[bytes] = []
         for request in action.requests():

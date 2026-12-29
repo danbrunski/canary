@@ -60,10 +60,12 @@ class TableLinkError(RuntimeError):
 class TableLink(Protocol):
     """The live ECM's tables. Nothing here takes an arbitrary write address."""
 
-    def open(self) -> None:
-        """Start, or start again, the diagnostic session."""
+    def reopen(self) -> None:
+        """Start the diagnostic session again, after a failure may have ended it."""
 
     def identify(self) -> bytes: ...
+
+    def read_window(self, address: int) -> bytes: ...
 
     def read_table(self) -> bytes: ...
 
@@ -75,7 +77,11 @@ class TableLink(Protocol):
 
 
 class KlineTableLink:
-    """UpRev's memory service over the K-line. The caller owns ``transport``."""
+    """UpRev's memory service over the K-line.
+
+    The caller owns ``transport`` and has already started the session: the K-line
+    collector does both (:mod:`src.collection.kline.actions`).
+    """
 
     def __init__(
         self,
@@ -91,7 +97,7 @@ class KlineTableLink:
         self._sleep = sleep
         self._clock = clock
 
-    def open(self) -> None:
+    def reopen(self) -> None:
         for attempt in range(1, _START_ATTEMPTS + 1):
             try:
                 self._transport.start_communication()
@@ -124,10 +130,14 @@ class KlineTableLink:
         service = self._spec.service
         return self._ask(service.read_function, address.to_bytes(4, "big"), service.read_size)
 
+    def read_window(self, address: int) -> bytes:
+        """As many bytes as the table window holds, from ``address``: the live
+        table, or the flashed one it was loaded from."""
+        size, step = self._spec.window.size, self._spec.service.read_size
+        return b"".join(self._read(address + k) for k in range(0, size, step))[:size]
+
     def read_table(self) -> bytes:
-        window, step = self._spec.window, self._spec.service.read_size
-        table = b"".join(self._read(window.address + k) for k in range(0, window.size, step))
-        return table[: window.size]
+        return self.read_window(self._spec.window.address)
 
     def read_marker(self) -> int:
         return int.from_bytes(self._read(self._spec.restart_marker.address)[:4], "big")
@@ -198,12 +208,16 @@ def _require_parked(read_signals: Callable[[], NonvolatileWriteSignals]) -> None
         raise RamTableRefusalError("not_parked", reason)
 
 
-def _check_ecm(plan: TableChangePlan, link: TableLink) -> None:
-    link.open()
-    if link.identify() != plan.spec.service.identity_bytes:
+def require_identity(spec: RamTables, link: TableLink) -> None:
+    """Refuse an ECM that is not running the patch ``spec``'s addresses belong to."""
+    if link.identify() != spec.service.identity_bytes:
         raise RamTableRefusalError(
             "not_this_patch", "the ECM does not identify as the patch these addresses are for"
         )
+
+
+def _check_ecm(plan: TableChangePlan, link: TableLink) -> None:
+    require_identity(plan.spec, link)
     if link.read_table() != plan.live:
         raise RamTableRefusalError(
             "table_moved",
@@ -284,9 +298,10 @@ def _restore(link: TableLink, writes: tuple[RamWrite, ...], live: bytes) -> bool
     Not gated on being parked: a table that is half one tune and half another is
     worse than finishing the way back.
     """
-    for _ in range(2):
+    for attempt in range(2):
         try:
-            link.open()
+            if attempt:
+                link.reopen()
             for write in writes:
                 link.write(write.address, write.before)
             if link.read_table() == live:
@@ -305,4 +320,5 @@ __all__ = [
     "TableLinkError",
     "apply_table_change",
     "parked_refusal",
+    "require_identity",
 ]

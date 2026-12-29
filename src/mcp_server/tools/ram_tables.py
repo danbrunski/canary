@@ -1,0 +1,35 @@
+"""Read-side view of the ECM's RAM tables (W11)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from src.mcp_server.client import DaemonClient
+
+
+async def get_ram_tables(client: DaemonClient) -> dict[str, Any]:
+    """What the ECM was last read to run, and how the last operation ended.
+
+    ``tables`` is ``null`` until ``read_ram_tables`` has run. ``live_id`` is the
+    table running, ``flashed_id`` the one an ECM restart loads, ``changes`` every
+    cell between them, and ``image_sha256`` the library image last sent as the
+    live table. ``running`` names an operation in progress; poll this until it is
+    ``null`` and then read ``last``.
+
+    ``last.outcome`` ``unknown`` means a change failed and what the ECM holds
+    could not be confirmed: tell the operator at once, and quote ``last.detail``.
+    """
+    return await client.get_json("/control/ecu/ram-tables")
+
+
+async def preview_ram_tables(client: DaemonClient, *, image_sha256: str | None) -> dict[str, Any]:
+    """What sending this library image's tables to RAM would change. Sends nothing.
+
+    ``image_sha256=None`` previews going back to the flashed table. ``target_id``
+    is what ``set_ram_tables`` must be given back. Show the operator ``changes``
+    and ``warnings`` before sending. A 409 names the cell and the limit.
+    """
+    return await client.post_json("/control/ecu/ram-tables/preview", {"image_sha256": image_sha256})
+
+
+__all__ = ["get_ram_tables", "preview_ram_tables"]

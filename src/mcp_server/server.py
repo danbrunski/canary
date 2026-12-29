@@ -76,6 +76,9 @@ from src.mcp_server.tools import (
     power as power_tool,
 )
 from src.mcp_server.tools import (
+    ram_tables as ram_tables_tool,
+)
+from src.mcp_server.tools import (
     replay as replay_tool,
 )
 from src.mcp_server.tools import (
@@ -144,6 +147,9 @@ from src.mcp_server.write_tools import (
 )
 from src.mcp_server.write_tools import (
     power as power_write_tool,
+)
+from src.mcp_server.write_tools import (
+    ram_tables as ram_tables_write_tool,
 )
 from src.mcp_server.write_tools import (
     replay as replay_write_tool,
@@ -235,6 +241,8 @@ READ_DELEGATIONS: tuple[Delegation, ...] = (
     Delegation(brain_tool.get_brain_job),
     Delegation(ecu_flash_tool.get_ecu_flash_status),
     Delegation(ecu_flash_tool.get_ecu_flash_history),
+    Delegation(ram_tables_tool.get_ram_tables),
+    Delegation(ram_tables_tool.preview_ram_tables),
     Delegation(rom_editor_tool.preview_rom_edit),
     Delegation(rom_editor_tool.simulate_rom_edit),
     Delegation(rom_editor_tool.list_sim_runs),
@@ -253,6 +261,9 @@ WRITE_DELEGATIONS: tuple[Delegation, ...] = (
     # operator's confirmation does and does not mean on this surface.
     Delegation(flash_write_tool.start_ecu_flash, needs_audit=True),
     Delegation(ecu_format_write_tool.read_ecu_format, needs_audit=True),
+    # Volatile: an ECM restart undoes it (src/mcp_server/write_tools/ram_tables.py).
+    Delegation(ram_tables_write_tool.read_ram_tables, needs_audit=True),
+    Delegation(ram_tables_write_tool.set_ram_tables, needs_audit=True),
     Delegation(jobs_write_tool.cancel_job, needs_audit=True),
     Delegation(charge_air_write_tool.set_charge_air_scale, needs_audit=True),
     Delegation(charge_air_write_tool.revert_charge_air_scale, needs_audit=True),

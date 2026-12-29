@@ -221,7 +221,6 @@ def test_the_link_itself_refuses_an_address_outside_the_window(address: int) -> 
 def test_requests_keep_the_vehicles_spacing() -> None:
     ecm = PatchedEcm(FLASHED)
     link, world = link_to(ecm)
-    link.open()
     link.read_table()
     sent = [entry for entry in world.log if entry[0] == "write" and entry[1][:1] == b"\x06"]  # type: ignore[index]
     assert len(sent) == 0x800 // 32

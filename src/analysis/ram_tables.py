@@ -25,8 +25,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+import numpy as np
 from pydantic import Field, field_validator, model_validator
 
+from src.analysis.rom_image import read_calibration_id
 from src.analysis.rom_map import DTYPE_BYTES, RomMap, Table
 from src.refusal import ReasonedRefusal
 from src.strict_model import FrozenStrictModel
@@ -443,6 +445,72 @@ def plan_table_change(
     )
 
 
+def changes_from_flashed(
+    *, spec: RamTables, rom_map: RomMap, flashed: bytes, live: bytes
+) -> list[CellChange]:
+    """Every cell ``live`` differs from the flashed table in, or a refusal when
+    CANary could not have written it."""
+    return _changed_cells(spec, rom_map, flashed=flashed, live=flashed, target=live)
+
+
+def table_from_image(
+    *, spec: RamTables, rom_map: RomMap, image: bytes, flashed_image: bytes | None
+) -> bytes:
+    """The table ``image`` would run, for sending it to RAM instead of flashing it.
+
+    RAM carries one map slot. An image that also changes something outside the
+    slots (an injector constant, the torque cap) would be driven without that
+    change and then flashed with it, so it is refused and the changes are named.
+    ``None`` for ``flashed_image`` means the flashed image is not on hand and this
+    was not checked; the caller says so.
+    """
+    calibration = read_calibration_id(image, rom_map)
+    if calibration not in spec.calibration_ids:
+        raise RamTableRefusalError(
+            "other_program",
+            f"the image is calibration {calibration}, not {', '.join(spec.calibration_ids)}",
+        )
+    table = flashed_table(image, spec, rom_map)
+    if flashed_image is not None:
+        outside = _outside_the_slots(rom_map, image, flashed_image)
+        if outside:
+            more = f" and {len(outside) - 4} more" if len(outside) > 4 else ""
+            raise RamTableRefusalError(
+                "needs_a_flash",
+                "the image also changes what RAM cannot carry, so driving its table would not "
+                f"be driving this image: {', '.join(outside[:4])}{more}",
+            )
+    return table
+
+
+def _outside_the_slots(rom_map: RomMap, image: bytes, flashed: bytes) -> list[str]:
+    """What differs outside the map slots and the checksum words, by table or address."""
+    slots, sums = rom_map.map_slots, rom_map.checksums
+    assert slots is not None  # check_against_rom_map
+    if len(image) != len(flashed):
+        return ["the image's size"]
+    ignored = [
+        range(slots.base, slots.base + slots.stride * slots.count),
+        range(sums.sum_offset, sums.sum_offset + 4),
+        range(sums.xor_offset, sums.xor_offset + 4),
+    ]
+    differs = np.flatnonzero(
+        np.frombuffer(image, dtype=np.uint8) != np.frombuffer(flashed, dtype=np.uint8)
+    )
+    tables = [
+        (table.offset, table.offset + table.size, table.id)
+        for table in rom_map.tables
+        if table.offset is not None
+    ]
+    named: dict[str, None] = {}
+    for offset in differs.tolist():
+        if any(offset in span for span in ignored):
+            continue
+        owner = next((name for start, end, name in tables if start <= offset < end), None)
+        named[owner or f"0x{offset & ~0xF:06X}"] = None
+    return list(named)
+
+
 def flash_edits(
     *, spec: RamTables, rom_map: RomMap, flashed: bytes, winner: bytes
 ) -> list[dict[str, Any]]:
@@ -453,7 +521,7 @@ def flash_edits(
     Compare :func:`flashed_table` of that image with ``winner`` before flashing.
     """
     groups: dict[tuple[str, int], list[list[int]]] = {}
-    for cell in _changed_cells(spec, rom_map, flashed=flashed, live=flashed, target=winner):
+    for cell in changes_from_flashed(spec=spec, rom_map=rom_map, flashed=flashed, live=winner):
         groups.setdefault((cell.table, cell.target), []).append([cell.row, cell.col])
     return [
         {"table": table, "slot": spec.window.slot, "cells": cells, "set_raw": raw}
@@ -472,10 +540,12 @@ __all__ = [
     "RestartMarker",
     "TableChangePlan",
     "TableLimits",
+    "changes_from_flashed",
     "check_against_rom_map",
     "flash_edits",
     "flashed_table",
     "load_ram_tables",
     "plan_table_change",
+    "table_from_image",
     "table_id",
 ]

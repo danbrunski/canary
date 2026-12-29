@@ -1,0 +1,408 @@
+"""The RAM-table job, its routes, and the K-line function it runs as (W11.C)."""
+
+from __future__ import annotations
+
+import asyncio
+import functools
+import json
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from src.analysis import ram_tables as rt
+from src.collection import tuning_profile, tx_gate
+from src.collection.kline.actions import KLINE_ACTIONS, KlineAction, KlineActions
+from src.collection.kline.profile import KlineProfile
+from src.collection.kline.sessions import MODULE_SESSIONS
+from src.collection.kline.transport import KlineTransport, Mode
+from src.collection.kline_collector import KlineCollector
+from src.collection.reconnect import ReconnectPolicy
+from src.config import KlineConfig
+from src.control import ram_table_job as rj
+from src.control.audit import ControlAuditLogger
+from src.control.ram_table_writer import KlineTableLink
+from src.dashboard.api import create_app
+from src.paths import DATA_DIR
+from src.telemetry import TelemetryRecord
+from tests.app import auth_headers
+from tests.configs import daemon_test_config
+from tests.ecu_flash_builders import signals
+from tests.kline_builders import PINS, FakeLines, FakePort, World
+from tests.ram_table_builders import PatchedEcm, edited, flashed, link_to, rom_map, spec
+from tests.rom_fixtures import synthetic_image, with_checksums
+from tests.waits import HANG_GUARD_SECONDS
+
+SLOT = 0xE0000
+FUEL, TRIM_A = 0x220, 0x020
+FLASHED = flashed()
+KLINE_YAML = DATA_DIR / "platforms" / "nissan-xterra-n50" / "kline.yaml"
+
+
+def image_with(table: bytes, **elsewhere: int) -> bytes:
+    """A 1 MiB image running ``table`` from slot 1, checksummed."""
+    image = bytearray(synthetic_image(checksums=False))
+    image[SLOT : SLOT + len(table)] = table
+    for offset, byte in elsewhere.items():
+        image[int(offset.removeprefix("at_"), 16)] = byte
+    return with_checksums(bytes(image))
+
+
+FIRST = edited(FLASHED, {FUEL + 3: FLASHED[FUEL + 3] + 4, TRIM_A + 9: FLASHED[TRIM_A + 9] - 2})
+SECOND = edited(FIRST, {FUEL + 3: FIRST[FUEL + 3] + 2})
+FLASHED_IMAGE, FIRST_IMAGE, SECOND_IMAGE = (image_with(t) for t in (FLASHED, FIRST, SECOND))
+#: Injector flow scaler, outside the map slots.
+WITH_INJECTOR = image_with(FIRST, at_9254=0x11)
+LIBRARY = {"1" * 64: FIRST_IMAGE, "2" * 64: SECOND_IMAGE, "3" * 64: WITH_INJECTOR}
+
+
+class Rig:
+    """The job over a fake ECM, with the K-line conversation run in place."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.ecm = PatchedEcm(FLASHED)
+        self.ecm.poke(SLOT, FLASHED)
+        self.session = tmp_path / "sessions" / "2026-12-30T100000"
+        self.recorded: tuple[str, bytes] | None = ("ZS44A-flashed", FLASHED_IMAGE)
+        self.speed = 0.0
+        self.events: list[tuple[str, str]] = []
+        self.on_ecm: Callable[..., Any] = self.converse
+        self.root = tmp_path
+        self.job = self.new_job()
+
+    def converse(self, _spec: rt.RamTables, _address: int, work: Callable[..., Any]) -> Any:
+        return work(link_to(self.ecm)[0])
+
+    def new_job(self) -> rj.RamTableJob:
+        def read_signals() -> Any:
+            reading = signals("engine_running", 650.0)
+            return type(reading)(**{**vars(reading), "vehicle_speed_kph": self.speed})
+
+        return rj.RamTableJob(
+            vehicle=lambda: rj.VehicleTables(spec(), rom_map(), 0x10),
+            image_for=LIBRARY.__getitem__,
+            flashed_image=lambda: self.recorded,
+            signals=read_signals,
+            audit=ControlAuditLogger(self.root / "audit.jsonl"),
+            ledger=self.root / rj.RAM_TABLES_LEDGER,
+            session_dir=lambda: self.session,
+            publish=lambda action, result, _payload: self.events.append((action, result)),
+            on_ecm=lambda *a, **k: self.on_ecm(*a, **k),
+        )
+
+    def read(self) -> dict[str, Any]:
+        self.job.start_read()
+        self.job.join(HANG_GUARD_SECONDS)
+        return self.job.state()
+
+    def send(self, sha: str | None) -> dict[str, Any]:
+        self.job.start_apply(sha, self.job.preview(sha)["target_id"])
+        self.job.join(HANG_GUARD_SECONDS)
+        return self.job.state()
+
+
+@pytest.fixture
+def rig(tmp_path: Path) -> Rig:
+    return Rig(tmp_path)
+
+
+def test_a_read_reports_what_runs_and_what_a_restart_loads(rig: Rig) -> None:
+    rig.ecm.poke(rig.ecm.spec.window.address, FIRST)
+    tables = rig.read()["tables"]
+    assert (tables["live_id"], tables["flashed_id"]) == (rt.table_id(FIRST), rt.table_id(FLASHED))
+    assert not tables["runs_flashed_table"]
+    assert not tables["restart_reloads_flashed"]  # the marker is still there
+    assert [(c["table"], c["target"]) for c in tables["changes"]] == [
+        ("timing_trim_a", FIRST[TRIM_A + 9]),
+        ("fuel_targets", FIRST[FUEL + 3]),
+    ]
+    assert rig.ecm.written == []
+
+
+def test_the_loop_send_drive_send_again_go_back(rig: Rig) -> None:
+    rig.read()
+    first = rig.send("1" * 64)
+    assert (first["last"]["outcome"], first["running"]) == ("applied", None)
+    assert rig.ecm.table == FIRST
+    assert first["tables"]["image_sha256"] == "1" * 64
+    # The next change is planned from the table the ECM was read back to hold.
+    assert rig.job.preview("2" * 64)["cells"] == 1
+    assert rig.send("2" * 64)["last"]["table_id"] == rt.table_id(SECOND)
+    assert rig.job.preview(None)["restores_flashed"]
+    assert rig.send(None)["tables"]["runs_flashed_table"]
+    assert rig.ecm.table == FLASHED
+    assert [event for event in rig.events if event[0] == "ram_tables.apply"] == [
+        ("ram_tables.apply", "applied")
+    ] * 3
+
+
+def test_every_result_is_in_the_session_with_the_whole_table(rig: Rig) -> None:
+    rig.read()
+    rig.send("1" * 64)
+    lines = (rig.session / rj.RAM_TABLES_LEDGER).read_text().splitlines()
+    rows = [json.loads(line) for line in lines]
+    assert [(row["event"], row["table_id"]) for row in rows] == [
+        ("read", rt.table_id(FLASHED)),
+        ("applied", rt.table_id(FIRST)),
+    ]
+    assert bytes.fromhex(rows[1]["table_hex"]) == FIRST
+    assert rows[1]["image_sha256"] == "1" * 64
+    assert (rig.root / rj.RAM_TABLES_LEDGER).read_text().splitlines() == lines
+
+
+def test_after_a_daemon_restart_a_read_still_names_the_image(rig: Rig) -> None:
+    rig.read()
+    rig.send("1" * 64)
+    rig.job = rig.new_job()
+    assert rig.job.state()["tables"] is None
+    assert rig.read()["tables"]["image_sha256"] == "1" * 64
+
+
+def test_an_ecm_restart_is_noticed_and_nothing_is_sent(rig: Rig) -> None:
+    rig.read()
+    rig.send("1" * 64)
+    rig.ecm.restart(FLASHED)
+    before = len(rig.ecm.written)
+    state = rig.send("2" * 64)
+    assert (state["last"]["outcome"], state["last"]["reason"]) == ("refused", "table_moved")
+    assert len(rig.ecm.written) == before
+    assert state["tables"] is None  # what was read no longer stands
+    assert rig.read()["tables"]["runs_flashed_table"]
+
+
+def test_an_image_that_needs_a_flash_is_refused_by_name(rig: Rig) -> None:
+    rig.read()
+    with pytest.raises(rt.RamTableRefusalError, match="also changes what RAM cannot carry"):
+        rig.job.preview("3" * 64)
+
+
+def test_an_unknown_flashed_image_is_a_warning_not_a_pass(rig: Rig) -> None:
+    rig.read()
+    assert rig.job.preview("1" * 64)["warnings"] == []
+    rig.recorded = None
+    (missing,) = rig.job.preview("3" * 64)["warnings"]
+    assert "not in the ROM library" in missing
+    rig.recorded = ("ZS44A-other", SECOND_IMAGE)
+    (differs,) = rig.job.preview("3" * 64)["warnings"]
+    assert "ZS44A-other" in differs
+
+
+def test_a_change_needs_a_read_and_the_previewed_id(rig: Rig) -> None:
+    with pytest.raises(rt.RamTableRefusalError, match="not_read"):
+        rig.job.preview("1" * 64)
+    rig.read()
+    with pytest.raises(rt.RamTableRefusalError, match="not_the_previewed_change"):
+        rig.job.start_apply("1" * 64, rt.table_id(SECOND))
+    rig.speed = 12.0
+    with pytest.raises(rt.RamTableRefusalError, match="moving"):
+        rig.job.start_apply("1" * 64, rt.table_id(FIRST))
+    assert rig.ecm.written == []
+
+
+def test_a_line_that_was_busy_leaves_the_read_standing(rig: Rig) -> None:
+    rig.read()
+
+    def busy(*_args: Any) -> None:
+        raise rt.RamTableRefusalError("line_unavailable", "a scan tool has the line")
+
+    rig.on_ecm = busy
+    state = rig.send("1" * 64)
+    assert state["last"]["detail"] == "a scan tool has the line"
+    assert state["tables"]["live_id"] == rt.table_id(FLASHED)
+
+
+def test_an_unknown_outcome_forgets_what_the_ecm_holds(rig: Rig) -> None:
+    rig.read()
+    rig.ecm.dies_after = 2
+    state = rig.send("1" * 64)
+    assert state["last"]["outcome"] == "unknown"
+    assert "Do not drive" in state["last"]["detail"]
+    assert state["tables"] is None
+
+
+def test_one_operation_at_a_time(rig: Rig) -> None:
+    rig.read()
+    inside: list[str] = []
+
+    def nested(_spec: Any, _address: int, work: Callable[..., Any]) -> Any:
+        with pytest.raises(rt.RamTableRefusalError, match="busy"):
+            rig.job.start_read()
+        inside.append("ran")
+        return rig.converse(_spec, _address, work)
+
+    rig.on_ecm = nested
+    assert rig.send("1" * 64)["last"]["outcome"] == "applied"
+    assert inside == ["ran"]
+
+
+# -- through the collector ---------------------------------------------------
+
+
+@pytest.fixture
+def clean_line() -> Iterator[None]:
+    def clean() -> None:
+        tx_gate.reset_ecm_session_claims()
+        tx_gate.set_passive(False, source="test")
+        KLINE_ACTIONS.reset()
+
+    clean()
+    yield
+    clean()
+
+
+def _collector(ecm: PatchedEcm, actions: KlineActions, world: World) -> KlineCollector:
+    def factory(profile: KlineProfile, mode: Mode) -> KlineTransport:
+        return KlineTransport(
+            profile,
+            mode=mode,
+            pins=PINS,
+            open_port=lambda: FakePort(world, ecm),
+            open_lines=lambda: FakeLines(world),
+            clock=world.clock,
+            sleep=world.sleep,
+            mark_port=lambda _: True,
+        )
+
+    fast = ReconnectPolicy(initial_delay_seconds=0.01, max_delay_seconds=0.01)
+    return KlineCollector(
+        KlineConfig(enabled=True, poll_interval_seconds=0.01, sniff=False),
+        KLINE_YAML,
+        DATA_DIR / "dids.yaml",
+        entries=lambda: (),
+        transport_factory=factory,
+        reconnect_policy=fast,
+        actions=actions,
+    )
+
+
+async def test_the_collector_hosts_the_conversation_and_gives_the_line_back(
+    clean_line: None,
+) -> None:
+    ecm, actions, world = PatchedEcm(FLASHED), KlineActions(), World()
+    make_link = functools.partial(KlineTableLink, sleep=world.sleep, clock=world.clock)
+    on_ecm = functools.partial(rj.run_on_ecm, spec(), 0x10, actions=actions, make_link=make_link)
+    owners: list[str] = []
+
+    def work(link: Any) -> bytes:
+        owners.append(tx_gate.ecm_session_owner())
+        table: bytes = link.read_table()
+        return table
+
+    queue: asyncio.Queue[TelemetryRecord] = asyncio.Queue()
+    stop = asyncio.Event()
+    running = asyncio.create_task(_collector(ecm, actions, world).run(queue, stop))
+    try:
+        while not actions.available:
+            await asyncio.sleep(0.01)
+        table = await asyncio.to_thread(on_ecm, work)
+        with pytest.raises(rt.RamTableRefusalError, match="not_this_patch"):
+            await asyncio.to_thread(on_ecm, _refuse)
+        # A conversation that raised did not take the collector down with it.
+        again = await asyncio.to_thread(on_ecm, work)
+    finally:
+        stop.set()
+        await asyncio.wait_for(running, HANG_GUARD_SECONDS)
+    assert table == again == FLASHED
+    assert owners == ["kline", "kline"]  # CAN polling stood aside
+    assert tx_gate.ecm_session_owner() == "can_diagnostics"
+    assert MODULE_SESSIONS.owner(0x10) == "none"
+
+
+def _refuse(_link: Any) -> None:
+    raise rt.RamTableRefusalError("not_this_patch", "another program")
+
+
+def test_without_a_collector_nothing_is_sent() -> None:
+    with pytest.raises(rt.RamTableRefusalError, match="line_unavailable"):
+        rj.run_on_ecm(spec(), 0x10, lambda link: link.identify(), actions=KlineActions())
+
+
+def test_a_request_the_collector_never_takes_is_withdrawn() -> None:
+    actions = KlineActions()
+    actions.attach()
+    with pytest.raises(rt.RamTableRefusalError, match="nothing sent"):
+        rj.run_on_ecm(
+            spec(), 0x10, lambda link: link.identify(), actions=actions, pickup_timeout=0.01
+        )
+    assert not actions.pending()
+
+
+def test_only_a_ram_tables_function_carries_a_conversation() -> None:
+    with pytest.raises(ValueError, match="carries its conversation"):
+        KlineAction(kind="ram_tables", module="ECM", address=0x10)
+    with pytest.raises(ValueError, match="carries its conversation"):
+        KlineAction(
+            kind="clear_codes", module="SRS", address=0x58, request=b"\x14", run=lambda _t: ""
+        )
+
+
+# -- over HTTP ---------------------------------------------------------------
+
+
+@pytest.fixture
+def client(tmp_path: Path) -> TestClient:
+    config = daemon_test_config(tmp_path)
+    # The truck's own profile, as a scoped daemon has it.
+    config.daemon.afr_calibration = DATA_DIR / "nissan-xterra-2008" / "afr_calibration.yaml"
+    config.daemon.kline_profile = KLINE_YAML
+    config.vehicle.make, config.vehicle.model, config.vehicle.year = "Nissan", "Xterra", 2008
+    config.collection.storage_path.mkdir(parents=True, exist_ok=True)
+    app = create_app(
+        config,
+        anomalies_dir=tmp_path / "anomalies",
+        control_token=auth_headers()["Authorization"].removeprefix("Bearer "),
+        audit_logger=ControlAuditLogger(tmp_path / "audit.jsonl"),
+    )
+    return TestClient(app)
+
+
+def test_the_routes_need_the_token(client: TestClient) -> None:
+    assert client.get("/control/ecu/ram-tables").status_code in (401, 403)
+    assert client.post("/control/ecu/ram-tables/read").status_code in (401, 403)
+
+
+def test_state_before_any_read(client: TestClient) -> None:
+    reply = client.get("/control/ecu/ram-tables", headers=auth_headers())
+    assert reply.status_code == 200
+    assert reply.json() == {"running": None, "tables": None, "last": None}
+
+
+def test_going_back_to_the_flashed_table_must_be_asked_for(client: TestClient) -> None:
+    path = "/control/ecu/ram-tables"
+    for body in ({}, {"image_sha256": None}, {"confirm_target_id": "ram-1"}):
+        assert client.post(path, headers=auth_headers(), json=body).status_code == 422, body
+    asked = {"image_sha256": None, "confirm_target_id": "ram-1"}
+    reply = client.post(path, headers=auth_headers(), json=asked)
+    assert reply.status_code == 409
+    assert "not_read" in reply.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("calibration", "why"),
+    [(None, "no_calibration"), ("1ZZ99Z00000", "no_rom_map")],
+)
+def test_a_read_is_refused_unless_this_ecm_is_known_to_run_from_ram(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, calibration: str | None, why: str
+) -> None:
+    monkeypatch.setattr(
+        tuning_profile, "calibration_snapshot", lambda: {"ecu_calibration_id": calibration}
+    )
+    reply = client.post("/control/ecu/ram-tables/read", headers=auth_headers())
+    assert (reply.status_code, why in reply.json()["detail"]) == (409, True), reply.json()
+
+
+def test_a_read_on_the_trucks_calibration_gets_as_far_as_the_line(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The vehicle's own files resolve; this install just has no K-line collector."""
+    monkeypatch.setattr(
+        tuning_profile, "calibration_snapshot", lambda: {"ecu_calibration_id": "1ZS44A00000"}
+    )
+    reply = client.post("/control/ecu/ram-tables/read", headers=auth_headers())
+    assert reply.status_code == 202, reply.json()
+    client.app.state.ram_table_job.join(HANG_GUARD_SECONDS)  # type: ignore[attr-defined]
+    last = client.get("/control/ecu/ram-tables", headers=auth_headers()).json()["last"]
+    assert (last["outcome"], last["reason"]) == ("refused", "line_unavailable")
+    assert "collector is not running" in last["detail"]

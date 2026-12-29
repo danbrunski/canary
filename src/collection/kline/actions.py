@@ -10,22 +10,26 @@ function in a session of its own, and resumes.
 One function at a time: a second request while one is queued or running is
 refused, not queued behind it.
 
-Two functions, each only for a module whose vehicle profile records how:
-reading a module's stored codes (``KlineModule.read_codes``) and clearing them
-(``KlineModule.clear_codes``).
+Two are requests a vehicle profile records, each only for a module it records
+them for: reading a module's stored codes (``KlineModule.read_codes``) and
+clearing them (``KlineModule.clear_codes``). The third is a whole conversation
+with the ECM: reading or changing its RAM tables (W11), whose steps and limits
+are :mod:`src.control.ram_table_writer`'s.
 """
 
 from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from src.collection.kline.profile import CodeStatus, ReadCodes
+from src.collection.kline.transport import KlineTransport
 
-ActionKind = Literal["read_codes", "clear_codes"]
+ActionKind = Literal["read_codes", "clear_codes", "ram_tables"]
 
 
 class KlineActionBusyError(RuntimeError):
@@ -113,6 +117,9 @@ class KlineAction:
     request: bytes = b""
     #: A code read's recipe (``KlineModule.read_codes``).
     read_codes: ReadCodes | None = None
+    #: A ``ram_tables`` conversation, inside the session the collector opened. It
+    #: returns the line for the log; raising ends the function as a failure.
+    run: Callable[[KlineTransport], str] | None = None
     future: Future[KlineActionResult] = field(default_factory=Future)
 
     def __post_init__(self) -> None:
@@ -120,6 +127,8 @@ class KlineAction:
             raise ValueError("a clear_codes action needs its request")
         if self.kind == "read_codes" and self.read_codes is None:
             raise ValueError("a read_codes action needs the module's read_codes recipe")
+        if (self.kind == "ram_tables") != (self.run is not None):
+            raise ValueError("a ram_tables action, and only that, carries its conversation")
 
     def requests(self) -> tuple[bytes, ...]:
         """What the collector sends after StartCommunication, in order."""

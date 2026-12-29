@@ -72,6 +72,7 @@ from src.dashboard.routes.calibration import register_calibration_routes
 from src.dashboard.routes.companion_link import register_companion_link_routes
 from src.dashboard.routes.ecu_flash import register_ecu_flash_routes
 from src.dashboard.routes.pairing import register_pairing_routes
+from src.dashboard.routes.ram_tables import register_ram_table_routes
 from src.dashboard.routes.rom_editor import register_rom_editor_routes
 from src.dashboard.routes.rom_library import register_rom_library_routes
 from src.dashboard.routes.rom_maps import register_rom_routes
@@ -345,6 +346,8 @@ def create_app(
     # reason rather than 404, so "cannot flash" is distinguishable from
     # "feature missing".
     register_ecu_flash_routes(app, ctx)
+    # The volatile sibling (W11): the same images, sent to RAM instead.
+    register_ram_table_routes(app, ctx)
     # After the library: the editor's images are its (app.state.rom_library).
     register_rom_editor_routes(app, ctx)
     if config.companion.enabled:
