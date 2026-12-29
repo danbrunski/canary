@@ -247,7 +247,39 @@ table is editable.
   production data; adding these `inferred` `_calibration` entries is an operator
   decision, not a bench change).
 
-Remaining gap, needing the truck:
+## Flash transport: K-line works, CAN is blocked by the ECU (2026-12-28)
+
+Can the flash run over CAN instead of K-line, to use the HAT's primary
+transport? Investigated on the bench; the answer is **no, not on this ECU**, and
+the block is the ECU's architecture, not CANary's tooling:
+
+- **The stock ECM has no CAN reflash path.** A read-only UDS probe over CAN
+  (`7E0`/`7E8`) got OBD Mode 01 answered (`41 00 ...`, the link is live) but
+  every enhanced service refused: DiagnosticSessionControl `0x10` returns NRC
+  `0x12` for every sub-function including default (no session opens),
+  SecurityAccess `0x27` is rejected, and RequestDownload `0x34` returns NRC
+  `0x11` **serviceNotSupported**. Enhanced diagnostics and reprogramming on this
+  generation live on **K-line/CONSULT**, not CAN. (ECM healthy after: all
+  requests were negative responses, no state change.)
+- **The kernel toolchain is K-line only.** npkern and nisprog have no CAN mode
+  in docs or code; the kernel's comms is SCI (`platf_7050.c init_sci()`,
+  "continue comms on K line"). The SH7058's on-chip HCAN2 controllers
+  (`0xFFFFD000`) appear only in register headers, unused by the command loop.
+- **The reprogramming entry point is K-line.** npkern bootstraps via the Nissan
+  KWP `34 80` marker over K-line; there is no CAN equivalent, and boot mode is
+  not wired on the bench. So the kernel can only be *got into* the ECU over
+  K-line.
+
+The only CAN variant physically possible is a **hybrid**: bootstrap npkern over
+K-line (a few-KB upload, unavoidable), then run a modified kernel whose flash
+comms — erase/write/verify commands and page data — go over CAN by driving the
+HCAN2 controller. That is a firmware-development milestone (write HCAN2 init +
+TX/RX into npkern, rebuild, test live with the usual brick risk) and it buys
+only the bulk-transfer path over CAN (~500 k vs the kernel's 62500-baud SCI),
+not a CAN bootstrap. Flash stays on the proven K-line path unless that hybrid is
+explicitly wanted.
+
+## Remaining gap, needing the truck
 
 - **Decode verification** for the tables still `confidence: inferred` that UpRev
   exposes (cam, idle targets, base-timing maps, enrichment-retard): each needs a
