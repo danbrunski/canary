@@ -34,6 +34,7 @@ from starlette.concurrency import run_in_threadpool
 
 from src.analysis.rom_map import ROM_MAP_FILE, RomMap
 from src.collection import tuning_profile
+from src.collection.kline.profile import load_kline_profile
 from src.config import CanaryConfig
 from src.control.calibration import append_flash
 from src.control.ecu_flash_entry import load_entry_provider
@@ -341,6 +342,7 @@ def build_flash_job(app: FastAPI, ctx: AppContext) -> EcuFlashJob | None:
     return EcuFlashJob(
         recipe=recipe,
         rom_map=rom_map_for_the_module,
+        kline_profile=lambda: load_kline_profile(config.daemon.kline_profile),
         map_for_image=rom_map_for_image,
         image_for=library.image,
         store_image=lambda data: str(

@@ -36,7 +36,7 @@ from tests.kline_builders import PINS, FakeLines, SpacedModulePort, World
 from tests.waits import HANG_GUARD_SECONDS
 
 DIDS = REPO_ROOT / "data/dids.yaml"
-PROFILE = REPO_ROOT / "data/nissan-xterra-2008/kline.yaml"
+PROFILE = REPO_ROOT / "data/platforms/nissan-xterra-n50/kline.yaml"
 
 FAST = ReconnectPolicy(initial_delay_seconds=0.01, max_delay_seconds=0.01)
 SRS = 0x58

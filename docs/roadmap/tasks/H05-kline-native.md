@@ -13,7 +13,7 @@ Proven 2026-09-23 with the bring-up scripts in `hardware/canary-hat-firmware/`
 wire: `AC` defines local ids `81`/`82`/`83` from DID (`02 hh ll`) and RAM
 (`83 addr32`) descriptors, chains ids with `01 <lid>`, then polls
 `04 21 83 04 01` for 52-byte replies at ~9 Hz (the vehicle skill;
-`data/nissan-xterra-2008/kline.yaml`).
+`data/platforms/nissan-xterra-n50/kline.yaml`).
 
 What exists in `src/` is coupled to the USB cable:
 
@@ -59,7 +59,7 @@ What exists in `src/` is coupled to the USB cable:
 ## Desk
 
 - [x] **H05.2 Vehicle K-line facts as profile data.** **Do:**
-  `data/nissan-xterra-2008/kline.yaml` with a pydantic model: baud, ECM and
+  `data/platforms/nissan-xterra-n50/kline.yaml` with a pydantic model: baud, ECM and
   tester addresses, the wake-up sequence(s) in order of preference, key
   bytes, frame format after StartCommunication, P2/P3 timings, and
   known-answer requests with their expected reply shape. Required fields, no
@@ -67,7 +67,7 @@ What exists in `src/` is coupled to the USB cable:
   without the file means "K-line not configured", named.
   **Evidence (2026-09-23):** `src/collection/kline/profile.py` (strict model:
   no default for any vehicle fact; wake-ups, known answers and the profile
-  itself each require `evidence`), `data/nissan-xterra-2008/kline.yaml`, and
+  itself each require `evidence`), `data/platforms/nissan-xterra-n50/kline.yaml`, and
   `daemon.kline_profile`, scoped per vehicle by `scope_config` (the exhaustive
   scoping test covers it). A missing file raises `KlineNotConfiguredError`.
   `tests/test_kline_profile.py` checks the file rebuilds the captured

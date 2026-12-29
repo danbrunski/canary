@@ -26,7 +26,7 @@ result says which kind of empty it is.
     tracking into the session state, and stamp it on every later length-frame
     record until StopCommunication or a new StartCommunication.
   - Channels become module-scoped. Name the module from profile data (for
-    example `data/nissan-xterra-2008/kline.yaml` modules: `0x28: ABS`,
+    example `data/platforms/nissan-xterra-n50/kline.yaml` modules: `0x28: ABS`,
     `0x10: ECM`), so `kline:ABS:1303`. An address with no profile name keeps
     the hex (`kline:28:1303`); never a bare `DID_`.
   - A frame seen before any StartCommunication (mid-session attach) is
@@ -102,7 +102,7 @@ result says which kind of empty it is.
   24 pairs), `::test_pairing_refuses_rather_than_matching_aggregates`
   (constant signal, pairs too far apart).
 - [~] **K01.4 — Bind the ABS channels with known answers.** Profile data
-  (`data/nissan-xterra-2008/kline.yaml`, ABS section), each entry with its
+  (`data/platforms/nissan-xterra-n50/kline.yaml`, ABS section), each entry with its
   known-answer evidence:
   - engine speed 0x1202: about 3.125 rpm/count, paired against the ECM's CAN
     rpm (done 2026-09-24, 21 pairs, 0.28 % spread);

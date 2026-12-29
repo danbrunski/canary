@@ -15,7 +15,7 @@ from src.telemetry import TelemetryRecord
 from tests.builders import abs_scan_tool_frames, kline_wire
 from tools import kline_exchange_report
 
-PROFILE = Path("data/nissan-xterra-2008/kline.yaml")
+PROFILE = Path("data/platforms/nissan-xterra-n50/kline.yaml")
 
 
 def _write_session(root: Path) -> Path:

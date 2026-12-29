@@ -24,7 +24,7 @@ recovered from the session's own StartCommunication frames first, so
 Example::
 
     .venv/bin/python -m tools.kline_exchange_report ~/canary-data/sessions/2026-09-24T162507 \\
-        --kline-profile data/nissan-xterra-2008/kline.yaml --bits ABS:1303
+        --kline-profile data/platforms/nissan-xterra-n50/kline.yaml --bits ABS:1303
 """
 
 from __future__ import annotations
@@ -71,7 +71,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--kline-profile",
         type=Path,
         required=True,
-        help="The vehicle's K-line profile (data/<vehicle>/kline.yaml): names the modules.",
+        help="The vehicle's K-line profile (kline.yaml): names the modules.",
     )
     parser.add_argument(
         "--out-dir",

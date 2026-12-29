@@ -49,6 +49,7 @@ from tests.ecu_flash_builders import (
     signals,
     vehicle_reading,
 )
+from tests.kline_builders import PROFILE as KLINE
 from tests.rom_fixtures import PROFILE, bench_conversion_tune, bench_ecu_image
 
 #: The bench ECU's own profile: slugify(VIN), what the bench Pi registers.
@@ -125,6 +126,7 @@ def _job(
     return EcuFlashJob(
         recipe=_recipe,
         rom_map=rom_map,
+        kline_profile=lambda: KLINE,
         map_for_image=lambda _image: rom_map(),
         image_for=library.image,
         flash_config=EcuFlashConfig(

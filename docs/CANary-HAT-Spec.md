@@ -586,7 +586,7 @@ None of this is blocking for fabrication.
 > real hardware — but there is still no K-line *collector*, no IMU or barometer
 > collector, and no chrony PPS refclock. The K-line protocol this ECM actually
 > speaks (tester 0xFC, a 518.9 ms wake-up, 10400 baud KWP2000) is in the
-> vehicle skill and `data/nissan-xterra-2008/kline.yaml`.
+> vehicle skill and `data/platforms/nissan-xterra-n50/kline.yaml`.
 
 - **Overlay delivery:** write a single board overlay covering `mcp251xfd`, the
   GNSS UART, and `pps-gpio`, and name it in the HAT+ ID EEPROM so firmware loads

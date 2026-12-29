@@ -4,7 +4,8 @@
 ``profile_data_paths`` finds what a profile left behind from the same field
 lists. ``profile_dir``, ``source_registry_path`` and ``operational_dir`` answer
 "which file is this vehicle's?" for the tracked and the machine-owned copy.
-Imports :mod:`src.vehicle.profiles.model` and nothing else in the package.
+Imports :mod:`src.vehicle.profiles.model` and nothing else in the package; the
+files a whole generation shares come from :mod:`src.vehicle.platforms`, below it.
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from src.config import CanaryConfig
+from src.paths import PLATFORMS_DIR
+from src.vehicle.platforms import VehicleDataFile, vehicle_data_file
 from src.vehicle.profiles.model import VehicleProfile
 
 # ---------------------------------------------------------------------------
@@ -55,6 +58,11 @@ SCOPED_DAEMON_FILES: tuple[str, ...] = (
     "memory_ledger",
     "retention_footer_ledger",
 )
+#: The :data:`SCOPED_DAEMON_FILES` that hold facts of a whole generation, so a
+#: vehicle without its own copy uses its platform's. Resolved here rather than
+#: by each reader: on 2026-12-29 a second N50 ECM failed to flash because every
+#: reader looked for ``kline.yaml`` in that profile's directory only.
+PLATFORM_DAEMON_FILES: tuple[str, ...] = ("kline_profile",)
 
 
 def _scope_dir(path: Path, slug: str) -> Path:
@@ -67,9 +75,26 @@ def _scope_file(path: Path, slug: str) -> Path:
     return path.parent / slug / path.name
 
 
+def _own_or_platform(own: Path, profile: VehicleProfile) -> Path:
+    """``own`` if the vehicle has it, else its platform's file of that name.
+
+    ``own`` unchanged when neither exists, so a reader reports the file missing
+    where this vehicle's copy would go.
+    """
+    try:
+        return vehicle_data_file(
+            own.parent, own.name, make=profile.make, model=profile.model, year=profile.year
+        ).path
+    except FileNotFoundError:
+        return own
+
+
 def scope_config(config: CanaryConfig, profile: VehicleProfile) -> CanaryConfig:
     """Return a copy of ``config`` with every vehicle-specific path nested under
     the profile slug, and the ``vehicle:`` block reflecting the profile.
+
+    A :data:`PLATFORM_DAEMON_FILES` path names the vehicle's platform's file when
+    the vehicle has none of its own.
 
     ``profiles.registry_path`` is deliberately *not* scoped — it is the global
     index that maps VIN to slug. The slug is recorded on the result as
@@ -98,6 +123,9 @@ def scope_config(config: CanaryConfig, profile: VehicleProfile) -> CanaryConfig:
     }
     scoped_paths.update(
         {name: _scope_file(getattr(config.daemon, name), slug) for name in SCOPED_DAEMON_FILES}
+    )
+    scoped_paths.update(
+        {name: _own_or_platform(scoped_paths[name], profile) for name in PLATFORM_DAEMON_FILES}
     )
     scoped_paths["calibration_dir"] = _scope_dir(_calibration_base(config), slug)
     daemon = config.daemon.model_copy(update=scoped_paths)
@@ -174,6 +202,22 @@ def profile_data_paths(config: CanaryConfig, slug: str) -> list[Path]:
 def profile_dir(config: CanaryConfig) -> Path:
     """The vehicle's tracked profile-data directory (beside ``afr_calibration``)."""
     return config.daemon.afr_calibration.parent
+
+
+def config_data_file(
+    config: CanaryConfig, name: str, *, platforms_dir: Path = PLATFORMS_DIR
+) -> VehicleDataFile:
+    """:func:`~src.vehicle.platforms.vehicle_data_file` for the vehicle ``config``
+    is scoped to."""
+    vehicle = config.vehicle
+    return vehicle_data_file(
+        profile_dir(config),
+        name,
+        make=vehicle.make,
+        model=vehicle.model,
+        year=vehicle.year or None,
+        platforms_dir=platforms_dir,
+    )
 
 
 def source_registry_path(config: CanaryConfig) -> Path:

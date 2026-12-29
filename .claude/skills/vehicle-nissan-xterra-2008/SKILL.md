@@ -90,7 +90,7 @@ copying them. Paths are under `data/nissan-xterra-2008/` unless shown.
 | Trim resets, altitude trips, other non-fault events | `labelled_events.yaml` |
 | Run-to-run noise floor (by condition) | `noise_floor.yaml` |
 | Speed channels' ratio to GPS, tire circumference | `dyno.yaml`; `profiles.yaml` (repo root) |
-| K-line addresses, wake-up, modules (ECM, ABS) | `kline.yaml` |
+| K-line addresses, wake-up, modules (ECM, ABS) | `data/platforms/nissan-xterra-n50/kline.yaml` |
 | ROM tables, axes, verified extraction | `rom_viewer.yaml`, `docs/uprev-rom-table-verification.md` |
 | Flash image layout, map slots, candidate tables | `rom_map.yaml` (W08), `docs/uprev-rom-table-verification.md` |
 | What the ECM's code computes (disassembly findings) | `docs/ecu-firmware-analysis.md` |

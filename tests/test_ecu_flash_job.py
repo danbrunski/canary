@@ -23,6 +23,7 @@ import pytest
 from src.analysis.rom_image import read_calibration_id
 from src.analysis.rom_map import RomMap, load_rom_map
 from src.collection import tx_gate
+from src.collection.kline.profile import KlineProfile, load_kline_profile
 from src.collection.kline.transport import KlineTimeoutError
 from src.config import EcuFlashConfig, NonvolatileWriteConfig
 from src.control import ecu_flash as ef
@@ -61,6 +62,7 @@ from tests.ecu_flash_builders import (
 from tests.ecu_flash_builders import (
     vehicle_reading as _vehicle,
 )
+from tests.kline_builders import PROFILE as KLINE
 from tests.rom_fixtures import PROFILE
 
 #: The calibration the shipped N50 rom_map describes. Not a label: the job
@@ -118,6 +120,7 @@ def _job(
     wear: FlashWearLedger | None = None,
     stored: list[bytes] | None = None,
     store_fails: bool = False,
+    kline_profile: Callable[[], KlineProfile] | None = None,
 ) -> EcuFlashJob:
     kernel = kernel_file or (tmp_path / "npk.bin")
     if not kernel.exists():
@@ -141,6 +144,7 @@ def _job(
     return EcuFlashJob(
         recipe=_recipe,
         rom_map=lambda: load_rom_map(PROFILE),
+        kline_profile=kline_profile or (lambda: KLINE),
         map_for_image=_described_by_the_profile,
         image_for=lambda sha: image,
         flash_config=config
@@ -419,6 +423,23 @@ def test_preconditions_report_every_cause_not_just_the_first(tmp_path: Path) -> 
     )
     failed = {c["id"] for c in job.preconditions() if not c["ok"]}
     assert {"kernel", "vehicle_state"} <= failed
+
+
+def test_missing_kline_facts_refuse_the_start_not_the_bring_up(tmp_path: Path) -> None:
+    """2026-12-29, bench: every row passed, then the running job failed on this."""
+    image = _edited_image()
+    recorder = Recorder(image)
+    job = _job(
+        tmp_path,
+        recorder,
+        image=image,
+        kline_profile=lambda: load_kline_profile(tmp_path / "5n1an08w28c539868" / "kline.yaml"),
+    )
+    assert [c["id"] for c in job.preconditions() if not c["ok"]] == ["kline"]
+    sha = hashlib.sha256(image).hexdigest()
+    with pytest.raises(FlashRefusedError, match=r"kline: .*5n1an08w28c539868/kline.yaml"):
+        job.start(image_sha256=sha, operator_confirmed_image_sha256=sha, operator_confirmed_ecu=ECU)
+    assert not any(e.startswith("bringup:") for e in recorder.events)
 
 
 def test_an_install_with_no_kernel_configured_cannot_flash(tmp_path: Path) -> None:

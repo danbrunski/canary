@@ -38,9 +38,10 @@ from src.dashboard.app_context import AppContext
 from src.dashboard.readers import read_vehicle_reading
 from src.dashboard.routes.rom_maps import library_trace_context, read_rom_upload
 from src.strict_model import StrictModel
-from src.vehicle.platforms import VehicleDataFile, config_data_file
+from src.vehicle.platforms import VehicleDataFile
 from src.vehicle.profiles import active_registry
 from src.vehicle.profiles import profile_dir as vehicle_profile_dir
+from src.vehicle.profiles.scope import config_data_file
 from src.vehicle.tune_revisions import TuneRevisionRegistry
 
 

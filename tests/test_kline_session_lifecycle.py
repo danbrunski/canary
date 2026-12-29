@@ -26,7 +26,7 @@ from src.paths import REPO_ROOT
 from src.telemetry import TelemetryRecord
 
 DIDS = REPO_ROOT / "data/dids.yaml"
-PROFILE = REPO_ROOT / "data/nissan-xterra-2008/kline.yaml"
+PROFILE = REPO_ROOT / "data/platforms/nissan-xterra-n50/kline.yaml"
 ENTRIES = ("0x1201", "ECM_TARGET_EQUIV_RATIO")
 ECM = 0x10
 SRS = 0x58

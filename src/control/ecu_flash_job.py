@@ -57,6 +57,7 @@ from src.analysis.rom_image import checksum_verdict, read_calibration_id
 from src.analysis.rom_map import RomMap
 from src.atomic_write import atomic_write_text
 from src.collection import tx_gate
+from src.collection.kline.profile import KlineProfile
 from src.config import EcuFlashConfig, NonvolatileWriteConfig
 from src.control import ecu_flash as ef
 from src.control.audit import ControlAuditLogger
@@ -317,6 +318,7 @@ class EcuFlashJob:
         *,
         recipe: Callable[[], FlashRecipe],
         rom_map: Callable[[], RomMap],
+        kline_profile: Callable[[], KlineProfile],
         map_for_image: Callable[[bytes], RomMap | None],
         image_for: Callable[[str], bytes],
         flash_config: EcuFlashConfig,
@@ -337,6 +339,9 @@ class EcuFlashJob:
     ) -> None:
         self._recipe = recipe
         self._rom_map = rom_map
+        #: The K-line facts the bootloader entry needs, whichever transport the
+        #: flash itself uses.
+        self._kline_profile = kline_profile
         #: The map that describes an *image*, or ``None`` when no map does. A
         #: repair needs it: ``rom_map`` follows the calibration id the module
         #: reports, and the module being repaired reports none.
@@ -439,6 +444,15 @@ class EcuFlashJob:
                 None if recipe.verify.full_readback else "the recipe does not require a read-back",
                 "the whole written region is read back and compared",
             )
+
+        # The entry reads this file only once a flash is under way: on 2026-12-29
+        # every row passed and the run then failed because it did not exist.
+        try:
+            ecm = self._kline_profile().ecm_address
+        except Exception as exc:  # noqa: BLE001 - reported as a refusal, never a 500
+            check("kline", f"the entry has no usable K-line facts for this vehicle: {exc}", "")
+        else:
+            check("kline", None, f"K-line facts loaded (ECM 0x{ecm:02X})")
 
         try:
             rom_map = self._rom_map()

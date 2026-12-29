@@ -259,6 +259,21 @@ def test_a_vehicle_with_no_flash_recipe_still_gets_a_dashboard(
     assert client.get("/control/ecu/flash", headers=auth_headers()).status_code == 200
 
 
+def test_the_kline_check_reads_the_file_the_entry_will(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, config = _client(tmp_path, **_enterable(tmp_path, monkeypatch, []))
+
+    def row() -> Any:
+        body = client.get("/control/ecu/flash", headers=auth_headers()).json()
+        return {c["id"]: c for c in body["preconditions"]}["kline"]
+
+    # The test vehicle is an N50 with no kline.yaml of its own: its platform's.
+    assert row() == {"id": "kline", "ok": True, "detail": "K-line facts loaded (ECM 0x10)"}
+    config.daemon.kline_profile = tmp_path / "gone" / "kline.yaml"
+    assert row()["ok"] is False and "gone/kline.yaml does not exist" in row()["detail"]
+
+
 def test_the_wear_seed_leaves_out_flashes_the_ledger_counted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

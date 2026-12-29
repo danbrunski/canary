@@ -41,7 +41,7 @@ from src.storage.parquet_writer import write_records_to_parquet
 from src.telemetry import TelemetryRecord
 from tests.builders import ABS_SCREEN_CYCLE, abs_scan_tool_frames, kline_wire
 
-PROFILE_PATH = Path("data/nissan-xterra-2008/kline.yaml")
+PROFILE_PATH = Path("data/platforms/nissan-xterra-n50/kline.yaml")
 PROFILE = load_kline_profile(PROFILE_PATH)
 UPREV = Path(__file__).parent / "fixtures" / "kline" / "uprev_session_bytes.json.gz"
 EPOCH = datetime(2026, 9, 24, 16, 32, tzinfo=UTC).timestamp()

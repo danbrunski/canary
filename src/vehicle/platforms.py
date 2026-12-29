@@ -12,7 +12,9 @@ files beside it.
 vehicle can always override its platform; otherwise the matching platform's.
 When neither has the file, the error names where it looked and the make, model
 and year the match saw, so a profile with a blank model reads as that rather
-than as "no platform".
+than as "no platform". :func:`src.vehicle.profiles.scope.config_data_file` asks
+it for the vehicle a config is scoped to. This module imports nothing from
+``src.vehicle.profiles``, because ``scope_config`` calls it.
 """
 
 from __future__ import annotations
@@ -24,10 +26,8 @@ from typing import Literal
 import yaml
 from pydantic import Field, ValidationError, model_validator
 
-from src.config import CanaryConfig
 from src.paths import PLATFORMS_DIR, REPO_ROOT
 from src.strict_model import StrictModel
-from src.vehicle.profiles import profile_dir
 from src.yaml_load import load_yaml
 
 #: The definition file in each platform directory.
@@ -168,28 +168,12 @@ def vehicle_data_file(
     return VehicleDataFile(shared, platform)
 
 
-def config_data_file(
-    config: CanaryConfig, name: str, *, platforms_dir: Path = PLATFORMS_DIR
-) -> VehicleDataFile:
-    """:func:`vehicle_data_file` for the vehicle ``config`` is scoped to."""
-    vehicle = config.vehicle
-    return vehicle_data_file(
-        profile_dir(config),
-        name,
-        make=vehicle.make,
-        model=vehicle.model,
-        year=vehicle.year or None,
-        platforms_dir=platforms_dir,
-    )
-
-
 __all__ = [
     "PLATFORM_FILE",
     "Platform",
     "PlatformVehicles",
     "ResolvedPlatform",
     "VehicleDataFile",
-    "config_data_file",
     "find_platform",
     "load_platforms",
     "vehicle_data_file",

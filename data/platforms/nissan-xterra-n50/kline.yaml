@@ -1,6 +1,8 @@
-# K-line facts for the 2008 Nissan Xterra's ECM (VQ40DE), OBD pin 7.
-# Model: src/collection/kline/profile.py. Every value here was measured on this
-# truck; nothing is a protocol default. Evidence: the CANary-HAT's passive
+# K-line facts for the N50 Xterra's modules (VQ40DE ECM), OBD pin 7, shared by
+# every vehicle platform.yaml covers. A vehicle whose modules differ gets its own
+# data/<slug>/kline.yaml, which overrides this whole file.
+# Model: src/collection/kline/profile.py. Every value here was measured on the
+# 2008 (nissan-xterra-2008); nothing is a protocol default. Evidence: the CANary-HAT's passive
 # sniff of UpRev's session and its own session, KOEO, 2026-09-23
 # (docs/uprev-usb-kline-research.md "On-wire view";
 # tests/fixtures/kline/uprev_session_frames.json).

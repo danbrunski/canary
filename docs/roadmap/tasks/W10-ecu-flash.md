@@ -521,10 +521,28 @@ The missing piece is the **authorized flash transport** that plugs into
     `SUPPLY_VOLTAGE` within 0.5 s). Engine running, 24 sessions: the per-session
     median difference is -0.10 to +0.05 V at about 13-14 V. Key on, engine off, 21
     sessions, 6,681 pairs: the sense reads 0.06-0.16 V *below* the ECM in
-    19, level in one, and 0.32 V below in one (`2026-12-27T021526`, not
-    explained). So the divider is wired and scaled right, and where it is wrong
-    it is low, which can refuse a flash the ECM would accept but not pass one
-    it would not.
+    19, level in one, and 0.32 V below in one (`2026-12-27T021526`). So the
+    divider is wired and scaled right, and where it is wrong it is low, which can
+    refuse a flash the ECM would accept but not pass one it would not.
+    That one session was a real dip, not a sense error (bench session,
+    2026-12-29): the PWR board's separate ADC followed the same ~0.7 V dip within
+    0.085 V, and the ECM reports its voltage about once a second in 0.08 V steps.
+    **What the sense reads is the HAT's branch of the 12 V wiring**, not the
+    battery or the ECM's own pin; the stored data does not support a resistance
+    for that branch.
+  - [ ] **On the bench, optional: does the Pi's own current explain the offset?**
+    Vary the Pi's load at a fixed supply and read the sense against the supply.
+  - [x] **A second ECM's flash stopped at bring-up for want of a file**
+    (canary-0750, 2026-12-29; nothing written). `kline.yaml` was only in the
+    truck's profile directory, so profile `5n1an08w28c539868` had none. It is now
+    the N50 platform's (`data/platforms/nissan-xterra-n50/`), and `scope_config`
+    resolves `daemon.kline_profile` to a profile's own file or its platform's, so
+    every reader gets it. An override in `canary.yaml` could not have fixed it:
+    scoping puts the profile name into that path too. Every start check had
+    passed, so there is now a `kline` one, which loads the same file the entry
+    will. Tests: `test_vehicle_platforms.py`,
+    `test_missing_kline_facts_refuse_the_start_not_the_bring_up`,
+    `test_the_kline_check_reads_the_file_the_entry_will`.
   - [x] **A repair operation finishes a write that stopped part-way**
     (`operation: repair`, 2026-12-29). It refuses unless
     `unverified_write.json` exists, takes its target from the image that record

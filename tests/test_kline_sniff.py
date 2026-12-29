@@ -230,7 +230,7 @@ class _StallingHost:
 def _listen(stall_s: float) -> list[RxChunk]:
     host = _StallingHost(STREAM, stall_s)
     transport = KlineTransport(
-        load_kline_profile(Path("data/nissan-xterra-2008/kline.yaml")),
+        load_kline_profile(Path("data/platforms/nissan-xterra-n50/kline.yaml")),
         mode=Mode.SNIFF,
         pins=PINS,
         open_port=lambda: host,
@@ -538,7 +538,7 @@ SRS_REPLY_GAP_S = 0.010  # the module's P2 before its back-to-back reply
 def _sniff_line(chars: list[tuple[float, bytes]]) -> list[SniffedFrame | SniffedBreak]:
     line = _Pl011Line(chars, CHAR_S)
     transport = KlineTransport(
-        load_kline_profile(Path("data/nissan-xterra-2008/kline.yaml")),
+        load_kline_profile(Path("data/platforms/nissan-xterra-n50/kline.yaml")),
         mode=Mode.SNIFF,
         pins=PINS,
         open_port=lambda: line,

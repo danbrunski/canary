@@ -33,7 +33,7 @@ from pydantic import AwareDatetime, Field, ValidationError, model_validator
 from src.atomic_write import atomic_write_text
 from src.config import CanaryConfig
 from src.strict_model import StrictModel
-from src.vehicle.platforms import config_data_file
+from src.vehicle.profiles.scope import config_data_file
 from src.yaml_load import load_yaml
 
 SENSOR_FILENAME = "charge_air_sensor.yaml"

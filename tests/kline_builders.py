@@ -11,7 +11,7 @@ from pathlib import Path
 from src.collection.kline.profile import load_kline_profile
 from src.collection.kline.transport import P4_MAX_S, HatPins
 
-PROFILE = load_kline_profile(Path("data/nissan-xterra-2008/kline.yaml"))
+PROFILE = load_kline_profile(Path("data/platforms/nissan-xterra-n50/kline.yaml"))
 
 
 #: Rev 2.0's lines; nothing here depends on which revision.

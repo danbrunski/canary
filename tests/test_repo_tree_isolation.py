@@ -303,7 +303,7 @@ def test_only_changes_the_run_alone_could_make_fail_the_end_of_run_diff() -> Non
     assert repo_guard._attributable("data/dids.yaml", start)
     # Already dirty at the start (another session editing it), or new and
     # outside data/control (another session's analysis output): a warning.
-    assert not repo_guard._attributable("data/nissan-xterra-2008/kline.yaml", start)
+    assert not repo_guard._attributable("data/platforms/nissan-xterra-n50/kline.yaml", start)
     assert not repo_guard._attributable("data/analyses/2026-09-25-note.md", start)
 
 

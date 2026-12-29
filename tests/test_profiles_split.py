@@ -17,7 +17,8 @@ Four claims, each a test:
   golden by hand, alone, once it is confirmed to be the only difference -- never
   by regenerating the file, which would quietly re-baseline every value this
   test exists to pin. Added this way: ``daemon.flash_jobs_dir`` (W10,
-  2026-12-28).
+  2026-12-28). Edited the same way: ``daemon.kline_profile`` of both Xterras,
+  now their platform's file (2026-12-29).
 * Every name that was importable from ``src.vehicle.profiles`` still is, and is
   the owner's object, not a copy.
 * The package's own modules import one way (``model`` < ``edit`` < ``legacy`` <
@@ -44,6 +45,7 @@ import src.vehicle.profiles as profiles
 from src.config import CanaryConfig
 from src.paths import REPO_ROOT
 from src.vehicle.profiles import VehicleProfile, read_registry_file, rescope_like, scope_config
+from src.vehicle.profiles.scope import PLATFORM_DAEMON_FILES
 from tests.configs import EXAMPLE_YAML
 
 REPO = REPO_ROOT
@@ -166,8 +168,10 @@ def test_the_golden_pins_the_paths_that_matter() -> None:
     assert changed["collection.storage_path"].endswith("/nissan-xterra-2008")
     for name in profiles.SCOPED_DAEMON_DIRS:
         assert changed[f"daemon.{name}"].endswith("/nissan-xterra-2008"), name
-    for name in profiles.SCOPED_DAEMON_FILES:
+    for name in set(profiles.SCOPED_DAEMON_FILES) - set(PLATFORM_DAEMON_FILES):
         assert "/nissan-xterra-2008/" in changed[f"daemon.{name}"], name
+    for name in PLATFORM_DAEMON_FILES:
+        assert "/platforms/nissan-xterra-n50/" in changed[f"daemon.{name}"], name
     assert "daemon.calibration_dir" in changed
     assert golden["same_profile_is_idempotent"] is True
     assert "already scoped to profile 'nissan-xterra-2008'" in golden["rescope_refusal"]

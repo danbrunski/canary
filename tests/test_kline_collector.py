@@ -42,7 +42,7 @@ from src.yaml_load import load_yaml
 from tests.builders import abs_scan_tool_frames, kline_wire
 
 DIDS = Path("data/dids.yaml")
-PROFILE = Path("data/nissan-xterra-2008/kline.yaml")
+PROFILE = Path("data/platforms/nissan-xterra-n50/kline.yaml")
 ENTRIES = ("0x1201", "ECM_TARGET_EQUIV_RATIO")
 FAST = ReconnectPolicy(initial_delay_seconds=0.01, max_delay_seconds=0.01)
 

@@ -8,13 +8,17 @@ from typing import Any
 import pytest
 import yaml
 
-from src.paths import PLATFORMS_DIR
+from src.collection.kline.plan import KlineCatalog
+from src.collection.kline.profile import KlineNotConfiguredError, load_kline_profile
+from src.config import CanaryConfig
+from src.paths import PLATFORMS_DIR, REPO_ROOT
 from src.vehicle.platforms import (
     PLATFORM_FILE,
     find_platform,
     load_platforms,
     vehicle_data_file,
 )
+from src.vehicle.profiles import VehicleProfile, scope_config
 
 
 def _platform(
@@ -130,3 +134,56 @@ def test_the_shipped_platforms_load_and_never_overlap() -> None:
             for year in range(vehicles.years[0], vehicles.years[1] + 1):
                 found = find_platform(vehicles.make, vehicles.model, year)
                 assert found is not None and found.id == platform.id
+
+
+# ---------------------------------------------------------------------------
+# Config paths a platform supplies (PLATFORM_DAEMON_FILES)
+# ---------------------------------------------------------------------------
+
+
+def _scoped_kline(profile: VehicleProfile, base: Path | None = None) -> CanaryConfig:
+    config = CanaryConfig.from_yaml(REPO_ROOT / "canary.pi.example.yaml")
+    if base is not None:
+        daemon = config.daemon.model_copy(update={"kline_profile": base / "kline.yaml"})
+        config = config.model_copy(update={"daemon": daemon})
+    return scope_config(config, profile)
+
+
+def _xterra(slug: str, year: int | None = 2008, model: str = "Xterra") -> VehicleProfile:
+    return VehicleProfile(slug=slug, vin="", make="Nissan", model=model, year=year)
+
+
+@pytest.mark.parametrize(
+    ("slug", "year"),
+    [("nissan-xterra-2008", 2008), ("nissan-xterra-2013", 2013), ("5n1an08w28c539868", 2008)],
+)
+def test_every_n50_reads_the_platforms_kline_facts(slug: str, year: int) -> None:
+    """The bench ECM's flash stopped at bring-up on 2026-12-29: the configured
+    path named a file only the truck's profile had."""
+    config = _scoped_kline(_xterra(slug, year))
+    path = config.daemon.kline_profile
+    assert path == PLATFORMS_DIR / "nissan-xterra-n50" / "kline.yaml"
+    assert load_kline_profile(path).ecm_address == 0x10
+    assert KlineCatalog.from_config(config).profile_path == path
+
+
+def test_a_vehicles_own_kline_file_overrides_its_platforms(tmp_path: Path) -> None:
+    own = tmp_path / "bench" / "kline.yaml"
+    own.parent.mkdir()
+    own.write_text("mine\n")
+    assert _scoped_kline(_xterra("bench"), tmp_path).daemon.kline_profile == own
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [_xterra("other", model="Frontier"), _xterra("other", model=""), _xterra("other", year=None)],
+    ids=["another-model", "blank-model", "no-year"],
+)
+def test_a_vehicle_no_platform_covers_has_no_kline_facts(
+    tmp_path: Path, profile: VehicleProfile
+) -> None:
+    """Never another vehicle's file: the refusal names where this one's would go."""
+    path = _scoped_kline(profile, tmp_path).daemon.kline_profile
+    assert path == tmp_path / "other" / "kline.yaml"
+    with pytest.raises(KlineNotConfiguredError, match="other/kline.yaml does not exist"):
+        load_kline_profile(path)

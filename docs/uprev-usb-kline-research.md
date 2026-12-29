@@ -66,7 +66,7 @@ Captures are research data. Keep them out of the training corpus, under a
 
 The DIDs and RAM channels identified this way live in the catalogs, not
 here: `data/dids.yaml` (with each entry's evidence) and
-`data/nissan-xterra-2008/kline.yaml`. The live road run is
+`data/platforms/nissan-xterra-n50/kline.yaml`. The live road run is
 `data/analyses/2026-09-20-uprev-usb-road.md`.
 
 ## Code

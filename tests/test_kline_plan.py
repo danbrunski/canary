@@ -13,7 +13,7 @@ from src.collection.kline.profile import KlineProfile, load_kline_profile
 from src.decode.dids import load_did_map
 from src.yaml_load import load_yaml
 
-PROFILE_PATH = Path("data/nissan-xterra-2008/kline.yaml")
+PROFILE_PATH = Path("data/platforms/nissan-xterra-n50/kline.yaml")
 PROFILE = load_kline_profile(PROFILE_PATH)
 DIDS = load_did_map(Path("data/dids.yaml"))
 

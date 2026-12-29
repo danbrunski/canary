@@ -257,7 +257,7 @@ def _attributable(name: str, start: RunBaseline) -> bool:
     Everything else -- a file another session already had modified, a new
     untracked file under ``data/analyses``, a gitignored model binary -- may
     be a concurrent session's work (the K-line session edits
-    ``data/<vehicle>/kline.yaml``; analysis agents write ``data/analyses``),
+    ``data/platforms/<id>/kline.yaml``; analysis agents write ``data/analyses``),
     so it is reported, not failed. The audit hook still refuses every
     in-process write to any of them; this diff only covers child processes
     and native writers.

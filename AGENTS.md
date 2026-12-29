@@ -296,8 +296,12 @@ to direct HTTP.
   profile's own `data/<slug>/` file of the same name overrides it
   (`src.vehicle.platforms.vehicle_data_file`). The ROM backup recipe is shared
   this way by every 2005-2015 Xterra (2026-10-23, after a 2013 was refused a
-  backup for lacking a copy). A new reader of generation-wide data uses the
-  same lookup rather than requiring the file in each profile.
+  backup for lacking a copy), and so are the K-line facts (2026-12-29, after a
+  second 2008 ECM could not start a flash for the same reason). A new reader of
+  generation-wide data uses the same lookup rather than requiring the file in
+  each profile; a `daemon` path field goes in `PLATFORM_DAEMON_FILES`
+  (`src/vehicle/profiles/scope.py`), so `scope_config` resolves it for every
+  reader.
 - **Fix at source, quarantine bad data**: telemetry is replaceable —
   fix collection and archive bad sessions rather than building runtime
   tolerance/threshold machinery. Prefer principled solutions over

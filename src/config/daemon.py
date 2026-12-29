@@ -78,8 +78,9 @@ class DaemonConfig(StrictModel):
     capture_profiles: Path = DATA_DIR / "capture_profiles.yaml"
     #: Per-vehicle, per-tune AFR voltage transfer and target-table exports.
     afr_calibration: Path = DATA_DIR / "afr_calibration.yaml"
-    #: Per-vehicle K-line facts (addresses, wake-up, framing, timing) for the
-    #: CANary-HAT's native K-line path; absent means K-line is not configured.
+    #: K-line facts (addresses, wake-up, framing, timing) for the CANary-HAT's
+    #: native K-line path: the vehicle's own file, else its platform's
+    #: (``scope_config``). Neither means K-line is not configured.
     kline_profile: Path = DATA_DIR / "kline.yaml"
     #: Session catalog (Task 6.1, eval-longitudinal-and-dtc.md) — SQLite index
     #: over session sidecars. Rebuildable from disk at any time

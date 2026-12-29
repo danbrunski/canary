@@ -15,7 +15,7 @@ before it is sent when its reply would pass the module's
 
 **Any other module** (a ``common_id`` reader) reads one ``22 hh ll`` per DID,
 as the scan tool did; tokens resolve against that module's profile entry
-(``data/<vehicle>/kline.yaml``), whose recorded ``width`` every reply must
+(``data/platforms/<id>/kline.yaml``), whose recorded ``width`` every reply must
 match.
 
 Nothing is guessed: an unknown name or a DID with no recorded width refuses

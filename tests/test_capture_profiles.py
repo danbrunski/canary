@@ -1650,7 +1650,7 @@ def test_capture_autostart_starts_warm_and_stops_with_the_engine(
 
 # --- H05.8: a profile's kline: list is resolved against the catalog at save ---
 
-KLINE_PROFILE = REPO_ROOT / "data" / "nissan-xterra-2008" / "kline.yaml"
+KLINE_PROFILE = REPO_ROOT / "data" / "platforms" / "nissan-xterra-n50" / "kline.yaml"
 DIDS_YAML = REPO_ROOT / "data" / "dids.yaml"
 
 

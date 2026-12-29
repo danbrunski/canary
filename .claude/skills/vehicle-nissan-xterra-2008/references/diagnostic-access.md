@@ -216,7 +216,7 @@ UpRev RPM, with scale stability 0.9985–1.0011 across 750–3700 rpm.
 
 ## K-line (OBD pin 7)
 
-`data/nissan-xterra-2008/kline.yaml` is the source of truth (the model is
+`data/platforms/nissan-xterra-n50/kline.yaml` is the source of truth (the model is
 `src/collection/kline/profile.py`); the wire-level facts are below.
 
 - **10400 baud 8N1, KWP2000 (ISO 14230).** ECM address **`0x10`**. The **ABS

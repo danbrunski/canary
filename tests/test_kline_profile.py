@@ -15,7 +15,7 @@ from src.collection.kline.profile import (
 )
 from src.yaml_load import load_yaml
 
-XTERRA = Path("data/nissan-xterra-2008/kline.yaml")
+XTERRA = Path("data/platforms/nissan-xterra-n50/kline.yaml")
 
 
 def test_the_xterra_profile_loads_with_its_measured_facts() -> None:
