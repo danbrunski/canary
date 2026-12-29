@@ -269,3 +269,32 @@ def test_the_wear_seed_leaves_out_flashes_the_ledger_counted(
     _app(tmp_path, **flash)
 
     assert (ledger.wear(8).seeded, ledger.wear(8).observed) == (2, 1)
+
+
+def test_the_gate_reads_memory_not_the_files_on_disk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The files are flushed every 5 s, which is the gate's own age limit."""
+    from datetime import UTC, datetime
+
+    from src.dashboard.routes import ecu_flash as routes
+
+    now = datetime.now(UTC)
+    seen = {
+        "obd:SPEED": (0.0, now),
+        "decoded:VEHICLE_SPEED_2D1": (120.0, now),  # raw counts of 0.1 km/h
+        "sensor:SUPPLY_VOLTAGE": (12.6, now),
+    }
+
+    def from_disk(*_args: object, **_kw: object) -> Any:
+        raise AssertionError("read the files with a live source present")
+
+    monkeypatch.setattr(routes, "read_latest_per_channel", from_disk)
+    rows = routes._gated_rows(
+        daemon_test_config(tmp_path), SimpleNamespace(latest_observation=seen.get)
+    )
+    assert {f"{r['source']}:{r['channel']}" for r in rows} == set(seen)
+    decoded = [r for r in rows if r["source"] == "decoded"]
+    speed, age = routes._speed_from_rows(decoded, now=now)
+    assert speed == pytest.approx(12.0)
+    assert age == 0.0

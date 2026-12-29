@@ -4,6 +4,11 @@
 :mod:`src.control.nonvolatile_write` owns the operator permission and the live
 interlocks. This is what sequences them, and it is where the order is enforced.
 
+**The vehicle is checked twice, because only once can the ECM be asked.** The
+full engine-off and stationary check runs immediately before the kernel upload,
+while the ECM still answers OBD; after it, the kernel answering is what shows the
+engine is not running (:mod:`src.control.nonvolatile_write`).
+
 **Everything read-only happens before permission is minted.** Loading and
 checking the image, verifying the kernel against its pinned hash, the K-line
 entry and upload, resolving the plan from the live map selector and the
@@ -58,9 +63,11 @@ from src.control.audit import ControlAuditLogger
 from src.control.flash_wear import FlashWearExhaustedError, FlashWearLedger
 from src.control.nonvolatile_write import (
     AuthorizationRefusedError,
+    KernelWindow,
     NonvolatileWriteGuard,
     NonvolatileWriteRequest,
     NonvolatileWriteSignals,
+    PreEntryEvidence,
     execute_authorized_blocks,
 )
 from src.control.rom_backup import VehicleReading
@@ -78,6 +85,10 @@ HOLDER: tx_gate.EcmSessionHolder = "ecu_flash"
 BYTES_PER_SECOND_ESTIMATE = 4000.0
 #: Bring-up (entry, upload, RAMjump, plan, pre-flight) before the writes.
 BRINGUP_SECONDS_ESTIMATE = 60.0
+
+#: Tries before a kernel that does not answer counts as silent. A refusal
+#: between blocks leaves the ECU half-written, so one lost reply must not be one.
+KERNEL_ANSWER_ATTEMPTS = 3
 
 #: Which plan a request asks for. Two operations, not two settings of one:
 #: ``active_calibration`` writes whichever region the ECM currently reads;
@@ -167,6 +178,8 @@ class _Progress:
 
     blocks: tuple[int, ...] = ()
     verified: tuple[int, ...] = ()
+    #: When the vehicle was last seen engine-off and stationary (UTC, ISO).
+    engine_off_checked_at: str | None = None
     #: The K-line entry began, so the ECM may have left its own program.
     entry_started: bool = False
     #: The block writer was entered: flash may no longer be what it was.
@@ -269,7 +282,6 @@ class EcuFlashJob:
         self._rom_map = rom_map
         self._image_for = image_for
         self._flash_config = flash_config
-        self._policy = policy
         self._audit = audit
         self._bring_up = bring_up
         self._signals = signals
@@ -287,6 +299,7 @@ class EcuFlashJob:
         self._publish = publish
         self._read_kernel = read_kernel
         self._now = now
+        self._guard = NonvolatileWriteGuard(policy=policy, audit=audit)
         self._lock = threading.Lock()
         self._state: dict[str, Any] = _idle_state()
         self._thread: threading.Thread | None = None
@@ -307,11 +320,11 @@ class EcuFlashJob:
     def preconditions(self) -> list[dict[str, Any]]:
         """Every start precondition, each ``{id, ok, detail}``; all are evaluated.
 
-        These are the flash's *own* conditions. The engine-off, stationary,
-        battery and UPS interlocks belong to
-        :mod:`src.control.nonvolatile_write` and are checked again by it when
-        the authorization is minted and between blocks -- the ``vehicle_state``
-        row here only lets the operator see a refusal coming.
+        These are the flash's *own* conditions, plus ``write_gate``: what the
+        engine-off, stationary, battery and UPS interlocks of
+        :mod:`src.control.nonvolatile_write` would refuse right now. The gate
+        checks them itself before the kernel upload and again during the write;
+        the row is there so a refusal is read before one is provoked.
         """
         checks: list[dict[str, Any]] = []
 
@@ -383,6 +396,16 @@ class EcuFlashJob:
                     "(ignition_only)"
                 )
             check("vehicle_state", problem, "ignition_only (key on, engine off)")
+
+        try:
+            gate_problem = self._guard.pre_entry_problem(self._signals)
+        except Exception as exc:  # noqa: BLE001 - a row, never a 500
+            gate_problem = f"the write interlocks could not be read: {exc}"
+        check(
+            "write_gate",
+            gate_problem,
+            "engine off, stationary, battery and UPS all pass the write interlocks",
+        )
 
         if self._wear is not None:
             # Which sectors a flash erases is not known until the live map
@@ -590,9 +613,8 @@ class EcuFlashJob:
         notes: str,
     ) -> None:
         started = self._now()
-        progress = _Progress()
+        progress = _Progress(at_risk=self._unverified_write.at_risk() != frozenset())
         outcome = FlashOutcome(False, "did not start")
-        tx_gate.claim_ecm_session(HOLDER)
         try:
             outcome = self._sequence(
                 image_sha256, confirmed_sha, confirmed_ecu, operation, revision, notes, progress
@@ -608,7 +630,28 @@ class EcuFlashJob:
             outcome = self._stopped(progress, f"unexpected {type(exc).__name__}: {exc}")
         finally:
             tx_gate.release_ecm_session(HOLDER)
-            self._finish(outcome, image_sha256, started)
+            self._finish(outcome, image_sha256, started, progress.engine_off_checked_at)
+
+    def _take_the_ecm(self, progress: _Progress) -> PreEntryEvidence:
+        """Claim the ECM and take the last full look at the vehicle.
+
+        In that order and back to back. The claim stops CANary's own OBD
+        polling, so the readings the gate needs fresh start to age from here;
+        anything slow (the image, its checksums, the kernel's hash) is done
+        before it.
+        """
+        tx_gate.claim_ecm_session(HOLDER)
+        others = sorted(h for h in tx_gate.snapshot()["ecm_session_claims"] if h != HOLDER)
+        if others:
+            raise FlashRefusedError(f"the ECM session is held by {', '.join(others)}")
+        evidence = self._guard.check_before_entry(self._signals)
+        progress.engine_off_checked_at = _now_iso(self._now())
+        self._update(engine_off_checked_at=progress.engine_off_checked_at)
+        return evidence
+
+    @staticmethod
+    def _kernel_answers(link: ef.KernelLink) -> bool:
+        return any(ef.kernel_present(link) for _ in range(KERNEL_ANSWER_ATTEMPTS))
 
     @staticmethod
     def _restart(link: ef.KernelLink) -> bool:
@@ -659,7 +702,13 @@ class EcuFlashJob:
             kernel_left_running=progress.kernel_left_running,
         )
 
-    def _finish(self, outcome: FlashOutcome, image_sha256: str, started: float) -> None:
+    def _finish(
+        self,
+        outcome: FlashOutcome,
+        image_sha256: str,
+        started: float,
+        engine_off_checked_at: str | None,
+    ) -> None:
         finished = self._now()
         record = {
             "ok": outcome.ok,
@@ -669,6 +718,7 @@ class EcuFlashJob:
             "verified": list(outcome.verified),
             "reset": outcome.reset,
             "kernel_left_running": outcome.kernel_left_running,
+            "engine_off_checked_at": engine_off_checked_at,
             "started_at": _now_iso(started),
             "finished_at": _now_iso(finished),
             "seconds": round(finished - started, 1),
@@ -808,8 +858,8 @@ class EcuFlashJob:
         kernel_bytes = self._kernel_bytes()
 
         # --- read-only, before any permission exists -----------------------
+        evidence = self._take_the_ecm(progress)
         self._update(phase="bringup", detail="K-line entry and kernel upload")
-        progress.at_risk = self._unverified_write.at_risk() != frozenset()
         progress.entry_started = True
         link = self._bring_up(self._flash_config.transport, kernel_bytes)
         try:
@@ -862,9 +912,11 @@ class EcuFlashJob:
                     BRINGUP_SECONDS_ESTIMATE + 2 * written / BYTES_PER_SECOND_ESTIMATE
                 ),
                 read_signals=self._signals,
+                kernel_window=KernelWindow(
+                    evidence=evidence, kernel_answers=lambda: self._kernel_answers(link)
+                ),
             )
-            guard = NonvolatileWriteGuard(policy=self._policy, audit=self._audit)
-            authorization = guard.authorize(request)
+            authorization = self._guard.authorize(request)
 
             self._update(phase="write", detail=f"erasing and programming blocks {blocks}")
             # Wrapped so any failure from here knows whether a write was actually

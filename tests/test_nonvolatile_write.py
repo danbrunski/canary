@@ -20,6 +20,7 @@ from src.control.nonvolatile_write import (
     SUPPLY_VOLTAGE_SOURCES,
     Authorization,
     AuthorizationRefusedError,
+    KernelWindow,
     NonvolatileWriteGuard,
     NonvolatileWriteRequest,
     NonvolatileWriteSignals,
@@ -740,3 +741,170 @@ def test_numpy_values_and_pandas_timestamps_read_like_plain_ones() -> None:
     reading = _read(row)
     assert (reading.volts, reading.source) == (12.4, "obd:CONTROL_MODULE_VOLTAGE")
     assert _read({**row, "value": np.int64(12)}).volts == 12.0
+
+
+# --- a flash: the ECM stops answering before the first erase ------------------
+
+
+def _after_entry(
+    *, broadcast_rpm: float | None = None, speed: float | None = 0.0, speed_age: float = 90.0
+) -> NonvolatileWriteSignals:
+    """Classified by the production derivation, OBD 90 s old and the session held."""
+    state = derive_from_inputs(
+        {
+            "rpm": 0.0,
+            "broadcast_rpm": broadcast_rpm,
+            "obd_freshness_seconds": 90.0,
+            "can_freshness_seconds": 0.1 if broadcast_rpm is not None else 90.0,
+            "supply_voltage": 12.6,
+        },
+        None,
+        NOW,
+        passive=True,
+    )
+    return replace(
+        signals(),
+        vehicle_state=state,
+        vehicle_speed_kph=speed,
+        vehicle_speed_freshness_seconds=speed_age,
+    )
+
+
+def _windowed(
+    write_guard: NonvolatileWriteGuard,
+    clock: FakeClock,
+    reader: Callable[[], NonvolatileWriteSignals],
+    *,
+    waited: float = 60.0,
+    answers: Callable[[], bool] = lambda: True,
+) -> NonvolatileWriteRequest:
+    evidence = write_guard.check_before_entry(lambda: signals())
+    clock.advance(waited)
+    return replace(request(reader), kernel_window=KernelWindow(evidence, answers))
+
+
+def test_a_flash_is_authorized_after_the_ecm_stops_answering(
+    audit: ControlAuditLogger, clock: FakeClock
+) -> None:
+    """The bug this exists for: with only the full rule set, every real flash
+    was refused, because the kernel had replaced the program that answers."""
+    write_guard = guard(audit, clock)
+    with pytest.raises(AuthorizationRefusedError) as caught:
+        write_guard.authorize(request(_after_entry))
+    assert caught.value.code == "engine_state_unknown"
+
+    authorization = write_guard.authorize(_windowed(write_guard, clock, _after_entry))
+    written: list[int] = []
+    # Long enough between blocks that the evidence outlives its limit: that is
+    # judged before the first erase, never in the middle of a write.
+
+    def write(authorization: Authorization, position: int, block: str) -> None:
+        written.append(position)
+        clock.advance(400.0)
+
+    execute_authorized_blocks(
+        authorization,
+        image_sha256=IMAGE,
+        ecu=ECU,
+        blocks=["a", "b", "c"],
+        write_block=write,
+    )
+    assert written == [0, 1, 2]
+    granted = [
+        entry["payload"]
+        for entry in map(json.loads, audit.path.read_text().splitlines())
+        if entry["result"] == "granted"
+    ][-1]
+    assert granted["pre_entry"]["age_seconds"] == 60.0
+    assert granted["pre_entry"]["speed_rechecked"] is False
+
+
+@pytest.mark.parametrize(
+    ("after", "code"),
+    [
+        (_after_entry(broadcast_rpm=800.0), "engine_running"),
+        (_after_entry(broadcast_rpm=150.0), "broadcast_rpm_nonzero"),
+        (_after_entry(speed=3.0, speed_age=0.2), "vehicle_moving"),
+        # Recorded on change: heard once since entry, and not since.
+        (_after_entry(speed=3.0, speed_age=40.0), "vehicle_moving"),
+        (_after_entry(speed=float("nan"), speed_age=0.2), "vehicle_moving"),
+        (
+            replace(_after_entry(), battery_voltage=SupplyVoltageReading.unknown("gone")),
+            "battery_unknown",
+        ),
+        (replace(_after_entry(), ups_soc_percent=10.0), "ups_soc_low"),
+        (replace(_after_entry(), ups_runtime_seconds=None), "ups_runtime_unknown"),
+    ],
+)
+def test_what_is_still_measured_after_entry_still_refuses(
+    after: NonvolatileWriteSignals, code: str, audit: ControlAuditLogger, clock: FakeClock
+) -> None:
+    """At authorization, and again between blocks."""
+    write_guard = guard(audit, clock)
+    with pytest.raises(AuthorizationRefusedError) as caught:
+        write_guard.authorize(_windowed(write_guard, clock, lambda: after))
+    assert caught.value.code == code
+
+    now = [_after_entry()]
+    authorization = write_guard.authorize(_windowed(write_guard, clock, lambda: now[0]))
+    written: list[int] = []
+
+    def write(authorization: Authorization, position: int, block: str) -> None:
+        written.append(position)
+        now[0] = after
+
+    with pytest.raises(AuthorizationRefusedError) as caught:
+        execute_authorized_blocks(
+            authorization, image_sha256=IMAGE, ecu=ECU, blocks=["a", "b"], write_block=write
+        )
+    assert caught.value.code == code
+    assert written == [0]
+
+
+@pytest.mark.parametrize("raises", [True, False])
+def test_a_silent_kernel_refuses(raises: bool, audit: ControlAuditLogger, clock: FakeClock) -> None:
+    def answers() -> bool:
+        if raises:
+            raise OSError("bus down")
+        return False
+
+    write_guard = guard(audit, clock)
+    with pytest.raises(AuthorizationRefusedError) as caught:
+        write_guard.authorize(_windowed(write_guard, clock, _after_entry, answers=answers))
+    assert caught.value.code == "kernel_silent"
+
+
+def test_evidence_that_is_too_old_or_not_this_guards_refuses(
+    audit: ControlAuditLogger, clock: FakeClock
+) -> None:
+    write_guard = guard(audit, clock)
+    limit = NonvolatileWriteConfig().max_pre_entry_age_seconds
+    with pytest.raises(AuthorizationRefusedError) as caught:
+        write_guard.authorize(_windowed(write_guard, clock, _after_entry, waited=limit + 1))
+    assert caught.value.code == "pre_entry_stale"
+    borrowed = _windowed(guard(audit, clock), clock, _after_entry)
+    with pytest.raises(AuthorizationRefusedError) as caught:
+        write_guard.authorize(borrowed)
+    assert caught.value.code == "pre_entry_foreign"
+
+
+@pytest.mark.parametrize("state", [s for s in ALL_STATES if s != "ignition_only"])
+def test_the_check_before_entry_keeps_every_rule(
+    state: VehicleStateName, audit: ControlAuditLogger, clock: FakeClock
+) -> None:
+    write_guard = guard(audit, clock)
+    with pytest.raises(AuthorizationRefusedError):
+        write_guard.check_before_entry(lambda: signals(state))
+    assert write_guard.pre_entry_problem(lambda: signals(state))
+    for bad in (signals(fresh=False), signals(speed=5.0), signals(speed_fresh=False)):
+        assert write_guard.pre_entry_problem(partial(replace, bad))
+
+
+def test_the_ecms_own_voltage_cannot_open_a_flash(
+    audit: ControlAuditLogger, clock: FakeClock
+) -> None:
+    """PID 0x42 stops with the ECM's program, so it could not be rechecked."""
+    own = _signals_with(SupplyVoltageReading(12.6, "obd:CONTROL_MODULE_VOLTAGE", 0.1))
+    problem = guard(audit, clock).pre_entry_problem(lambda: own)
+    assert problem is not None and "12 V sense" in problem
+    assert not audit.path.exists()  # asking is not an attempt

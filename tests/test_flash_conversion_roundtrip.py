@@ -45,6 +45,7 @@ from tests.ecu_flash_builders import (
     FakeEcu,
     FakeLink,
     erase_sectors,
+    kernel_signals,
     signals,
     vehicle_reading,
 )
@@ -114,6 +115,13 @@ def _job(
     kernel = tmp_path / "npk.bin"
     if not kernel.exists():
         kernel.write_bytes(KERNEL)
+    in_kernel = False
+
+    def bring_up(_transport: str, _kernel_bytes: bytes) -> ef.KernelLink:
+        nonlocal in_kernel
+        in_kernel = True  # from here the ECM answers no OBD, as on a vehicle
+        return link
+
     return EcuFlashJob(
         recipe=_recipe,
         rom_map=rom_map,
@@ -123,8 +131,8 @@ def _job(
         ),
         policy=NonvolatileWriteConfig(),
         audit=ControlAuditLogger(tmp_path / "audit.jsonl"),
-        bring_up=lambda transport, kernel_bytes: link,
-        signals=signals,
+        bring_up=bring_up,
+        signals=lambda: kernel_signals() if in_kernel else signals(),
         vehicle=vehicle_reading,
         capture_active=lambda: None,
         ecu_calibration_id=calibration_id,

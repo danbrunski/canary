@@ -2363,6 +2363,7 @@
      "constraints": [],
      "default": {
       "authorization_ttl_seconds": 120.0,
+      "max_pre_entry_age_seconds": 600.0,
       "max_signal_age_seconds": 5.0,
       "min_battery_voltage": 12.0,
       "min_ups_soc_percent": 40.0,
@@ -6301,6 +6302,7 @@
    "defaults": {
     "ok": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -6308,7 +6310,7 @@
      "ups_runtime_margin_seconds": 120.0
     }
    },
-   "doc": "Interlocks for the future ECU-programming path (W07).\n\nThese defaults intentionally refuse uncertain or marginal supply/state\nconditions. No programming transport exists yet; the config is consumed\nby the mandatory authorization gate that must precede one.",
+   "doc": "Interlocks for the ECU-programming path (W07, W10).\n\nThese defaults intentionally refuse uncertain or marginal supply/state\nconditions. Consumed by the mandatory authorization gate every programming\ntransport goes through.",
    "fields": [
     {
      "alias": null,
@@ -6406,6 +6408,23 @@
      "frozen": null,
      "json_schema_extra": null,
      "name": "ups_runtime_margin_seconds",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    },
+    {
+     "alias": null,
+     "annotation": "float",
+     "constraints": [
+      "Gt(gt=0.0)",
+      "Le(le=1800.0)"
+     ],
+     "default": 600.0,
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "max_pre_entry_age_seconds",
      "serialization_alias": null,
      "title": null,
      "validation_alias": null
@@ -9285,6 +9304,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -9804,6 +9824,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -10069,6 +10090,7 @@
     ],
     "nonvolatile_write": [
      "authorization_ttl_seconds",
+     "max_pre_entry_age_seconds",
      "max_signal_age_seconds",
      "min_battery_voltage",
      "min_ups_soc_percent",
@@ -10449,6 +10471,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -10851,6 +10874,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -11116,6 +11140,7 @@
     ],
     "nonvolatile_write": [
      "authorization_ttl_seconds",
+     "max_pre_entry_age_seconds",
      "max_signal_age_seconds",
      "min_battery_voltage",
      "min_ups_soc_percent",
@@ -11496,6 +11521,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -11912,6 +11938,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -12583,6 +12610,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -12899,6 +12927,7 @@
     ],
     "nonvolatile_write": [
      "authorization_ttl_seconds",
+     "max_pre_entry_age_seconds",
      "max_signal_age_seconds",
      "min_battery_voltage",
      "min_ups_soc_percent",
@@ -13085,6 +13114,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -13495,6 +13525,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -13841,6 +13872,7 @@
     ],
     "nonvolatile_write": [
      "authorization_ttl_seconds",
+     "max_pre_entry_age_seconds",
      "max_signal_age_seconds",
      "min_battery_voltage",
      "min_ups_soc_percent",
@@ -14058,6 +14090,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -14466,6 +14499,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -14783,6 +14817,7 @@
     ],
     "nonvolatile_write": [
      "authorization_ttl_seconds",
+     "max_pre_entry_age_seconds",
      "max_signal_age_seconds",
      "min_battery_voltage",
      "min_ups_soc_percent",
@@ -14971,6 +15006,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -15375,6 +15411,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -15640,6 +15677,7 @@
     ],
     "nonvolatile_write": [
      "authorization_ttl_seconds",
+     "max_pre_entry_age_seconds",
      "max_signal_age_seconds",
      "min_battery_voltage",
      "min_ups_soc_percent",
@@ -16020,6 +16058,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -16445,6 +16484,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -16854,6 +16894,7 @@
     ],
     "nonvolatile_write": [
      "authorization_ttl_seconds",
+     "max_pre_entry_age_seconds",
      "max_signal_age_seconds",
      "min_battery_voltage",
      "min_ups_soc_percent",
@@ -17243,6 +17284,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -17803,6 +17845,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -18051,6 +18094,7 @@
     ],
     "nonvolatile_write": [
      "authorization_ttl_seconds",
+     "max_pre_entry_age_seconds",
      "max_signal_age_seconds",
      "min_battery_voltage",
      "min_ups_soc_percent",
@@ -18431,6 +18475,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -18830,6 +18875,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -19335,6 +19381,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -20141,6 +20188,7 @@
     },
     "nonvolatile_write": {
      "authorization_ttl_seconds": 120.0,
+     "max_pre_entry_age_seconds": 600.0,
      "max_signal_age_seconds": 5.0,
      "min_battery_voltage": 12.0,
      "min_ups_soc_percent": 40.0,
@@ -21107,6 +21155,7 @@
       ],
       "nonvolatile_write": [
        "authorization_ttl_seconds",
+       "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
        "min_ups_soc_percent",
@@ -21295,6 +21344,7 @@
       ],
       "nonvolatile_write": [
        "authorization_ttl_seconds",
+       "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
        "min_ups_soc_percent",
@@ -21483,6 +21533,7 @@
       ],
       "nonvolatile_write": [
        "authorization_ttl_seconds",
+       "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
        "min_ups_soc_percent",
@@ -21671,6 +21722,7 @@
       ],
       "nonvolatile_write": [
        "authorization_ttl_seconds",
+       "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
        "min_ups_soc_percent",
@@ -21860,6 +21912,7 @@
       ],
       "nonvolatile_write": [
        "authorization_ttl_seconds",
+       "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
        "min_ups_soc_percent",
@@ -22022,6 +22075,7 @@
       ],
       "nonvolatile_write": [
        "authorization_ttl_seconds",
+       "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
        "min_ups_soc_percent",
@@ -22180,6 +22234,7 @@
       ],
       "nonvolatile_write": [
        "authorization_ttl_seconds",
+       "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
        "min_ups_soc_percent",
@@ -22366,6 +22421,7 @@
       ],
       "nonvolatile_write": [
        "authorization_ttl_seconds",
+       "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
        "min_ups_soc_percent",
@@ -22618,6 +22674,7 @@
       ],
       "nonvolatile_write": [
        "authorization_ttl_seconds",
+       "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
        "min_ups_soc_percent",
@@ -22807,6 +22864,7 @@
       ],
       "nonvolatile_write": [
        "authorization_ttl_seconds",
+       "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
        "min_ups_soc_percent",
@@ -22993,6 +23051,7 @@
       ],
       "nonvolatile_write": [
        "authorization_ttl_seconds",
+       "max_pre_entry_age_seconds",
        "max_signal_age_seconds",
        "min_battery_voltage",
        "min_ups_soc_percent",
@@ -23042,7 +23101,7 @@
    "AlertsConfig": "40d2a25efded30311c3a2781c21f2d566f7c0c729af3e365be5c783a60281588",
    "AutoTagConfig": "854532402701043c94e3fbcbeabfcb4c55bf4dbe98e490628def8a6eddbf6879",
    "CanBusConfig": "bd87c3879adcff6ddc4a06b2ed1ae7f1a20625abca1fa40bf2b60e631c36053f",
-   "CanaryConfig": "31e6bf8a6259058ba156388f85850b4512636e4c289a0bb9e0a569528d165752",
+   "CanaryConfig": "ade8a07424b89e7911a6b0e7e5f41fef0a5b42484e1f9f47a538c9f9656d3a8f",
    "CollectionConfig": "68761c8c1f58cf521444cf2ac6d7aeddb216f9fae1f877b56a6bd7c615bbb7cf",
    "CommitteesConfig": "9eb7046514943dd0444615e211830127965478958085f3db5e1691964eab8cbc",
    "CompanionConfig": "8002ff2c0312e9cc9801f7b06f1928332bfec8e3df86d0e4cebded3ea1f5f9f9",
@@ -23061,7 +23120,7 @@
    "LLMAssistConfig": "1a94ebd77f540053c65afc6cc8fa6c41c10e0ae0e4d3ca4ec2387489a4b8dc15",
    "LSTMAutoencoderConfig": "8dddb0a4aeea2e856980d3343356db19b40879e3f5a05726f919aa9d3940dad2",
    "ModelsConfig": "f522d5aa269c7f08244ff4b59305cdcb66996ac85677256cc8039e16e65eb996",
-   "NonvolatileWriteConfig": "e9f9cf406efa8d8976649ce866273fd62846aa610e983a5db2ff3f5421600237",
+   "NonvolatileWriteConfig": "40e873a51a9917fba019553bc75bc6963dfe30ef564ed79295a219df08e24381",
    "NotificationsConfig": "aa613d551cdd1dc5d66c7afedcbe8d76d38029658aac6c17298ee1819154d66d",
    "OnlineTrainingConfig": "96f1f1c24ca3697521593dfa1e76cd43b8845e4c1e32b8e5edb03f855347d36c",
    "OperatingModeSpec": "20da3cc56c2b566b02f6980de233f2c26f06cb6305fd351937be20771a8405a2",
@@ -24754,13 +24813,20 @@
     },
     "NonvolatileWriteConfig": {
      "additionalProperties": false,
-     "description": "Interlocks for the future ECU-programming path (W07).\n\nThese defaults intentionally refuse uncertain or marginal supply/state\nconditions. No programming transport exists yet; the config is consumed\nby the mandatory authorization gate that must precede one.",
+     "description": "Interlocks for the ECU-programming path (W07, W10).\n\nThese defaults intentionally refuse uncertain or marginal supply/state\nconditions. Consumed by the mandatory authorization gate every programming\ntransport goes through.",
      "properties": {
       "authorization_ttl_seconds": {
        "default": 120.0,
        "exclusiveMinimum": 0.0,
        "maximum": 600.0,
        "title": "Authorization Ttl Seconds",
+       "type": "number"
+      },
+      "max_pre_entry_age_seconds": {
+       "default": 600.0,
+       "exclusiveMinimum": 0.0,
+       "maximum": 1800.0,
+       "title": "Max Pre Entry Age Seconds",
        "type": "number"
       },
       "max_signal_age_seconds": {
@@ -25873,6 +25939,7 @@
      "$ref": "#/$defs/NonvolatileWriteConfig",
      "default": {
       "authorization_ttl_seconds": 120.0,
+      "max_pre_entry_age_seconds": 600.0,
       "max_signal_age_seconds": 5.0,
       "min_battery_voltage": 12.0,
       "min_ups_soc_percent": 40.0,
@@ -27628,13 +27695,20 @@
     },
     "NonvolatileWriteConfig": {
      "additionalProperties": false,
-     "description": "Interlocks for the future ECU-programming path (W07).\n\nThese defaults intentionally refuse uncertain or marginal supply/state\nconditions. No programming transport exists yet; the config is consumed\nby the mandatory authorization gate that must precede one.",
+     "description": "Interlocks for the ECU-programming path (W07, W10).\n\nThese defaults intentionally refuse uncertain or marginal supply/state\nconditions. Consumed by the mandatory authorization gate every programming\ntransport goes through.",
      "properties": {
       "authorization_ttl_seconds": {
        "default": 120.0,
        "exclusiveMinimum": 0.0,
        "maximum": 600.0,
        "title": "Authorization Ttl Seconds",
+       "type": "number"
+      },
+      "max_pre_entry_age_seconds": {
+       "default": 600.0,
+       "exclusiveMinimum": 0.0,
+       "maximum": 1800.0,
+       "title": "Max Pre Entry Age Seconds",
        "type": "number"
       },
       "max_signal_age_seconds": {
@@ -28747,6 +28821,7 @@
      "$ref": "#/$defs/NonvolatileWriteConfig",
      "default": {
       "authorization_ttl_seconds": 120.0,
+      "max_pre_entry_age_seconds": 600.0,
       "max_signal_age_seconds": 5.0,
       "min_battery_voltage": 12.0,
       "min_ups_soc_percent": 40.0,

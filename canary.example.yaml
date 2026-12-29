@@ -453,6 +453,10 @@ nonvolatile_write:
   min_battery_voltage: 12.0
   min_ups_soc_percent: 40.0
   ups_runtime_margin_seconds: 120.0
+  # How old the full engine-off and stationary check may be when a flash asks
+  # for permission. It runs just before the RAM kernel replaces the ECM's
+  # program; after that the kernel answering stands in for it.
+  max_pre_entry_age_seconds: 600.0
 
 # Engine Tuning context-bar readiness chips (/status.tuning_readiness).
 # Status only -- nothing refuses an action on these.

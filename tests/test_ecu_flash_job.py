@@ -12,6 +12,7 @@ recorded order of events rather than by reading the code:
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -45,6 +46,9 @@ from tests.ecu_flash_builders import (
     stamp_checksums,
 )
 from tests.ecu_flash_builders import (
+    kernel_signals as _kernel_signals,
+)
+from tests.ecu_flash_builders import (
     signals as _signals,
 )
 from tests.ecu_flash_builders import (
@@ -72,6 +76,11 @@ class Recorder:
         self.ecu = FakeEcu(image, erase_sectors())
         self.events: list[str] = []
 
+    @property
+    def touched(self) -> list[str]:
+        """Everything that reached the ECM; reading the vehicle's state does not."""
+        return [event for event in self.events if not event.startswith("signals:")]
+
     def link(self) -> FakeLink:
         recorder = self
 
@@ -94,6 +103,7 @@ def _job(
     *,
     image: bytes,
     signals: NonvolatileWriteSignals | None = None,
+    kernel_signals: NonvolatileWriteSignals | None = None,
     vehicle: VehicleReading | None = None,
     config: EcuFlashConfig | None = None,
     revisions: list[TuneRevision] | None = None,
@@ -114,7 +124,11 @@ def _job(
         return link
 
     def signal_reader() -> NonvolatileWriteSignals:
-        recorder.events.append("signals")
+        """Fresh OBD until the kernel is uploaded, and none after, as on a vehicle."""
+        if any(e.startswith("bringup:") for e in recorder.events):
+            recorder.events.append("signals:kernel")
+            return kernel_signals or _kernel_signals()
+        recorder.events.append("signals:obd")
         return signals or _signals()
 
     return EcuFlashJob(
@@ -211,12 +225,13 @@ def test_permission_is_requested_only_after_the_read_only_phase(tmp_path: Path) 
     job = _job(tmp_path, recorder, image=image)
     _run(job, image_sha256=hashlib.sha256(image).hexdigest())
 
-    # The gate reads the live signals when it mints the authorization. That must
-    # come after bring-up and the pre-flight read, and before the first erase.
-    first_signals = recorder.events.index("signals")
-    assert recorder.events[0].startswith("bringup:")
-    assert first_signals < recorder.events.index("erase:8")
-    assert "program" not in recorder.events[:first_signals]
+    # The full check is the last thing before the kernel upload; permission is
+    # asked for after it and the pre-flight read, and before the first erase.
+    bringup = next(i for i, e in enumerate(recorder.events) if e.startswith("bringup:"))
+    assert recorder.events[bringup - 1] == "signals:obd"
+    asked = recorder.events.index("signals:kernel")
+    assert bringup < asked < recorder.events.index("erase:8")
+    assert "program" not in recorder.events[:asked]
 
 
 def test_the_session_is_claimed_and_released(tmp_path: Path) -> None:
@@ -243,7 +258,7 @@ def test_a_kernel_that_does_not_match_its_pinned_hash_is_refused(tmp_path: Path)
             operator_confirmed_image_sha256=hashlib.sha256(image).hexdigest(),
             operator_confirmed_ecu=ECU,
         )
-    assert recorder.events == []  # nothing was sent at all
+    assert recorder.touched == []  # nothing was sent at all
 
 
 def test_a_transport_the_recipe_does_not_allow_is_refused(tmp_path: Path) -> None:
@@ -263,23 +278,42 @@ def test_a_transport_the_recipe_does_not_allow_is_refused(tmp_path: Path) -> Non
     rows = {c["id"]: c for c in kline_only.preconditions()}
     assert rows["transport"]["ok"] is False
     assert "does not allow" in rows["transport"]["detail"]
-    assert recorder.events == []
+    assert recorder.touched == []
 
 
-def test_an_engine_that_is_running_is_refused_without_writing(tmp_path: Path) -> None:
+def test_an_engine_that_is_running_is_refused_before_the_ecm_is_touched(tmp_path: Path) -> None:
     image = _edited_image()
     recorder = Recorder(image)
-    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
     job = _job(
         tmp_path,
         recorder,
         image=image,
         signals=_signals(state="engine_running", rpm=800.0),
-        vehicle=_vehicle(),  # the precondition row passes; the gate is the backstop
+        vehicle=_vehicle(),  # the vehicle_state row passes; the write gate does not
     )
+    with pytest.raises(FlashRefusedError, match="write_gate: engine is running"):
+        _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+    assert not any(e.startswith("bringup") for e in recorder.events)
+
+
+@pytest.mark.parametrize(
+    ("kernel_signals", "named"),
+    [
+        (_kernel_signals(broadcast_rpm=800.0), "engine is running"),
+        (_kernel_signals(speed=4.0, speed_age=0.0), "vehicle speed is 4.00"),
+        (_kernel_signals(volts=11.1), "11.10 V"),
+    ],
+)
+def test_a_vehicle_that_changes_after_entry_is_refused_without_writing(
+    tmp_path: Path, kernel_signals: NonvolatileWriteSignals, named: str
+) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    job = _job(tmp_path, recorder, image=image, kernel_signals=kernel_signals)
     state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
     assert state["status"] == "failed"
-    assert "engine" in state["detail"].lower()
+    assert named in state["detail"]
     assert "erase:8" not in recorder.events  # nothing was erased
     # ... so the ECM gets its own program back instead of staying in the kernel.
     assert recorder.events[-1] == "reset"
@@ -294,7 +328,7 @@ def test_an_image_whose_sha_does_not_match_its_bytes_is_refused(tmp_path: Path) 
     state = _run(job, image_sha256="0" * 64)
     assert state["status"] == "failed"
     assert "sha256" in state["detail"]
-    assert recorder.events == []
+    assert recorder.touched == []
 
 
 def test_a_vehicle_that_is_not_key_on_engine_off_is_refused(tmp_path: Path) -> None:
@@ -307,7 +341,7 @@ def test_a_vehicle_that_is_not_key_on_engine_off_is_refused(tmp_path: Path) -> N
             operator_confirmed_image_sha256=hashlib.sha256(image).hexdigest(),
             operator_confirmed_ecu=ECU,
         )
-    assert recorder.events == []
+    assert recorder.touched == []
 
 
 def test_a_mismatched_operator_confirmation_is_refused(tmp_path: Path) -> None:
@@ -448,7 +482,7 @@ def test_an_exhausted_sector_refuses_before_anything_is_sent(tmp_path: Path) -> 
             operator_confirmed_image_sha256=hashlib.sha256(image).hexdigest(),
             operator_confirmed_ecu=ECU,
         )
-    assert recorder.events == []
+    assert recorder.touched == []
     assert wear.wear(8).observed == 0
 
 
@@ -475,7 +509,7 @@ def test_a_sector_exhausted_only_in_the_plan_refuses_before_permission(tmp_path:
 
     assert state["status"] == "failed"
     assert "sector 15 has been erased 5 times" in state["detail"]
-    assert "signals" not in recorder.events
+    assert "signals:kernel" not in recorder.events
     assert not any(e.startswith("erase") for e in recorder.events)
 
 
@@ -545,7 +579,7 @@ def test_a_map_that_does_not_describe_this_ecu_refuses(tmp_path: Path) -> None:
             operator_confirmed_image_sha256=hashlib.sha256(image).hexdigest(),
             operator_confirmed_ecu=BENCH_ECU,
         )
-    assert recorder.events == []
+    assert recorder.touched == []
 
 
 def test_an_ecu_that_reports_no_calibration_id_refuses(tmp_path: Path) -> None:
@@ -740,6 +774,7 @@ def test_a_link_failure_after_the_erase_reports_the_kernel_left_running(
     recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
     job = _job(tmp_path, recorder, image=image)
     link = job._bring_up("kline", KERNEL)
+    recorder.events.clear()
     send = link.xfer
 
     def xfer(payload: bytes, timeout: float = 0.8) -> bytes:
@@ -781,7 +816,7 @@ def test_an_image_whose_checksum_words_do_not_hold_is_refused(tmp_path: Path) ->
     state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
     assert state["status"] == "failed"
     assert "checksum" in state["detail"]
-    assert recorder.events == []
+    assert recorder.touched == []
 
 
 def test_a_whole_image_flash_of_an_unclassified_layout_is_refused(tmp_path: Path) -> None:
@@ -840,6 +875,7 @@ def test_every_whole_image_refusal_hands_the_ecm_back(tmp_path: Path, cause: str
     job = _job(tmp_path, recorder, image=target, stored=[], store_fails=cause == "store_fails")
     if cause == "read_times_out":
         link = job._bring_up("kline", KERNEL)
+        recorder.events.clear()
         send = link.xfer
 
         def xfer(payload: bytes, timeout: float = 0.8) -> bytes:
@@ -863,7 +899,7 @@ def test_a_refusal_before_the_entry_says_nothing_about_the_ecm(tmp_path: Path) -
     recorder = Recorder(image)
     job = _job(tmp_path, recorder, image=image)
     state = _run(job, image_sha256="0" * 64)
-    assert recorder.events == []
+    assert recorder.touched == []
     assert "key" not in state["detail"]
 
 
@@ -871,8 +907,9 @@ def test_a_restart_the_bus_cannot_carry_does_not_hide_the_refusal(tmp_path: Path
     """python-can's errors are neither type ``reset_ecu`` treats as no answer."""
     image = _edited_image()
     recorder = Recorder(image)
-    job = _job(tmp_path, recorder, image=image, signals=_signals(state="engine_running", rpm=800.0))
+    job = _job(tmp_path, recorder, image=image, kernel_signals=_kernel_signals(volts=11.1))
     link = job._bring_up("can", KERNEL)
+    recorder.events.clear()
     send = link.xfer
 
     def xfer(payload: bytes, timeout: float = 0.8) -> bytes:
@@ -882,7 +919,7 @@ def test_a_restart_the_bus_cannot_carry_does_not_hide_the_refusal(tmp_path: Path
 
     link.xfer = xfer  # type: ignore[method-assign]
     state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
-    assert "engine is running" in state["detail"]
+    assert "11.10 V" in state["detail"]
     assert "cycle the key" in state["detail"]
     assert "told to restart" not in state["detail"]
 
@@ -932,9 +969,7 @@ def test_a_later_refusal_never_restarts_onto_an_earlier_half_written_flash(
     if damage is not None:
         (tmp_path / "flash_jobs" / "unverified_write.json").write_text(damage)
 
-    refused = _job(
-        tmp_path, recorder, image=image, signals=_signals(state="engine_running", rpm=800.0)
-    )
+    refused = _job(tmp_path, recorder, image=image, kernel_signals=_kernel_signals(volts=11.1))
     state = _run(refused, image_sha256=hashlib.sha256(image).hexdigest())
 
     assert "reset" not in recorder.events
@@ -1038,3 +1073,69 @@ def test_a_half_written_selector_sector_can_be_repaired(tmp_path: Path, at_risk:
     assert (state["status"] == "ok") is at_risk, state["detail"]
     assert (bytes(recorder.ecu.mem) == target) is at_risk
     assert recorder.events[-1] == "reset"
+
+
+# --- the write gate, with an ECM that stops answering OBD -------------------
+
+
+def test_a_kernel_that_stops_answering_between_blocks_stops_the_write(tmp_path: Path) -> None:
+    """The kernel answering is the engine-off evidence, so losing it refuses the
+    next block, and what was already erased keeps the ECM from a restart."""
+    image = _patched_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    recorder.ecu.mem[0xE0000:0xE0400] = b"\x00" * 0x400
+    job = _job(tmp_path, recorder, image=image)
+    link = job._bring_up("kline", KERNEL)
+    recorder.events.clear()
+    send = link.xfer
+    asked = 0
+
+    def xfer(payload: bytes, timeout: float = 0.8) -> bytes:
+        nonlocal asked
+        if payload == b"\x81" and "erase:15" in recorder.events:
+            asked += 1
+            raise KlineTimeoutError("no reply")
+        return send(payload, timeout)
+
+    link.xfer = xfer  # type: ignore[method-assign]
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+    assert "did not answer" in state["detail"]
+    assert "erase:8" not in recorder.events
+    assert asked == 3  # one lost reply is not enough to stop a flash half-way
+    assert state["kernel_left_running"] is True
+    assert "reset" not in recorder.events
+
+
+def test_the_age_of_the_engine_off_check_is_on_the_record(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    job = _job(tmp_path, recorder, image=image)
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+    assert state["status"] == "ok", state["detail"]
+    assert state["engine_off_checked_at"]
+    sidecar = json.loads(next((tmp_path / "flash_jobs").glob("flash-*.json")).read_text())
+    assert sidecar["engine_off_checked_at"] == state["engine_off_checked_at"]
+    entries = [json.loads(line) for line in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    granted = next(e for e in entries if e["action"] == "nonvolatile_write.authorize")
+    assert granted["result"] == "granted"
+    assert granted["payload"]["pre_entry"]["age_seconds"] >= 0
+    assert granted["payload"]["pre_entry"]["speed_rechecked"] is False
+
+
+def test_another_holder_that_claims_after_the_preconditions_wins(tmp_path: Path) -> None:
+    image = _edited_image()
+    recorder = Recorder(image)
+    job = _job(tmp_path, recorder, image=image)
+    load = job._image_for
+
+    def slow_load(sha: str) -> bytes:
+        tx_gate.claim_ecm_session("rom_backup")
+        return load(sha)
+
+    job._image_for = slow_load
+    state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
+    assert "held by rom_backup" in state["detail"]
+    assert not any(e.startswith("bringup") for e in recorder.events)
+    assert not tx_gate.claim_held("ecu_flash")

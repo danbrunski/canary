@@ -1,9 +1,24 @@
-"""Mandatory authorization gate for future ECU non-volatile writes.
+"""Mandatory authorization gate for ECU non-volatile writes.
 
 There is deliberately no flash transport in this module.  It owns the token
-that a future transport must accept and the only block executor that may call
-one, making the operator permission and live-state checks part of the write
-path instead of a convention at its callers.
+that a transport must accept and the only block executor that may call one,
+making the operator permission and live-state checks part of the write path
+instead of a convention at its callers.
+
+**A flash cannot be watched over OBD** (operator decision, 2026-12-29). The
+ECM's own program is replaced by a RAM kernel before the first erase, so no
+fresh OBD answer exists to check: a rule that demands one refuses every real
+flash. The evidence is split instead, and neither half is relaxed silently:
+
+* **Before entry**, while the ECM still answers, the full rule set runs
+  (:meth:`NonvolatileWriteGuard.check_before_entry`): key on, engine off,
+  stationary, battery, UPS, every reading fresh. The result is carried forward
+  as :class:`PreEntryEvidence`, with its age in the audit log.
+* **At authorization and before every later block**, the kernel must answer.
+  An ECM running the kernel is not running the engine, which is stronger than
+  any rpm reading. Battery and UPS are checked live as before, and any road
+  speed or engine speed heard since entry still refuses. Speed that nothing
+  broadcasts is recorded as not rechecked, never as zero.
 """
 
 from __future__ import annotations
@@ -55,6 +70,11 @@ SUPPLY_VOLTAGE_SOURCES: tuple[tuple[str, str], ...] = (
     ("sensor", "SUPPLY_VOLTAGE"),
     ("obd", "CONTROL_MODULE_VOLTAGE"),
 )
+
+
+#: The sources that keep reading while the ECM runs a flash kernel. PID 0x42 is
+#: the ECM's own answer, so a write gated on it would lose it at the first erase.
+VOLTAGE_SOURCES_DURING_A_WRITE = frozenset({"sensor:SUPPLY_VOLTAGE"})
 
 
 @dataclass(frozen=True)
@@ -251,6 +271,28 @@ SignalReader = Callable[[], NonvolatileWriteSignals]
 
 
 @dataclass(frozen=True)
+class PreEntryEvidence:
+    """The last full look at the vehicle, while the ECM still answered OBD.
+
+    Made only by :meth:`NonvolatileWriteGuard.check_before_entry`, which is
+    what makes holding one mean that every rule passed at ``taken_monotonic``.
+    """
+
+    signals: NonvolatileWriteSignals
+    taken_monotonic: float
+    _guard: NonvolatileWriteGuard = field(repr=False, compare=False)
+
+
+@dataclass(frozen=True)
+class KernelWindow:
+    """A write made while the target module runs a RAM kernel."""
+
+    evidence: PreEntryEvidence
+    #: Asks the kernel now. ``False``, or raising, means it did not answer.
+    kernel_answers: Callable[[], bool] = field(repr=False, compare=False)
+
+
+@dataclass(frozen=True)
 class NonvolatileWriteRequest:
     """One operator-present request naming the exact image and target ECU."""
 
@@ -260,6 +302,9 @@ class NonvolatileWriteRequest:
     operator_confirmed_ecu: str
     expected_duration_seconds: float
     read_signals: SignalReader = field(repr=False, compare=False)
+    #: Set when the module already runs a kernel. ``None`` keeps the full rule
+    #: set, which such a module cannot pass.
+    kernel_window: KernelWindow | None = None
 
 
 @dataclass(frozen=True)
@@ -311,7 +356,40 @@ class NonvolatileWriteGuard:
         self._lock = threading.Lock()
         self._readers: dict[str, SignalReader] = {}
         self._expected_durations: dict[str, float] = {}
+        self._windows: dict[str, KernelWindow | None] = {}
         self._consumed: set[str] = set()
+
+    def check_before_entry(self, read_signals: SignalReader) -> PreEntryEvidence:
+        """Run every rule while the ECM still answers, and carry the result.
+
+        Call it immediately before the kernel upload, with nothing in between:
+        from the moment the kernel runs the engine cannot, and this covers the
+        moments before.
+        """
+        signals = read_signals()
+        taken = self._monotonic()
+        payload: dict[str, Any] = {"signals": signals.to_audit_dict()}
+        try:
+            self._check_pre_entry(signals)
+        except AuthorizationRefusedError as exc:
+            payload.update({"reason_code": exc.code, "reason": exc.detail})
+            self.audit.record(
+                action="nonvolatile_write.pre_entry", result="refused", payload=payload
+            )
+            raise
+        self.audit.record(action="nonvolatile_write.pre_entry", result="ok", payload=payload)
+        return PreEntryEvidence(signals=signals, taken_monotonic=taken, _guard=self)
+
+    def pre_entry_problem(self, read_signals: SignalReader) -> str | None:
+        """What :meth:`check_before_entry` would refuse now, or ``None``.
+
+        For a status page: it grants nothing and writes no audit record.
+        """
+        try:
+            self._check_pre_entry(read_signals())
+        except AuthorizationRefusedError as exc:
+            return exc.detail
+        return None
 
     def authorize(self, request: NonvolatileWriteRequest) -> Authorization:
         image_sha256 = request.image_sha256.strip().lower()
@@ -334,7 +412,13 @@ class NonvolatileWriteGuard:
                 )
             signals = request.read_signals()
             payload["signals"] = signals.to_audit_dict()
-            self._check_signals(signals, request.expected_duration_seconds)
+            window = request.kernel_window
+            if window is None:
+                self._check_signals(signals, request.expected_duration_seconds)
+            else:
+                payload["pre_entry"] = self._evidence_audit(window.evidence, signals)
+                self._check_evidence(window.evidence)
+                self._check_in_kernel(signals, request.expected_duration_seconds, window)
         except AuthorizationRefusedError as exc:
             payload.update({"reason_code": exc.code, "reason": exc.detail})
             self.audit.record(
@@ -347,6 +431,7 @@ class NonvolatileWriteGuard:
         with self._lock:
             self._readers[token] = request.read_signals
             self._expected_durations[token] = request.expected_duration_seconds
+            self._windows[token] = request.kernel_window
         self.audit.record(
             action="nonvolatile_write.authorize",
             result="granted",
@@ -408,8 +493,16 @@ class NonvolatileWriteGuard:
     def _recheck(self, authorization: Authorization, *, stage: str) -> None:
         reader = self._readers[authorization._token]
         signals = reader()
+        expected = self._expected_durations[authorization._token]
+        window = self._windows[authorization._token]
         try:
-            self._check_signals(signals, self._expected_durations[authorization._token])
+            if window is None:
+                self._check_signals(signals, expected)
+            else:
+                # Not the evidence's age: that is judged once, before the first
+                # erase. Running out of time between blocks would leave the ECU
+                # half-written over a clock, with nothing wrong at the vehicle.
+                self._check_in_kernel(signals, expected, window)
         except AuthorizationRefusedError as exc:
             self.audit.record(
                 action="nonvolatile_write.abort",
@@ -421,9 +514,120 @@ class NonvolatileWriteGuard:
                     "reason_code": exc.code,
                     "reason": exc.detail,
                     "signals": signals.to_audit_dict(),
+                    "pre_entry": (
+                        None if window is None else self._evidence_audit(window.evidence, signals)
+                    ),
                 },
             )
             raise
+
+    # -- the two halves of a flash's evidence --------------------------------
+
+    def _evidence_audit(
+        self, evidence: PreEntryEvidence, now: NonvolatileWriteSignals
+    ) -> dict[str, Any]:
+        """The carried evidence as the audit shows it: what, and how old."""
+        return {
+            "age_seconds": round(self._monotonic() - evidence.taken_monotonic, 1),
+            "signals": evidence.signals.to_audit_dict(),
+            "speed_rechecked": self._speed_since(evidence, now) is not None,
+        }
+
+    def _speed_since(
+        self, evidence: PreEntryEvidence, signals: NonvolatileWriteSignals
+    ) -> float | None:
+        """Road speed observed after the evidence was taken, or ``None``.
+
+        Anything heard since then counts, however long ago: the broadcast is
+        recorded on change, so a vehicle that began to roll and held its speed
+        is one reading, not a stream of them.
+        """
+        speed, age = signals.vehicle_speed_kph, signals.vehicle_speed_freshness_seconds
+        if speed is None or age is None:
+            return None
+        return speed if age < self._monotonic() - evidence.taken_monotonic else None
+
+    def _check_pre_entry(self, signals: NonvolatileWriteSignals) -> None:
+        # No duration yet: the plan is read through the kernel. The UPS runtime
+        # is checked against the real one at authorization.
+        self._check_signals(signals, 0.0)
+        source = signals.battery_voltage.source
+        if source not in VOLTAGE_SOURCES_DURING_A_WRITE:
+            raise AuthorizationRefusedError(
+                "battery_unreadable_during_write",
+                f"battery voltage is only available from {source}, the ECM's own answer, which "
+                "stops once the flash kernel runs. A flash needs the HAT's 12 V sense, enabled "
+                "and calibrated",
+            )
+
+    def _check_evidence(self, evidence: PreEntryEvidence) -> None:
+        if evidence._guard is not self:
+            raise AuthorizationRefusedError(
+                "pre_entry_foreign", "the pre-entry check was made by another guard"
+            )
+        age = self._monotonic() - evidence.taken_monotonic
+        if not 0.0 <= age <= self.policy.max_pre_entry_age_seconds:
+            raise AuthorizationRefusedError(
+                "pre_entry_stale",
+                f"the engine-off and stationary check is {age:.0f} s old, limit "
+                f"{self.policy.max_pre_entry_age_seconds:.0f} s",
+            )
+
+    def _check_in_kernel(
+        self,
+        signals: NonvolatileWriteSignals,
+        expected_duration_seconds: float,
+        window: KernelWindow,
+    ) -> None:
+        """The rules that can still be asked once the kernel runs."""
+        try:
+            answers = window.kernel_answers()
+        except Exception:  # noqa: BLE001 - any failure to ask is no answer
+            answers = False
+        if not answers:
+            raise AuthorizationRefusedError(
+                "kernel_silent",
+                "the flash kernel did not answer, so nothing shows the ECM is not running the "
+                "engine",
+            )
+        self._check_no_engine(signals.vehicle_state)
+        speed = self._speed_since(window.evidence, signals)
+        if speed is not None:
+            self._check_stationary(speed)
+        self._check_supply(signals, expected_duration_seconds)
+
+    # -- the rules -----------------------------------------------------------
+
+    @staticmethod
+    def _check_no_engine(state: VehicleState) -> None:
+        """Refuse on any evidence that the engine turns. Passing is not proof."""
+        if state.state == "engine_running":
+            raise AuthorizationRefusedError("engine_running", "engine is running")
+        # The verdict alone is not enough (R29.14): the classifier prefers a
+        # fresh OBD rpm, so the last OBD ``0`` keeps it at ``ignition_only``
+        # for seconds after a start while the broadcast already reads 800.
+        running = engine_running_evidence(state)
+        if running is not None:
+            raise AuthorizationRefusedError(
+                "broadcast_engine_running", f"engine is running: {running}"
+            )
+        # ``rpm`` is the OBD reading while OBD is fresh, so it cannot show a
+        # crank (1-399 rpm on the broadcast) behind a last OBD ``0``. A
+        # fresh broadcast reads exactly 0 at key-on, engine-off: 2,484,155 of
+        # 2,484,156 KOEO frames across 89 stored sessions, and the one
+        # nonzero frame is an engine-stop edge (R29.14).
+        if state.broadcast_rpm is not None and state.broadcast_rpm != 0:
+            raise AuthorizationRefusedError(
+                "broadcast_rpm_nonzero",
+                f"broadcast engine speed is {state.broadcast_rpm:g} rpm, not zero",
+            )
+
+    def _check_stationary(self, speed_kph: float) -> None:
+        # Negated so that NaN, which fails every comparison, refuses.
+        if not abs(speed_kph) <= self.policy.stationary_speed_max_kph:
+            raise AuthorizationRefusedError(
+                "vehicle_moving", f"vehicle speed is {speed_kph:.2f} km/h"
+            )
 
     def _check_signals(
         self, signals: NonvolatileWriteSignals, expected_duration_seconds: float
@@ -436,16 +640,8 @@ class NonvolatileWriteGuard:
                 "engine_state_unknown",
                 "cannot tell whether the engine is running from fresh OBD data",
             )
-        if state.state == "engine_running":
-            raise AuthorizationRefusedError("engine_running", "engine is running")
-        # The verdict alone is not enough (R29.14): the classifier prefers a
-        # fresh OBD rpm, so the last OBD ``0`` keeps it at ``ignition_only``
-        # for seconds after a start while the broadcast already reads 800.
-        running = engine_running_evidence(state)
-        if running is not None:
-            raise AuthorizationRefusedError(
-                "broadcast_engine_running", f"engine is running: {running}"
-            )
+        if state.state in ("engine_running", "ignition_only"):
+            self._check_no_engine(state)
         if state.state != "ignition_only":
             raise AuthorizationRefusedError(
                 "engine_state_not_ignition_only",
@@ -453,16 +649,6 @@ class NonvolatileWriteGuard:
             )
         if state.rpm != 0:
             raise AuthorizationRefusedError("rpm_nonzero", f"engine RPM is {state.rpm!r}, not zero")
-        # ``rpm`` is the OBD reading while OBD is fresh, so the rule above cannot
-        # see a crank (1-399 rpm on the broadcast) behind a last OBD ``0``. A
-        # fresh broadcast reads exactly 0 at key-on, engine-off: 2,484,155 of
-        # 2,484,156 KOEO frames across 89 stored sessions, and the one
-        # nonzero frame is an engine-stop edge (R29.14).
-        if state.broadcast_rpm is not None and state.broadcast_rpm != 0:
-            raise AuthorizationRefusedError(
-                "broadcast_rpm_nonzero",
-                f"broadcast engine speed is {state.broadcast_rpm:g} rpm, not zero",
-            )
         if (
             signals.vehicle_speed_freshness_seconds is None
             or signals.vehicle_speed_freshness_seconds > self.policy.max_signal_age_seconds
@@ -473,10 +659,12 @@ class NonvolatileWriteGuard:
             )
         if signals.vehicle_speed_kph is None:
             raise AuthorizationRefusedError("speed_unknown", "vehicle speed is not reported")
-        if abs(signals.vehicle_speed_kph) > self.policy.stationary_speed_max_kph:
-            raise AuthorizationRefusedError(
-                "vehicle_moving", f"vehicle speed is {signals.vehicle_speed_kph:.2f} km/h"
-            )
+        self._check_stationary(signals.vehicle_speed_kph)
+        self._check_supply(signals, expected_duration_seconds)
+
+    def _check_supply(
+        self, signals: NonvolatileWriteSignals, expected_duration_seconds: float
+    ) -> None:
         battery = signals.battery_voltage
         if battery.volts is None or not math.isfinite(battery.volts):
             raise AuthorizationRefusedError(
@@ -589,12 +777,15 @@ __all__ = [
     "Authorization",
     "AuthorizationRefusedError",
     "AuthorizedBlockWriter",
+    "KernelWindow",
     "NonvolatileWriteGuard",
     "NonvolatileWriteRequest",
     "NonvolatileWriteSignals",
+    "PreEntryEvidence",
     "SUPPLY_VOLTAGE_SOURCES",
     "SupplyVoltageSources",
     "SupplyVoltageReading",
+    "VOLTAGE_SOURCES_DURING_A_WRITE",
     "authorize_nonvolatile_write",
     "execute_authorized_blocks",
     "sha256_image",

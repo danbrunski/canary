@@ -40,6 +40,7 @@ from src.control.ecu_flash_entry import load_entry_provider
 from src.control.ecu_flash_job import EcuFlashJob, FlashOperation, FlashRefusedError
 from src.control.flash_wear import FlashWearLedger
 from src.control.nonvolatile_write import (
+    SUPPLY_VOLTAGE_SOURCES,
     NonvolatileWriteSignals,
     supply_voltage_from_latest_rows,
     supply_voltage_sources,
@@ -51,6 +52,7 @@ from src.dashboard.app_context import AppContext
 from src.dashboard.readers import read_latest_per_channel, read_vehicle_reading
 from src.dashboard.routes.rom_library import capture_activity
 from src.dashboard.status import derive_vehicle_state_from_storage
+from src.decode.engineering import physical_value
 from src.strict_model import StrictModel
 from src.timefmt import utc_datetime
 from src.vehicle.platforms import vehicle_data_file
@@ -133,8 +135,10 @@ def _speed_from_rows(
         value = row.get("value")
         if not isinstance(value, int | float) or isinstance(value, bool):
             continue
+        # A ``decoded:`` row holds raw counts; ``None`` is a sentinel word.
+        speed = physical_value(float(value), f"{key[0]}:{key[1]}")
         raw = row.get("timestamp")
-        if raw is None:
+        if raw is None or speed is None:
             continue
         try:
             stamp = utc_datetime(raw)
@@ -144,8 +148,30 @@ def _speed_from_rows(
         if age < 0:  # a clock fault, not a fresh reading
             continue
         if best is None or age < best[1]:
-            best = (float(value), age)
+            best = (speed, age)
     return (None, None) if best is None else best
+
+
+def _gated_rows(config: CanaryConfig, live_source: Any) -> list[dict[str, Any]]:
+    """The newest reading of each channel the gate reads, as latest-value rows.
+
+    From the daemon's memory whenever it has one. The Parquet files are flushed
+    every 5 s, which is also the gate's age limit, so read from disk the 10 Hz
+    12 V sense was over it 2 % of the time and road speed 7-61 % (three sessions,
+    2026-12-29). Between blocks, each of those would have stopped a flash
+    half-written.
+    """
+    if live_source is None:
+        return read_latest_per_channel(config.collection.storage_path)
+    rows: list[dict[str, Any]] = []
+    for source, channel in (*SPEED_CHANNELS, *SUPPLY_VOLTAGE_SOURCES):
+        seen = live_source.latest_observation(f"{source}:{channel}")
+        if seen is not None:
+            value, observed_at = seen
+            rows.append(
+                {"source": source, "channel": channel, "value": value, "timestamp": observed_at}
+            )
+    return rows
 
 
 def read_flash_signals(config: CanaryConfig, ctx: AppContext) -> NonvolatileWriteSignals:
@@ -156,10 +182,11 @@ def read_flash_signals(config: CanaryConfig, ctx: AppContext) -> NonvolatileWrit
     cached snapshot would be the one thing that could let a flash start on stale
     evidence that the engine is off.
 
-    The supply voltage comes from the latest rows of the *live* session
-    directory, which is what ``read_latest_per_channel`` resolves: during a
-    capture the previous session's rows would read as current, and a stale
-    12.6 V is precisely the reading this gate must not accept.
+    Speed and supply voltage come from :func:`_gated_rows`. Without a live
+    source it reads the *live* session directory, which is what
+    ``read_latest_per_channel`` resolves: during a capture the previous
+    session's rows would read as current, and a stale 12.6 V is precisely the
+    reading this gate must not accept.
     """
     now = datetime.now(UTC)
     if ctx.live_source is not None:
@@ -171,7 +198,7 @@ def read_flash_signals(config: CanaryConfig, ctx: AppContext) -> NonvolatileWrit
             config.collection.storage_path, replay_controller=ctx.replay_controller
         )
     try:
-        rows = read_latest_per_channel(config.collection.storage_path)
+        rows = _gated_rows(config, ctx.live_source)
     except Exception:  # noqa: BLE001 - an unreadable session is an unknown voltage
         rows = []
     voltage = supply_voltage_from_latest_rows(

@@ -1250,6 +1250,17 @@ class LiveFeatureSource:
             ),
         }
 
+    def latest_observation(self, channel: str) -> tuple[float, datetime] | None:
+        """``channel``'s newest value and when it was observed, or ``None``.
+
+        For a caller that needs a reading fresher than the Parquet files, which
+        are flushed every few seconds. ``decoded:`` values are raw counts here,
+        as they are stored.
+        """
+        observed_at = self._last_observed_at.get(channel)
+        value = self._current_values.get(channel)
+        return None if observed_at is None or value is None else (value, observed_at)
+
     def channel_age_seconds(self, channel: str, now: datetime) -> float | None:
         """Seconds since ``channel`` was last observed (Δt), or ``None``.
 

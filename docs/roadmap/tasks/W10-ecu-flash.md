@@ -466,16 +466,38 @@ The missing piece is the **authorized flash transport** that plugs into
     ledger twice after a restart.
   - [x] **A vehicle with a tune history but no `rom_flash.yaml` lost its whole
     dashboard** at start-up; now only the flash's `recipe` precondition fails.
-  - [ ] **Operator decision: the gate cannot authorize any real flash.**
-    `nonvolatile_write` requires OBD data no older than
-    `max_signal_age_seconds` (5 s) and `ignition_only`, at authorization and
-    again before every later block. By then the RAM kernel has replaced the
-    program that answers OBD, so there is no such data to have: at 5.1 s the
-    gate refuses with `engine_state_unknown`, and bring-up alone takes longer.
-    It fails safe (nothing is erased, and the ECM is now restarted), but **no
-    bench flash can succeed through the product until this is settled.** The
-    tests did not see it because they inject 0.1 s-old signals. Raising the age
-    limit is not the fix: it would pass stale data off as fresh.
+  - [x] **The gate could not authorize any real flash** (fixed by operator
+    decision, 2026-12-29). It demanded OBD data under 5 s old at authorization
+    and before every block, and by then the RAM kernel has replaced the program
+    that answers OBD. The tests injected 0.1 s-old signals, so none saw it. Now:
+    the full rule set runs immediately before the kernel upload
+    (`check_before_entry`) and is carried forward with its age in the audit log
+    (`PreEntryEvidence`, at most `max_pre_entry_age_seconds`, judged before the
+    first erase only); at authorization and before every block the kernel must
+    answer, 12 V and UPS are read live, and any engine or road speed heard since
+    entry refuses. Speed nothing broadcasts is recorded as
+    `speed_rechecked: false`, never as zero. The flash tests' fake ECM now goes
+    silent when the kernel is up.
+  - [x] **The gate read its live values from disk.** The Parquet files are
+    flushed every 5 s, the gate's own age limit, so at a random instant the 12 V
+    reading was too old 2 % of the time and OBD speed 7-61 % (three sessions).
+    A conversion rechecks five times, so about one in ten would have stopped
+    half-written on that alone. It reads the daemon's memory now (0.1 s and
+    0.67 s between samples). Broadcast speed was also compared as raw counts of
+    0.1 km/h.
+  - [ ] **Operator decision: the UPS rules cannot pass on any install.** Nothing
+    has ever produced `runtime_seconds`, so `ups_runtime_unknown` refuses
+    everywhere (seen on canary-0750 with 97.7 % charge). On the truck the
+    CANary-PWR reports no state of charge either, by design: its hold-up bank is
+    ~25 s, not a battery. And an X1202 powers the Pi off 300 s after losing
+    input (`UPS_SHUTDOWN_DELAY`), less than a conversion takes, whatever its
+    charge. The refusal comes before the kernel upload and shows on the
+    `write_gate` row. **No flash can start until this is settled.**
+  - [ ] **The truck's 12 V sense must be calibrated first.** The ECM's own
+    voltage stops with its program, so a flash needs the HAT's sense, and rev
+    2.1's is withheld until `gain_trim` is measured against a meter
+    (`data/hat_adc_rev2_1.yaml`, open item 23). The bench reads 12.11 V, close
+    to the 12.0 V floor.
   - [ ] **No repair operation after a failed write.** The advice is to re-flash
     through the kernel that was left running. The bench entry provider already
     rejoins one (it tries `81` before entering), and a `whole_image` plan repairs

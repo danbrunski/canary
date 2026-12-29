@@ -284,6 +284,37 @@ def signals(state: str = "ignition_only", rpm: float = 0.0) -> NonvolatileWriteS
     )
 
 
+def kernel_signals(
+    *,
+    broadcast_rpm: float | None = None,
+    speed: float | None = 0.0,
+    speed_age: float | None = 90.0,
+    volts: float = 12.6,
+) -> NonvolatileWriteSignals:
+    """What the same reader returns once the kernel runs: the ECM answers no OBD,
+    so everything it supplied is as old as the bring-up, and only what other
+    hardware measures is still live."""
+    return NonvolatileWriteSignals(
+        vehicle_state=VehicleState(
+            state="passive",
+            rpm=0.0,
+            broadcast_rpm=broadcast_rpm,
+            coolant_temp=20.0,
+            run_time=0.0,
+            obd_freshness_seconds=90.0,
+            can_freshness_seconds=90.0,
+            passive=True,
+        ),
+        vehicle_speed_kph=speed,
+        vehicle_speed_freshness_seconds=speed_age,
+        battery_voltage=SupplyVoltageReading(
+            volts=volts, source="sensor:SUPPLY_VOLTAGE", age_seconds=0.1
+        ),
+        ups_soc_percent=95.0,
+        ups_runtime_seconds=3600.0,
+    )
+
+
 def vehicle_reading(state: str = "ignition_only") -> VehicleReading:
     return VehicleReading(
         state=state,

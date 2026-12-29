@@ -118,11 +118,11 @@ class OnlineTrainingConfig(StrictModel):
 
 
 class NonvolatileWriteConfig(StrictModel):
-    """Interlocks for the future ECU-programming path (W07).
+    """Interlocks for the ECU-programming path (W07, W10).
 
     These defaults intentionally refuse uncertain or marginal supply/state
-    conditions. No programming transport exists yet; the config is consumed
-    by the mandatory authorization gate that must precede one.
+    conditions. Consumed by the mandatory authorization gate every programming
+    transport goes through.
     """
 
     authorization_ttl_seconds: float = Field(default=120.0, gt=0.0, le=600.0)
@@ -131,6 +131,11 @@ class NonvolatileWriteConfig(StrictModel):
     min_battery_voltage: float = Field(default=12.0, gt=0.0)
     min_ups_soc_percent: float = Field(default=40.0, ge=0.0, le=100.0)
     ups_runtime_margin_seconds: float = Field(default=120.0, ge=0.0)
+    #: How old the last full look at the vehicle may be when a flash asks for
+    #: permission. It is taken just before the RAM kernel replaces the ECM's
+    #: program, because nothing answers OBD afterwards. The longest honest
+    #: wait is a whole-image flash over K-line: ~6.5 min of upload and reads.
+    max_pre_entry_age_seconds: float = Field(default=600.0, gt=0.0, le=1800.0)
 
 
 class EcuFlashConfig(StrictModel):
