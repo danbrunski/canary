@@ -126,17 +126,96 @@ The missing piece is the **authorized flash transport** that plugs into
     wire `sign_seed` / `encrypt_kernel` from the out-of-Git helper; pick the link
     from `recipe.transports`; and enforce *never reset until every planned block
     has read back*.
-- [ ] **C. Orchestration + control surface.** A flash job (jobs.py pattern):
-  load the image from the library by sha, authorize via `nonvolatile_write`
-  (operator restates image sha + ECU), run `execute_authorized_blocks` with the
-  transport, full read-back verify, record the revision
-  (`calibration.append_flash` / `tune_revisions`), write a flash-job sidecar
-  under a new `control/` state path (add to `DAEMON_STATE_LAYOUT`). New
-  `src/dashboard/routes/control/flash.py` + `src/mcp_server/write_tools/flash.py`
-  (hand-written closure for confirm-gating). **Deliberately** update the
-  guardrail `tests/test_nonvolatile_write.py` (currently pins that no flash
-  route/MCP tool exists) and the route-table snapshot. Docs: `headless-api.md`
-  (after W08), `mcp-server.md`.
+- [x] **C. Orchestration + control surface.** (1ba470c9, ff203a91, fc64209e,
+  eac7b03d, 594f9b0c; 2026-12-28.)
+  - **C1 -- the geometry and the kernel leave the bench script.**
+    `rom_map.yaml` gains `map_selector` (offset, stock and patched pointers,
+    confidence, evidence) and `MapSelectorSpec` validates it, including that the
+    two pointers differ and that the offset is inside the image.
+    `resolve_flash_plan` reads it from the vehicle's map and **no longer accepts
+    one from its caller**: `ecu_flash.MapSelector` is deleted rather than
+    duplicated, so a map that declares no selector is refused instead of flashed
+    against an address somebody typed into a tool. `rom_targets.yaml` needed no
+    change (`check_against_targets` cross-checks image size, the checksum block
+    and fuel-targets placement, none of which the selector touches).
+    `config.ecu_flash` names the out-of-band kernel and pins its sha256;
+    `kernel_path` and `kernel_sha256` are refused apart, because a kernel with no
+    pinned hash could not be checked before being run on an ECU. Unset by
+    default: an install not deliberately set up to flash cannot. Both config
+    goldens updated deliberately (39 -> 40 models).
+  - **C2 -- the job.** `src/control/ecu_flash_job.py` (`EcuFlashJob`), shaped like
+    `RomBackupJob` rather than `jobs.py` (the plan said `jobs.py`, but
+    `JobController` spawns subprocesses for analysis jobs; the real sibling is the
+    thread-based, dependency-injected read job). 14 tests in
+    `tests/test_ecu_flash_job.py` against the in-memory ECU, which assert the two
+    orderings **from the recorded event order**, not from reading the code:
+    - *Everything read-only happens before permission is minted.* Image and sha,
+      kernel against its pinned hash, K-line entry and upload, plan resolution and
+      the pre-flight read all precede `guard.authorize`, so the authorization's
+      TTL covers the writes instead of a minute of bring-up, and a run that was
+      always going to be refused is refused before it reaches a flash cell.
+    - *Nothing resets until every planned block has read back.* The writer checks
+      each block as it writes; the job re-reads all of them after; the reset is
+      sent only when that passed.
+    - **A bug the second test caught**, in the rule that matters most: the
+      writer's own per-block verify raises *before* the job's verify loop, so that
+      path fell through to the generic handler and reported
+      `kernel_left_running: false` -- telling the operator it was safe to reset
+      when a write had already been attempted. `_AttemptWatcher` now records
+      whether `write_block` was ever entered, which also separates the two cases
+      needing opposite advice: an interlock refusal *between* blocks has written
+      nothing, while a failure *inside* the writer leaves a calibration of unknown
+      state. In that case the kernel is deliberately left running -- it is the
+      only thing that can re-flash the block -- and the sidecar, the audit record
+      and the operator-facing detail all say so.
+    - Adds the `ecu_flash` ECM session holder and `daemon.flash_jobs_dir`
+      (`control/flash_jobs`, scoped per vehicle): one JSON sidecar per attempt,
+      written whatever the outcome, so a flash that failed is never only in
+      memory.
+  - **C3 -- the surface.** `src/dashboard/routes/ecu_flash.py`: `GET` (state +
+    every precondition with its own verdict), `POST` (202, or 409 naming every
+    refusing precondition) and `GET .../history`. 12 tests in
+    `tests/test_ecu_flash_routes.py`. `POST` requires `confirm_image_sha256` and
+    `confirm_ecu`, both with no default and neither derivable from the rest of the
+    body. **No cancel route**: a flash is interruptible only in the way that makes
+    a module unrecoverable.
+    - **No MCP tool, deliberately against this plan.** The plan called for
+      `src/mcp_server/write_tools/flash.py` with a hand-written confirm-gating
+      closure. Building it would have invented a mechanism that exists nowhere in
+      `write_tools/`, exceeded the read side's precedent (`/control/rom/backup`
+      has no MCP tool at all, W08.7), and -- the actual objection -- let an agent
+      supply both the request *and* the confirmations that exist to check it,
+      making the one check whose whole purpose is to be performed by somebody
+      looking at the hardware into a formality. `docs/mcp-server.md` records it as
+      an explicit absence rather than an oversight. *Reversing this is an operator
+      decision, not an implementation detail.*
+    - The guardrail in `tests/test_nonvolatile_write.py` changed from "no flash
+      route exists" to a **tighter** claim: the only mutating flash routes are the
+      ones the module declares, both confirmations are required fields, and no
+      file anywhere under `src/mcp_server` names the job, the route or the
+      authorizer.
+    - `tests/fixtures/scope_config_golden.json` was extended **by hand** with only
+      `daemon.flash_jobs_dir`, after confirming it was the sole difference across
+      all 12 entries. That fixture records what `scope_config` returned *before*
+      the package split, so regenerating it would have quietly re-baselined every
+      value it exists to pin; the docstring now says so and names what was added
+      this way.
+    - *Caught by the suite, both real rules:* a test module is not a library
+      (`test_source_rules.py`), so the fake npkern ECU moved to
+      `tests/ecu_flash_builders.py` under public names; and every route registrar
+      takes exactly `(app, ctx)` (`test_app_context_wiring.py`), so the job comes
+      from `app.state.ecu_flash_job` the way the ROM editor's images come from
+      `app.state.rom_library`.
+  - *Carried into D:* **no job is constructed yet, so no flash can be started
+    from the product.** Entering the bootloader needs the GPL kernel's own
+    encryption and the ECU's SecurityAccess keyset, neither of which is in this
+    repository; the routes answer with that reason, distinct from "no kernel
+    configured", rather than 404ing as if the feature were missing. How those two
+    reach the daemon (a configured helper module? an `app.state` provider set by
+    an out-of-tree entry point?) is the first open question in D, and it is an
+    architecture decision, not a wiring detail. Also: `canary-rw/flash_dryrun.py`
+    on the bench Pi still references the deleted `ef.MapSelector` and must read
+    `rom_map.map_selector` before the next bench run.
 - [ ] **D. Truck-ready specifics.** Flash-wear ledger (~100 erase/sector
   budget; track per sector — `reference_flash_wear`), the block-15 map-slot
   target end to end, and the truck's own `rom_flash.yaml` if it diverges. The
