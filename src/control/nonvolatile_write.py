@@ -38,7 +38,6 @@ from typing import Any, Protocol, TypeVar
 from src.collection.hat_revision import fitted_hat
 from src.config import HardwareConfig, NonvolatileWriteConfig
 from src.control.audit import ControlAuditLogger
-from src.decode.hat_adc_board import load_hat_adc_board
 from src.timefmt import parse_iso_utc
 from src.vehicle_state import VehicleState, engine_running_evidence
 
@@ -91,15 +90,29 @@ class SupplyVoltageSources:
 
 
 def supply_voltage_sources(hardware: HardwareConfig) -> SupplyVoltageSources:
-    """:data:`SUPPLY_VOLTAGE_SOURCES`, less a 12 V sense whose calibration is
-    not known.
+    """:data:`SUPPLY_VOLTAGE_SOURCES`, less a sense no HAT can supply.
 
-    Rev 2.1's sense is the ADS8688A's CH0. Until its ``gain_trim`` is measured
-    against a meter (open item 23), the divider's 1 % parts alone leave it
-    about ±1.6 % out, so an 11.3 V battery can read 11.5 V. That reading is
-    still fine for telling parked from bench, but it must not pass a write's
-    battery floor. The gate then falls back to the ECM's own reading, which a
-    write's ``ignition_only`` state guarantees is awake."""
+    **An uncalibrated rev 2.1 sense is trusted for a write** (operator,
+    2026-12-29). It was withheld until its ``gain_trim`` was measured against a
+    meter, on the grounds that the divider's 1 % parts leave it about ±1.6 %
+    out. That withholding made every write on the truck impossible rather than
+    careful: the sense was held back, and the only source left -- the ECM's own
+    reading -- is one :data:`VOLTAGE_SOURCES_DURING_A_WRITE` cannot accept,
+    because it stops with the program the kernel replaces. So the gate refused
+    on a rig that has in fact been reflashed many times.
+
+    The margin absorbs the error. ±1.6 % at the 11.5 V floor is ±0.18 V, so a
+    reading at the floor means at worst a true 11.3 V -- still about 0.8 V above
+    the 10.48 V at which the ECM's own SecurityAccess handler refuses to unlock
+    (``0xFFFF11A1 < 0x83``, 0.08 V per count). The uncertainty is a fifth of the
+    margin the floor already carries over the hardware's own limit, and the
+    alternative in practice is no voltage monitoring at all, which is what every
+    UpRev flash on this truck has had.
+
+    The reading stays marked ``calibrated: False`` in its own metadata, so what
+    was measured and what was trimmed is still legible; measuring ``gain_trim``
+    remains worth doing, it is simply not a precondition for writing.
+    """
     sense = ("sensor", "SUPPLY_VOLTAGE")
     others = tuple(s for s in SUPPLY_VOLTAGE_SOURCES if s != sense)
     if not hardware.supply_voltage.enabled:
@@ -109,17 +122,6 @@ def supply_voltage_sources(hardware: HardwareConfig) -> SupplyVoltageSources:
     if revision is None:
         why = "; ".join(hat.problems) or "no CANary-HAT identified"
         return SupplyVoltageSources(others, (f"sensor:SUPPLY_VOLTAGE: {why}",))
-    if revision.supply_adc == "ads8688a":
-        board = load_hat_adc_board(hardware.hat_adc.board)
-        if board.supply.gain_trim is None:
-            return SupplyVoltageSources(
-                others,
-                (
-                    "sensor:SUPPLY_VOLTAGE: rev 2.1's 12 V sense is uncalibrated "
-                    f"(supply.gain_trim is null in {hardware.hat_adc.board.name} until it is "
-                    "measured against a meter, open item 23)",
-                ),
-            )
     return SupplyVoltageSources(SUPPLY_VOLTAGE_SOURCES)
 
 

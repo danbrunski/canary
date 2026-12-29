@@ -501,10 +501,21 @@ The missing piece is the **authorized flash transport** that plugs into
     inside the normal range: over 19 stored key-on, engine-off sessions the truck
     read 11.8-12.4 V, dipped below 12.0 in 11 and below 11.5 in one. The ECM's
     own firmware refuses to unlock below 10.48 V.
-  - [ ] **The truck's 12 V sense must be calibrated first.** The ECM's own
-    voltage stops with its program, so a flash needs the HAT's sense, and rev
-    2.1's is withheld until `gain_trim` is measured against a meter
-    (`data/hat_adc_rev2_1.yaml`, open item 23). The bench reads 12.1 V.
+  - [x] **The truck's 12 V sense gates a write uncalibrated** (operator,
+    2026-12-29: "we don't need to test the truck against the meter... whatever
+    gate is stopping that, remove it"). Withholding rev 2.1's sense until
+    `gain_trim` was measured did not make a write careful, it made it
+    impossible: the sense was held back and the only source left, the ECM's own
+    reading, is one `VOLTAGE_SOURCES_DURING_A_WRITE` cannot accept, because it
+    stops with the program the kernel replaces. The truck has in fact been
+    reflashed many times. The margin absorbs the error: ±1.6 % at the 11.5 V
+    floor is ±0.18 V, a fifth of the ~1.0 V the floor already carries over the
+    10.48 V at which the ECM's own handler refuses to unlock, and the practical
+    alternative is the no-monitoring-at-all that every UpRev flash has had.
+    Readings stay marked `calibrated: false`, and measuring `gain_trim`
+    (`data/hat_adc_rev2_1.yaml`, open item 23) is still worth doing — it is
+    simply not a precondition. `VOLTAGE_SOURCES_DURING_A_WRITE` is unchanged and
+    pinned by a test: that one is physics, not policy.
   - [x] **A repair operation finishes a write that stopped part-way**
     (`operation: repair`, 2026-12-29). It refuses unless
     `unverified_write.json` exists, takes its target from the image that record

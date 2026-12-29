@@ -664,7 +664,7 @@ def test_bring_up_says_why_in_one_line(capsys: pytest.CaptureFixture[str], tmp_p
 
 
 # --------------------------------------------------------------------------
-# The reflash battery floor never trusts an uncalibrated rev 2.1 sense
+# The reflash battery floor reads the 12 V sense, calibrated or not
 # --------------------------------------------------------------------------
 
 
@@ -683,7 +683,17 @@ def _gate_hardware(rev: str, *, gain_trim: float | None, tmp_path: Path):  # typ
     )
 
 
-def test_an_uncalibrated_rev_2_1_sense_is_withheld_from_the_write_gate(tmp_path: Path) -> None:
+def test_an_uncalibrated_rev_2_1_sense_still_gates_a_write(tmp_path: Path) -> None:
+    """Operator, 2026-12-29: withholding it did not make a write careful, it
+    made it impossible.
+
+    The sense was held back until ``gain_trim`` was measured, which left only
+    the ECM's own reading -- and ``VOLTAGE_SOURCES_DURING_A_WRITE`` cannot
+    accept that one, because it stops with the program the kernel replaces. So
+    the truck, which has been reflashed many times, could not pass the gate at
+    all. ±1.6 % at the 11.5 V floor is ±0.18 V against the ~1.0 V the floor
+    already carries over the ECM's own 10.48 V refusal point.
+    """
     from datetime import UTC, datetime
 
     from src.control.nonvolatile_write import (
@@ -691,23 +701,32 @@ def test_an_uncalibrated_rev_2_1_sense_is_withheld_from_the_write_gate(tmp_path:
         supply_voltage_sources,
     )
 
-    assert BOARD.supply.gain_trim is None  # the shipped map: not measured yet
+    assert BOARD.supply.gain_trim is None  # the shipped map: still not measured
     sources = supply_voltage_sources(_gate_hardware("2.1", gain_trim=None, tmp_path=tmp_path))
-    assert ("sensor", "SUPPLY_VOLTAGE") not in sources.order
+    assert ("sensor", "SUPPLY_VOLTAGE") in sources.order
+    assert sources.withheld == ()
     now = datetime(2026, 10, 12, 12, 0, 0, tzinfo=UTC)
     sense = {"source": "sensor", "channel": "SUPPLY_VOLTAGE", "value": 12.0, "timestamp": now}
     ecm = {"source": "obd", "channel": "CONTROL_MODULE_VOLTAGE", "value": 11.8, "timestamp": now}
-    # A fresh sense reading 12.0 V is not believed; the ECM's 11.8 V is.
+    # The sense is preferred over the ECM's answer, as on rev 2.0.
     reading = supply_voltage_from_latest_rows(
         [sense, ecm], now=now, max_age_seconds=5.0, sources=sources
     )
-    assert (reading.volts, reading.source) == (11.8, "obd:CONTROL_MODULE_VOLTAGE")
-    # With no ECM reading the write is refused, and the refusal says why.
-    unknown = supply_voltage_from_latest_rows(
-        [sense], now=now, max_age_seconds=5.0, sources=sources
-    )
-    assert unknown.volts is None
-    assert unknown.reason is not None and "uncalibrated" in unknown.reason
+    assert (reading.volts, reading.source) == (12.0, "sensor:SUPPLY_VOLTAGE")
+    # And it alone is enough, which is what a write in the kernel depends on.
+    alone = supply_voltage_from_latest_rows([sense], now=now, max_age_seconds=5.0, sources=sources)
+    assert (alone.volts, alone.source) == (12.0, "sensor:SUPPLY_VOLTAGE")
+
+
+def test_the_ecms_own_voltage_still_cannot_carry_a_write(tmp_path: Path) -> None:
+    """The one supply rule that is physics, not policy: the ECM stops answering
+    once its program is replaced, so its voltage cannot be rechecked between
+    blocks however well it reads beforehand. Trusting the uncalibrated sense
+    does not loosen this."""
+    from src.control.nonvolatile_write import VOLTAGE_SOURCES_DURING_A_WRITE
+
+    assert VOLTAGE_SOURCES_DURING_A_WRITE == frozenset({"sensor:SUPPLY_VOLTAGE"})
+    assert "obd:CONTROL_MODULE_VOLTAGE" not in VOLTAGE_SOURCES_DURING_A_WRITE
 
 
 def test_a_calibrated_sense_and_rev_2_0_s_are_trusted(tmp_path: Path) -> None:
