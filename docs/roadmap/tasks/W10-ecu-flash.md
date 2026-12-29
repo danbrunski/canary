@@ -95,13 +95,31 @@ The missing piece is the **authorized flash transport** that plugs into
     `timing.p3_min_ms: 55` before **every** request -- that gap is the *stock
     application's* requirement, and the running RAM kernel is not the stock
     application. `kflash.py` inherited the same sleep. Two independent fixes,
-    both for C/D and neither to be guessed: give the kernel link its own
-    inter-request gap (measure what the kernel actually needs; do not just lower
-    it), and read 240 B a request through npkern's extended-length reply frame
-    (`kflash15.py` proved 5x; `KlineTransport.read_frame` only parses the
-    single-length form, so `read_region` is capped at 59 B today). Until then a
-    full_readback verify of the patched-truck plan (blocks 15 + 8, 224 KiB) costs
-    ~5 minutes over K-line, inside the window where the gate re-checks interlocks.
+    both now fixed and measured, not guessed (`d8474fa9`).
+  - *Fixed: 135.2 s -> 17.6 s for block 8, verified on the bench.* A sweep of
+    gap x step over a known 4 KiB window (`canary-rw/kline_read_sweep.py`,
+    off-git), every read checked against the staged image, found **all 63 reads
+    byte-correct at every pair down to a 0 ms gap**:
+
+    | step | 55 ms | 25 ms | 10 ms | 5 ms | 2 ms | 1 ms | 0 ms |
+    |---|---|---|---|---|---|---|---|
+    | 48 B | 0.71 | 1.29 | 2.22 | 2.92 | 3.59 | 3.89 | 4.24 |
+    | 128 B | 1.58 | 2.55 | 3.68 | 4.31 | 4.81 | 5.00 | 5.21 |
+    | 240 B | 2.34 | 3.41 | 4.44 | 4.93 | 5.29 | 5.41 | **5.56** |
+
+    (KB/s.) `SciKernelLink.inter_request_s` now has **no default**, so the entry
+    (which does need the profile's 55 ms) and the kernel (which does not) each
+    state their side; the kernel's is `KERNEL_INTER_REQUEST_S = 1 ms`, 97 % of the
+    achievable rate with margin for host jitter that 0 ms has none of.
+    `SciKernelLink` reads npkern's extended (`00 <len>`) reply header itself, so a
+    read carries 240 B instead of 59, and `read_region` takes its step from the
+    link's own `max_read_step` -- **the CAN pipe stays at 48**, because a 240 B
+    reply is 35 back-to-back frames out of the kernel's single mailbox and whether
+    the host keeps up was never tested. Re-ran the dry run on the bench: 96 KiB in
+    **17.6 s (5.5 KB/s), same sha, byte-identical** -- 89 % of the 6.25 KB/s wire
+    ceiling at 62500 baud. A full_readback of the patched-truck plan (blocks 15+8,
+    224 KiB) now costs ~40 s rather than ~5 minutes. CAN stays ~3.5x faster, so
+    prefer it for large verifies.
   - *Carried into C:* source `MapSelector` from vehicle data, not shared code
     (candidate: a `map_selector` block in `rom_map.yaml`, which `rom_targets.yaml`
     must match); check the kernel's sha256 against daemon config before upload;
