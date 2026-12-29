@@ -165,23 +165,40 @@ Start a capture profile and optional bus-budget override in one daemon transacti
 
 `POST /control/obd_request` — one-shot OBD/UDS request. `service` accepts any service byte — read, write and actuation alike; nothing filters it. Ask for one specific `service`/`identifier` immediately instead of waiting for the poll scheduler's cadence — Mode 06/DTC sit on a 5-minute tier. `header` overrides the default functional request id (`0x7DF`) to address a specific module (`0x7E0` for the engine ECM, or another module's tester address — opens up non-ECM modules nothing else reaches). The identifier's width follows its value by default (one byte up to `0xFF`, two above); `identifier_bytes` (`1`/`2`) fixes it (`21 1F` to a KWP module, `22 00 05` for a DID below `0x100`), and `data_hex` sends exact bytes after the service byte instead (up to 6, e.g. `17 FF 00`). `response_id` declares a reply id that is not `header + 8` (the BCM: `header=0x745, response_id=0x765`); without it that reply is never heard. A too-wide identifier or `data_hex` beside an identifier is refused, not truncated; `request_hex` in the result is what went on the wire. Decodes the response when a Mode 01/02 PID, Mode 03/07/0A DTC list, Mode 09 ASCII InfoType, or catalogued Mode 22 DID matches; otherwise returns `raw_hex` only. `responded: false` means no answer in time, not necessarily "unsupported" — arm `set_passive_mode` first if another tool owns a diagnostic session, since this transmits like any other OBD request
 
-### Not here: reflashing the ECU
+### `get_ecu_flash_status` / `get_ecu_flash_history` / `start_ecu_flash`
 
-There is deliberately **no MCP tool that writes non-volatile memory** — no
-reflash, no calibration write. The HTTP surface has them
-(`POST /control/ecu/flash`, W10) and nothing mirrors them here.
+`GET /control/ecu/flash`, `GET /control/ecu/flash/history`,
+`POST /control/ecu/flash` (W10). **`start_ecu_flash` writes the ECU's
+non-volatile memory** — the one operation here whose failure mode is an
+unrecoverable module.
 
-The reason is the shape of the authorization. `src.control.nonvolatile_write`
-only mints permission when the caller restates, from the file and the module in
-front of them, the image sha256 and the ECU being written. An agent calling a
-flash tool would be supplying both the request *and* its confirmations, which
-makes the confirmation a formality — the one check whose entire purpose is to be
-performed by somebody who can see the hardware. The read side
-(`/control/rom/backup`) set the same precedent: HTTP-only, operator-driven.
+Call it only when the operator has asked for *that* write, in those words, at
+that time. Never on your own initiative, never inferred from a broader
+instruction ("tune it", "fix the fuelling", "deploy"), never carried from one
+flash to the next. Read `get_ecu_flash_status` first and tell the operator what
+it reports: it lists every precondition with its own verdict, so a refusal can
+be seen before it is provoked.
+
+**What the confirmation means here.** On HTTP, `confirm_image_sha256` and
+`confirm_ecu` are a person restating, from the file and the module label in
+front of them, what is being written and where. Called from MCP the agent
+supplies the request *and* those fields, so the gate compares a transcription,
+not an independent check. The operator asked for the tool knowing that
+(2026-12-28). The bound on what it costs: the failure it stops catching is
+"wrote the wrong image". Everything that makes a flash *physically* unsafe is
+read from live telemetry and unaffected — key on, engine off
+(`vehicle_state == ignition_only`), stationary, battery and UPS margin,
+re-checked when permission is minted and again between blocks — as are the
+full read-back before any reset and the ~100-cycle erase budget.
+
+If a reply carries `kernel_left_running`, a write was attempted and the
+calibration's state is unknown. Do not reset the ECM, cut its power, or start
+another flash: say so to the operator immediately and quote the detail. The
+running kernel is the only thing that can re-flash that block.
 
 Reads of any depth are fine from here, and so are volatile, reversible writes
-(clear DTC, actuation tests, session control) via `obd_request` — those are
-ordinary diagnostic work and need none of the above.
+(clear DTC, actuation tests, session control) via `obd_request` — those need
+none of the above.
 
 ## Transports
 

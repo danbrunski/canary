@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import replace
@@ -398,17 +399,30 @@ def test_every_authorization_request_is_audited(
     assert entries[-1]["payload"]["reason_code"] == "ups_soc_low"
 
 
-def test_only_the_named_flash_route_mutates_and_no_mcp_tool_does(tmp_path: Path) -> None:
-    """W10 C3 replaces "no flash route exists" with a tighter claim.
+def test_only_the_named_flash_route_mutates_and_the_mcp_path_is_the_declared_one(
+    tmp_path: Path,
+) -> None:
+    """What is pinned after W10 D, when the operator asked for an MCP tool.
 
-    The route now exists, so this pins what matters instead: the *only* routes
-    that can start a non-volatile write are the ones
-    :mod:`src.dashboard.routes.ecu_flash` declares, they require the operator's
-    two confirmations as fields with no defaults, and nothing in the MCP server
-    can start one at all. The last part is the point -- an agent that could call
-    a flash tool would be supplying both the request and the confirmations that
-    exist to check it, and the read side (``/control/rom/backup``) already set
-    the precedent of being HTTP-only.
+    The MCP surface *can* now start a flash (operator decision, 2026-12-28),
+    which this test previously forbade. What it pins instead:
+
+    * the only routes that can start a non-volatile write are the ones
+      :mod:`src.dashboard.routes.ecu_flash` declares;
+    * both operator confirmations are required fields with no defaults, on both
+      surfaces -- the MCP tool has no way to omit or default them, so the worst
+      it can do is transcribe, never skip;
+    * the MCP tool reaches the ECU only through that route, so every interlock,
+      the read-back and the erase budget apply identically. It does not import
+      the job, the guard or the authorizer, and so cannot mint an authorization
+      or bypass the gate;
+    * nothing else under ``src/mcp_server`` touches the authorizer.
+
+    The weakening is real and bounded: called from MCP, the confirmation is the
+    agent transcribing rather than a person checking the hardware, so the
+    failure it stops being able to catch is "wrote the wrong image". Everything
+    that makes a flash physically unsafe -- engine running, moving, low
+    voltage, no read-back -- is read from live telemetry and unchanged.
     """
     from src.dashboard.api import create_app
     from src.mcp_server import server as mcp_server
@@ -466,13 +480,37 @@ def test_only_the_named_flash_route_mutates_and_no_mcp_tool_does(tmp_path: Path)
     with pytest.raises(ValidationError):
         EcuFlashRequest(image_sha256="a" * 64)  # type: ignore[call-arg]
 
-    # Nothing on the MCP surface can start a flash or mint an authorization.
+    # The MCP flash tool exists, and reaches the ECU only through that route.
+    from src.mcp_server import server as mcp_srv
+    from src.mcp_server.write_tools import flash as mcp_flash
+
+    tools = {d.delegate.__name__ for d in mcp_srv.READ_DELEGATIONS + mcp_srv.WRITE_DELEGATIONS}
+    assert "start_ecu_flash" in tools
+
+    # Its confirmations are required of its caller too: no defaults, so an
+    # agent can transcribe them wrongly but cannot leave them out.
+    params = inspect.signature(mcp_flash.start_ecu_flash).parameters
+    for name in ("image_sha256", "confirm_image_sha256", "confirm_ecu"):
+        assert params[name].default is inspect.Parameter.empty, name
+
+    # Nothing under src/mcp_server mints an authorization or drives the job or
+    # the transport directly: the route is the only way in, so the interlocks,
+    # the read-back and the erase budget cannot be sidestepped.
     mcp_dir = Path(mcp_server.__file__).parent
     for module in sorted(mcp_dir.rglob("*.py")):
+        if "__pycache__" in module.parts:
+            continue
         text = module.read_text()
         assert "authorize_nonvolatile_write" not in text, module
+        assert "NonvolatileWriteGuard" not in text, module
         assert "EcuFlashJob" not in text, module
-        assert "/control/ecu/flash" not in text, module
+        assert "FlashWriter" not in text, module
+    flash_paths = {
+        line.split('path="')[1].split('"')[0]
+        for line in Path(mcp_flash.__file__).read_text().splitlines()
+        if 'path="' in line
+    }
+    assert flash_paths == {"/control/ecu/flash"}
 
 
 # --- H03.2: the production supply-voltage reader ---------------------------

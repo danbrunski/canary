@@ -61,6 +61,9 @@ from src.mcp_server.tools import (
     dtc as dtc_tool,
 )
 from src.mcp_server.tools import (
+    ecu_flash as ecu_flash_tool,
+)
+from src.mcp_server.tools import (
     jobs as jobs_tool,
 )
 from src.mcp_server.tools import (
@@ -125,6 +128,7 @@ from src.mcp_server.write_tools import (
 from src.mcp_server.write_tools import (
     feedback as feedback_tool,
 )
+from src.mcp_server.write_tools import flash as flash_write_tool
 from src.mcp_server.write_tools import (
     jobs as jobs_write_tool,
 )
@@ -228,6 +232,8 @@ READ_DELEGATIONS: tuple[Delegation, ...] = (
     Delegation(brain_tool.get_ecu_application_model),
     Delegation(brain_tool.list_brain_jobs),
     Delegation(brain_tool.get_brain_job),
+    Delegation(ecu_flash_tool.get_ecu_flash_status),
+    Delegation(ecu_flash_tool.get_ecu_flash_history),
     Delegation(rom_editor_tool.preview_rom_edit),
     Delegation(rom_editor_tool.simulate_rom_edit),
     Delegation(rom_editor_tool.list_sim_runs),
@@ -242,6 +248,9 @@ WRITE_DELEGATIONS: tuple[Delegation, ...] = (
     Delegation(sessions_write_tool.pin_session, needs_audit=True),
     Delegation(sessions_write_tool.unpin_session, needs_audit=True),
     Delegation(jobs_write_tool.start_job, needs_audit=True),
+    # Non-volatile. See src/mcp_server/write_tools/flash.py for what the
+    # operator's confirmation does and does not mean on this surface.
+    Delegation(flash_write_tool.start_ecu_flash, needs_audit=True),
     Delegation(jobs_write_tool.cancel_job, needs_audit=True),
     Delegation(charge_air_write_tool.set_charge_air_scale, needs_audit=True),
     Delegation(charge_air_write_tool.revert_charge_air_scale, needs_audit=True),
