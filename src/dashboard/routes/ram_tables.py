@@ -88,7 +88,7 @@ def register_ram_table_routes(app: FastAPI, ctx: AppContext) -> None:
             signals=lambda: read_flash_signals(config, ctx),
             audit=ctx.audit_logger,
             ledger=config.daemon.flash_jobs_dir / RAM_TABLES_LEDGER,
-            session_dir=ctx.session.writer_session_dir,
+            session_dir=lambda: ctx.session.writer_session_dir(),
             publish=ctx.publish_control_event,
         )
     app.state.ram_table_job = job
