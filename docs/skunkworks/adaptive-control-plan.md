@@ -21,6 +21,10 @@ manifold pressure, and what belongs in the ECM against the Pi.
 - **Sizes (starting values, section 4):** 1° of retard per 7 °C of charge temperature past
   the proven range, 1° per 3 kPa of manifold pressure past it, 1 % more fuel per degree
   pulled. Capped at 6° and 6 % (11.7 → 11.0:1).
+- **Altitude is protection, not tuning, so it goes in the ECM first** (operator,
+  2026-12-30). At sea level the same pedal moves 23 % more air than anything driven so
+  far. The ECM reads the barometer itself and has an unused torque limit map on it
+  (section 4).
 - **The ECM keeps everything fast and everything that must survive a dead Pi.** The Pi
   measures, predicts, learns and explains.
 - **One thing can be fixed today by an ordinary flash** (section 5): the ECM's own
@@ -145,6 +149,18 @@ scored against, not measurements of this engine.
   manifold pressure to the proven maximum with the throttle (the ECM's torque cap did
   this under boost until the 2026-12-27 tunes raised it), then 1° per 3 kPa beyond it. Retard alone cannot cover sea
   level: 7–11° is past any sensible cap.
+- **At sea level the fuel ceiling is close.** The ECM cannot ask for more than 65,280
+  counts of base fuel schedule. Home peaks at 47,000–48,000; scaled by 101/82 that is
+  58,000–59,000 (89–91 %), and −10 °C inlet air against the drives' 8 °C adds 7 %
+  (95–97 %). Past the ceiling fuel stops following air and the mixture goes lean. The
+  airflow meter has room: 254 g/s against a curve that ends at 362.
+- **The ECM can do this without the Pi.** It reads the barometer continuously (PID
+  `0x33`), and its full-load torque limit is scaled by a baro × rpm map (`0xB374`, 8 × 8)
+  that is flat 1.0 with zeroed axes in every tune so far (`docs/ecu-firmware-analysis.md`,
+  "Torque limits and who asks for them"). Filled so the limit falls as 82 / baro above
+  about 84 kPa, it would hold air per revolution to what is proven at home. It is an
+  ordinary calibration flash. That the map bites as read is unproven; it can be shown
+  at home by setting a 10 % cut at 82 kPa for one drive and seeing 10 % less air.
 - **Going up gains margin**, but spending it means leaner or more advance, which is
   the separate decision above.
 - **Fuel delivery moves about ±1 % with altitude by itself.** The rail is not
@@ -239,6 +255,8 @@ Each step states its pass condition before it runs. Stop at any step that fails.
 ## 8. Decisions for the operator
 
 1. **Lower trim B now?** One calibration flash, section 5.
+1. **Fill the barometer torque map?** Section 4. Needed before any drive well below
+   home; nothing else here protects the engine there with the Pi off.
 2. **Which way does silence fail?** This note proposes that a missing measurement makes
    the ECM assume hot air, as production ECUs do with a failed sensor. The existing rule
    is "silence returns to map 1", which is the cold-day tune.
