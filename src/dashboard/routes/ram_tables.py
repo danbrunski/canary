@@ -1,9 +1,8 @@
-"""The ECM's RAM tables over HTTP: read, preview, change (W11.C).
+"""The ECM's RAM tables over HTTP: read, preview, change (W11.C, W12.C).
 
 A change is volatile. Nothing here reaches flash, and a restart of the ECM loads
 the flashed table again, so none of this needs the flash routes' permission. It
-does need the vehicle parked, which :mod:`src.control.ram_table_writer` checks
-before every request it sends.
+does need the vehicle parked, which is checked before every request sent.
 """
 
 from __future__ import annotations
@@ -16,16 +15,35 @@ from fastapi import FastAPI, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import Field
 
-from src.analysis.ram_tables import RAM_TABLES_FILE, RamTableRefusalError, load_ram_tables
+from src.analysis.canary_program import CanaryProgram
+from src.analysis.ecm_receiver import receiver_config, receiver_layout
+from src.analysis.ram_tables import (
+    RAM_TABLES_FILE,
+    RamTableRefusalError,
+    RamTables,
+    load_ram_tables,
+    slot_layout,
+)
+from src.analysis.rom_map import RomMap
 from src.collection import tuning_profile
+from src.collection.can_bus import bus_factory
 from src.collection.kline.profile import load_kline_profile
 from src.config import CanaryConfig
-from src.control.ram_table_job import RAM_TABLES_LEDGER, RamTableJob, VehicleTables
+from src.control.ram_table_job import (
+    RAM_TABLES_LEDGER,
+    RamTableJob,
+    VehicleTables,
+    over_can,
+    over_kline,
+)
+from src.control.ram_table_receiver import receiver_session
+from src.control.rom_backup_recipe import ROM_BACKUP_FILE, load_backup_recipe
 from src.control.rom_library import RomLibrary, RomNotFoundError
 from src.dashboard.app_context import AppContext, mount_router
 from src.dashboard.routes.ecu_flash import read_flash_signals
 from src.strict_model import StrictModel
 from src.vehicle.profiles.scope import config_data_file
+from src.yaml_load import load_yaml_model
 
 
 class RamTablePreviewRequest(StrictModel):
@@ -52,7 +70,12 @@ def vehicle_tables(config: CanaryConfig, library: RomLibrary) -> VehicleTables:
         raise RamTableRefusalError(
             "no_rom_map", f"no ROM map on this install describes calibration {reported}"
         )
-    spec = load_ram_tables(config_data_file(config, RAM_TABLES_FILE).path, match.rom_map)
+    path = config_data_file(config, RAM_TABLES_FILE).path
+    program = library.canary_program(str(reported))
+    if program is not None:
+        limits = load_yaml_model(path, RamTables).model
+        return _canary_tables(config, program, limits, match.rom_map)
+    spec = load_ram_tables(path, match.rom_map)
     if str(reported) not in spec.calibration_ids:
         raise RamTableRefusalError(
             "not_supported",
@@ -60,7 +83,34 @@ def vehicle_tables(config: CanaryConfig, library: RomLibrary) -> VehicleTables:
             "its tables from RAM",
         )
     address = load_kline_profile(config.daemon.kline_profile).ecm_address
-    return VehicleTables(spec=spec, rom_map=match.rom_map, ecm_address=address)
+    return over_kline(spec, slot_layout(spec, match.rom_map), address)
+
+
+def _canary_tables(
+    config: CanaryConfig, program: CanaryProgram, limits: RamTables, rom_map: RomMap
+) -> VehicleTables:
+    """An ECM running CANary's own ROM: ``rom_map`` is that ROM's, derived from the map
+    of the tuned one, and ``limits`` are the same ones (``ram_tables.yaml``)."""
+    tuned = program.calibration.calibration_id.was
+    if tuned not in limits.calibration_ids:
+        raise RamTableRefusalError(
+            "not_supported",
+            f"{RAM_TABLES_FILE} is not for {tuned}, the calibration this ROM was built from",
+        )
+    receiver = program.receiver
+    layout = receiver_layout(receiver, limits, rom_map)
+    block = receiver_config(receiver, limits, rom_map)
+    recipe = load_backup_recipe(config_data_file(config, ROM_BACKUP_FILE).path, None)
+    return over_can(
+        layout,
+        lambda: receiver_session(
+            open_bus=lambda: bus_factory(config.hardware.can),
+            spec=receiver,
+            layout=layout,
+            config=block,
+            recipe=recipe,
+        ),
+    )
 
 
 def flashed_image(library: RomLibrary) -> tuple[str, bytes] | None:

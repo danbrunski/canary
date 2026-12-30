@@ -11,7 +11,7 @@ from src.analysis.rom_editor import export_edits
 from src.analysis.rom_map import DTYPE_BYTES
 from src.paths import DATA_DIR
 from src.yaml_load import load_yaml
-from tests.ram_table_builders import SPEC_FILE, edited, flashed, rom_map, spec
+from tests.ram_table_builders import SPEC_FILE, edited, flashed, layout, rom_map
 from tests.rom_fixtures import synthetic_image, with_checksums
 
 FLASHED = flashed()
@@ -19,9 +19,7 @@ FUEL, TRIM_A, COMP = 0x220, 0x020, 0x660
 
 
 def plan(target: bytes, *, live: bytes = FLASHED) -> rt.TableChangePlan:
-    return rt.plan_table_change(
-        spec=spec(), rom_map=rom_map(), flashed=FLASHED, live=live, target=target
-    )
+    return rt.plan_table_change(layout=layout(), flashed=FLASHED, live=live, target=target)
 
 
 def refusal(target: bytes, *, live: bytes = FLASHED) -> str:
@@ -64,8 +62,8 @@ def test_applying_the_writes_to_the_live_table_gives_the_target() -> None:
     made = plan(target)
     table = bytearray(FLASHED)
     for write in made.writes:
-        assert len(write.after) <= made.spec.service.max_write_bytes
-        at = write.address - made.spec.window.address
+        assert len(write.after) <= made.layout.max_write_bytes
+        at = write.address - made.layout.address
         table[at : at + len(write.after)] = write.after
     assert bytes(table) == target
 
@@ -141,7 +139,7 @@ def test_a_plan_cannot_be_built_by_hand() -> None:
     made = plan(edited(FLASHED, {FUEL: FLASHED[FUEL] + 1}))
     with pytest.raises(TypeError, match="only from plan_table_change"):
         rt.TableChangePlan(
-            spec=made.spec,
+            layout=made.layout,
             live=made.live,
             target=made.target,
             cells=made.cells,
@@ -157,7 +155,7 @@ def test_the_winner_becomes_rom_editor_edits_that_rebuild_it() -> None:
         {FUEL + 5: 150, FUEL + 6: 150, TRIM_A: FLASHED[TRIM_A] + 2, COMP + 17: 128},
     )
     winner = winner[:0x762] + (28_900).to_bytes(2, "big") + winner[0x764:]
-    edits = rt.flash_edits(spec=spec(), rom_map=rom_map(), flashed=FLASHED, winner=winner)
+    edits = rt.flash_edits(layout=layout(), flashed=FLASHED, winner=winner)
     table = bytearray(FLASHED)
     for edit in edits:
         assert edit["slot"] == 1
@@ -176,13 +174,13 @@ def test_the_exported_rom_carries_the_winner_byte_for_byte() -> None:
     base = 0xE0000
     image[base : base + 0x800] = FLASHED
     parent = with_checksums(bytes(image))
-    assert rt.flashed_table(parent, spec(), rom_map()) == FLASHED
+    assert rt.flashed_table(parent, layout()) == FLASHED
     winner = edited(with_k(28_900), {FUEL + 5: 150, TRIM_A + 7: FLASHED[TRIM_A + 7] - 3})
-    edits = rt.flash_edits(spec=spec(), rom_map=rom_map(), flashed=FLASHED, winner=winner)
+    edits = rt.flash_edits(layout=layout(), flashed=FLASHED, winner=winner)
     made = export_edits(
         parent, {"status": "no_match"}, "ram-winner", edits, DATA_DIR / "nissan-xterra-2008"
     )
-    assert rt.flashed_table(made.image, spec(), rom_map()) == winner
+    assert rt.flashed_table(made.image, layout()) == winner
 
 
 @pytest.mark.parametrize(

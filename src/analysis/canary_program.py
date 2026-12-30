@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import struct
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -27,7 +28,8 @@ from pydantic import Field, model_validator
 
 from src.analysis.ecm_receiver import ReceiverCode, ReceiverSpec, add_receiver
 from src.analysis.ram_tables import RamTables
-from src.analysis.rom_map import RomMap
+from src.analysis.rom_image import read_calibration_id
+from src.analysis.rom_map import RomMap, load_rom_map
 from src.analysis.rom_targets import Checksums
 from src.refusal import ReasonedRefusal
 from src.strict_model import FrozenStrictModel
@@ -342,6 +344,37 @@ def canary_rom_map(tuned: RomMap, spec: CanaryProgram) -> RomMap:
     fields["regions"] = _without_covered(fields["regions"])
     fields["tables"] = _tables_at_home(tuned, spec)
     return RomMap.model_validate(fields)
+
+
+def programs_under(profiles_root: Path) -> list[CanaryProgram]:
+    """Every recipe for a ROM of CANary's own, among the platforms' shared files."""
+    return [
+        load_canary_program(path)
+        for path in sorted(profiles_root.glob(f"platforms/*/{CANARY_PROGRAM_FILE}"))
+    ]
+
+
+def maps_of(rom_map: RomMap, programs: Sequence[CanaryProgram]) -> list[RomMap]:
+    """A vehicle's own map, then the map of each CANary ROM built from its tune: the same
+    vehicle with other code in it, reporting another calibration id."""
+    return [
+        rom_map,
+        *(
+            canary_rom_map(rom_map, program)
+            for program in programs
+            if program.calibration.calibration_id.was in rom_map.calibration_ids
+        ),
+    ]
+
+
+def map_of_image(image: bytes, profile_dir: Path) -> RomMap:
+    """Which of a vehicle's maps reads ``image``; its own when none names the image's
+    calibration, so the caller's own check says what is wrong with it."""
+    own, *others = maps_of(load_rom_map(profile_dir), programs_under(profile_dir.parent))
+    return next(
+        (m for m in others if read_calibration_id(image, m) in m.calibration_ids),
+        own,
+    )
 
 
 def _without_covered(regions: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -231,9 +231,14 @@ def _observe_for_capture(
 
 
 #: CANary's own holders that take the ECM's diagnostic session outright
-#: (``tx_gate``): the ECU flash read (W08.7) and the RAM known-answer verifier
-#: (D03.38). The K-line reader yields the ECM to either.
-_ECM_EXCLUSIVE_HOLDERS: tuple[tx_gate.EcmSessionHolder, ...] = ("rom_backup", "memory_verify")
+#: (``tx_gate``): the ECU flash read (W08.7), the RAM known-answer verifier
+#: (D03.38) and a RAM table change over CAN (W12.C). The K-line reader yields the
+#: ECM to any of them.
+_ECM_EXCLUSIVE_HOLDERS: tuple[tx_gate.EcmSessionHolder, ...] = (
+    "rom_backup",
+    "memory_verify",
+    "ram_tables",
+)
 
 
 def _flash_holds_line() -> bool:
@@ -245,7 +250,8 @@ def _flash_holds_line() -> bool:
 
 
 def _holder_words(holder: str) -> str:
-    return "the RAM verifier" if holder == "memory_verify" else "the ECU backup"
+    named = {"memory_verify": "the RAM verifier", "ram_tables": "a RAM table change"}
+    return named.get(holder, "the ECU backup")
 
 
 def _ecm_exclusive_holder() -> tx_gate.EcmSessionHolder | None:

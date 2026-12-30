@@ -45,11 +45,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from src.analysis.canary_program import (
-    CANARY_PROGRAM_FILE,
-    canary_rom_map,
-    load_canary_program,
-)
+from src.analysis.canary_program import CanaryProgram, maps_of, programs_under
 from src.analysis.rom_editor import editor_slot, with_sim_slot
 from src.analysis.rom_extent import ExtentSpec, read_extent
 from src.analysis.rom_image import (
@@ -181,22 +177,24 @@ class RomLibrary:
                 for path in sorted(self.profiles_root.glob(f"*/{ROM_MAP_FILE}"))
                 if not path.parent.name.startswith("_") and path.parent.resolve() != active
             ]
-        programs = [
-            load_canary_program(path)
-            for path in sorted(self.profiles_root.glob(f"platforms/*/{CANARY_PROGRAM_FILE}"))
-        ]
+        programs = programs_under(self.profiles_root)
         maps = []
         for profile in dirs:
             if not (profile / ROM_MAP_FILE).exists():
                 continue
-            rom_map = load_rom_map(profile)
-            maps.append((profile, rom_map))
-            maps += [
-                (profile, canary_rom_map(rom_map, program))
-                for program in programs
-                if program.calibration.calibration_id.was in rom_map.calibration_ids
-            ]
+            maps += [(profile, m) for m in maps_of(load_rom_map(profile), programs)]
         return maps
+
+    def canary_program(self, calibration_id: str) -> CanaryProgram | None:
+        """The recipe of CANary's own ROM that reports ``calibration_id``, if it is one."""
+        return next(
+            (
+                program
+                for program in programs_under(self.profiles_root)
+                if program.calibration.calibration_id.value == calibration_id
+            ),
+            None,
+        )
 
     def map_for(self, image: bytes, maps: Sequence[tuple[Path, RomMap]] | None = None) -> MapMatch:
         """The profile and map that read ``image`` (module docstring).

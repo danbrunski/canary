@@ -91,7 +91,8 @@ export interface RomEditProvenance {
   /** Empty when `effect` is null. */
   ranges: Record<string, unknown>[];
   /** Null when nothing traced the edit: a vehicle with no simulator
-   *  (`sim_base.reason` `sim_kit_undeclared`). Never an empty reach. */
+   *  (`sim_base.reason` `sim_kit_undeclared`), or an image of CANary's own ROM
+   *  (`sim_other_program`). Never an empty reach. */
   effect: RomEditEffect | null;
 }
 
@@ -112,7 +113,8 @@ export interface RomSimBase {
   ok: boolean;
   status?: string | null;
   revision: string | null;
-  /** `sim_kit_undeclared` (the vehicle has no simulator) or
+  /** `sim_kit_undeclared` (the vehicle has no simulator), `sim_other_program`
+   *  (it models another program than this image's) or
    *  `base_not_a_recorded_revision` when not ok. */
   reason: string | null;
 }

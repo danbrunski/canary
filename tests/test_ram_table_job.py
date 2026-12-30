@@ -25,13 +25,15 @@ from src.control import ram_table_job as rj
 from src.control.audit import ControlAuditLogger
 from src.control.ram_table_writer import KlineTableLink
 from src.dashboard.api import create_app
+from src.dashboard.routes import ram_tables as ram_table_routes
 from src.paths import DATA_DIR
 from src.telemetry import TelemetryRecord
 from tests.app import auth_headers
 from tests.configs import daemon_test_config
 from tests.ecu_flash_builders import signals
 from tests.kline_builders import PINS, FakeLines, FakePort, World
-from tests.ram_table_builders import PatchedEcm, edited, flashed, link_to, rom_map, spec
+from tests.ram_table_builders import PatchedEcm, edited, flashed, layout, link_to, spec
+from tests.receiver_builders import Ecm, ReceiverBus, base_image, flashed_window, patched
 from tests.rom_fixtures import synthetic_image, with_checksums
 from tests.waits import HANG_GUARD_SECONDS
 
@@ -81,7 +83,7 @@ class Rig:
             return type(reading)(**{**vars(reading), "vehicle_speed_kph": self.speed})
 
         return rj.RamTableJob(
-            vehicle=lambda: rj.VehicleTables(spec(), rom_map(), 0x10),
+            vehicle=lambda: rj.over_kline(spec(), layout(), 0x10, lambda *a: self.on_ecm(*a)),
             image_for=LIBRARY.__getitem__,
             flashed_image=lambda: self.recorded,
             signals=read_signals,
@@ -89,7 +91,6 @@ class Rig:
             ledger=self.root / rj.RAM_TABLES_LEDGER,
             session_dir=lambda: self.session,
             publish=lambda action, result, _payload: self.events.append((action, result)),
-            on_ecm=lambda *a, **k: self.on_ecm(*a, **k),
         )
 
     def read(self) -> dict[str, Any]:
@@ -316,7 +317,7 @@ def _refuse(_link: Any) -> None:
 
 def test_without_a_collector_nothing_is_sent() -> None:
     with pytest.raises(rt.RamTableRefusalError, match="line_unavailable"):
-        rj.run_on_ecm(spec(), 0x10, lambda link: link.identify(), actions=KlineActions())
+        rj.run_on_ecm(spec(), 0x10, lambda link: link.read_table(), actions=KlineActions())
 
 
 def test_a_request_the_collector_never_takes_is_withdrawn() -> None:
@@ -324,7 +325,7 @@ def test_a_request_the_collector_never_takes_is_withdrawn() -> None:
     actions.attach()
     with pytest.raises(rt.RamTableRefusalError, match="nothing sent"):
         rj.run_on_ecm(
-            spec(), 0x10, lambda link: link.identify(), actions=actions, pickup_timeout=0.01
+            spec(), 0x10, lambda link: link.read_table(), actions=actions, pickup_timeout=0.01
         )
     assert not actions.pending()
 
@@ -391,6 +392,31 @@ def test_a_read_is_refused_unless_this_ecm_is_known_to_run_from_ram(
     )
     reply = client.post("/control/ecu/ram-tables/read", headers=auth_headers())
     assert (reply.status_code, why in reply.json()["detail"]) == (409, True), reply.json()
+
+
+def test_canarys_own_rom_is_read_and_changed_over_can(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, clean_line: None
+) -> None:
+    """The same routes, by the id the ECM reports: no K-line, and the compiled receiver
+    answering on the bus the daemon opens."""
+    image = patched(base_image())
+    bus = ReceiverBus(Ecm(image))
+    monkeypatch.setattr(ram_table_routes, "bus_factory", lambda _config: bus)
+    monkeypatch.setattr(
+        tuning_profile, "calibration_snapshot", lambda: {"ecu_calibration_id": "1ZS44ACAN01"}
+    )
+    reply = client.post("/control/ecu/ram-tables/read", headers=auth_headers())
+    assert reply.status_code == 202, reply.json()
+    client.app.state.ram_table_job.join(HANG_GUARD_SECONDS)  # type: ignore[attr-defined]
+    state = client.get("/control/ecu/ram-tables", headers=auth_headers()).json()
+    assert state["last"]["outcome"] == "read", state["last"]
+    assert state["tables"]["live_id"] == rt.table_id(flashed_window(image))
+    assert state["tables"]["runs_flashed_table"]
+    # Nothing here shows the vehicle is parked, so a change goes no further than asking.
+    asked = {"image_sha256": None, "confirm_target_id": "ram-1"}
+    refused = client.post("/control/ecu/ram-tables", headers=auth_headers(), json=asked)
+    assert (refused.status_code, "nothing_to_change" in refused.json()["detail"]) == (409, True)
+    assert tx_gate.ecm_session_owner() == "can_diagnostics"
 
 
 def test_a_read_on_the_trucks_calibration_gets_as_far_as_the_line(

@@ -101,6 +101,7 @@ from pydantic import (
     model_validator,
 )
 
+from src.analysis.canary_program import map_of_image
 from src.analysis.ecu_application import ApplicationModel, ApplicationModelRefusalError
 from src.analysis.fuel_comp_inputs import FUEL_COMP_FILE, load_fuel_comp_declaration
 from src.analysis.fuel_plant import FuelPlantRefusalError, plant_qualification
@@ -124,7 +125,7 @@ from src.analysis.rom_image import (
     table_values,
 )
 from src.analysis.rom_levers import classify_edit
-from src.analysis.rom_map import ROM_MAP_FILE, RomMap, load_rom_map, rom_map_sha256
+from src.analysis.rom_map import ROM_MAP_FILE, RomMap, rom_map_sha256
 from src.analysis.sim_cells import (
     CellTable,
     Grid,
@@ -210,6 +211,9 @@ TIMING_SOURCE = "stated: ROM Editor"
 BASE_NOT_RECORDED = "base_not_a_recorded_revision"
 #: Why a vehicle with no ``sim_kit.yaml`` previews without a simulator.
 SIM_KIT_UNDECLARED = "sim_kit_undeclared"
+#: Why an image of CANary's own ROM previews without one: the simulator models the
+#: program with UpRev's map slots.
+SIM_OTHER_PROGRAM = "sim_other_program"
 #: Why an edit's spec cannot be exported.
 TABLE_NOT_VERIFIED = "table_not_verified"
 #: Why an image cannot be exported: the map does not describe its calibration.
@@ -448,16 +452,25 @@ def _sim_kit(profile_dir: Path, kit: SimKit | None) -> SimKit:
     return kit if kit is not None else load_sim_kit(profile_dir).kit
 
 
-def _preview_kit(profile_dir: Path, kit: SimKit | None) -> tuple[SimKit | None, str | None]:
-    """The kit a preview traces through, or None and :data:`SIM_KIT_UNDECLARED`
-    when the vehicle declares no simulator. Only that refusal degrades: a kit
-    that is declared and broken is still refused by name."""
+def _preview_kit(
+    image: bytes, profile_dir: Path, kit: SimKit | None
+) -> tuple[SimKit | None, RomMap, str | None]:
+    """The kit a preview traces through, and the map that reads the image. No kit, and
+    why, when the vehicle declares no simulator (:data:`SIM_KIT_UNDECLARED`) or it is for
+    another program than the image's (:data:`SIM_OTHER_PROGRAM`). Only those degrade: a
+    kit that is declared and broken is still refused by name."""
+    if kit is not None:
+        return kit, kit.rom_map, None
+    rom_map = map_of_image(image, profile_dir)
     try:
-        return _sim_kit(profile_dir, kit), None
+        kit = _sim_kit(profile_dir, None)
+        if rom_map.calibration_ids == kit.rom_map.calibration_ids:
+            return kit, kit.rom_map, None
+        return None, rom_map, SIM_OTHER_PROGRAM
     except SimulationRefusalError as exc:
         if exc.reason != SIM_KIT_UNDECLARED:
             raise
-        return None, SIM_KIT_UNDECLARED
+        return None, rom_map, SIM_KIT_UNDECLARED
 
 
 def compare_images(
@@ -539,15 +552,14 @@ def preview_edits(
     here words it. ``kit`` replaces the profile's simulator kit (tests on a
     synthetic image).
 
-    A vehicle with no ``sim_kit.yaml`` previews from its map alone
-    (:func:`~src.analysis.rom_edit_spec.build_untraced_candidate`):
+    A vehicle with no ``sim_kit.yaml``, and an image of CANary's own ROM, preview from
+    the map alone (:func:`~src.analysis.rom_edit_spec.build_untraced_candidate`):
     ``provenance["effect"]`` and ``levers`` are None and ``sim_base`` says
-    :data:`SIM_KIT_UNDECLARED`. ``spec_yaml`` is None when an edited table is
-    not verified, and ``export`` says why (:func:`spec_export`)."""
+    :data:`SIM_KIT_UNDECLARED` or :data:`SIM_OTHER_PROGRAM`. ``spec_yaml`` is None when
+    an edited table is not verified, and ``export`` says why (:func:`spec_export`)."""
     profile_dir = Path(profile_dir)
     base = library_base(image, revision_match, sha256=sha256)
-    kit, kit_reason = _preview_kit(profile_dir, kit)
-    rom_map = load_rom_map(profile_dir) if kit is None else kit.rom_map
+    kit, rom_map, kit_reason = _preview_kit(image, profile_dir, kit)
     slot = editor_slot(profile_dir)
     spec = editor_spec(base, label, edits, rom_map, slot=slot)
     levers: dict[str, Any] | None = None
@@ -617,7 +629,7 @@ def export_edits(
     ones), ``cells`` (old -> new raw) and ``image_sha256``."""
     profile_dir = Path(profile_dir)
     base = library_base(image, revision_match, sha256=sha256)
-    rom_map = load_rom_map(profile_dir)
+    rom_map = map_of_image(image, profile_dir)
     calibration_id = read_calibration_id(image, rom_map)
     unmapped = map_applies(calibration_id, rom_map)
     if unmapped is not None:
@@ -1096,7 +1108,15 @@ def simulate_edits(
         )
     _recorded(base)
     _bounded(request)
-    kit = _sim_kit(profile_dir, kit)
+    replaced, kit = kit, _sim_kit(profile_dir, kit)
+    if replaced is None:
+        own, modeled = map_of_image(image, profile_dir).calibration_ids, kit.rom_map.calibration_ids
+        if own != modeled:
+            raise SimulationRefusalError(
+                SIM_OTHER_PROGRAM,
+                f"the image is calibration {', '.join(own)}, CANary's own ROM; the simulator "
+                f"models {', '.join(modeled)} (the page still previews the edits)",
+            )
     slot = editor_slot(profile_dir)
     spec = editor_spec(base, request.label, request.edits, kit.rom_map, slot=slot)
     candidate_image, provenance = _candidate(base, spec, _EditContext.of(kit), slot=slot)
@@ -1428,6 +1448,7 @@ __all__ = [
     "PARENT_CHECKSUM_FAILED",
     "REFUSALS",
     "SIM_KIT_UNDECLARED",
+    "SIM_OTHER_PROGRAM",
     "SIM_SLOT",
     "SLOT_SOURCE",
     "STFT_LIMIT",

@@ -95,6 +95,54 @@ def build_body_request_payload(service: int, body: bytes) -> bytes:
     return frame + bytes(8 - len(frame))
 
 
+#: A First Frame's length field is 12 bits.
+MAX_SEGMENTED_REQUEST = 0xFFF
+
+
+def segment_request(service: int, body: bytes) -> tuple[bytes, ...]:
+    """``<service> <body…>`` as ISO-TP frames, for a request one frame cannot carry.
+
+    The First Frame, then the Consecutive Frames the ECU's flow control lets out.
+    """
+    payload = bytes([service]) + body
+    if not MAX_SINGLE_FRAME_REQUEST_BODY + 1 < len(payload) <= MAX_SEGMENTED_REQUEST:
+        raise ValueError(f"a segmented request is 8 to 4095 bytes, got {len(payload)}")
+    first = (PCI_FIRST_FRAME << 12 | len(payload)).to_bytes(2, "big") + payload[:6]
+    rest = [payload[at : at + 7] for at in range(6, len(payload), 7)]
+    return (
+        first,
+        *(
+            bytes([PCI_CONSECUTIVE_FRAME << 4 | (number & 0xF)]) + chunk.ljust(7, b"\x00")
+            for number, chunk in enumerate(rest, start=1)
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class FlowControl:
+    """The receiver's answer to a First Frame, and after each block."""
+
+    #: 0 continue, 1 wait for another flow control, 2 refused as too long.
+    status: int
+    #: Frames until the next flow control; 0 is no limit.
+    block_size: int
+    separation_seconds: float
+
+
+def parse_flow_control(data: bytes) -> FlowControl | None:
+    """``data`` as a flow control frame, or ``None`` when it is another kind."""
+    if len(data) < 3 or data[0] >> 4 != PCI_FLOW_CONTROL:
+        return None
+    raw = data[2]
+    if raw <= 0x7F:
+        separation = raw / 1000
+    elif 0xF1 <= raw <= 0xF9:
+        separation = (raw - 0xF0) / 10_000
+    else:  # reserved: the standard says use the longest
+        separation = 0.127
+    return FlowControl(data[0] & 0xF, data[1], separation)
+
+
 #: ReadMemoryByAddress. A read: it cannot alter the ECU. Its write
 #: counterpart (0x3D, WriteMemoryByAddress) is deliberately absent from this
 #: module -- the no-reflash line is about non-volatile memory, and a memory
@@ -724,6 +772,10 @@ __all__ = [
     "DEFAULT_RESPONSE_ID_MAX",
     "DEFAULT_RESPONSE_ID_MIN",
     "FLOW_CONTROL_CTS",
+    "MAX_SEGMENTED_REQUEST",
+    "FlowControl",
+    "parse_flow_control",
+    "segment_request",
     "NRC_NAMES",
     "PERMANENT_REFUSAL_NRCS",
     "RESPONSE_PENDING_NRC",

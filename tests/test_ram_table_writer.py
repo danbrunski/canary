@@ -16,7 +16,7 @@ from src.control import ram_table_writer as rw
 from src.control.audit import ControlAuditLogger
 from src.control.nonvolatile_write import NonvolatileWriteSignals
 from tests.ecu_flash_builders import signals
-from tests.ram_table_builders import PatchedEcm, edited, flashed, link_to, rom_map, spec
+from tests.ram_table_builders import PatchedEcm, edited, flashed, layout, link_to
 
 FLASHED = flashed()
 FUEL, TRIM_A = 0x220, 0x020
@@ -34,9 +34,7 @@ def idling(rpm: float = 650.0, **changes: object) -> NonvolatileWriteSignals:
 
 
 def plan(target: bytes, live: bytes = FLASHED) -> rt.TableChangePlan:
-    return rt.plan_table_change(
-        spec=spec(), rom_map=rom_map(), flashed=FLASHED, live=live, target=target
-    )
+    return rt.plan_table_change(layout=layout(), flashed=FLASHED, live=live, target=target)
 
 
 @pytest.fixture
@@ -89,7 +87,7 @@ def test_the_tuning_loop_drive_update_drive_then_flash(audit: ControlAuditLogger
     assert ecm.table == FLASHED
     assert send(ecm, audit, plan(second)).table_id == rt.table_id(second)
 
-    edits = rt.flash_edits(spec=spec(), rom_map=rom_map(), flashed=FLASHED, winner=ecm.table)
+    edits = rt.flash_edits(layout=layout(), flashed=FLASHED, winner=ecm.table)
     assert {edit["table"] for edit in edits} == {"fuel_targets", "timing_trim_a"}
 
 

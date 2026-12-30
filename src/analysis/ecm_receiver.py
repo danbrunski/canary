@@ -20,13 +20,24 @@ from pathlib import Path
 
 from pydantic import Field, model_validator
 
-from src.analysis.ram_tables import RAM_END, RAM_START, RamTables, value_mask
+from src.analysis.ram_tables import (
+    RAM_END,
+    RAM_START,
+    CopiedSpan,
+    PlacedTable,
+    RamTables,
+    TableLayout,
+    check_limits_fit,
+    value_mask,
+)
 from src.analysis.rom_map import DTYPE_BYTES, RomMap
 from src.refusal import ReasonedRefusal
 from src.strict_model import FrozenStrictModel
 
 MAGIC = 0x434E5259  # "CNRY"
 MAX_TABLES = 8
+#: Table bytes the receiver takes in one request.
+MAX_STAGED_BYTES = 64
 _HEAD = struct.Struct(">IHHIIIHHIIIIII")
 _TABLE = struct.Struct(">IHHHHHHHH")
 _ENTRY = struct.Struct(">IIIIII")
@@ -197,6 +208,74 @@ def _config_block(spec: ReceiverSpec, tables: list[_Placed]) -> bytes:
     return head + b"".join(
         _TABLE.pack(t.homes[0], t.spec.offset, t.cells, t.width, t.mask, *t.limits) for t in tables
     )
+
+
+#: The configuration block, whole: its head and room for every table.
+CONFIG_SIZE = _HEAD.size + MAX_TABLES * _TABLE.size
+#: Where a table's entry stops saying where it is and starts saying its limits.
+_LIMITS_AT = struct.calcsize(">IHHHH")
+
+
+def receiver_config(spec: ReceiverSpec, limits: RamTables, rom_map: RomMap) -> bytes:
+    """The configuration block an ECM with this receiver holds. ``rom_map`` is the map of
+    CANary's own ROM, where each live table sits at the address start-up loads it from."""
+    block = _config_block(spec, _place(spec, _homes(spec, rom_map), limits, rom_map))
+    return block.ljust(CONFIG_SIZE, bytes([_BLANK]))
+
+
+def same_layout(held: bytes, expected: bytes) -> bool:
+    """Whether two configuration blocks put the same tables in the same places.
+
+    Their limits may differ: CANary and the ECM each hold a change to their own, so the
+    narrower one decides, and new limits in ``ram_tables.yaml`` do not need a flash.
+    """
+    return len(held) == len(expected) and _without_limits(held) == _without_limits(expected)
+
+
+def _without_limits(block: bytes) -> bytes:
+    entries = [block[at : at + _LIMITS_AT] for at in range(_HEAD.size, CONFIG_SIZE, _TABLE.size)]
+    return block[: _HEAD.size] + b"".join(entries)
+
+
+def receiver_layout(spec: ReceiverSpec, limits: RamTables, rom_map: RomMap) -> TableLayout:
+    """Where CANary's ROM keeps its live tables; ``rom_map`` as :func:`receiver_config`'s."""
+    homes = _homes(spec, rom_map)
+    placed, copied = [], []
+    for one in _place(spec, homes, limits, rom_map):
+        table = rom_map.table(one.spec.id)
+        limit = next(t for t in limits.tables if t.table == table.id)
+        check_limits_fit(limit, table)
+        placed.append(PlacedTable(limit, table, one.spec.offset))
+        copied.append(CopiedSpan(one.spec.offset, one.homes[0], table.size))
+    return TableLayout(
+        calibration_ids=tuple(rom_map.calibration_ids),
+        rom_map=rom_map,
+        address=spec.live,
+        size=spec.size,
+        max_write_bytes=MAX_STAGED_BYTES,
+        placed=tuple(placed),
+        copied=tuple(copied),
+    )
+
+
+def _homes(spec: ReceiverSpec, rom_map: RomMap) -> dict[str, list[int]]:
+    homes = {}
+    for table in spec.tables:
+        home = rom_map.table(table.id).offset
+        if home is None:
+            raise ReceiverError(
+                "not_the_factory_program", f"{table.id} has no flash address of its own in this map"
+            )
+        homes[table.id] = [home]
+    return homes
+
+
+def table_sum(window: bytes) -> int:
+    """The receiver's sum of a whole set of tables (firmware/ecm-ram-tables/README.md)."""
+    total = 0x811C9DC5
+    for (word,) in struct.iter_unpack(">I", window):
+        total = (total ^ word) * 0x01000193 & 0xFFFFFFFF
+    return total
 
 
 class _Patch:

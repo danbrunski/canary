@@ -80,7 +80,9 @@ from src.collection.isotp import (
     DEFAULT_RESPONSE_ID_MAX,
     DEFAULT_RESPONSE_ID_MIN,
     FLOW_CONTROL_CTS,
+    MAX_SINGLE_FRAME_REQUEST_BODY,
     PCI_SINGLE_FRAME,
+    FlowControl,
     IsoTpResponseAssembler,
     ObdResponse,
     await_response,
@@ -88,11 +90,14 @@ from src.collection.isotp import (
     build_batched_request_payload,
     build_body_request_payload,
     build_request_payload,
+    expected_responder,
     handle_single_frame,
     is_negative_response,
     negative_response_code,
+    parse_flow_control,
     pci_type,
     positive_response_service,
+    segment_request,
     split_batched_response,
 )
 from src.collection.obd_registry import (  # PID_DECODERS re-exported: R23.14 moved it
@@ -507,8 +512,8 @@ class CanObdClient:
         :meth:`query_or_nrc` infers an identifier's width from its value (one
         byte up to 0xFF, two above), so it cannot send a two-byte DID below
         0x100, and a service whose argument is not an identifier at all has
-        no form there. Here ``body`` goes on the wire as given (at most
-        :data:`~src.collection.isotp.MAX_SINGLE_FRAME_REQUEST_BODY` bytes),
+        no form there. Here ``body`` goes on the wire as given, in one frame when
+        it fits and as an ISO-TP segmented request when it does not,
         and ``service`` is unfiltered like :meth:`query` — this is not
         :meth:`query_raw`, whose probe allowlist belongs to the probe tools.
 
@@ -518,16 +523,69 @@ class CanObdClient:
         the echo of what it sent.
         """
         arbitration_id = self._request_id if request_id is None else request_id
-        if not self._send(
-            arbitration_id,
-            build_body_request_payload(service, body),
-            what=f"request service=0x{service:02X}",
-            log_extra={"service": service, "body": body.hex()},
-        ):
+        what = f"request service=0x{service:02X}"
+        log_extra = {"service": service, "body": body.hex()}
+        if len(body) <= MAX_SINGLE_FRAME_REQUEST_BODY:
+            frame = build_body_request_payload(service, body)
+            sent = self._send(arbitration_id, frame, what=what, log_extra=log_extra)
+        else:
+            sent = self._send_segmented(
+                arbitration_id, segment_request(service, body), what=what, log_extra=log_extra
+            )
+        if not sent:
             return None, None
         return self._collect_response_or_nrc(
             service=service, pid_echo=None, request_id=arbitration_id
         )
+
+    def _send_segmented(
+        self,
+        arbitration_id: int,
+        frames: Sequence[bytes],
+        *,
+        what: str,
+        log_extra: Mapping[str, object],
+    ) -> bool:
+        """The First Frame, then the rest as the responder's flow control allows.
+
+        False when any frame did not go out or no flow control came: the ECU has
+        an unfinished message, which it drops, so there is no reply to wait for.
+        """
+        if not self._send(arbitration_id, frames[0], what=what, log_extra=log_extra):
+            return False
+        waiting = list(frames[1:])
+        while waiting:
+            flow = self._await_flow_control(arbitration_id)
+            if flow is None:
+                return False
+            count = flow.block_size or len(waiting)
+            block, waiting = waiting[:count], waiting[count:]
+            for number, frame in enumerate(block):
+                if number and flow.separation_seconds:
+                    time.sleep(flow.separation_seconds)
+                if not self._send(arbitration_id, frame, what=what, log_extra=log_extra):
+                    return False
+        return True
+
+    def _await_flow_control(self, arbitration_id: int) -> FlowControl | None:
+        """The responder's go-ahead; ``None`` when it sent none or refused the length."""
+        responder = expected_responder(
+            arbitration_id, (self._response_id_min, self._response_id_max)
+        )
+        deadline = self._time_fn() + self._timeout
+        while (now := self._time_fn()) < deadline:
+            frame = self._recv(deadline - now)
+            if frame is None or (responder is not None and frame.arbitration_id != responder):
+                continue
+            flow = parse_flow_control(bytes(frame.data))
+            if flow is None:
+                continue
+            if flow.status == 0:
+                return flow
+            if flow.status != 1:
+                return None
+            deadline = self._time_fn() + self._timeout  # asked to wait
+        return None
 
     def enter_diagnostic_session(self, subfunction: int, *, request_id: int | None = None) -> bool:
         """UDS Service 0x10 DiagnosticSessionControl — enter a session.

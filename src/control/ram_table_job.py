@@ -11,11 +11,14 @@ file to flash and what was driven is what gets written.
 * :meth:`RamTableJob.preview` plans a change against that read. It sends nothing.
 * :meth:`RamTableJob.apply` sends a change whose target the operator has seen.
 
-The K-line port belongs to the collector, so each conversation runs there
-(:func:`run_on_ecm`) in a session of its own. CANary's CAN polling pauses for it:
-about 15 seconds, estimated. Every result is appended to the vehicle's ledger and
-to the live session's ``ram_tables.jsonl`` with the whole table, so a session
-pulled to a laptop says which tables it ran.
+How to talk to the ECM depends on the program in it (:class:`VehicleTables`). CANary's own
+ROM is changed over CAN (:mod:`src.control.ram_table_receiver`): polling pauses for about a
+second. UpRev's patch is changed over the K-line, whose port belongs to the collector, so
+that conversation runs there (:func:`run_on_ecm`), for about 15 seconds.
+
+Every result is appended to the vehicle's ledger and to the live session's
+``ram_tables.jsonl`` with the whole table, so a session pulled to a laptop says which
+tables it ran.
 """
 
 from __future__ import annotations
@@ -25,22 +28,24 @@ import logging
 import threading
 from collections.abc import Callable
 from concurrent.futures import TimeoutError as FutureTimeoutError
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from src.analysis.ram_tables import (
     CellChange,
     RamTableRefusalError,
     RamTables,
     TableChangePlan,
+    TableLayout,
     changes_from_flashed,
+    flashed_table,
     plan_table_change,
     table_from_image,
     table_id,
 )
-from src.analysis.rom_map import RomMap
 from src.collection.kline.actions import (
     KLINE_ACTIONS,
     KlineAction,
@@ -51,12 +56,13 @@ from src.collection.kline.actions import (
 from src.collection.kline.transport import KlineTransport
 from src.control.audit import ControlAuditLogger
 from src.control.nonvolatile_write import NonvolatileWriteSignals
+from src.control.ram_table_receiver import ReceiverLink, change_tables
 from src.control.ram_table_writer import (
     KlineTableLink,
+    TableChangeOutcome,
     TableLink,
     apply_table_change,
     parked_refusal,
-    require_identity,
 )
 from src.jsonl_store import TailIndex, append_jsonl_line
 
@@ -116,19 +122,100 @@ def run_on_ecm[T](
     raise RamTableRefusalError("line_unavailable", result.detail)
 
 
+class EcmTables(Protocol):
+    """One conversation with the ECM, however it is reached."""
+
+    def read(self) -> tuple[bytes, bytes, bool]:
+        """What it runs, what a restart would load, and whether a restart will."""
+
+    def change(
+        self,
+        plan: TableChangePlan,
+        *,
+        read_signals: Callable[[], NonvolatileWriteSignals],
+        audit: ControlAuditLogger,
+    ) -> TableChangeOutcome: ...
+
+
+#: Runs a conversation and returns what it returned, or raises a refusal when the ECM could
+#: not be reached.
+Converse = Callable[[Callable[[EcmTables], Any]], Any]
+
+
 @dataclass(frozen=True)
 class VehicleTables:
-    """What this vehicle's files say about the ECM on the bus."""
+    """What this vehicle's files say about the ECM on the bus, and how to reach it."""
 
+    layout: TableLayout
+    converse: Converse
+
+
+@dataclass(frozen=True)
+class _PatchedEcm:
+    """UpRev's patch, over the K-line."""
+
+    link: TableLink
     spec: RamTables
-    rom_map: RomMap
-    ecm_address: int
+    flashed_address: int
 
-    @property
-    def flashed_address(self) -> int:
-        slots = self.rom_map.map_slots
-        assert slots is not None  # check_against_rom_map
-        return slots.slot_base(self.spec.window.slot)
+    def read(self) -> tuple[bytes, bytes, bool]:
+        self.link.require_identity()
+        live, flashed = self.link.read_table(), self.link.read_window(self.flashed_address)
+        return live, flashed, self.link.read_marker() != self.spec.restart_marker.loaded_value
+
+    def change(
+        self,
+        plan: TableChangePlan,
+        *,
+        read_signals: Callable[[], NonvolatileWriteSignals],
+        audit: ControlAuditLogger,
+    ) -> TableChangeOutcome:
+        return apply_table_change(plan, self.link, read_signals=read_signals, audit=audit)
+
+
+@dataclass(frozen=True)
+class _CanaryEcm:
+    """CANary's own ROM, over CAN."""
+
+    link: ReceiverLink
+
+    def read(self) -> tuple[bytes, bytes, bool]:
+        self.link.require_receiver()
+        # Its start-up always fills the tables from flash.
+        return self.link.read_live(), self.link.read_flashed(), True
+
+    def change(
+        self,
+        plan: TableChangePlan,
+        *,
+        read_signals: Callable[[], NonvolatileWriteSignals],
+        audit: ControlAuditLogger,
+    ) -> TableChangeOutcome:
+        return change_tables(plan, self.link, read_signals=read_signals, audit=audit)
+
+
+def over_kline(
+    spec: RamTables,
+    layout: TableLayout,
+    ecm_address: int,
+    on_ecm: Callable[..., Any] = run_on_ecm,
+) -> VehicleTables:
+    (slot,) = layout.copied
+
+    def converse(work: Callable[[EcmTables], Any]) -> Any:
+        return on_ecm(spec, ecm_address, lambda link: work(_PatchedEcm(link, spec, slot.address)))
+
+    return VehicleTables(layout, converse)
+
+
+def over_can(
+    layout: TableLayout, session: Callable[[], AbstractContextManager[ReceiverLink]]
+) -> VehicleTables:
+    def converse(work: Callable[[EcmTables], Any]) -> Any:
+        with session() as link:
+            return work(_CanaryEcm(link))
+
+    return VehicleTables(layout, converse)
 
 
 @dataclass(frozen=True)
@@ -137,7 +224,7 @@ class SeenTables:
 
     flashed: bytes
     live: bytes
-    #: Whether a restart reloads the flashed table (its marker is cleared).
+    #: Whether a restart reloads the flashed table (UpRev's marker is cleared).
     restart_reloads: bool
     read_at: str
 
@@ -156,7 +243,6 @@ class RamTableJob:
         ledger: Path,
         session_dir: Callable[[], Path | None],
         publish: Callable[[str, str, dict[str, Any]], None],
-        on_ecm: Callable[..., Any] = run_on_ecm,
     ) -> None:
         self._vehicle = vehicle
         self._image_for = image_for
@@ -166,7 +252,6 @@ class RamTableJob:
         self._ledger = ledger
         self._session_dir = session_dir
         self._publish = publish
-        self._on_ecm = on_ecm
         self._lock = threading.Lock()
         self._running: Operation | None = None
         self._thread: threading.Thread | None = None
@@ -197,11 +282,9 @@ class RamTableJob:
             "not_understood": None,
         }
         try:
-            vehicle = self._vehicle()
+            layout = self._vehicle().layout
             described["changes"] = _cells(
-                changes_from_flashed(
-                    spec=vehicle.spec, rom_map=vehicle.rom_map, flashed=seen.flashed, live=seen.live
-                )
+                changes_from_flashed(layout=layout, flashed=seen.flashed, live=seen.live)
             )
         except (RamTableRefusalError, FileNotFoundError) as exc:
             described["not_understood"] = str(exc)
@@ -225,17 +308,8 @@ class RamTableJob:
         return self.state()
 
     def _read(self, vehicle: VehicleTables) -> dict[str, Any]:
-        def ask(link: TableLink) -> tuple[bytes, bytes, int]:
-            require_identity(vehicle.spec, link)
-            return link.read_table(), link.read_window(vehicle.flashed_address), link.read_marker()
-
-        live, flashed, marker = self._on_ecm(vehicle.spec, vehicle.ecm_address, ask)
-        seen = SeenTables(
-            flashed=flashed,
-            live=live,
-            restart_reloads=marker != vehicle.spec.restart_marker.loaded_value,
-            read_at=_now(),
-        )
+        live, flashed, reloads = vehicle.converse(lambda ecm: ecm.read())
+        seen = SeenTables(flashed=flashed, live=live, restart_reloads=reloads, read_at=_now())
         with self._lock:
             self._seen = seen
         image = self._image_sent_as(table_id(live))
@@ -262,28 +336,19 @@ class RamTableJob:
                 "not_read",
                 "the ECM's tables have not been read since CANary started or last failed",
             )
-        vehicle = self._vehicle()
+        layout = self._vehicle().layout
         warnings: list[str] = []
         target = seen.flashed
         if image_sha256 is not None:
-            flashed_image = self._confirmed_flashed_image(vehicle, seen, warnings)
+            flashed_image = self._confirmed_flashed_image(layout, seen, warnings)
             target = table_from_image(
-                spec=vehicle.spec,
-                rom_map=vehicle.rom_map,
-                image=self._image_for(image_sha256),
-                flashed_image=flashed_image,
+                layout=layout, image=self._image_for(image_sha256), flashed_image=flashed_image
             )
-        plan = plan_table_change(
-            spec=vehicle.spec,
-            rom_map=vehicle.rom_map,
-            flashed=seen.flashed,
-            live=seen.live,
-            target=target,
-        )
+        plan = plan_table_change(layout=layout, flashed=seen.flashed, live=seen.live, target=target)
         return plan, warnings
 
     def _confirmed_flashed_image(
-        self, vehicle: VehicleTables, seen: SeenTables, warnings: list[str]
+        self, layout: TableLayout, seen: SeenTables, warnings: list[str]
     ) -> bytes | None:
         """The recorded flash, if the ECM's own flashed table agrees with it."""
         unchecked = (
@@ -295,8 +360,7 @@ class RamTableJob:
             warnings.append(unchecked + "The image now flashed is not in the ROM library.")
             return None
         name, image = recorded
-        base = vehicle.flashed_address
-        if image[base : base + vehicle.spec.window.size] != seen.flashed:
+        if flashed_table(image, layout) != seen.flashed:
             warnings.append(
                 unchecked
                 + f"The flash history says {name}, but the ECM's flashed table is another."
@@ -333,13 +397,13 @@ class RamTableJob:
         assert before is not None  # _plan refused without one
         sending = False
 
-        def send(link: TableLink) -> Any:
+        def send(ecm: EcmTables) -> TableChangeOutcome:
             nonlocal sending
             sending = True
-            return apply_table_change(plan, link, read_signals=self._signals, audit=self._audit)
+            return ecm.change(plan, read_signals=self._signals, audit=self._audit)
 
         try:
-            result = self._on_ecm(vehicle.spec, vehicle.ecm_address, send)
+            result = vehicle.converse(send)
         except RamTableRefusalError as exc:
             if not sending or exc.reason == "not_parked":
                 with self._lock:  # no byte was sent: what was read still stands

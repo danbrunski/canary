@@ -1,17 +1,19 @@
 """Which bytes of the ECM's live RAM tables a change may write (W11).
 
-An UpRev-patched ECM runs its switchable tables from a 2 KiB RAM copy of one map
-slot, and UpRev's patch has a K-line service that writes memory. That makes a
-tuning change possible without a flash. The service checks nothing: not the
-address, not the value, not whether the vehicle is moving. So the limits live
-here, and they are enforced by construction rather than by the caller's care:
+Two programs run tuning tables from RAM, which makes a tuning change possible
+without a flash. CANary's own ROM does (W12, :mod:`src.analysis.ecm_receiver`),
+and checks each change itself. An UpRev-patched one runs a 2 KiB copy of one map
+slot, and its memory service checks nothing: not the address, not the value, not
+whether the vehicle is moving. A :class:`TableLayout` says where either keeps its
+tables. The limits live here for both, enforced by construction rather than by the
+caller's care:
 
 * :func:`plan_table_change` is the only way to get a :class:`TableChangePlan`,
   and :mod:`src.control.ram_table_writer` sends nothing but a plan;
 * a plan is the difference between two whole tables, never an address somebody
   typed, so it cannot name a byte outside the window;
-* every differing byte must fall in a table the vehicle's ``ram_tables.yaml``
-  lists, inside its limits, and close enough to the **flashed** cell. Anything
+* every differing byte must fall in a table the program's layout and ``ram_tables.yaml``
+  list, inside its limits, and close enough to the **flashed** cell. Anything
   undecoded is refused.
 
 Pure: no transport, no clock. The file's facts belong to one ECM program, so
@@ -21,6 +23,7 @@ Pure: no transport, no clock. The file's facts belong to one ECM program, so
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -165,6 +168,17 @@ class RamTables(FrozenStrictModel):
         return self
 
 
+def check_limits_fit(limits: TableLimits, table: Table) -> None:
+    """Refuse limits for a table the ROM map does not know well enough."""
+    if table.confidence != "verified" or not table.editable:
+        raise ValueError(
+            f"{limits.table} is not a verified, editable table in the ROM map; a live "
+            "write needs at least what an exported ROM needs"
+        )
+    if limits.maximum > value_mask(table):
+        raise ValueError(f"{limits.table}: maximum {limits.maximum} does not fit a cell")
+
+
 def check_against_rom_map(spec: RamTables, rom_map: RomMap) -> None:
     """Refuse a file that does not describe the program ``rom_map`` describes."""
     foreign = sorted(set(spec.calibration_ids) - set(rom_map.calibration_ids))
@@ -196,13 +210,7 @@ def check_against_rom_map(spec: RamTables, rom_map: RomMap) -> None:
             raise ValueError(f"{limits.table} is not in a map slot, so it has no RAM copy")
         if table.slots is not None and spec.window.slot not in table.slots:
             raise ValueError(f"{limits.table} does not describe slot {spec.window.slot}")
-        if table.confidence != "verified" or not table.editable:
-            raise ValueError(
-                f"{limits.table} is not a verified, editable table in the ROM map; a live "
-                "write needs at least what an exported ROM needs"
-            )
-        if limits.maximum > value_mask(table):
-            raise ValueError(f"{limits.table}: maximum {limits.maximum} does not fit a cell")
+        check_limits_fit(limits, table)
     for refusal in spec.refused:
         rom_map.table(refusal.table)
 
@@ -214,6 +222,113 @@ def load_ram_tables(path: Path, rom_map: RomMap) -> RamTables:
     return spec
 
 
+# ----------------------------------------------------------------- the layout
+
+
+@dataclass(frozen=True)
+class PlacedTable:
+    """A table a change may touch, and where the RAM window holds it."""
+
+    limits: TableLimits
+    table: Table
+    offset: int
+
+    @property
+    def end(self) -> int:
+        """One past its last byte."""
+        return self.offset + self.table.size
+
+
+@dataclass(frozen=True)
+class RefusedSpan:
+    """Bytes of the window a change may not touch, and why."""
+
+    table: str
+    reason: str
+    offset: int
+    size: int
+
+
+@dataclass(frozen=True)
+class CopiedSpan:
+    """Flash that start-up copies into the window."""
+
+    offset: int
+    address: int
+    size: int
+
+
+@dataclass(frozen=True)
+class TableLayout:
+    """Where one ECM program keeps its live tables, and where it loads them from."""
+
+    calibration_ids: tuple[str, ...]
+    rom_map: RomMap
+    address: int
+    size: int
+    #: The most table bytes one request carries.
+    max_write_bytes: int
+    placed: tuple[PlacedTable, ...]
+    copied: tuple[CopiedSpan, ...]
+    refused: tuple[RefusedSpan, ...] = ()
+    #: The map slot the window is a copy of, in a program that has map slots.
+    slot: int | None = None
+
+    def window(self, read: Callable[[int, int], bytes]) -> bytes:
+        """The window as start-up fills it, with flash read by ``read(address, size)``.
+        Bytes it copies nothing to are blank."""
+        window = bytearray(b"\xff" * self.size)
+        for span in self.copied:
+            window[span.offset : span.offset + span.size] = read(span.address, span.size)
+        return bytes(window)
+
+    def owner(self, offset: int) -> PlacedTable:
+        """The table the byte at ``offset`` belongs to, or a refusal."""
+        for placed in self.placed:
+            if placed.offset <= offset < placed.end:
+                return placed
+        for span in self.refused:
+            if span.offset <= offset < span.offset + span.size:
+                raise RamTableRefusalError(
+                    "refused_table", f"{span.table} may not be changed in RAM. {span.reason}"
+                )
+        raise RamTableRefusalError(
+            "outside_tables",
+            f"byte +0x{offset:03X} of the live tables differs, and it is in no table "
+            f"{RAM_TABLES_FILE} allows a change to",
+        )
+
+
+def slot_layout(spec: RamTables, rom_map: RomMap) -> TableLayout:
+    """The layout of a program that copies a whole map slot (``spec``'s own)."""
+    check_against_rom_map(spec, rom_map)
+    slots = rom_map.map_slots
+    assert slots is not None  # check_against_rom_map
+    placed = []
+    for limits in spec.tables:
+        table = rom_map.table(limits.table)
+        assert table.slot_offset is not None  # check_against_rom_map
+        placed.append(PlacedTable(limits, table, table.slot_offset))
+    refused = []
+    for refusal in spec.refused:
+        table = rom_map.table(refusal.table)
+        if table.slot_offset is not None:
+            refused.append(
+                RefusedSpan(refusal.table, refusal.reason, table.slot_offset, table.size)
+            )
+    return TableLayout(
+        calibration_ids=tuple(spec.calibration_ids),
+        rom_map=rom_map,
+        address=spec.window.address,
+        size=spec.window.size,
+        max_write_bytes=spec.service.max_write_bytes,
+        placed=tuple(placed),
+        copied=(CopiedSpan(0, slots.slot_base(spec.window.slot), spec.window.size),),
+        refused=tuple(refused),
+        slot=spec.window.slot,
+    )
+
+
 # ------------------------------------------------------------------- the plan
 
 
@@ -222,15 +337,13 @@ def table_id(table: bytes) -> str:
     return f"ram-{hashlib.sha256(table).hexdigest()[:12]}"
 
 
-def flashed_table(image: bytes, spec: RamTables, rom_map: RomMap) -> bytes:
-    """The slot start-up would load, out of a whole flash image."""
-    if len(image) != rom_map.image_size:
+def flashed_table(image: bytes, layout: TableLayout) -> bytes:
+    """The table start-up would load, out of a whole flash image."""
+    if len(image) != layout.rom_map.image_size:
         raise RamTableRefusalError(
-            "image_size", f"the image is {len(image):,} bytes, not {rom_map.image_size:,}"
+            "image_size", f"the image is {len(image):,} bytes, not {layout.rom_map.image_size:,}"
         )
-    assert rom_map.map_slots is not None  # check_against_rom_map
-    base = rom_map.map_slots.slot_base(spec.window.slot)
-    return image[base : base + spec.window.size]
+    return layout.window(lambda address, size: image[address : address + size])
 
 
 @dataclass(frozen=True)
@@ -240,7 +353,7 @@ class CellChange:
     table: str
     row: int
     col: int
-    #: Within the map slot.
+    #: Within the live tables.
     offset: int
     width: int
     flashed: int
@@ -266,7 +379,7 @@ _PLAN_TOKEN = object()
 class TableChangePlan:
     """A change that passed every limit. Only :func:`plan_table_change` makes one."""
 
-    spec: RamTables
+    layout: TableLayout
     live: bytes
     target: bytes
     cells: tuple[CellChange, ...]
@@ -309,34 +422,13 @@ def value_mask(table: Table) -> int:
     return full if mask is None else mask
 
 
-def _owner(offset: int, spec: RamTables, rom_map: RomMap) -> tuple[TableLimits, Table]:
-    for limits in spec.tables:
-        table = rom_map.table(limits.table)
-        assert table.slot_offset is not None  # check_against_rom_map
-        if table.slot_offset <= offset < table.slot_offset + table.size:
-            return limits, table
-    for refusal in spec.refused:
-        table = rom_map.table(refusal.table)
-        if table.slot_offset is not None and (
-            table.slot_offset <= offset < table.slot_offset + table.size
-        ):
-            raise RamTableRefusalError(
-                "refused_table", f"{refusal.table} may not be changed in RAM. {refusal.reason}"
-            )
-    raise RamTableRefusalError(
-        "outside_tables",
-        f"byte +0x{offset:03X} of the map slot differs, and it is in no table "
-        f"{RAM_TABLES_FILE} allows a change to",
-    )
-
-
 def _cell(
-    offset: int, limits: TableLimits, table: Table, flashed: bytes, live: bytes, target: bytes
+    offset: int, placed: PlacedTable, flashed: bytes, live: bytes, target: bytes
 ) -> CellChange:
-    assert table.slot_offset is not None
+    limits, table = placed.limits, placed.table
     width = DTYPE_BYTES[table.dtype]
-    index = (offset - table.slot_offset) // width
-    start = table.slot_offset + index * width
+    index = (offset - placed.offset) // width
+    start = placed.offset + index * width
     was, now, then = (
         int.from_bytes(raw[start : start + width], "big") for raw in (flashed, live, target)
     )
@@ -378,53 +470,53 @@ def _check_limits(where: str, limits: TableLimits, mask: int, was: int, then: in
 
 
 def _changed_cells(
-    spec: RamTables, rom_map: RomMap, *, flashed: bytes, live: bytes, target: bytes
+    layout: TableLayout, *, flashed: bytes, live: bytes, target: bytes
 ) -> list[CellChange]:
     """Every cell where ``live`` and ``target`` differ, each checked against ``flashed``."""
     cells: list[CellChange] = []
     for offset, (now, then) in enumerate(zip(live, target, strict=True)):
         if now == then or (cells and offset < cells[-1].offset + cells[-1].width):
             continue
-        limits, table = _owner(offset, spec, rom_map)
-        cells.append(_cell(offset, limits, table, flashed, live, target))
+        cells.append(_cell(offset, layout.owner(offset), flashed, live, target))
     return cells
 
 
 def _writes(
-    spec: RamTables, live: bytes, target: bytes, cells: list[CellChange]
+    layout: TableLayout, live: bytes, target: bytes, cells: list[CellChange]
 ) -> tuple[RamWrite, ...]:
-    """The changed cells as requests: whole cells, joined where adjacent."""
-    spans: list[tuple[int, int]] = []
+    """The changed cells as requests: whole cells, joined where adjacent in one table."""
+    spans: list[tuple[str, int, int]] = []
     for cell in cells:
-        start, end = cell.offset, cell.offset + cell.width
-        if spans and spans[-1][1] == start and end - spans[-1][0] <= spec.service.max_write_bytes:
-            spans[-1] = (spans[-1][0], end)
-        else:
-            spans.append((start, end))
+        end = cell.offset + cell.width
+        if spans:
+            table, start, last = spans[-1]
+            if (table, last) == (cell.table, cell.offset) and end - start <= layout.max_write_bytes:
+                spans[-1] = (table, start, end)
+                continue
+        spans.append((cell.table, cell.offset, end))
     return tuple(
-        RamWrite(spec.window.address + start, live[start:end], target[start:end])
-        for start, end in spans
+        RamWrite(layout.address + start, live[start:end], target[start:end])
+        for _, start, end in spans
     )
 
 
 def plan_table_change(
-    *, spec: RamTables, rom_map: RomMap, flashed: bytes, live: bytes, target: bytes
+    *, layout: TableLayout, flashed: bytes, live: bytes, target: bytes
 ) -> TableChangePlan:
     """The writes that turn ``live`` into ``target``, or a refusal naming the cell.
 
-    ``flashed`` is the slot in flash (:func:`flashed_table`), ``live`` the table
+    ``flashed`` is what start-up loads (:func:`flashed_table`), ``live`` the table
     just read from the ECM, ``target`` the whole table wanted. A live table that
     is itself outside the limits is refused first: CANary did not put it there,
     so what the ECM is running is not understood.
     """
-    check_against_rom_map(spec, rom_map)
     for name, table in (("flashed", flashed), ("live", live), ("target", target)):
-        if len(table) != spec.window.size:
+        if len(table) != layout.size:
             raise RamTableRefusalError(
-                "table_size", f"the {name} table is {len(table)} bytes, not {spec.window.size}"
+                "table_size", f"the {name} table is {len(table)} bytes, not {layout.size}"
             )
     try:
-        _changed_cells(spec, rom_map, flashed=flashed, live=flashed, target=live)
+        _changed_cells(layout, flashed=flashed, live=flashed, target=live)
     except RamTableRefusalError as exc:
         raise RamTableRefusalError(
             "live_not_understood",
@@ -434,46 +526,42 @@ def plan_table_change(
     if target == live:
         raise RamTableRefusalError("nothing_to_change", "the ECM already runs this table")
     # A cell the change leaves alone is inside the limits because the live table is.
-    cells = _changed_cells(spec, rom_map, flashed=flashed, live=live, target=target)
+    cells = _changed_cells(layout, flashed=flashed, live=live, target=target)
     return TableChangePlan(
-        spec=spec,
+        layout=layout,
         live=live,
         target=target,
         cells=tuple(cells),
-        writes=_writes(spec, live, target, cells),
+        writes=_writes(layout, live, target, cells),
         restores_flashed=target == flashed,
         _token=_PLAN_TOKEN,
     )
 
 
-def changes_from_flashed(
-    *, spec: RamTables, rom_map: RomMap, flashed: bytes, live: bytes
-) -> list[CellChange]:
+def changes_from_flashed(*, layout: TableLayout, flashed: bytes, live: bytes) -> list[CellChange]:
     """Every cell ``live`` differs from the flashed table in, or a refusal when
     CANary could not have written it."""
-    return _changed_cells(spec, rom_map, flashed=flashed, live=flashed, target=live)
+    return _changed_cells(layout, flashed=flashed, live=flashed, target=live)
 
 
-def table_from_image(
-    *, spec: RamTables, rom_map: RomMap, image: bytes, flashed_image: bytes | None
-) -> bytes:
+def table_from_image(*, layout: TableLayout, image: bytes, flashed_image: bytes | None) -> bytes:
     """The table ``image`` would run, for sending it to RAM instead of flashing it.
 
-    RAM carries one map slot. An image that also changes something outside the
-    slots (an injector constant, the torque cap) would be driven without that
+    RAM carries only the live tables. An image that also changes something else
+    (an injector constant, the torque cap) would be driven without that
     change and then flashed with it, so it is refused and the changes are named.
     ``None`` for ``flashed_image`` means the flashed image is not on hand and this
     was not checked; the caller says so.
     """
-    calibration = read_calibration_id(image, rom_map)
-    if calibration not in spec.calibration_ids:
+    calibration = read_calibration_id(image, layout.rom_map)
+    if calibration not in layout.calibration_ids:
         raise RamTableRefusalError(
             "other_program",
-            f"the image is calibration {calibration}, not {', '.join(spec.calibration_ids)}",
+            f"the image is calibration {calibration}, not {', '.join(layout.calibration_ids)}",
         )
-    table = flashed_table(image, spec, rom_map)
+    table = flashed_table(image, layout)
     if flashed_image is not None:
-        outside = _outside_the_slots(rom_map, image, flashed_image)
+        outside = _not_carried(layout, image, flashed_image)
         if outside:
             more = f" and {len(outside) - 4} more" if len(outside) > 4 else ""
             raise RamTableRefusalError(
@@ -484,17 +572,20 @@ def table_from_image(
     return table
 
 
-def _outside_the_slots(rom_map: RomMap, image: bytes, flashed: bytes) -> list[str]:
-    """What differs outside the map slots and the checksum words, by table or address."""
+def _not_carried(layout: TableLayout, image: bytes, flashed: bytes) -> list[str]:
+    """What differs outside the tables (every map slot, where there are slots) and the
+    checksum words, by table or address."""
+    rom_map = layout.rom_map
     slots, sums = rom_map.map_slots, rom_map.checksums
-    assert slots is not None  # check_against_rom_map
     if len(image) != len(flashed):
         return ["the image's size"]
     ignored = [
-        range(slots.base, slots.base + slots.stride * slots.count),
+        *(range(span.address, span.address + span.size) for span in layout.copied),
         range(sums.sum_offset, sums.sum_offset + 4),
         range(sums.xor_offset, sums.xor_offset + 4),
     ]
+    if slots is not None:
+        ignored.append(range(slots.base, slots.base + slots.stride * slots.count))
     differs = np.flatnonzero(
         np.frombuffer(image, dtype=np.uint8) != np.frombuffer(flashed, dtype=np.uint8)
     )
@@ -512,9 +603,7 @@ def _outside_the_slots(rom_map: RomMap, image: bytes, flashed: bytes) -> list[st
     return list(named)
 
 
-def flash_edits(
-    *, spec: RamTables, rom_map: RomMap, flashed: bytes, winner: bytes
-) -> list[dict[str, Any]]:
+def flash_edits(*, layout: TableLayout, flashed: bytes, winner: bytes) -> list[dict[str, Any]]:
     """The winning RAM table as ROM Editor edits against the flashed image.
 
     :func:`src.analysis.rom_editor.export_edits` turns them into a checksummed
@@ -522,10 +611,11 @@ def flash_edits(
     Compare :func:`flashed_table` of that image with ``winner`` before flashing.
     """
     groups: dict[tuple[str, int], list[list[int]]] = {}
-    for cell in changes_from_flashed(spec=spec, rom_map=rom_map, flashed=flashed, live=winner):
+    for cell in changes_from_flashed(layout=layout, flashed=flashed, live=winner):
         groups.setdefault((cell.table, cell.target), []).append([cell.row, cell.col])
+    slot = {} if layout.slot is None else {"slot": layout.slot}
     return [
-        {"table": table, "slot": spec.window.slot, "cells": cells, "set_raw": raw}
+        {"table": table, **slot, "cells": cells, "set_raw": raw}
         for (table, raw), cells in groups.items()
     ]
 
@@ -533,20 +623,26 @@ def flash_edits(
 __all__ = [
     "RAM_TABLES_FILE",
     "CellChange",
+    "CopiedSpan",
     "MemoryService",
+    "PlacedTable",
     "RamTableRefusalError",
     "RamTables",
     "RamWindow",
     "RamWrite",
+    "RefusedSpan",
     "RestartMarker",
     "TableChangePlan",
+    "TableLayout",
     "TableLimits",
     "changes_from_flashed",
     "check_against_rom_map",
+    "check_limits_fit",
     "flash_edits",
     "flashed_table",
     "load_ram_tables",
     "plan_table_change",
+    "slot_layout",
     "table_from_image",
     "table_id",
 ]

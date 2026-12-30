@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.analysis.ram_tables import RamTables, load_ram_tables
+from src.analysis.ram_tables import RamTables, TableLayout, load_ram_tables, slot_layout
 from src.analysis.rom_map import RomMap, load_rom_map
 from src.collection.kline import protocol as kp
 from src.collection.kline.transport import KlineTransport, Mode
@@ -28,6 +28,10 @@ def rom_map() -> RomMap:
 
 def spec() -> RamTables:
     return load_ram_tables(SPEC_FILE, rom_map())
+
+
+def layout() -> TableLayout:
+    return slot_layout(spec(), rom_map())
 
 
 def flashed() -> bytes:

@@ -386,6 +386,7 @@ export interface PassiveGateStatus {
     | "foreign"
     | "rom_backup"
     | "memory_verify"
+    | "ram_tables"
     | "ecu_flash"
     | "ecu_repair";
   /** Holder → seconds left on its claim (null: no expiry). */

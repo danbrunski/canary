@@ -1,4 +1,4 @@
-"""Read and change the ECM's RAM tables from the MCP surface (W11).
+"""Read and change the ECM's RAM tables from the MCP surface (W11, W12).
 
 Volatile: an ECM restart loads the flashed table again, so this needs none of a
 flash's permission. The operator still approves each change (their plan,
@@ -18,8 +18,9 @@ async def read_ram_tables(client: DaemonClient, audit: MCPAuditLogger) -> dict[s
     """Ask the ECM which tables it runs, and which a restart would load. Writes nothing.
 
     Starts the read and returns; poll ``get_ram_tables`` until ``running`` is
-    ``null``. CAN polling pauses for about 15 seconds. Run it before the first
-    change and after every ECM restart: a restart puts the flashed table back.
+    ``null``. CAN polling pauses for about a second with CANary's own ROM in the
+    ECM, and about 15 with UpRev's patch. Run it before the first change and
+    after every ECM restart: a restart puts the flashed table back.
     """
     return await audited_post(
         client, audit, tool="read_ram_tables", path="/control/ecu/ram-tables/read", body={}

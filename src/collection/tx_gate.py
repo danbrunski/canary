@@ -153,7 +153,7 @@ def passive_state_path(config: CanaryConfig) -> Path:
 #: a restart harms nothing. One name for both would refuse every restart and
 #: update until the repair succeeded, including the update that fixes the repair.
 EcmSessionHolder = Literal[
-    "kline", "foreign", "rom_backup", "memory_verify", "ecu_flash", "ecu_repair"
+    "kline", "foreign", "rom_backup", "memory_verify", "ram_tables", "ecu_flash", "ecu_repair"
 ]
 EcmSessionOwner = Literal[
     "can_diagnostics",
@@ -161,6 +161,7 @@ EcmSessionOwner = Literal[
     "foreign",
     "rom_backup",
     "memory_verify",
+    "ram_tables",
     "ecu_flash",
     "ecu_repair",
 ]
@@ -213,6 +214,8 @@ def _owner_locked() -> EcmSessionOwner:
         return "rom_backup"
     if "memory_verify" in _claims:
         return "memory_verify"
+    if "ram_tables" in _claims:
+        return "ram_tables"
     if "ecu_flash" in _claims:
         return "ecu_flash"
     if "ecu_repair" in _claims:

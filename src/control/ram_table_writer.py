@@ -1,4 +1,7 @@
-"""Send a planned table change to a running ECM, and prove what it now holds (W11).
+"""Send a planned table change to an ECM running UpRev's patch, over the K-line (W11).
+
+An ECM running CANary's own ROM goes through :mod:`src.control.ram_table_receiver`
+instead. This path retires with the patch (W12.C3), so nothing new is built on it.
 
 The write is volatile: RAM only, and a restart loads the flashed table again. It
 needs no flash permission (AGENTS.md: the ECM's RAM tables are volatile writes),
@@ -63,7 +66,8 @@ class TableLink(Protocol):
     def reopen(self) -> None:
         """Start the diagnostic session again, after a failure may have ended it."""
 
-    def identify(self) -> bytes: ...
+    def require_identity(self) -> None:
+        """Refuse an ECM that is not running the patch these addresses belong to."""
 
     def read_window(self, address: int) -> bytes: ...
 
@@ -125,6 +129,12 @@ class KlineTableLink:
     def identify(self) -> bytes:
         service = self._spec.service
         return self._ask(service.identify_function, b"\x00", service.read_size)
+
+    def require_identity(self) -> None:
+        if self.identify() != self._spec.service.identity_bytes:
+            raise RamTableRefusalError(
+                "not_this_patch", "the ECM does not identify as the patch these addresses are for"
+            )
 
     def _read(self, address: int) -> bytes:
         service = self._spec.service
@@ -202,22 +212,14 @@ def parked_refusal(signals: NonvolatileWriteSignals) -> str | None:
     return None
 
 
-def _require_parked(read_signals: Callable[[], NonvolatileWriteSignals]) -> None:
+def require_parked(read_signals: Callable[[], NonvolatileWriteSignals]) -> None:
     reason = parked_refusal(read_signals())
     if reason is not None:
         raise RamTableRefusalError("not_parked", reason)
 
 
-def require_identity(spec: RamTables, link: TableLink) -> None:
-    """Refuse an ECM that is not running the patch ``spec``'s addresses belong to."""
-    if link.identify() != spec.service.identity_bytes:
-        raise RamTableRefusalError(
-            "not_this_patch", "the ECM does not identify as the patch these addresses are for"
-        )
-
-
 def _check_ecm(plan: TableChangePlan, link: TableLink) -> None:
-    require_identity(plan.spec, link)
+    link.require_identity()
     if link.read_table() != plan.live:
         raise RamTableRefusalError(
             "table_moved",
@@ -238,9 +240,9 @@ def apply_table_change(
     started = monotonic()
     summary = plan.summary()
     try:
-        _require_parked(read_signals)
+        require_parked(read_signals)
         _check_ecm(plan, link)
-        _require_parked(read_signals)
+        require_parked(read_signals)
         link.clear_marker()
         if (marker := link.read_marker()) != 0:
             raise RamTableRefusalError(
@@ -249,14 +251,14 @@ def apply_table_change(
                 "changed table; no table byte was sent",
             )
     except Exception as exc:
-        _record(audit, "refused", {**summary, "reason": str(exc)})
+        record_change(audit, "refused", {**summary, "reason": str(exc)})
         raise
 
     sent = 0
     failure: str | None = None
     try:
         for write in plan.writes:
-            _require_parked(read_signals)
+            require_parked(read_signals)
             sent += 1  # counted first: a write whose reply was lost may have landed
             link.write(write.address, write.after)
         if link.read_table() != plan.target:
@@ -280,11 +282,11 @@ def apply_table_change(
         )
         logger.error("RAM table change left the ECM's table unknown: %s", failure)
     result = TableChangeOutcome(outcome, held, detail, sent, monotonic() - started)
-    _record(audit, outcome, {**summary, **result.to_dict()})
+    record_change(audit, outcome, {**summary, **result.to_dict()})
     return result
 
 
-def _record(audit: ControlAuditLogger, result: str, payload: dict[str, Any]) -> None:
+def record_change(audit: ControlAuditLogger, result: str, payload: dict[str, Any]) -> None:
     """A full disk must not hide what happened to the ECM."""
     try:
         audit.record(action="ram_tables.apply", result=result, payload=payload)
@@ -320,5 +322,6 @@ __all__ = [
     "TableLinkError",
     "apply_table_change",
     "parked_refusal",
-    "require_identity",
+    "record_change",
+    "require_parked",
 ]

@@ -10,7 +10,8 @@ Then flash it to the truck, replacing the UpRev ROM. This replaces section D of
 stationary. No unattended run may flash or write anything to an ECM from this checklist.
 
 **Status (2026-12-29).** The ROM with the receiver runs on the bench ECM, and RAM changes
-work there (D2–D5). CANary has no link to it yet (C). It has not been on the truck.
+work there (D2–D5). CANary has its own link to it, tested offline (C1). It has not been
+on the truck.
 
 ## Decisions (operator, 2026-12-29)
 
@@ -171,12 +172,24 @@ Addresses and what each word must hold before it is changed: `receiver:` in
 
 ## C. CANary's side
 
-- [ ] **C1.** A link for the new service beside W11's `KlineTableLink`. It hands back the
-  default session after every exchange (D5), and sends multi-frame requests, which
-  `/control/obd_request` cannot. The limits,
-  preview, read-back, undo, job, routes and records from W11 stay.
-- [ ] **C2.** The planner takes tables at their factory addresses. The winner is then a
-  calibration edit, so flashing it erases sector 8 alone instead of 8 and 15.
+- [~] **C1. CANary's own link** (2026-12-29, not yet run on an ECM). The routes, tools,
+  preview, limits and records from W11 serve both programs; the calibration id the ECM
+  reports picks one. `src/control/ram_table_receiver.py` stages a change over CAN, checks
+  the ECM's sum, makes it live in one request and reads the RAM back.
+  - Before anything is sent it reads the ROM's own list of tables (`0x0DE800`), so an ECM
+    whose receiver keeps a table elsewhere is refused. The limits may differ: each side
+    holds a change to its own.
+  - It claims the ECM (`ram_tables`) for one conversation and hands back the default
+    session however that ends.
+  - Requests longer than a frame are the CAN client's job now, for any service.
+  - Tested against the compiled receiver behind a simulated bus
+    (`tests/test_ram_table_receiver.py`): lost requests and replies, the cable pulled, a
+    vehicle the ECM knows is moving. **Owed:** the same on the bench ECM.
+- [x] **C2. Tables at their factory addresses.** `TableLayout` says where a program keeps
+  its tables, in RAM and in flash, and the planner works from that. The ROM Editor now
+  reads an image of CANary's ROM with that ROM's map, so a tune is edited and exported
+  from it directly; it used to refuse. It cannot be simulated: the simulator models the
+  UpRev program. A winner differs from the flashed image in sector 8 alone.
 - [ ] **C3.** Retire `A1 02` once the truck runs this ROM. Until then nothing new is
   built on it.
 

@@ -231,10 +231,11 @@ none of the above.
 
 ### `get_ram_tables` / `preview_ram_tables` / `read_ram_tables` / `set_ram_tables`
 
-`/control/ecu/ram-tables` and its `read` and `preview` (W11): change the tuning
-tables an UpRev-patched ECM runs from RAM, drive, change them again, and flash only
-the winner. The change is a ROM library image's map slot, so the winner is already
-the file to flash.
+`/control/ecu/ram-tables` and its `read` and `preview` (W11, W12): change the tuning
+tables the ECM runs from RAM, drive, change them again, and flash only the winner. It
+needs CANary's own ROM in the ECM, or UpRev's patch; the calibration id the ECM reports
+says which. The change is a ROM library image's tables, so the winner is already the
+file to flash.
 
 The order is `read_ram_tables`, then `preview_ram_tables`, then `set_ram_tables`
 with the preview's `target_id`. The read and the change return at once; poll
