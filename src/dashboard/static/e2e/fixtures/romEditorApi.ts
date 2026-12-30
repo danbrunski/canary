@@ -4,6 +4,7 @@ import type {
   RomEdit,
   RomEditPreview,
   RomSimResult,
+  RomSimRunList,
   RomTypicalValues,
 } from "../../src/types/romEditor";
 import type {
@@ -284,6 +285,17 @@ export async function mockRomApi(page: Page, options: RomApiOptions): Promise<Ro
         return reply(route, { status: 500, body: { detail: "no upload expected" } });
       }
       return reply(route, answer);
+    }
+    if (method === "GET" && path === "/control/rom/sim/runs") {
+      const none: RomSimRunList = {
+        runs: [],
+        count: 0,
+        unreadable: [],
+        base_sha256: null,
+        current_contract_sha256: null,
+        current_contract_unavailable: null,
+      };
+      return reply(route, { body: none });
     }
     if (method === "GET" && path === "/control/rom/editor/typical-values") {
       return reply(route, options.typical ?? SHIPPED_TYPICAL);

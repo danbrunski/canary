@@ -276,13 +276,15 @@ test("open a file, select one cell then a range, scale +2 %, preview, download t
   await expect(page.getByRole("button", { name: /image|candidate/i })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /download/i })).toHaveText("Download spec");
   await expect(page.locator("a[download], a[href^='blob:']")).toHaveCount(0);
-  // Everything the page asked of the daemon: the list, the upload, the tables, the preview.
+  // Everything the page asked of the daemon: the list, the upload, the tables, the image's
+  // saved runs, the preview.
   const asked = new Set(
     api.calls.map((call) => `${call.method} ${call.path.replace(/[0-9a-f]{64}/, "<sha>")}`),
   );
   expect([...asked].sort()).toEqual([
     "GET /control/rom/library",
     "GET /control/rom/library/<sha>/tables",
+    "GET /control/rom/sim/runs",
     "POST /control/rom/library",
     "POST /control/rom/library/<sha>/edits/preview",
   ]);
