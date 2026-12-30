@@ -77,6 +77,8 @@ class Rig:
         self.session = tmp_path / "sessions" / "2026-12-30T100000"
         self.recorded = [("ZS44A-flashed", FLASHED_IMAGE)]
         self.speed = 0.0
+        #: How old the road speed is at each look; the last one stays.
+        self.speed_ages = [0.1]
         self.events: list[tuple[str, str]] = []
         self.on_ecm: Callable[..., Any] = self.converse
         self.root = tmp_path
@@ -88,7 +90,9 @@ class Rig:
     def new_job(self) -> rj.RamTableJob:
         def read_signals() -> Any:
             reading = signals("engine_running", 650.0)
-            return type(reading)(**{**vars(reading), "vehicle_speed_kph": self.speed})
+            age = self.speed_ages.pop(0) if len(self.speed_ages) > 1 else self.speed_ages[0]
+            changed = {"vehicle_speed_kph": self.speed, "vehicle_speed_freshness_seconds": age}
+            return type(reading)(**{**vars(reading), **changed})
 
         return rj.RamTableJob(
             vehicle=lambda: rj.over_kline(spec(), layout(), 0x10, lambda *a: self.on_ecm(*a)),
@@ -129,6 +133,34 @@ def test_a_read_reports_what_runs_and_what_a_restart_loads(rig: Rig) -> None:
     ]
     assert all(c["flashed_value"] != c["live_value"] for c in tables["changes"])
     assert rig.ecm.written == []
+
+
+def test_a_restart_forgets_that_the_receiver_was_another_version(rig: Rig) -> None:
+    """The ECM may have been flashed: the factory ROM was reported to have one (2026-12-29)."""
+    answers = rig.on_ecm
+
+    def another_version(*_args: Any) -> Any:
+        raise rt.RamTableRefusalError("other_receiver", "version 1")
+
+    rig.on_ecm = another_version
+    assert rig.read()["other_receiver"]
+    rig.job.ecm_stopped("2026-12-30T06:26:46+00:00")
+    assert not rig.job.state()["other_receiver"]
+    rig.on_ecm = answers
+    assert not rig.read()["other_receiver"]
+
+
+def test_a_change_right_after_a_read_waits_for_polling(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The read stopped polling, so the road speed is old: refused on the bench (2026-12-29)."""
+    rig.read()
+    rig.speed_ages = [5.0, 5.0, 0.1]
+    assert rig.send("1" * 64)["last"]["outcome"] == "applied"
+    monkeypatch.setattr(rj, "SPEED_WAIT_S", 0.1)
+    rig.speed_ages = [5.0]
+    with pytest.raises(rt.RamTableRefusalError, match="no fresh road speed"):
+        rig.send(None)
 
 
 def test_the_loop_send_drive_send_again_go_back(rig: Rig) -> None:

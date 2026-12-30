@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from contextlib import AbstractContextManager, contextmanager
@@ -59,6 +60,7 @@ from src.control.audit import ControlAuditLogger
 from src.control.nonvolatile_write import NonvolatileWriteSignals
 from src.control.ram_table_receiver import ReceiverLink, change_tables
 from src.control.ram_table_writer import (
+    MAX_SPEED_AGE_SECONDS,
     KlineTableLink,
     TableChangeOutcome,
     TableLink,
@@ -73,6 +75,8 @@ logger = logging.getLogger(__name__)
 RAM_TABLES_LEDGER = "ram_tables.jsonl"
 #: The collector looks for work every 0.5 s; past this it is not going to.
 PICKUP_TIMEOUT_S = 10.0
+#: How long a change waits for polling to come back after CANary's last conversation.
+SPEED_WAIT_S = 3.0
 #: A change, its read-backs and both tries at undoing it, with room to spare.
 FINISH_TIMEOUT_S = 180.0
 
@@ -403,6 +407,7 @@ class RamTableJob:
         """What was read no longer stands: a restart loads the flashed table."""
         with self._lock:
             self._seen = None
+        self._other_receiver = False  # it may have been flashed
         self._note("stopped", None, None, None, by="canary", at=at)
 
     def read_unasked(self, since: str | None) -> SeenTables:
@@ -531,12 +536,26 @@ class RamTableJob:
                 f"this would load {plan.target_id}, not the confirmed {confirm_target_id}; "
                 "preview it again",
             )
-        reason = parked_refusal(self._signals())  # checked again before every request
+        reason = parked_refusal(self._signals_after_polling())  # and before every request
         if reason is not None:
             raise RamTableRefusalError("not_parked", reason)
         vehicle = self._vehicle()
         self._start("apply", lambda: self._apply(vehicle, plan, image_sha256, warnings))
         return self.state()
+
+    def _signals_after_polling(self) -> NonvolatileWriteSignals:
+        """The signals, once the road speed is new enough to outlast a change.
+
+        CANary's own last conversation stopped polling, so right after a read or another
+        change the speed is old or missing, which would refuse the next one for nothing.
+        """
+        until = time.monotonic() + SPEED_WAIT_S
+        while True:
+            signals = self._signals()
+            age = signals.vehicle_speed_freshness_seconds
+            if (age is not None and age <= MAX_SPEED_AGE_SECONDS / 2) or time.monotonic() > until:
+                return signals
+            time.sleep(0.05)
 
     def _apply(
         self,
