@@ -16,6 +16,11 @@ planner, limits, writer and daemon job (HTTP and MCP) are built and tested again
 real program in an interpreter. **Superseded for the ECM side by W12**; the Tuning page panel
 (C6) and the analysis per table (F1) are next.
 
+**Status 2026-12-29: W13, one tuning workflow.**
+[`W13-tuning-workflow.md`](W13-tuning-workflow.md) puts editing, simulating, trying a tune in
+the ECM's RAM and flashing the winner into the ROM Editor, with the step from UpRev's ROM to
+CANary's own. In progress.
+
 **Planned 2026-12-29: R31, one owner for the ECM link.**
 [`R31-shared-ecm-link.md`](R31-shared-ecm-link.md) replaces the claims that RAM tables, the ROM
 backup, flashing and verification each make on the ECM with one module that grants turns and
