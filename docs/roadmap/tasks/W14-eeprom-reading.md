@@ -65,7 +65,8 @@ does it. Restoring a copy would be a plan of its own.
   copy, once the image is kept and polling is back (`RomBackupJob.when_done`,
   `EepromJob.start_after_backup`), so a backup started over HTTP or MCP has one too, and a copy
   that fails costs no backup. The panel shows how it went. `test_a_rom_backup_saves_a_copy_too`,
-  `EepromPanel.test.tsx`; a real ECM is D1.
+  `EepromPanel.test.tsx`. On the bench ECM (2026-12-30) a full ROM backup took 9 min 46 s, its image
+  was byte for byte the one flashed there, and the EEPROM copy after it passed its checks.
 - [x] **B2. The copy in plain words**: ignition cycles, distance, monitor counters, learned
   throttle, pedal and idle values, the fault recording. Each says whether it is confirmed or
   inferred; unknown records are shown as raw values, not left out.
