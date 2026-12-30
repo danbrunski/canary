@@ -86,15 +86,27 @@ settings, not code: one Nissan program serves both gearboxes.
 
 ## B. The receiver
 
-Read from the factory program; none of it is tried. Requirements are in
+Written and tested in the interpreter (2026-12-29); **none of it has run on an ECM**. Source,
+protocol and rules: [`firmware/ecm-ram-tables`](../../../firmware/ecm-ram-tables/README.md).
+Addresses and what each word must hold before it is changed: `receiver:` in
+`canary_program.yaml`. Requirements are in
 [`adaptive-ecu-control.md`](../../skunkworks/adaptive-ecu-control.md), "First use".
 
-- [ ] **B1. The service.** CAN. The factory service table (`0x024F84`, 24 entries of 24
-  bytes) has one entry with no handler, entry 1, which no service maps to. Service `0xBA`,
-  in the range the UDS standard leaves to suppliers, is unmapped at `0x02523E`. One entry
-  and one map byte add a service, with no table moved. A handler gets the bytes after the
-  service id in `r4` and their count in `r5`; the refusal routine is `0x0CF9EA`. Still to
-  read: the session mask, the positive reply, and what else uses the table.
+- [x] **B1. The service: `0xBA` on CAN.** The factory service table (`0x024F84`, 24 entries
+  of 24 bytes) has one entry with no handler, entry 1, which no service maps to. Filling it
+  and one map byte (`0x02523E`) adds the service, with no table moved. How the program
+  calls a handler, read from its dispatcher (`0x0CF9FC`) and its own handlers:
+
+  | Item | What it is |
+  |---|---|
+  | Entry | Byte 0 the positive reply id; halfword at +4 the sessions it is offered in; +12 the handler |
+  | Sessions | Checked against `0xFFFFA570`. Ours uses `0x4100`, as services `0x14` and `0x23` do. Outside them the ECM answers `7F BA 80` |
+  | Handler call | `r4` the bytes after the service id, `r5` their count; the reply goes in the same place |
+  | Reply | `0x0D014C(channel, length)`; to refuse, `0x0CF9EA(channel, code)` first, then length 0 |
+  | Channel | The byte at `0xFFFFA358` |
+
+  The dispatcher is the 8th of 9 routines in the **1 ms task table** (`0x021834`), so an
+  answer has to be short: see B7.
 - [x] **B2. The RAM: `0xFFFFA800`.** Read on the running bench ECM, factory program, key on
   (2026-12-29, nine passes in 17 s over `0xFFFFA700`–`0xFFFFBFFF`, no write sent):
 
@@ -109,18 +121,37 @@ Read from the factory program; none of it is tried. Requirements are in
   RAM also outlived the ECM's resets, so a table left there would too: B3 copies on every
   start. Not covered: the bench has no engine, and a running one may use more stack. Read
   the same range on the truck at speed before E2.
-- [ ] **B3. Start-up copy.** Copy the tables from their factory addresses to RAM on
-  **every** start, after the factory RAM clear (`0x028E30`) and before the first table
-  read. With no marker to skip it, any restart returns to the flashed tune.
-- [ ] **B4. The moved pointers**: fuel targets, both timing trims, Fuel Comp and K, 11
-  words. The other tables stay in flash.
-- [ ] **B5. Limits in the ECM.** Refuse unless road speed is zero and the engine is off or
-  at idle. Hold each cell to a range around its flashed value. Take a change whole or not
-  at all. Keep an accepted table when CANary goes quiet.
-- [ ] **B6. Version and state.** One read gives the receiver's version, the table's
-  checksum, and whether it is the flashed one.
-- [ ] **B7. Tests in the interpreter**, on the built image: each refusal, a whole change,
-  a change that stops halfway, and a restart. Our source goes in Git; built images don't.
+- [x] **B3. Start-up copy.** The word at `0x028EFC` names a routine start-up calls once,
+  after the RAM clear and with interrupts masked. It now names ours, which fills the tables
+  and then calls the factory routine. It runs on **every** start with no marker to skip it,
+  so any restart returns to the flashed tune. None of the 45 routines that run before it
+  reads a moved table (their calls were followed statically).
+
+  **The main loop can also re-initialize without restarting**: `0x028E22`, state 1 of the
+  table at `0x022668`, picked by the word at `0xFFFF84A8`. It runs only after start-up has
+  filled the tables, and the RAM it clears ends at `0xFFFF9828`, so they stay valid. It
+  does not pass the hook, so an accepted change **stays** through it. When the ECM does
+  this is not known; a quick key blip is the likely case (D3). `BA 01` shows it either way:
+  the count of changes since start is not zero.
+- [x] **B4. The moved pointers**: fuel targets, both timing trims, Fuel Comp and K, 11
+  words, each checked to name a factory copy of its table before it is moved. The other
+  tables stay in flash.
+- [x] **B5. Limits in the ECM.** They are written from `ram_tables.yaml`, the file CANary's
+  own planner enforces, so the two cannot differ; a test tries the values around every
+  edge on both. A cell is checked when it arrives, against the flashed one. A set goes
+  live whole, only with zero road speed and at most 1,200 rpm. An accepted table stays
+  when CANary goes quiet.
+- [x] **B6. Version and state.** `BA 01` gives the version, whether a change is staged,
+  whether the vehicle counts as parked, how many sets were accepted since start, and the
+  sums of the running and staged tables.
+- [x] **B7. Tests in the interpreter**: `tests/test_ecm_receiver.py`, on the compiled code.
+  Each refusal, a whole change, one that stops halfway, a restart, and random requests
+  that must write nowhere but its own RAM. With the operator's ROMs present, requests also
+  go through Nissan's own dispatcher, and the factory image is first shown to refuse the
+  service. **The interpreter has no clock, interrupts or peripherals.** The first version
+  passed every test and took 111,000 instructions to accept a change, more than the 1 ms
+  task has. Requests now take 3,700 to 9,100, against 2,530 for Nissan's own 63-byte
+  memory read, and a test holds them under 10,000. The real time is D3's to measure.
 
 ## C. CANary's side
 

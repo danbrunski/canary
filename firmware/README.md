@@ -36,3 +36,8 @@ gauge: CH0 averaged over each 10 ms, printed at 100 Hz in the stock text
 format (the stock firmware is a fixed 2 Hz). Source, build, the BOOT0-jumper
 flashing procedure, and the stock image read out before the first flash
 (`usb-adc/stock-noyito.bin`) are in **`usb-adc/README.md`**.
+
+## `ecm-ram-tables/` — the ECM's RAM-table receiver
+
+CANary's own code for the N50 Xterra's engine computer, with its source, build script and
+protocol. See [its README](ecm-ram-tables/README.md).

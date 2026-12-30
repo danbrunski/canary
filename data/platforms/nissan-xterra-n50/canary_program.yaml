@@ -62,3 +62,35 @@ tables:
   - {id: undecoded_460, slot_offset: 0x460, size: 512, factory: [0xC474]}
   - {id: fuel_compensation, slot_offset: 0x660, size: 256, factory: [0x9ED9]}
   - {id: k_constant, slot_offset: 0x762, size: 2, factory: [0x91CC]}
+
+# CANary's own code in the ECM: firmware/ecm-ram-tables. Every address below is the
+# factory program's, read from it, and is checked to hold what is written here before it
+# is changed (docs/roadmap/tasks/W12-canary-program.md, section B).
+receiver:
+  version: 1
+  # Blank flash in sector 14, which a calibration flash never erases.
+  config: 0x0DE800
+  code: 0x0DEA00
+  # Never written by the factory program: read on the running bench ECM, 2026-12-29.
+  state: 0xFFFFA7C0
+  live: 0xFFFFA800
+  staged: 0xFFFFAC00
+  size: 0x400
+  max_idle_rpm: 1200
+  rpm: {address: 0xFFFF11D8, rpm_per_count: 12.5}
+  # One byte, 2 km/h per count.
+  speed: 0xFFFF11A8
+  # Start-up calls the routine this word names once, after the RAM clear, interrupts
+  # masked. Nothing it runs before that reads a moved table (45 functions followed).
+  start_up_hook: {address: 0x028EFC, was: 0x0008F65A}
+  # Entry 1 of the CAN service table has no handler and no service maps to it. 0xBA is in
+  # the range the UDS standard leaves to suppliers. Sessions as service 0x23's.
+  service: {sid: 0xBA, map_byte: 0x02523E, entry: 0x024F9C, entry_index: 1, sessions: 0x4100}
+  calls: {channel: 0xFFFFA358, refuse: 0x0CF9EA, reply: 0x0D014C}
+  # `pointers` are the program words that name a factory address of the table.
+  tables:
+    - {id: fuel_targets, offset: 0x000, pointers: [0x055EC4]}
+    - {id: k_constant, offset: 0x040, pointers: [0x03C87C, 0x05E8E0]}
+    - {id: timing_trim_a, offset: 0x100, pointers: [0x04A5B4, 0x04E990, 0x04E9AC, 0x04EA5C]}
+    - {id: timing_trim_b, offset: 0x200, pointers: [0x04A5C4, 0x04E98C]}
+    - {id: fuel_compensation, offset: 0x300, pointers: [0x02DEAC, 0x03D188]}

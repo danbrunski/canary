@@ -25,6 +25,9 @@ from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
+from src.analysis.ecm_receiver import ReceiverCode, ReceiverSpec, add_receiver
+from src.analysis.ram_tables import RamTables
+from src.analysis.rom_map import RomMap
 from src.analysis.rom_targets import Checksums
 from src.refusal import ReasonedRefusal
 from src.strict_model import FrozenStrictModel
@@ -114,6 +117,7 @@ class CanaryProgram(FrozenStrictModel):
     slot: int
     slot_ram: int
     tables: list[SlotTable] = Field(min_length=1)
+    receiver: ReceiverSpec
 
     @model_validator(mode="after")
     def _tables_do_not_collide(self) -> CanaryProgram:
@@ -130,6 +134,8 @@ class CanaryProgram(FrozenStrictModel):
         for edit in self.calibration.edits:
             if any(start <= edit.address < end for start, end, _ in homes):
                 raise ValueError(f"0x{edit.address:06X} belongs to a restored table")
+        if unknown := {t.id for t in self.receiver.tables} - {t.id for t in self.tables}:
+            raise ValueError(f"the receiver names tables the recipe does not: {sorted(unknown)}")
         if slots[-1][1] > SLOT_SIZE:
             raise ValueError("a table runs past the end of the slot")
         return self
@@ -278,3 +284,17 @@ def build_image(
         restored=restored,
         pointers_checked=len(pointers),
     )
+
+
+def with_receiver(  # noqa: PLR0913
+    base: bytes,
+    spec: CanaryProgram,
+    checksums: Checksums,
+    *,
+    limits: RamTables,
+    rom_map: RomMap,
+    code: ReceiverCode,
+) -> bytes:
+    """A :func:`build_image` result with CANary's RAM-table receiver in it."""
+    homes = {t.id: t.factory for t in spec.tables}
+    return checksums.write(add_receiver(base, spec.receiver, homes, limits, rom_map, code)).rom

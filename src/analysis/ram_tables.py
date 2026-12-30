@@ -201,7 +201,7 @@ def check_against_rom_map(spec: RamTables, rom_map: RomMap) -> None:
                 f"{limits.table} is not a verified, editable table in the ROM map; a live "
                 "write needs at least what an exported ROM needs"
             )
-        if limits.maximum > _value_mask(table):
+        if limits.maximum > value_mask(table):
             raise ValueError(f"{limits.table}: maximum {limits.maximum} does not fit a cell")
     for refusal in spec.refused:
         rom_map.table(refusal.table)
@@ -302,7 +302,8 @@ class TableChangePlan:
         }
 
 
-def _value_mask(table: Table) -> int:
+def value_mask(table: Table) -> int:
+    """The bits of a cell that are its value; the rest are flags."""
     full = (1 << (8 * DTYPE_BYTES[table.dtype])) - 1
     mask = table.decode.mask if table.decode is not None else None
     return full if mask is None else mask
@@ -341,7 +342,7 @@ def _cell(
     )
     row, col = divmod(index, table.cols)
     if then != was:  # going back to the flashed cell is always allowed
-        _check_limits(f"{table.id} row {row}, column {col}", limits, _value_mask(table), was, then)
+        _check_limits(f"{table.id} row {row}, column {col}", limits, value_mask(table), was, then)
     decode = table.decode
     return CellChange(
         table=table.id,

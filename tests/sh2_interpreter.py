@@ -1,7 +1,8 @@
 """A small SH-2 interpreter, for running one routine of the ECM's real program (W11).
 
-Enough of the instruction set to run the K-line service dispatcher and UpRev's
-patch against a flash image: no interrupts, no peripherals, no timing. An
+Enough of the instruction set to run the factory service dispatchers, UpRev's patch
+and CANary's own receiver against a flash image: no interrupts, no peripherals, no
+timing. An
 instruction it does not know raises, so a test can never pass on code that was
 skipped. Routines are entered with :meth:`Sh2.call`; a callee that needs
 hardware is replaced through ``stubs``.
@@ -27,10 +28,13 @@ class Sh2:
         self.r = [0] * 16
         self.r[15] = 0xFFFF7FFC
         self.pr = self.gbr = self.t = self.macl = 0
+        self.sr = 0xF0  # the T bit is kept apart, in ``t``
         #: Every byte stored, in order: address, value.
         self.writes: list[tuple[int, int]] = []
         #: Address of a callee -> what to do instead; it then returns.
         self.stubs: dict[int, Callable[[Sh2], None]] = {}
+        #: Instructions run, for bounding how long a routine takes.
+        self.executed = 0
 
     def load(self, address: int, size: int) -> int:
         address &= _M32
@@ -74,6 +78,7 @@ class Sh2:
 
     def _execute(self, pc: int) -> tuple[int, bool] | None:  # noqa: PLR0911, PLR0912, PLR0915
         """Run one instruction; ``(target, has a delay slot)`` when it branches."""
+        self.executed += 1
         op = self.load(pc, 2)
         r, top, n, m, low, d8 = self.r, op >> 12, op >> 8 & 15, op >> 4 & 15, op & 15, op & 255
         size = 1 << (low & 3) if low & 3 != 3 else 0
@@ -90,6 +95,10 @@ class Sh2:
                 pass
             case 0x0 if op == 0x000B:
                 return self.pr, True
+            case 0x0 if low == 7:
+                self.macl = (r[n] * r[m]) & _M32
+            case 0x0 if d8 == 0x02:
+                put(n, self.sr | self.t)
             case 0x0 if d8 == 0x12:
                 put(n, self.gbr)
             case 0x0 if d8 == 0x1A:
@@ -108,6 +117,8 @@ class Sh2:
                 self.t = int(r[n] & r[m] == 0)
             case 0x2 if low == 9:
                 put(n, r[n] & r[m])
+            case 0x2 if low == 0xA:
+                put(n, r[n] ^ r[m])
             case 0x2 if low == 0xB:
                 put(n, r[n] | r[m])
             case 0x2 if low == 0xE:
@@ -120,6 +131,10 @@ class Sh2:
                 self.t = int(_sign(r[n], 32) >= _sign(r[m], 32))
             case 0x3 if low == 6:
                 self.t = int(r[n] > r[m])
+            case 0x3 if low == 7:
+                self.t = int(_sign(r[n], 32) > _sign(r[m], 32))
+            case 0x3 if low == 8:
+                put(n, r[n] - r[m])
             case 0x3 if low == 0xC:
                 put(n, r[n] + r[m])
             case 0x4:
@@ -134,6 +149,10 @@ class Sh2:
                 address = r[m]
                 put(m, address + size)
                 put(n, _sign(self.load(address, size), 8 * size))
+            case 0x6 if low == 7:
+                put(n, ~r[m])
+            case 0x6 if low == 8:
+                put(n, r[m] & 0xFFFF0000 | (r[m] & 0xFF) << 8 | r[m] >> 8 & 0xFF)
             case 0x6 if low == 0xC:
                 put(n, r[m] & 0xFF)
             case 0x6 if low == 0xD:
@@ -174,6 +193,9 @@ class Sh2:
             case 0xC if n == 0xD:
                 at = self.gbr + r[0]
                 self.store(at, 1, self.load(at, 1) & d8)
+            case 0xC if n == 0xF:
+                at = self.gbr + r[0]
+                self.store(at, 1, self.load(at, 1) | d8)
             case 0xD:
                 put(n, self.load((pc & ~3) + 4 + 4 * d8, 4))
             case 0xE:
@@ -194,11 +216,18 @@ class Sh2:
             case 0x10:
                 r[n] = (r[n] - 1) & _M32
                 self.t = int(r[n] == 0)
+            case 0x11:
+                self.t = int(_sign(r[n], 32) >= 0)
             case 0x15:
                 self.t = int(_sign(r[n], 32) > 0)
-            case 0x13 | 0x22:
+            case 0x0E:
+                self.sr, self.t = r[n] & 0x3F2, r[n] & 1
+            case 0x12 | 0x13 | 0x22 as kind:
                 r[n] = (r[n] - 4) & _M32
-                self.store(r[n], 4, self.gbr if op & 0xFF == 0x13 else self.pr)
+                self.store(r[n], 4, {0x12: self.macl, 0x13: self.gbr, 0x22: self.pr}[kind])
+            case 0x16:
+                self.macl = self.load(r[n], 4)
+                r[n] = (r[n] + 4) & _M32
             case 0x17:
                 self.gbr = self.load(r[n], 4)
                 r[n] = (r[n] + 4) & _M32
