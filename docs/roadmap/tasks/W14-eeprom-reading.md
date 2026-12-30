@@ -1,7 +1,8 @@
 # W14 — Read the ECM's EEPROM from CANary and the dashboard
 
 Opened 2026-12-29 at the operator's request: "add a roadmap item to add eeprom reading to
-canary and the dashboard". Nothing here is implemented.
+canary and the dashboard". A, C1 and C2 are implemented and tested against a simulated ECM
+(2026-12-29). CANary itself has not read a real one yet (D).
 
 **Why.** The ECM's serial EEPROM holds what the flash backup does not: the VIN, the learned
 throttle, pedal and idle values, the monitor counters, the total distance, a fault recording,
@@ -25,21 +26,36 @@ does it. Restoring a copy would be a plan of its own.
 
 ## A. Reading
 
-- [ ] **A1. One module that can only read.** Its request builder knows the three reads
+- [x] **A1. One module that can only read.** Its request builder knows the three reads
   (`82`, `92`, `93`) and has no way to express any other sub-function, so a write cannot be
   built by mistake. A test tries all 256 and gets a refusal for the other 253.
-- [ ] **A2. The recipe is data**: `rom_eeprom.yaml` in the platform's directory, with the
+  `src/control/eeprom_read.py` (`EepromRead`);
+  `tests/test_eeprom.py::test_only_the_three_reads_can_be_built`.
+- [x] **A2. The recipe is data**: `rom_eeprom.yaml` in the platform's directory, with the
   session, the block request, the size and the record table with its confidence. A vehicle
   without one is told so.
-- [ ] **A3. A read job**: takes the ECM session as `rom_backup` does, reads the chip twice,
+  `data/platforms/nissan-xterra-n50/rom_eeprom.yaml`, read by `src/analysis/eeprom.py`, whose
+  schema refuses any other request; `test_the_recipe_cannot_ask_for_anything_else`,
+  `test_a_vehicle_without_a_recipe_is_told_so`.
+- [x] **A3. A read job**: takes the ECM session as `rom_backup` does, reads the chip twice,
   keeps the copy only if both agree, hands the normal session back, and polling resumes.
   Refused while a capture, a flash or another tester has the ECM. Moves to R31's link when
   that exists.
-- [ ] **A4. Copies are kept** per vehicle under `/data/canary`, with when, which ECM and which
+  `src/control/eeprom_job.py`, with the backup's own preconditions
+  (`src/control/ecm_read_guard.py`); `test_two_reads_that_differ_keep_nothing`,
+  `test_a_read_that_may_not_start_names_what_is_in_the_way`,
+  `test_what_happens_during_a_read_ends_it`. Like the backup it needs the key on and the engine
+  off.
+- [x] **A4. Copies are kept** per vehicle under `/data/canary`, with when, which ECM and which
   calibration it ran. Never in the repository, and never in an export unless the operator asks:
   they hold the VIN and probably the immobilizer data.
-- [ ] **A5. HTTP and MCP**: start a read, list the copies, one copy decoded, two compared, and
+  `daemon.eeprom_dir`, `control/eeprom/<vehicle>/`; `test_eeprom_copies_are_per_vehicle_state`,
+  `test_nothing_but_the_download_tells_the_vin`. `scripts/prepare_image.sh` would have put the
+  copies into an SD card image, and now deletes them there (`tests/test_prepare_image.py`).
+- [x] **A5. HTTP and MCP**: start a read, list the copies, one copy decoded, two compared, and
   download. Docs, route and tool snapshots.
+  `/control/ecu/eeprom…` and four MCP tools; `test_the_routes`,
+  `test_the_mcp_tools_reach_these_routes`. The download is on HTTP only.
 
 ## B. On the dashboard
 
@@ -55,9 +71,14 @@ does it. Restoring a copy would be a plan of its own.
 
 ## C. Known answers
 
-- [ ] **C1.** Records 0x57-0x69 equal Mode 09 PID 08 read at the same visit (all 16 did on the
+- [x] **C1.** Records 0x57-0x69 equal Mode 09 PID 08 read at the same visit (all 16 did on the
   bench), and the VIN equals Mode 09 PID 02.
-- [ ] **C2.** The pairs stored twice agree: records 0-4 with 0x78-0x7C, 0x71 with 0x72.
+  Asked after every read and kept with the copy as `pass`, `fail` or `not_asked`. The counters
+  are looked for by value, because which record holds which is not known;
+  `test_one_other_counter_fails_the_check`, `test_the_vin_check_says_which_way_it_went_and_no_vin`.
+- [x] **C2.** The pairs stored twice agree: records 0-4 with 0x78-0x7C, 0x71 with 0x72.
+  `test_a_record_that_disagrees_with_its_second_copy_is_named`; the bench ECM's copy passes
+  (`test_the_bench_ecms_chip_reads_as_described`, on a machine that has it).
 - [ ] **C3. The distance unit.** Records 0x53/0x54 are taken as km × 16, which nothing has
   confirmed. Read the truck before and after a drive of known length.
 

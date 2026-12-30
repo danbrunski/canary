@@ -110,6 +110,10 @@ class DaemonConfig(StrictModel):
     #: the Pi, gitignored ``data/control/`` on the laptop, and per vehicle
     #: (``scope_config``).
     rom_library_dir: Path = CONTROL_DIR / "rom_library"
+    #: Copies of the ECM's EEPROM (W14, ``src.control.eeprom_store``). They hold the VIN
+    #: and probably immobilizer data, so they stay on this machine: never in the
+    #: checkout, a session export or a Pi image. Per vehicle (``scope_config``).
+    eeprom_dir: Path = CONTROL_DIR / "eeprom"
     #: One JSON sidecar per reflash attempt (W10): what was written, which
     #: blocks read back, whether the ECM was reset, and -- the one that matters
     #: on a bad ending -- whether a kernel was deliberately left running because
@@ -226,6 +230,7 @@ DAEMON_STATE_LAYOUT: dict[str, Path] = {
     "capture_profile_overrides": Path("control/capture_profile_overrides.yaml"),
     "charge_air_override": Path("control/charge_air_scale.yaml"),
     "rom_library_dir": Path("control/rom_library"),
+    "eeprom_dir": Path("control/eeprom"),
     "flash_jobs_dir": Path("control/flash_jobs"),
     "sim_runs_dir": Path("sim/runs"),
     "memory_ledger": Path("control/memory.jsonl"),

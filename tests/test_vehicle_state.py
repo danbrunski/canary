@@ -867,15 +867,16 @@ def test_engine_running_evidence_reads_the_verdict_or_a_fresh_broadcast(
     assert engine_running_evidence(state) == expected
 
 
-def test_the_write_guard_and_the_rom_backup_share_one_engine_running_definition() -> None:
+def test_the_write_guard_and_the_ecm_reads_share_one_engine_running_definition() -> None:
     import inspect
 
-    from src.control import nonvolatile_write, rom_backup
+    from src.control import ecm_read_guard, nonvolatile_write
+    from src.vehicle_state import engine_running_evidence
 
-    for module in (nonvolatile_write, rom_backup):
+    for module in (nonvolatile_write, ecm_read_guard):
         assert "engine_running_evidence(" in inspect.getsource(module), module.__name__
-    reading = rom_backup.VehicleReading(state="ignition_only", rpm=0.0, broadcast_rpm=800.0)
-    assert rom_backup._engine_running(reading) == (
+    reading = ecm_read_guard.VehicleReading(state="ignition_only", rpm=0.0, broadcast_rpm=800.0)
+    assert engine_running_evidence(reading) == (
         "broadcast engine speed 800 rpm >= 400 (vehicle_state ignition_only)"
     )
 
@@ -929,9 +930,9 @@ def test_consumers_use_the_named_groups() -> None:
 _STATE_SET_LITERALS_ALLOWED: dict[str, int] = {
     # Layer 0: cannot import src.vehicle_state; pinned to IDLE_STATES above.
     "src/config/collection.py": 1,
-    # The ROM read's own mid-read rule (KOEO, or passive while it holds the
+    # The ECM reads' own mid-read rule (KOEO, or passive while they hold the
     # bus), not a shared meaning.
-    "src/control/rom_backup.py": 1,
+    "src/control/ecm_read_guard.py": 1,
 }
 
 

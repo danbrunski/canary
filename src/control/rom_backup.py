@@ -41,7 +41,8 @@ job waits (bounded) for an OBD observation newer than the release, as the
 evidence that normal polling resumed.
 
 **Layout** (R29.13). This module is the job: its lifecycle, the start
-preconditions and the mid-read re-check. The recipe schema is
+preconditions and the mid-read re-check, which it shares with the EEPROM read
+(:mod:`src.control.ecm_read_guard`). The recipe schema is
 :mod:`src.control.rom_backup_recipe`, the wire protocol (one
 :class:`~src.control.rom_backup_wire.MemoryReader` per read, owning its
 counters) :mod:`src.control.rom_backup_wire`, and the post-processing that
@@ -78,7 +79,6 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -88,6 +88,12 @@ import yaml
 from src.analysis.rom_map import RomMap
 from src.collection import private_traffic, tx_gate
 from src.collection.can_obd_client import CanObdClient
+from src.control.ecm_read_guard import (
+    FOREIGN_TESTER_QUIET_SECONDS,
+    EcmReadGuard,
+    VehicleReading,
+    precondition,
+)
 from src.control.rom_backup_recipe import (
     ROM_BACKUP_FILE,
     BackupRecipe,
@@ -105,14 +111,11 @@ from src.control.rom_backup_wire import (
 )
 from src.control.rom_library import RomLibrary
 from src.vehicle.platforms import VehicleDataFile
-from src.vehicle_state import engine_running_evidence
 
 log = logging.getLogger(__name__)
 
 #: How often the read re-checks vehicle state and captures.
 RECHECK_SECONDS = 0.5
-#: A tester heard on K-line this recently refuses the start.
-FOREIGN_TESTER_QUIET_SECONDS = 120.0
 #: After claiming, listen this long for another tester on CAN before sending.
 PRE_READ_LISTEN_SECONDS = 0.5
 #: How long to wait for polling to resume after the read.
@@ -122,39 +125,8 @@ POLLING_RESUME_TIMEOUT_SECONDS = 60.0
 SHUTDOWN_JOIN_SECONDS = 5.0
 
 
-@dataclass(frozen=True)
-class VehicleReading:
-    """What the job needs from the vehicle-state derivation, adapted by the caller.
-
-    ``broadcast_rpm`` is the only engine-start evidence while OBD polling is
-    paused for the read: fresh broadcast engine speed, or ``None`` when it is
-    absent or stale (``watch_unavailable`` then says why, when known).
-    ``obd_freshness_seconds`` is the age of the newest OBD observation; a
-    value younger than the time since release proves polling resumed.
-    """
-
-    state: str
-    rpm: float | None = None
-    broadcast_rpm: float | None = None
-    obd_freshness_seconds: float | None = None
-    watch_unavailable: str | None = None
-
-
 class BackupRefusedError(RuntimeError):
     """A start refused by a precondition; the message names every cause."""
-
-
-def _engine_running(reading: VehicleReading) -> str | None:
-    """Why the engine counts as running, or ``None``.
-
-    :func:`src.vehicle_state.engine_running_evidence`, the definition the
-    non-volatile write guard uses too (R29.14): the classifier's verdict,
-    **or** a fresh broadcast engine speed at or above the running threshold
-    whatever the verdict says. Once OBD polling pauses for the read its last
-    ``0`` stays "fresh" for up to ten seconds — exactly the window in which
-    the session is entered — while the broadcast already reads 800.
-    """
-    return engine_running_evidence(reading)
 
 
 def _now_iso(wall: float) -> str:
@@ -225,9 +197,15 @@ class RomBackupJob:
         self.library = library
         self._open_bus = open_bus
         self._vehicle = vehicle
-        self._capture_active = capture_active
         self._ecu_calibration_id = ecu_calibration_id
-        self._obd_source = obd_source
+        #: Through ``self``, so a test that swaps ``_vehicle`` is heard.
+        self._guard = EcmReadGuard(
+            holder=HOLDER,
+            vehicle=lambda: self._vehicle(),
+            capture_active=capture_active,
+            obd_source=obd_source,
+            pause="the read pauses all polling for about 10 minutes",
+        )
         self._publish = publish
         self._resume_timeout = resume_timeout_seconds
         self._listen_seconds = pre_read_listen_seconds
@@ -297,94 +275,24 @@ class RomBackupJob:
 
     def preconditions(self) -> list[dict[str, Any]]:
         """Every start precondition, each ``{id, ok, detail}``; all are evaluated."""
-        checks: list[dict[str, Any]] = []
-
-        def check(name: str, problem: str | None, fine: str) -> None:
-            checks.append({"id": name, "ok": problem is None, "detail": problem or fine})
-
-        check(
-            "backup",
-            "another backup is running" if self.running() else None,
-            "no backup running",
-        )
+        checks = [
+            precondition(
+                "backup",
+                "another backup is running" if self.running() else None,
+                "no backup running",
+            )
+        ]
+        problem, fine = None, ""
         try:
             recipe, source, rom_map = self._definitions()
             unmapped = "" if rom_map is not None else "; no ROM map, so checksums go unchecked"
-            check("recipe", None, f"{source}: {len(recipe.read.blocks()):,} reads{unmapped}")
+            fine = f"{source}: {len(recipe.read.blocks()):,} reads{unmapped}"
         except FileNotFoundError as exc:
-            check("recipe", f"no backup recipe for this vehicle: {exc}", "")
+            problem = f"no backup recipe for this vehicle: {exc}"
         except (ValueError, yaml.YAMLError) as exc:
-            check("recipe", f"the backup recipe, its platform or the ROM map is invalid: {exc}", "")
-        check(
-            "obd_source",
-            None
-            if self._obd_source != "elm327"
-            else (
-                "collection.obd_source is elm327: its adapter polls the ECM on its own, and a "
-                "session claim does not pause it"
-            ),
-            f"collection.obd_source {self._obd_source}",
-        )
-        try:
-            reading = self._vehicle()
-        except Exception as exc:  # noqa: BLE001 - reported as a refusal, never a 500
-            reading = None
-            check("vehicle_state", f"vehicle state could not be read: {exc}", "")
-        if reading is not None:
-            state_problem = _engine_running(reading)
-            if state_problem is None and reading.state != "ignition_only":
-                rpm = "" if reading.rpm is None else f", rpm {reading.rpm:.0f}"
-                state_problem = (
-                    f"vehicle_state is {reading.state}{rpm}; the read needs key on, engine off "
-                    "(ignition_only)"
-                )
-            check("vehicle_state", state_problem, "ignition_only (key on, engine off)")
-            check(
-                "engine_watch",
-                None
-                if reading.broadcast_rpm is not None
-                else (
-                    "no fresh broadcast engine speed"
-                    + (f" ({reading.watch_unavailable})" if reading.watch_unavailable else "")
-                    + ": OBD polling pauses for the read, so an engine start could not be seen"
-                ),
-                "broadcast engine speed is fresh",
-            )
-        gate = tx_gate.snapshot()
-        check(
-            "passive",
-            f"passive mode is armed (source {gate['source']})" if gate["enabled"] else None,
-            "passive mode is off",
-        )
-        heard = gate.get("foreign_tester")
-        foreign_problem = None
-        if "foreign" in gate["ecm_session_claims"]:
-            foreign_problem = "another tester holds the ECM session (foreign claim)"
-        elif heard is not None and heard["seconds_since_heard"] < FOREIGN_TESTER_QUIET_SECONDS:
-            foreign_problem = (
-                f"another tester (K-line {heard['tester_address'] or '?'} -> "
-                f"{heard['module_address'] or '?'}) was heard {heard['seconds_since_heard']:.0f} s "
-                f"ago; wait until it has been quiet {FOREIGN_TESTER_QUIET_SECONDS:.0f} s"
-            )
-        check("foreign_tester", foreign_problem, "no other tester heard recently")
-        others = sorted(h for h in gate["ecm_session_claims"] if h not in ("foreign", HOLDER))
-        check(
-            "ecm_session",
-            f"the ECM session is held by {', '.join(others)}" if others else None,
-            "the ECM session is free",
-        )
-        try:
-            capture = self._capture_active()
-        except Exception as exc:  # noqa: BLE001 - reported as a refusal
-            capture = f"capture state could not be read: {exc}"
-        check(
-            "capture",
-            None
-            if capture is None
-            else (f"{capture}; the read pauses all polling for about 10 minutes"),
-            "no capture active",
-        )
-        return checks
+            problem = f"the backup recipe, its platform or the ROM map is invalid: {exc}"
+        checks.append(precondition("recipe", problem, fine))
+        return checks + self._guard.preconditions()
 
     def start(self) -> dict[str, Any]:
         """Start the read, or raise :class:`BackupRefusedError` naming every cause."""
@@ -523,39 +431,11 @@ class RomBackupJob:
         block and retry. Raises :class:`ReadCancelledError` on a cancel."""
         if self._cancel.is_set():
             raise ReadCancelledError
-        foreign_can = None if self._reader is None else self._reader.foreign_can
-        if foreign_can is not None:
-            return f"another tester transmitted on CAN (id 0x{foreign_can:03X}) during the read"
-        gate = tx_gate.snapshot()
-        if gate["enabled"]:
-            return f"passive mode was armed during the read (source {gate['source']})"
-        others = sorted(h for h in gate["ecm_session_claims"] if h != HOLDER)
-        if others:
-            return f"the ECM session was taken by {', '.join(others)} during the read"
-        heard = gate.get("foreign_tester")
-        if (
-            heard is not None
-            and heard["seconds_since_heard"] < time.monotonic() - self._started_mono
-        ):
-            tester = heard["tester_address"] or "?"
-            return f"another tester was heard on K-line ({tester}) during the read"
-        if not check_vehicle:
-            return None
-        capture = self._capture_active()
-        if capture is not None:
-            return f"{capture} (started during the read)"
-        reading = self._vehicle()
-        running = _engine_running(reading)
-        if running is not None:
-            return f"the engine started during the read ({running})"
-        if reading.state not in ("ignition_only", "passive"):
-            return f"vehicle_state became {reading.state} during the read"
-        if reading.broadcast_rpm is None:
-            return (
-                "lost the fresh broadcast engine speed during the read, so an engine start could "
-                "not be seen"
-            )
-        return None
+        return self._guard.midread_problem(
+            since=self._started_mono,
+            foreign_can=None if self._reader is None else self._reader.foreign_can,
+            check_vehicle=check_vehicle,
+        )
 
     @contextmanager
     def _session(self, reader: MemoryReader, update: Callable[..., None]) -> Iterator[CanObdClient]:

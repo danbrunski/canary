@@ -155,6 +155,33 @@
       "type": "object"
     }
   },
+  "compare_ecu_eeprom_copies": {
+    "description": "The records that differ between two copies, each with both values.\n\n    ``a`` and ``b`` are copy ids; give the older one first. Use it after a flash, with a copy\n    from before.\n    ",
+    "inputSchema": {
+      "properties": {
+        "a": {
+          "title": "A",
+          "type": "string"
+        },
+        "b": {
+          "title": "B",
+          "type": "string"
+        }
+      },
+      "required": [
+        "a",
+        "b"
+      ],
+      "title": "compare_ecu_eeprom_copiesArguments",
+      "type": "object"
+    },
+    "name": "compare_ecu_eeprom_copies",
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "compare_ecu_eeprom_copiesDictOutput",
+      "type": "object"
+    }
+  },
   "compare_tuning_sessions": {
     "description": "A/B two stored sessions on a matched grid (local). Refuses\n            calculated load as an axis \u2014 it is derived from BFS, so it moves\n            when fuelling moves; grid on rpm x MAF or rpm x BFS. Pass\n            ``floor_channel`` with ``conditions`` (the regime this comparison\n            was made under) to quote each delta against the measured same-tune\n            noise floor, below which nothing is distinguishable; a floor\n            measured under other conditions is refused, not quoted. Refused\n            (``analysis_deferred``) while the daemon is capturing.",
     "inputSchema": {
@@ -784,6 +811,42 @@
     "outputSchema": {
       "additionalProperties": true,
       "title": "get_ecu_application_modelDictOutput",
+      "type": "object"
+    }
+  },
+  "get_ecu_eeprom": {
+    "description": "The EEPROM read's state and the kept copies, newest first.\n\n    ``read.state`` is ``idle``, ``running``, ``done``, ``failed`` or ``refused``, with\n    ``reason``; ``read.can_start`` and ``read.blocked_by`` say whether one can start now.\n    Each copy has ``id``, ``read_at``, ``calibration_id`` and its ``checks``: ``pass``,\n    ``fail`` or ``not_asked``, each with ``detail``. The bytes are not here: they hold the\n    VIN, and only ``GET /control/ecu/eeprom/{id}/download`` returns them.\n    ",
+    "inputSchema": {
+      "properties": {},
+      "title": "get_ecu_eepromArguments",
+      "type": "object"
+    },
+    "name": "get_ecu_eeprom",
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "get_ecu_eepromDictOutput",
+      "type": "object"
+    }
+  },
+  "get_ecu_eeprom_copy": {
+    "description": "One copy in words: learned values, counters, distance, the fault recording.\n\n    Every record says ``confirmed`` or ``inferred``, with its ``evidence``; quote an\n    ``inferred`` one as such. ``unknown`` has the records nobody has identified, raw. A\n    ``private`` record (the VIN, immobilizer data) is named without its value.\n    ",
+    "inputSchema": {
+      "properties": {
+        "copy_id": {
+          "title": "Copy Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "copy_id"
+      ],
+      "title": "get_ecu_eeprom_copyArguments",
+      "type": "object"
+    },
+    "name": "get_ecu_eeprom_copy",
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "get_ecu_eeprom_copyDictOutput",
       "type": "object"
     }
   },
@@ -1948,6 +2011,20 @@
     "outputSchema": {
       "additionalProperties": true,
       "title": "query_telemetryDictOutput",
+      "type": "object"
+    }
+  },
+  "read_ecu_eeprom": {
+    "description": "Read the ECM's EEPROM and keep a copy. **Writes nothing to the ECM.**\n\n    Takes about 7 seconds, in which CANary does not poll. Starts and returns; poll\n    ``get_ecu_eeprom`` until ``read.state`` is not ``running``. Needs the key on and the\n    engine off, no capture running and no other tester; a 409 names what is in the way and\n    nothing was sent. The chip is read twice, and a copy is kept only if both reads agree.\n    ",
+    "inputSchema": {
+      "properties": {},
+      "title": "read_ecu_eepromArguments",
+      "type": "object"
+    },
+    "name": "read_ecu_eeprom",
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "read_ecu_eepromDictOutput",
       "type": "object"
     }
   },

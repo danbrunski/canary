@@ -1,0 +1,315 @@
+schema_version: 1
+# W14: how the N50 Xterra ECM hands out its serial EEPROM, and what its records hold.
+# Loaded by src/analysis/eeprom.py, which holds no vehicle constants of its own. Shared by
+# every vehicle platform.yaml covers; a profile's own data/<slug>/rom_eeprom.yaml overrides it.
+# Only one ECM has been read with it: the bench one, on 2026-12-29.
+#
+# Reads only. The same service also writes this chip and can overwrite all of it, so the
+# schema takes no other request here, and src/control/eeprom_read.py can build no other.
+request_id: 0x7E0
+response_id: 0x7E8
+session:
+  # DiagnosticSessionControl sub-functions (service 0x10). The service answers in 0xFB, which
+  # is entered from 0x85. 0x81 hands back the session Mode 01 polling needs (rom_backup.yaml).
+  enter: [0x85, 0xFB]
+  exit: [0x81]
+read:
+  service: 0xA0
+  # `A0 93 <address, 2 bytes>` answers 32 bytes.
+  block_request: 0x93
+  size: 4096
+pacing:
+  request_timeout_seconds: 0.6
+  # The first answer to a request is usually `7F A0 23` (not finished): the same request sent
+  # again gets the data. 128 blocks took 2.9 s with this wait.
+  retry_delay_seconds: 0.015
+  tries: 12
+# What the records hold. A record is one 16-bit word at address 2 x record, high byte first.
+# Records that are not listed are shown as raw values.
+#   confirmed  the ECM's program reads or writes the record for exactly this, or another
+#              diagnostic answer returned the same value
+#   inferred   the meaning, the unit or the scale is a conclusion nothing has checked
+# Addresses such as 0xFFFF4C72 are the ECM's RAM (docs/ecu-firmware-analysis.md, "The EEPROM").
+records:
+  - first: 0x00
+    group: learned
+    name: Throttle sensor A, closed position
+    unit: counts
+    confidence: confirmed
+    evidence: Restored to 0xFFFF4C72, the learned closed position of the throttle.
+  - first: 0x01
+    group: learned
+    name: Throttle sensor B, closed position
+    unit: counts
+    confidence: confirmed
+    evidence: Restored to 0xFFFF4C74, the learned closed position of the throttle.
+  - first: 0x02
+    group: learned
+    name: Learned value, purpose unknown
+    confidence: inferred
+    evidence: Saved and restored with the throttle positions (0xFFFF6172). Not identified.
+  - first: 0x03
+    group: learned
+    name: Accelerator pedal sensor 1, released position
+    unit: counts
+    confidence: inferred
+    evidence: >-
+      Restored to 0xFFFF618C. The program counts the pedal as released just above the value
+      stored beside it.
+  - first: 0x04
+    group: learned
+    name: Accelerator pedal sensor 2, released position
+    unit: counts
+    confidence: inferred
+    evidence: >-
+      Restored to 0xFFFF618E. The program counts the pedal as released just above this value.
+  - first: 0x71
+    group: learned
+    name: Idle air volume learning, result
+    confidence: confirmed
+    evidence: Restored to 0xFFFF5EA0, the idle-air integrator.
+  - first: 0x75
+    group: learned
+    name: Learned idle air
+    confidence: confirmed
+    evidence: The high word of 0xFFFF52C0, which the idle feedback moves while warm.
+  - first: 0x4F
+    group: learned
+    name: Learned idle air, kept with every bit flipped
+    confidence: confirmed
+    evidence: The program keeps it as the complement of record 0x75 (0xFFFF52B2).
+  - first: 0x73
+    group: learned
+    name: Learned idle air, lower limit
+    confidence: confirmed
+    evidence: Restored to 0xFFFF6548, which the learned idle air never goes below.
+  - first: 0x4E
+    group: learned
+    name: Learned idle air, lower limit, kept with every bit flipped
+    confidence: confirmed
+    evidence: The program keeps it as the complement of record 0x73 (0xFFFF52B8).
+  - first: 0x74
+    group: learned
+    name: Stored base timing and idle speed adjustment
+    confidence: inferred
+    evidence: >-
+      0xFFFF2E0C and 0xFFFF38DA, which the program adds to the timing and to the idle target.
+      That a scan tool's adjustment sets them is inferred.
+    fields:
+      - {name: Base timing adjustment, mask: 0xFF00}
+      - {name: Idle speed adjustment, mask: 0x00FF}
+  - first: 0x53
+    last: 0x54
+    kind: long
+    group: distance
+    name: Total distance
+    scale: 0.0625
+    unit: km
+    confidence: inferred
+    evidence: >-
+      The program adds road speed to it and never resets it. That one count is 1/16 km has
+      not been checked against a drive of known length (W14.C3).
+  - first: 0xF8
+    last: 0xF9
+    kind: long
+    group: distance
+    name: Distance with the warning light on
+    scale: 0.0625
+    unit: km
+    confidence: inferred
+    evidence: >-
+      Counted while one flag (0xFFFF6338) is set and restarted when that sets. That the flag is
+      the warning light is inferred, and so is the unit.
+  - first: 0x57
+    last: 0x69
+    group: counters
+    name: Emissions monitor counter
+    confidence: confirmed
+    evidence: >-
+      The bench ECM's Mode 09 PID 08 answered the same numbers on 2026-12-29: ignition cycles,
+      and how often each monitor ran and could have run. Which record is which is not known;
+      a copy's own monitor_counters check says what it found.
+  - first: 0x06
+    group: counters
+    name: Counter like the emissions monitors'
+    confidence: inferred
+    evidence: In the same list in the program (0x024174) as records 0x57-0x69.
+  - first: 0x55
+    last: 0x56
+    group: counters
+    name: Counter like the emissions monitors'
+    confidence: inferred
+    evidence: In the same list in the program (0x024174) as records 0x57-0x69.
+  - first: 0x6A
+    group: counters
+    name: Counter like the emissions monitors'
+    confidence: inferred
+    evidence: In the same list in the program (0x024174) as records 0x57-0x69.
+  - first: 0x6F
+    group: counters
+    name: Counter like the emissions monitors'
+    confidence: inferred
+    evidence: In the same list in the program (0x024174) as records 0x57-0x69.
+  - first: 0x77
+    group: counters
+    name: Counter like the emissions monitors'
+    confidence: inferred
+    evidence: In the same list in the program (0x024174) as records 0x57-0x69.
+  - first: 0x7D
+    group: counters
+    name: Counter like the emissions monitors'
+    confidence: inferred
+    evidence: In the same list in the program (0x024174) as records 0x57-0x69.
+  - first: 0x80
+    last: 0x82
+    group: counters
+    name: Counter like the emissions monitors'
+    confidence: inferred
+    evidence: In the same list in the program (0x024174) as records 0x57-0x69.
+  # The fault recording: 16 pages of 20 one-byte samples, the newest first, saved when a
+  # trouble code sets. What each page holds is from the code that fills them; none has been
+  # checked against a fault that really happened.
+  - first: 0x6C
+    group: fault_recording
+    name: Fault recording, first part, which fault
+    confidence: inferred
+    evidence: Written before and after the seven pages. One bit per kind of fault.
+  - first: 0xEA
+    group: fault_recording
+    name: Fault recording, second part, which fault
+    confidence: inferred
+    evidence: Follows the nine pages in the program's list of what to save (0x023E31).
+  - first: 0x08
+    last: 0x11
+    kind: samples
+    group: fault_recording
+    name: Engine speed
+    confidence: inferred
+    evidence: Filled from 0xFFFF1207, engine speed / 25.
+    fields:
+      - {name: Engine speed, mask: 0xFF, scale: 25, unit: rpm}
+  - first: 0x12
+    last: 0x1B
+    kind: samples
+    group: fault_recording
+    name: Road speed
+    confidence: inferred
+    evidence: >-
+      The high half is 0xFFFF11A8, road speed / 2, in steps of 8 km/h up to 120. The low half
+      is not identified.
+    fields:
+      - {name: Road speed, mask: 0xF0, scale: 8, unit: km/h}
+      - {name: Not identified, mask: 0x0F}
+  - first: 0x1C
+    last: 0x25
+    kind: samples
+    group: fault_recording
+    name: Airflow
+    confidence: inferred
+    evidence: 0xFFFF1056 / 64, the word Mode 01 PID 10 scales to g/s.
+    fields:
+      - {name: Airflow, mask: 0xFF, scale: 0.3725, unit: g/s}
+  - first: 0x26
+    last: 0x2F
+    kind: samples
+    group: fault_recording
+    name: Ignition timing and short-term fuel trim, coarse
+    confidence: inferred
+    evidence: >-
+      The high half is from 0xFFFF11FF and the low half from 0xFFFF26B4. Both are cut to four
+      bits, so they are shown raw.
+    fields:
+      - {name: Ignition timing, mask: 0xF0}
+      - {name: Short-term fuel trim, mask: 0x0F}
+  - first: 0x30
+    last: 0x4D
+    kind: samples
+    group: fault_recording
+    name: Three pages that are not identified
+    confidence: inferred
+    evidence: Saved with the other pages.
+  - first: 0x86
+    last: 0x8F
+    kind: samples
+    group: fault_recording
+    name: Accelerator pedal sensor 1
+    confidence: inferred
+    evidence: 0xFFFF2C18 / 8, with a switch in the top bit.
+    fields:
+      - {name: Pedal sensor 1, mask: 0x7F, scale: 8, unit: counts}
+      - {name: Switch, mask: 0x80}
+  - first: 0x90
+    last: 0x99
+    kind: samples
+    group: fault_recording
+    name: Accelerator pedal sensor 2
+    confidence: inferred
+    evidence: 0xFFFF2C1A / 8, with a switch in the top bit.
+    fields:
+      - {name: Pedal sensor 2, mask: 0x7F, scale: 8, unit: counts}
+      - {name: Switch, mask: 0x80}
+  - first: 0x9A
+    last: 0xA3
+    kind: samples
+    group: fault_recording
+    name: Throttle sensor A
+    confidence: inferred
+    evidence: 0xFFFF2CC8 / 8, with a switch in the top bit.
+    fields:
+      - {name: Throttle sensor A, mask: 0x7F, scale: 8, unit: counts}
+      - {name: Switch, mask: 0x80}
+  - first: 0xA4
+    last: 0xAD
+    kind: samples
+    group: fault_recording
+    name: Throttle sensor B
+    confidence: inferred
+    evidence: 0xFFFF2CCA / 8, with a switch in the top bit.
+    fields:
+      - {name: Throttle sensor B, mask: 0x7F, scale: 8, unit: counts}
+      - {name: Switch, mask: 0x80}
+  - first: 0xAE
+    last: 0xDF
+    kind: samples
+    group: fault_recording
+    name: Five pages that are not identified
+    confidence: inferred
+    evidence: >-
+      Saved with the other pages. UpRev writes its own mark, 0xF00D, into record 0xD8, which is
+      in the last one.
+  - first: 0xE0
+    last: 0xE8
+    kind: text
+    group: identity
+    name: VIN
+    private: true
+    confidence: confirmed
+    evidence: Mode 09 PID 02 answers it. The daemon compares the two at every read.
+  - first: 0xF7
+    group: immobilizer
+    name: Immobilizer data
+    private: true
+    confidence: inferred
+    evidence: Belongs to the 0x342 / 0x512 exchange with the body control module.
+  - first: 0xFD
+    last: 0xFF
+    group: immobilizer
+    name: Immobilizer data
+    private: true
+    confidence: inferred
+    evidence: Belongs to the 0x342 / 0x512 exchange with the body control module.
+# Records stored a second time with every bit flipped. The ECM compares the first five itself
+# and sets a fault when they differ.
+inverted_copies:
+  - {first: 0x00, copy: 0x78, count: 5}
+  - {first: 0x71, copy: 0x72, count: 1}
+# Records the ECM also answers in Mode 09, asked at the same visit as the read.
+known_answers:
+  vin: [0xE0, 0xE8]
+  monitor_counters: [0x57, 0x69]
+provenance:
+  capture: 'docs/skunkworks/uprev-flash-procedure.md, "Service 0xA0"'
+  evidence: >-
+    The bench ECM, 2026-12-29: 4,096 bytes over CAN, read twice, identical, and the three read
+    requests agreed with each other. The service's handlers are the same bytes in that ECM's
+    factory program, the truck's and CANary's.

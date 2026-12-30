@@ -13,6 +13,7 @@ set -euo pipefail
 #
 # - the shared control token: anyone with one copy could control every other;
 # - paired devices: the builder's phone must not control a customer's Pi;
+# - copies of the ECM's EEPROM, which hold the builder's VIN;
 # - WiFi client profiles, so the copy boots unprovisioned and BLE setup is
 #   open (src/provisioning/gate.py);
 # - the hostname (canary-XXXX comes from each Pi's own MAC), machine-id and
@@ -46,6 +47,8 @@ if [[ -n "${data_dir}" ]]; then
   rm -f "${ROOT}${data_dir}/control/paired_devices.json" \
     "${ROOT}${data_dir}/control/paired_devices.json.bak"
   echo "removed paired devices"
+  rm -rf "${ROOT}${data_dir}/control/eeprom"
+  echo "removed the copies of the ECM's EEPROM"
 fi
 
 # WiFi client profiles only: an access-point profile (mode=ap) is the image's

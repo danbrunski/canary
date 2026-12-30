@@ -33,6 +33,7 @@ SCOPED_DAEMON_DIRS: tuple[str, ...] = (
     "anomalies_dir",
     "jobs_dir",
     "rom_library_dir",
+    "eeprom_dir",
     "flash_jobs_dir",
     "sim_runs_dir",
 )

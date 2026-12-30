@@ -145,6 +145,17 @@ def test_retention_footer_ledger_is_per_vehicle_state(tmp_path: Path) -> None:
     )
 
 
+def test_eeprom_copies_are_per_vehicle_state(tmp_path: Path) -> None:
+    """W14.A4: a copy holds the VIN, so it is never in the checkout."""
+    assert "eeprom_dir" not in DAEMON_TRACKED_PATHS
+    vehicle = VehicleProfile(slug="truck", vin="", name="Truck")
+    config = scope_config(state_dir_config(state_dir=str(tmp_path)), vehicle)
+    assert config.daemon.eeprom_dir == tmp_path / "control/eeprom/truck"
+    # On the laptop, the gitignored data/control/.
+    laptop = state_dir_config()
+    assert laptop.daemon.eeprom_dir == REPO_ROOT / "data/control/eeprom"
+
+
 def test_saved_simulation_runs_are_per_vehicle_state(tmp_path: Path) -> None:
     """W09.7: the ROM Editor's saved runs are written at runtime, so they live
     under ``state_dir`` (``<state_dir>/sim/runs/<vehicle>/<run_id>/``), never in

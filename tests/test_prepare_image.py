@@ -55,6 +55,9 @@ def installed(tmp_path: Path) -> Path:
     control = root / "data" / "canary" / "control"
     control.mkdir(parents=True)
     (control / "paired_devices.json").write_text('{"devices": []}')
+    copies = control / "eeprom" / "a-vehicle"
+    copies.mkdir(parents=True)
+    (copies / "20261229T000000Z.bin").write_bytes(b"holds a VIN")
     nm = etc / "NetworkManager" / "system-connections"
     nm.mkdir(parents=True)
     (nm / "canary-home.nmconnection").write_text(HOME_WIFI)
@@ -82,6 +85,7 @@ def test_prepare_strips_the_reference_pis_identity(installed: Path) -> None:
     assert not (etc / "canary" / "control.token").exists()
     assert "reference-pi-token" not in (etc / "canary" / "canary.env").read_text()
     assert not (installed / "data/canary/control/paired_devices.json").exists()
+    assert not (installed / "data/canary/control/eeprom").exists()
     left = sorted(p.name for p in (etc / "NetworkManager/system-connections").iterdir())
     assert left == ["canary-ap.nmconnection", "wired.nmconnection"]
     assert (etc / "hostname").read_text() == "canary\n"

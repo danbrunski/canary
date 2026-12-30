@@ -629,6 +629,49 @@
       "auth": "control",
       "body": false,
       "method": "GET",
+      "path": "/control/ecu/eeprom",
+      "query": [],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": false,
+      "method": "GET",
+      "path": "/control/ecu/eeprom/compare",
+      "query": [
+        "a",
+        "b"
+      ],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": false,
+      "method": "POST",
+      "path": "/control/ecu/eeprom/read",
+      "query": [],
+      "status_code": 202
+    },
+    {
+      "auth": "control",
+      "body": false,
+      "method": "GET",
+      "path": "/control/ecu/eeprom/{copy_id}",
+      "query": [],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": false,
+      "method": "GET",
+      "path": "/control/ecu/eeprom/{copy_id}/download",
+      "query": [],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": false,
+      "method": "GET",
       "path": "/control/ecu/flash",
       "query": [],
       "status_code": null

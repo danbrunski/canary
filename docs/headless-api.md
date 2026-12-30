@@ -348,6 +348,7 @@ Control endpoints:
 | `GET /control/ecu/flash` / `POST /control/ecu/flash` / `GET /control/ecu/flash/history` | The reflash job (W10): state + every live precondition with its own verdict / start one flash (202, or 409 naming every refusing precondition) / the sidecars of past attempts, newest first. **The write side.** The `POST` body must restate `confirm_image_sha256` and `confirm_ecu`; both are required, have no defaults and are compared against what the daemon resolved, so a caller that cannot read the file and the ECU label cannot produce them. `rehearsal: true` runs the same request up to the first erase and stops (entry, kernel upload, compare, plan, every permission check, then a restart); it writes nothing, and is refused for a repair or while a write is unverified. `operation` picks the plan: `active_calibration` (the default) writes whichever region the ECM currently reads, while `whole_image` makes the module's flash equal the image and so changes which program it runs — loading an UpRev tune onto the stock bench ECM, reverting that ECM to stock, or giving the truck a format of our own and returning it to UpRev. A `whole_image` request must also set `confirm_operation: whole_image`, compares the module's whole flash with the image first (the kernel's CRC command, 1.2 s over CAN), writes only the erase sectors that differ, refuses any difference inside a sector `rom_flash.yaml` protects (boot, on the N50), and compares the whole flash again before the restart. No flash reads the module out or stores it: back the ECU up once with `POST /control/rom/backup`. `warnings` (in the `GET` reply for a flash started now, and in the `POST` reply, state and history for one that ran) says when the ROM library holds no intact backup for the calibration the ECU reports, and never refuses; `backup` and `backup_sha256` name the one it found, a read of an ECU before an uploaded file, and never the image being written (operator, 2026-12-29). The `write_gate` precondition is what the write interlocks would refuse right now (engine off, stationary, 12 V). They run in full just before the kernel upload, while the ECM still answers OBD, and `engine_off_checked_at` says when; from then on the kernel answering is the evidence that the engine is not running, with 12 V and any speed still heard rechecked before every block. A write that failed part-way leaves `control/flash_jobs/unverified_write.json` (per vehicle) naming the erase sectors at risk and the image that was being written, and nothing restarts the ECM while it exists; a verified flash covering those sectors clears it. Do not delete it to get past a refusal: remove it by hand only once the ECU's whole flash is known to match an image. `repair_owed` in the `GET` reply shows it: the image, the sectors, and whether the write that failed was a whole-image one (`null` when nothing is owed). `operation: repair` is how CANary finishes such a write: it compares the module's whole flash with the image, writes whatever that write left unfinished, and clears the marker — and if nothing is left, the failed run had written everything and only failed to verify it, so nothing is erased. A repair stays inside the failed write: after a calibration flash it writes only the sectors that flash owned, and names any other sector that differs without touching it. When the marker cannot be read, nothing says what the write owned, so the request names the image, a ROM map must describe that image, and the module's current flash is read out and stored in the ROM library before anything is erased (the one flash that still does). A repair refuses unless a marker exists, must name the image the marker names, and needs `confirm_operation: repair`. Because the module it repairs is the reason the ordinary interlocks fail — an ECM in the kernel or with an erased calibration reports no rpm, no speed and no calibration id — a repair carries `stationary_attested_by`: the operator stating in their own words that the vehicle is stationary with the key on. Everything else stays measured (the engine must not be running on the broadcast, any speed ever heard must be zero, 12 V must be above the floor **from the HAT's own sense**), and the attestation counts only while the module is silent: with fresh OBD the full rule set runs and the words are ignored. The gate refuses attested evidence on any other operation, and the audit record says `stationary_measured: false` so a later reader cannot mistake one for a full check. A repair may also erase a sector past its wear budget rather than leave a module half-written, which the outcome names and the ledger records (operator decisions, 2026-12-29). A damaged ledger (`erase_cycles.json`) refuses every other flash through the `flash_wear` precondition, which names the file, and is never overwritten. After a failure the job holds the ECM session as `ecu_repair`, so OBD polling does not talk over the repair that is owed. That is separate from `ecu_flash`, which means a flash is running and refuses a restart or an update; `ecu_repair` refuses neither. A daemon restart keeps it: a start that finds the record holds the ECM before anything polls it, and serves that vehicle when no VIN can be read. It ends with the repair, or with the record removed by hand (see above) and a restart. No cancel route: a flash is interruptible only in the way that makes a module unrecoverable. Mirrored on MCP as `start_ecu_flash` (operator decision, 2026-12-28), which cannot request `whole_image` or `repair` — it takes no `operation` or `stationary_attested_by` parameter, so a program write stays on the surface a person drives; called from there the confirmations are the agent transcribing rather than a person checking the hardware, which `docs/mcp-server.md` spells out — the interlocks, verify and erase budget are unaffected. On an install with no kernel configured, or none that can enter the bootloader, every route answers with that reason rather than 404. |
 | `GET /control/ecu/ram-tables` / `POST /control/ecu/ram-tables/read` / `POST /control/ecu/ram-tables/preview` / `POST /control/ecu/ram-tables` / `POST /control/ecu/ram-tables/stop-reloading` | The tuning tables the ECM runs from RAM, on an ECM with CANary's own ROM (W12) or UpRev's patch (W11); the calibration id it reports says which. **Volatile: an ECM restart loads the flashed table again.** `read` (202) asks the ECM what it runs and what a restart would load; do it first, and after every ECM restart. `preview` takes `image_sha256` (a library image, or `null` for the flashed table) and returns every cell that would change, `target_id` and `warnings`; it sends nothing. The change itself (202) restates `image_sha256` and `confirm_target_id`, the preview's `target_id`; both are required. It runs only while parked, idling or with the engine off, reads the whole table back, and undoes a change that did not land whole. `GET` has the state: `running`, `tables` (`live_id`, `flashed_id`, `changes`, `restart_reloads_flashed`, `image_sha256`, `flashed_image_sha256`: the library images they came from, `null` when none is known), `canary_rom` (whether the ECM reports CANary's own ROM; `null` until it reports one) and `last`, whose `outcome` is `read`, `applied`, `restored`, `unknown`, `refused` or `failed`. `unknown` means what the ECM holds could not be confirmed: don't drive, restart the ECM. An image that also changes anything else is refused, because RAM can't carry it. **After an ECM restart** CANary's own ROM is read again by itself, and the change last applied is loaded again if the vehicle has not moved since; `reload` in the state says how that went (`status`: `nothing_approved`, `loaded`, `ecm_off`, `waiting`, `not_reloaded`, `read_again`, with `detail`). `POST /control/ecu/ram-tables/stop-reloading` ends it without touching the ECM, and so does going back to the flashed table. Limits per table: `ram_tables.yaml`. 409 names the refusal; 404 is an unknown image. CAN polling pauses for the conversation: about 1 s with CANary's ROM, which is changed over CAN, and about 15 s (estimated) with UpRev's patch, over the K-line. CANary's ROM makes a change live all at once or not at all, and refuses a moving vehicle and a cell past its limits by itself. Each result, with the whole table, is appended to `ram_tables.jsonl` in the live session. |
 | `POST /control/ecu/format` | Which format the ECU on the bus is in: `format` is `stock`, `patched` (UpRev's program), `canary` (CANary's own ROM) or `unrecognised`, from the four bytes at `offset` (`pointer`), with `calibration_id` and `read_at`. Read-only, about half a second, no flash session and no kernel. It pauses polling, so it has the backup's preconditions; 409 names what refused it before anything was sent (including a calibration id not reported yet, or one no ROM map describes), 502 is a read that started and failed. |
+| `GET /control/ecu/eeprom` / `POST /control/ecu/eeprom/read` / `GET /control/ecu/eeprom/{id}` / `GET /control/ecu/eeprom/compare?a=<id>&b=<id>` / `GET /control/ecu/eeprom/{id}/download` | The ECM's EEPROM (W14), **read only**: the read's state with every precondition, and the kept copies / start a read (202, or 409 naming what is in the way; about 7 s, in which nothing is polled) / one copy in words / the records that differ between two copies / the chip's bytes. The bytes hold the VIN and probably immobilizer data: only the download returns them. 404 for a copy that is not there, 409 for a vehicle without `rom_eeprom.yaml` or a copy damaged on disk. See [ECU EEPROM](#ecu-eeprom-w14). |
 
 The frame, every `/analysis/*` route in this table (W04) and the ROM Editor's `simulate` (W09.2) run in the digest's bounded single-flight child and refuse while a capture is recording: `409 {"error": "analysis_deferred", "profile", "message", "laptop_path"}`. A second, different analysis (or a running digest, or a capture-quality recompute: they share one analysis child, R29.2) is `409 analysis_busy`, whose body also names the `holder` when another child (not another workbench job) has it; a child failure is `503 analysis_unavailable`. Calculated load is refused as an axis.
 
@@ -738,6 +739,57 @@ into the library as `source: ecu_read` with `read_meta`:
  "revision_match": {"revision": "ZS44A-20260920", "status": "matched", "reference": null}}
 ```
 
+### ECU EEPROM (W14)
+
+CANary cannot write this chip. `src/control/eeprom_read.py` can build only the three requests
+that read it. Which record holds what comes from the vehicle's `rom_eeprom.yaml`.
+
+A read needs the key on, the engine off, no capture running and no other user of the ECM. The
+chip is read twice, and nothing is kept unless both reads agree. Copies are in
+`daemon.eeprom_dir` (`/data/canary/control/eeprom/<vehicle>/` on the Pi) and in no export.
+
+`GET /control/ecu/eeprom`:
+
+```json
+{"read": {"state": "done", "reason": null, "phase": null, "bytes": 8192, "bytes_total": 8192,
+          "started_at": "...", "ended_at": "...", "copy_id": "20261229T214400Z",
+          "preconditions": [{"id": "recipe", "ok": true, "detail": "..."}],
+          "can_start": true, "blocked_by": null},
+ "copies": [{"id": "20261229T214400Z", "read_at": "...", "size": 4096, "sha256": "...",
+             "calibration_id": "...", "this_vehicle": true, "metadata_version": 1,
+             "checks": [{"id": "stored_twice", "status": "pass", "detail": "..."},
+                        {"id": "monitor_counters", "status": "pass", "detail": "...",
+                         "found": {"OBDCOND": ["0x57"], "IGNCNTR": ["0x58"]}},
+                        {"id": "vin", "status": "not_asked", "detail": "..."}]}]}
+```
+
+`state` is `idle`, `refused`, `running`, `done` or `failed` (the last two and `refused` with
+`reason`). While it runs, `phase` is `starting`, `reading`, `reading again`, `checking` or
+`storing`, and `preconditions` is null. `this_vehicle` says whether the VIN in the chip is the
+profile's; null when either is missing. A check is `pass`, `fail` or `not_asked`, and never
+refuses the copy. In `monitor_counters`, `found` lists the records that hold each Mode 09
+PID 08 counter's value. One record is that counter; several are not told apart.
+
+`GET /control/ecu/eeprom/{id}` is `{"copy": <as above>, "records": [...], "unknown": [...],
+"blank": ["0x100-0x2D4"]}`. A row:
+
+```json
+{"records": "0x12-0x1B", "first": 18, "count": 10, "group": "fault_recording",
+ "name": "Road speed", "confidence": "inferred", "evidence": "...", "private": false,
+ "unit": null, "raw": [23280], "value": null,
+ "fields": [{"name": "Road speed", "unit": "km/h", "values": [40, 120]}]}
+```
+
+`group` is `learned`, `distance`, `counters`, `fault_recording`, `identity`, `immobilizer` or
+`unknown`. `value` is the number a row makes, or null where it makes none; `fields` splits a row
+into several quantities, with 20 samples each, newest first, in the fault recording. A
+`private` row has a name and no values. `unknown` rows have `name` and `confidence` null and
+their raw value. `blank` lists the other records that are erased.
+
+`GET /control/ecu/eeprom/compare` is `{"a": <copy>, "b": <copy>, "same": false,
+"changed_count": 1, "changed": [...]}`. Each changed row is as above, with `raw`, `value` and
+`fields` inside `a` and `b` instead.
+
 ## ROM Editor: preview and simulate (W09)
 
 Three routes (two under the ROM library, and the vehicle's typical values), all behind the control token (a request
@@ -1016,7 +1068,11 @@ the plant was not qualified in), and only an `unsupported` entry's withhold one
 (`paired_scenarios.withholds`, 2026-12-27). A 16 x 16 table with six points measured about 370 KB of JSON on
 the synthetic image; the form's 224-point grid about 705 KB (W09.6; 757 KB on
 the synthetic image), because 224 of the 256 cells are visited and each carries
-six outputs. The route's body and the dashboard's payload are always this whole
+six outputs. An edit the simulator does not follow (`maf_transfer_curve`,
+`intake_cam_target`, W12.F4) is not simulated: `caveats` starts with one
+`not simulated: ...` sentence per such table, naming the outputs it may move, and each of
+those outputs is `unsupported` with no candidate value, even beside an edit that is
+simulated. The route's body and the dashboard's payload are always this whole
 body; the MCP tool `simulate_rom_edit` cuts it in the tool layer by `detail`
 (`headline`, the default, `summary`, `cells` or `full`) and states what it
 dropped in the result (docs/mcp-server.md).
