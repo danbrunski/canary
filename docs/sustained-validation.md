@@ -476,7 +476,8 @@ Not attempted here. On the Pi with the daemon on this commit:
    `losses.recording.counters.can0.*` `verified`; `tuples.complete`,
    `skew`, per-channel `coverage` and `cadence` are the supported-profile
    claim. Compare `frames_seen` against `can0.rx_packets` over the same
-   window — equal counts *and* zero `rx_dropped`/`rx_over_errors` deltas
+   window (on the HAT's MCP2518FD `rx_packets` also counts the Pi's own
+   requests: subtract `tx_packets`) — equal counts *and* zero `rx_dropped`/`rx_over_errors` deltas
    are the continuity evidence; a byte count alone is not.
 4. Read `detectors.inference`: `missed_ticks` must be zero or explained;
    `lateness.p95_ms` and `stages.feature.p95_ms` are the Pi numbers C05/C08

@@ -22,10 +22,10 @@ were Python's garbage collector and are gone: 0 in an 18-minute drive on 2026-12
 against 62 an hour before. Owed on the Pi: a two-hour memory check and two forced stalls.
 Frames lost during start-up went from 41,787 to 2,618 on the Pi, all before a capture can
 open (H10.5); a real cold start in the truck is owed. A Rust process that receives and
-buffers CAN (H10.6) is built and off by default: in a desk test the daemon stalled twice
-and restarted without losing one of 45,449 frames. So is a second one that reads the HAT's
-ADC, the TMAP included, at real-time priority (H10.7-H10.9). Neither has run on a Pi; the
-measurements that decide about them (H10.10, H10.11) need the truck.
+buffers CAN (H10.6) is built and off by default. On the bench Pi it lost no frame across a
+cold start, an 8 s freeze and a restart, where the daemon alone lost about 40 %. So is a
+second one that reads the HAT's ADC, the TMAP included, at real-time priority (H10.7-H10.9);
+that one needs a rev 2.1 HAT, so its measurements (H10.10, H10.11) need the truck.
 
 **Status 2026-12-29: W10, flashing the ECU from CANary.**
 [`W10-ecu-flash.md`](W10-ecu-flash.md) takes the bench-proven reflash into the

@@ -5,8 +5,9 @@ question: could CANary on the Pi send the TMAP's pressure to the ECM quickly eno
 to be useful?
 
 **Status 2026-12-29: Part A's stalls are fixed and confirmed on a drive. The Rust CAN receiver
-(H10.6) and the Rust ADC reader (H10.7-H10.9) are built and tested at the desk, off by default,
-and have not run on a Pi.** The ECM patch that would use the reading is
+(H10.6) passed on the bench Pi: no frame lost across a cold start, an 8 s freeze and a restart.
+The Rust ADC reader (H10.7-H10.9) is built and tested at the desk; the bench Pi's HAT has no
+such ADC. Both are off by default and neither has run in the truck.** The ECM patch that would use the reading is
 separate and stays in [adaptive ECU control](../../skunkworks/adaptive-ecu-control.md).
 
 ## The short version
@@ -174,8 +175,8 @@ proven on the Pi.** H10.1 does that.
 **Rust would not fix the stalls by itself.** A Rust library inside the daemon still waits when
 it hands data to Python. What helps is a separate process, or not creating the Python objects.
 
-- [~] **H10.6 A Rust process that receives and buffers CAN** (operator, 2026-12-29). *Built and
-  tested at the desk; it has not run on a Pi yet.* It is a receiver, not the recorder first
+- [~] **H10.6 A Rust process that receives and buffers CAN** (operator, 2026-12-29). *Built, and
+  passed on the bench Pi; a drive in the truck is owed.* It is a receiver, not the recorder first
   sketched here: it writes no files, so the change-only rule, the arming gate, capture modes and
   session rotation stay in Python exactly as they are.
   - **`canary-can-rx`** (`rust/canary_acq`) opens `can0` itself, never transmits, and keeps the
@@ -202,8 +203,35 @@ it hands data to Python. What helps is a separate process, or not creating the P
   | 40 s of the 12-29 drive, daemon stalled for 3 s and 6 s, then stopped for 8 s and started again | 45,449 frames sent, 45,449 stored, identical and in order |
   | 2,000 random frames by both paths (extended, remote, error and private ones included) | the same records |
 
-  **Owed on a Pi:** the cold-start test on `vcan0` that lost 2,618 frames (H10.5), expecting none;
-  then one drive, comparing `can0.rx_packets` with `can_receive.records_processed`.
+  **On the bench Pi** (canary-0750, `d9d5f939`, 2026-12-29). The real daemon on a virtual bus at
+  1,760 frames/s, about a third of them numbered: sender started 2 s before a cold start with the
+  page cache dropped, then the daemon frozen for 8 s, then restarted.
+
+  | Mode | Numbered frames sent | Stored | Lost at the cold start | In the freeze | In the restart |
+  |---|---|---|---|---|---|
+  | `daemon`, two runs | 32,793 and 33,783 | 20,881 and 20,169 | 6,288 and 5,252 | 2,643 and 2,668 | 2,981 and 5,694 |
+  | `process`, two runs | 29,961 and 30,045 | all, once each and in order | 0 | 0 | 0 |
+
+  In `daemon` mode the frames that did survive the freeze were also stamped up to 8 s late: a
+  kernel stamp more than 5 s old is distrusted (`frame_time.py`). In `process` mode they keep
+  their own times.
+
+  On its real `can0`, the bench ECM broadcasting about 690 frames/s:
+  - An 8 s freeze and a restart lost nothing. Across the restart the largest gap in the three
+    ids that change on every frame was 10.6 ms, against their normal 10.2 ms.
+  - Over 20 s the receiver counted 13,882 frames, and so did an independent socket.
+  - `canary-update` built the program in 6 s and started it when the config asked for it, and
+    stopped and disabled it when the config no longer did.
+  - **`can0.rx_packets` also counts the Pi's own requests** on this controller (MCP2518FD): 14,033
+    in those 20 s, which is the 13,882 plus 151 sent. Subtract `tx_packets` before comparing.
+
+  This Pi has no Torch, so its cold start is not the truck's, and the first `daemon` run used
+  `vcan`, the others `vxcan`. (`vcan` hands a frame back as sent by this host, and the receiver
+  leaves those out, so on `vcan` it correctly stores nothing.) Scripts and results:
+  `~/canary-data/2026-12-29-bench-h10-rust/`.
+
+  **Owed in the truck:** one drive, comparing `can0.rx_packets` minus `tx_packets` with
+  `can_receive.records_processed`.
 
 ## Part C — The experiment: a Rust ADC reader
 
@@ -265,6 +293,16 @@ Three things open the chip today besides the collector:
 - [x] **H10.9 Service and install (desk).** `systemd/canary-adc.service`: priority 40, locked
   memory, the `spi` group. `canary-update` builds, starts or stops it to match the config, as it
   does `canary-can-rx`. The daemon drives the sensor supply, so the program needs no `gpio` group.
+  - **Real-time priority works on the Pi's stock kernel** (bench Pi, 2026-12-29). The timing
+    thread at 500 Hz on a simulated chip, 15 s a run, "busy" being six Python loops on the four
+    cores. This says nothing about waiting for the SPI bus, which is H10.10's question.
+
+    | Load | Priority | Latest start | Starts over 2 ms late | Moments missed |
+    |---|---|---|---|---|
+    | quiet | normal | 0.05 ms | 0 | 0 |
+    | quiet | 40 | 0.05 ms | 0 | 0 |
+    | busy | normal | 6.0 ms | 14 | 10 |
+    | busy | 40 | 0.04 ms | 0 | 0 |
 - [ ] **H10.10 Parked runs (truck, key on, engine off).** The bus carries its normal ~1,500
   frames/s there. Ten minutes each with a `tuning` capture running:
 
@@ -372,5 +410,4 @@ bus back (`docs/CANary-HAT-Revisions.md` §13.3.9 item 2). But the coprocessor's
 2. **H10.7–H10.11**, the experiment.
 3. **H10.14 and H10.15.** These depend only on the Rust driver, and rev 3.0's schematic waits on them.
 4. **H10.12 and H10.13**, sending over CAN.
-5. **H10.6** was built early (operator, 2026-12-29). Its Pi test and drive can share H10.10's and
-   H10.11's.
+5. **H10.6** was built early (operator, 2026-12-29). Its drive can share H10.11's.

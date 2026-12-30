@@ -341,7 +341,8 @@ commit:
 7. **No received-byte count alone proves no frames were lost upstream.**
    Compare `obd_scheduler.receive.frames_seen` against `can0.rx_packets` from
    `ip -s link` over the same window and `rx_dropped` / `rx_over_errors`
-   deltas; only a zero kernel-side drop delta plus equal counts is continuity
+   deltas (on the HAT's MCP2518FD `rx_packets` also counts the Pi's own
+   requests: subtract `tx_packets`); only a zero kernel-side drop delta plus equal counts is continuity
    evidence.
 
 Not measured here: real SocketCAN behaviour of the 50 ms receive slice, the
