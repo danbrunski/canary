@@ -92,6 +92,7 @@ def _construct_typed() -> dict[str, Any]:
             (ImprovError.INVALID_RPC_PACKET, "bad packet"),
             {},
         ),
+        "src.control.ram_table_receiver.ReceiverRefusedError": ((0x31, "a staged cell"), {}),
         "src.signals.pairing.InputNotCapturedError": (("never read",), {"spec": "obd:RPM"}),
         "src.storage.broadcast_storage.ChangeOnlyStorageError": (
             ("change-only",),

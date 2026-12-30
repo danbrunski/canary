@@ -79,8 +79,13 @@ class ReceiverRefusedError(TableLinkError):
     """The ECM's receiver said no. Nothing changed."""
 
     def __init__(self, code: int, what: str) -> None:
+        super().__init__(code, what)
         self.code = code
-        super().__init__(f"the ECM refused {what}: {_REFUSALS.get(code, f'code 0x{code:02X}')}")
+        self.what = what
+
+    def __str__(self) -> str:
+        why = _REFUSALS.get(self.code, f"code 0x{self.code:02X}")
+        return f"the ECM refused {self.what}: {why}"
 
 
 @dataclass(frozen=True)
