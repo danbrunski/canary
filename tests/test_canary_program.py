@@ -19,6 +19,7 @@ from src.analysis.canary_program import (
     load_canary_program,
     moved_pointers,
 )
+from src.analysis.rom_image import map_applies, read_calibration_id
 from src.analysis.rom_map import load_rom_map
 from src.paths import DATA_DIR
 from tests.rom_fixtures import bench_conversion_tune, bench_ecu_image, operator_image
@@ -27,6 +28,7 @@ from tools import build_canary_program as build_tool
 
 RECIPE = load_canary_program(DATA_DIR / "platforms" / "nissan-xterra-n50" / CANARY_PROGRAM_FILE)
 CHECKSUMS = load_rom_map(DATA_DIR / "nissan-xterra-2008").checksums
+CAL_ID = RECIPE.calibration.calibration_id
 SPEED_CUT, SPEED_BYTE = 0x04F6F2, 0xFFFF111C
 
 
@@ -57,6 +59,8 @@ def tuned_image(factory: bytes, *, skip_pointer: bool = False) -> bytes:
         image[byte.address] = byte.value
     for edit in RECIPE.calibration.edits:
         image[edit.address] = edit.was
+    for at in CAL_ID.addresses:
+        image[at : at + 11] = CAL_ID.was.encode()
     if skip_pointer:
         struct.pack_into(">I", image, 0x030400, RECIPE.slot_ram + 0x700)
     return CHECKSUMS.write(bytes(image)).rom
@@ -108,6 +112,7 @@ def test_nothing_else_in_the_calibration_changes_but_the_listed_edits(
 ) -> None:
     built = build_image(factory, tuned, recipe_for(factory), CHECKSUMS)
     expected = {edit.address for edit in RECIPE.calibration.edits}
+    expected |= {at + k for at in CAL_ID.addresses for k in range(11)}
     for table in RECIPE.tables:
         for home in table.factory:
             expected |= set(range(home, home + table.size))
@@ -144,6 +149,25 @@ def test_an_automatics_calibration_is_refused(factory: bytes, tuned: bytes) -> N
         build_image(factory, CHECKSUMS.write(bytes(wrong)).rom, recipe_for(factory), CHECKSUMS)
     assert refused.value.reason == "wrong_calibration"
     assert "manual" in refused.value.detail
+
+
+def test_the_image_reports_an_id_of_its_own_and_no_map_claims_it(
+    factory: bytes, tuned: bytes
+) -> None:
+    """The truck's ROM map puts the live tables in a slot this image leaves blank."""
+    built = build_image(factory, tuned, recipe_for(factory), CHECKSUMS)
+    truck = load_rom_map(DATA_DIR / "nissan-xterra-2008")
+    assert read_calibration_id(built.image, truck) == "1ZS44ACAN01"
+    assert map_applies(read_calibration_id(tuned, truck), truck) is None
+    assert map_applies("1ZS44ACAN01", truck) is not None
+
+
+def test_a_tuned_image_with_another_id_is_refused(factory: bytes, tuned: bytes) -> None:
+    other = bytearray(tuned)
+    other[CAL_ID.addresses[1]] ^= 1
+    with pytest.raises(ProgramBuildError) as refused:
+        build_image(factory, CHECKSUMS.write(bytes(other)).rom, recipe_for(factory), CHECKSUMS)
+    assert refused.value.reason == "wrong_calibration"
 
 
 def test_a_damaged_tuned_image_and_an_unpatched_one_are_refused(
@@ -196,26 +220,41 @@ def test_every_moved_pointer_of_the_real_program_reads_what_the_truck_reads(
         assert built[pointer.factory : pointer.factory + size] == truck[live : live + size]
 
 
-def test_every_calibration_byte_that_is_not_the_base_roms_is_a_named_edit(
-    real: tuple[bytes, bytes, bytes],
-) -> None:
-    """Against the ROM the operator's tuning started from: nothing unexplained came along."""
-    base, built = operator_image("base"), real[2]
-    if base is None:
-        pytest.skip("the operator's base ROM is not on this machine")
-    named = {edit.address for edit in RECIPE.calibration.edits}
+def named_calibration_bytes() -> set[int]:
+    """Every calibration byte the recipe or the truck's ROM map accounts for."""
     spans = [(home, t.size) for t in RECIPE.tables for home in t.factory]
     spans += [(word, 4) for word in (CHECKSUMS.sum_offset, CHECKSUMS.xor_offset)]
+    spans += [(edit.address, 1) for edit in RECIPE.calibration.edits]
+    spans += [(at, 11) for at in CAL_ID.addresses]
     spans += [
         (t.offset, t.size)
         for t in load_rom_map(DATA_DIR / "nissan-xterra-2008").tables
         if t.offset is not None
     ]
-    for start, size in spans:
-        named |= set(range(start, start + size))
-    changed = {a for a in range(BOOT.stop, PROGRAM.start) if built[a] != base[a]}
+    return {a for start, size in spans for a in range(start, start + size)}
+
+
+@pytest.mark.parametrize("reference", ["base", "nissan"])
+def test_every_calibration_byte_that_changed_is_a_named_edit(
+    real: tuple[bytes, bytes, bytes], reference: str
+) -> None:
+    """Against the ROM the tuning started from, and Nissan's own: nothing unexplained."""
+    original, built = operator_image(reference), real[2]
+    if original is None:
+        pytest.skip(f"the operator's {reference} ROM is not on this machine")
+    changed = {a for a in range(BOOT.stop, PROGRAM.start) if built[a] != original[a]}
     assert changed
-    assert {hex(a) for a in changed - named} == set()
+    assert {hex(a) for a in changed - named_calibration_bytes()} == set()
+
+
+def test_everything_outside_the_calibration_is_nissans(
+    real: tuple[bytes, bytes, bytes],
+) -> None:
+    nissan, built = operator_image("nissan"), real[2]
+    if nissan is None:
+        pytest.skip("Nissan's unpatched ROM is not on this machine")
+    assert built[: BOOT.stop] == nissan[: BOOT.stop]
+    assert built[PROGRAM.start :] == nissan[PROGRAM.start :]
 
 
 def _speed_cut(image: bytes, km_h: int) -> bool:

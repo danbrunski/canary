@@ -66,9 +66,24 @@ class CalibrationEdit(FrozenStrictModel):
     why: str = Field(min_length=1)
 
 
+class CalibrationId(FrozenStrictModel):
+    """The id the image reports: every stored copy, and what each held before."""
+
+    addresses: list[int] = Field(min_length=1)
+    was: str = Field(pattern=r"^[0-9A-Z]{11}$")
+    value: str = Field(pattern=r"^[0-9A-Z]{11}$")
+
+    @model_validator(mode="after")
+    def _is_new(self) -> CalibrationId:
+        if self.value == self.was:
+            raise ValueError("the image needs an id of its own: its tables are elsewhere")
+        return self
+
+
 class Calibration(FrozenStrictModel):
     start: int
     end: int
+    calibration_id: CalibrationId
     required_bytes: list[RequiredByte] = Field(min_length=1)
     edits: list[CalibrationEdit] = Field(default_factory=list)
 
@@ -77,6 +92,7 @@ class Calibration(FrozenStrictModel):
         if self.start != BOOT.stop or self.end != PROGRAM.start - 1:
             raise ValueError("the calibration is the whole sector between boot and program")
         named = [b.address for b in self.required_bytes] + [e.address for e in self.edits]
+        named += self.calibration_id.addresses
         for address in named:
             if not self.start <= address <= self.end:
                 raise ValueError(f"0x{address:06X} is outside the calibration")
@@ -199,6 +215,12 @@ def _check_tuned(factory: bytes, tuned: bytes, spec: CanaryProgram, checksums: C
                 f"0x{byte.address:06X} is 0x{tuned[byte.address]:02X}, not "
                 f"0x{byte.value:02X}: {byte.why}",
             )
+    cal_id = spec.calibration.calibration_id
+    for at in cal_id.addresses:
+        if tuned[at : at + len(cal_id.was)] != cal_id.was.encode("ascii"):
+            raise ProgramBuildError(
+                "wrong_calibration", f"0x{at:06X} does not hold the id {cal_id.was}"
+            )
     for edit in spec.calibration.edits:
         if tuned[edit.address] not in (edit.was, edit.value):
             raise ProgramBuildError(
@@ -245,6 +267,9 @@ def build_image(
             image[at : at + table.size] = live
     for edit in spec.calibration.edits:
         image[edit.address] = edit.value
+    cal_id = spec.calibration.calibration_id
+    for at in cal_id.addresses:
+        image[at : at + len(cal_id.value)] = cal_id.value.encode("ascii")
     built = checksums.write(bytes(image)).rom
     return BuiltImage(
         image=built,

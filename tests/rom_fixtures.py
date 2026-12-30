@@ -30,6 +30,8 @@ UPREV = Path("/mnt/c/Users/thebo/Desktop/Uprev")
 #: The operator's files (outside Git). Tests skip when absent.
 OPERATOR_ROMS = {
     "base": UPREV / "ROM Store" / "ZS44A.OsirisROM",
+    # Nissan's unpatched 1ZS44A. For comparison: flashing it clears the UpRev license.
+    "nissan": UPREV / "ROM Store" / "ZS44A Back To Stock.OsirisROM",
     "k106": UPREV / "Tuned ROMs" / "ZS44A-Tuned.OsirisROM",
     "r20260920": UPREV / "Tuned ROMs" / "ZS44A-Tuned-20260920.OsirisROM",
     # Fuel Comp load axis restored to 16..255 and slot-1 cells to base (N02.1).

@@ -325,9 +325,9 @@ changed, and prefer slot-switching over flashing for anything still being decide
   its marker (`0xFFFFB004`) is still in RAM. After normal flashes the new tables were
   in force following the key cycle. A quick key blip or an internal reset is untested.
 - **Half-written tables.** The ECM reads the live map while it is being changed. Write
-  whole aligned words, or build the map in spare RAM and swap it. `0xFFFFB840`–
-  `0xFFFFBFFF` has no direct reference in the program and is just large enough; that
-  it is really unused is unproven.
+  whole aligned words, or build the map in spare RAM and swap it. **Not at
+  `0xFFFFB840`–`0xFFFFBFFF`**, as this note first suggested: the bench ECM keeps a stack at
+  the top of it (read 2026-12-29). `0xFFFFA720`–`0xFFFFAFFF` was never written.
 - **Every analysis assumes one tune per flash.** Sessions are matched to a tune by
   flash time. With live control the active map and trims must be logged on every read,
   **read back from the ECM** rather than copied from what the Pi sent. The `tuning`

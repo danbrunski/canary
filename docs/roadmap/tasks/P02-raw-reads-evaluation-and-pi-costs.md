@@ -2608,8 +2608,9 @@ recomputes the rolling frame over the whole buffered window every tick.
         backup format. UpRev support will not help (operator). The remaining
         route is Osiris itself opening the backup and saving it as an
         `.OsirisROM`, if it can.
-      - UpRev's `* Back To Stock.OsirisROM` files are not used: UpRev says
-        flashing one clears the license (operator, 2026-10-03).
+      - UpRev's `ZS44A Back To Stock.OsirisROM` is Nissan's unpatched `1ZS44A`,
+        not the truck's `ZS04C`. It may be read and compared (operator,
+        2026-12-29); UpRev says flashing one clears its license.
   - **Measured: corpus revision assignment.** `discover_sessions` gives 116
     sessions.
     - **90 of 116 change assignment** from ZS44A-20260920: 46 to k106 (one

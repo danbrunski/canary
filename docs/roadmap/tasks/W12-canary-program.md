@@ -38,8 +38,14 @@ boot blocks and program are the same bytes in the current tune, `ZS44A-20261228-
 | UpRev's own code | `0x0DE170`–`0x0DE47F`; blank in the factory program |
 | Calibration, `0x008000`–`0x01FFFF` | 1,730 bytes differ from the current tune |
 
-The four small edits. Whether UpRev made them is inferred: no unpatched `1ZS44A` image is
-at hand to compare with.
+**Nissan's unpatched `1ZS44A` settles whose they are.** The operator has it as
+`ZS44A Back To Stock.OsirisROM` (used for comparison only). Its boot blocks and program are
+the bench ECM's byte for byte, so all 135 bytes are UpRev's. It has the manual gearbox
+byte and the 180 km/h cut, and UpRev's base ROM differs from it in the calibration sector
+only by the checksums. The truck's own original, `ZS04C`, exists only in UpRev's
+encrypted backups and is not needed.
+
+The four small edits:
 
 | Where | Factory | Truck | Effect of going back to the factory code |
 |---|---|---|---|
@@ -70,11 +76,13 @@ settings, not code: one Nissan program serves both gearboxes.
   speed-cut routine, run in the interpreter, cuts at 180 km/h on the bench ROM (the known
   answer), and never below 510 km/h on ours. Against `ZS44A.OsirisROM`, the ROM the
   tuning started from, every calibration byte that differs belongs to a named table, the
-  speed-cut edit or a checksum, so nothing unexplained came along (a test).
-- [ ] **A4. Our own calibration id.** The image still says `1ZS44A00000`, and CANary picks
-  the ROM map and flash rules by that id. Its tables are in other places, so it needs an
-  id and a ROM map of its own before CANary may edit or flash it. The id is also what a
-  scan tool reports. **Operator to choose.**
+  speed-cut edit or a checksum, so nothing unexplained came along. Against Nissan's own
+  `1ZS44A` the same holds for the whole image. Both are tests.
+- [x] **A4. Our own calibration id: `1ZS44ACAN01`** (operator, 2026-12-29), in both stored
+  copies. The truck's ROM map no longer claims the image, so its slot edits are refused.
+  A scan tool shows the id. The base image is now `0b85d5c3ddfb…`.
+- [ ] **A5. A ROM map for that id**, with each table at its factory address, before the ROM
+  Editor or W10 may handle the image.
 
 ## B. The receiver
 
@@ -87,11 +95,20 @@ Read from the factory program; none of it is tried. Requirements are in
   and one map byte add a service, with no table moved. A handler gets the bytes after the
   service id in `r4` and their count in `r5`; the refusal routine is `0x0CF9EA`. Still to
   read: the session mask, the positive reply, and what else uses the table.
-- [ ] **B2. The RAM.** Start-up owns up to `0xFFFFA718`. Apart from two words that look like
-  data (`0xFFFFAAAA`, and `0xFFFFB25C` at `0x8FA0`), no literal in the program points
-  above that, leaving `0xFFFFA720`–`0xFFFFBFFF` (6,368 bytes). The tables need 834. Read
-  the region on the running bench ECM first: a stack or a computed address would not show
-  in the literals.
+- [x] **B2. The RAM: `0xFFFFA800`.** Read on the running bench ECM, factory program, key on
+  (2026-12-29, nine passes in 17 s over `0xFFFFA700`–`0xFFFFBFFF`, no write sent):
+
+  | Range | What is there |
+  |---|---|
+  | up to `0xFFFFA717` | The factory program's own variables |
+  | `0xFFFFA718`–`0xFFFFAFFF` | Power-up noise, unchanged, no word that looks like a pointer: never written |
+  | `0xFFFFB000`–`0xFFFFB83F` | UpRev's slot copy and its marker, left by the round trip earlier that day. The factory program has not written there since |
+  | `0xFFFFBC7C`–`0xFFFFBFFF` | A stack: 507 bytes changed, the rest holds return addresses |
+
+  So the tables go at `0xFFFFA800`, 1 KB, over 4 KB below the deepest trace of the stack.
+  RAM also outlived the ECM's resets, so a table left there would too: B3 copies on every
+  start. Not covered: the bench has no engine, and a running one may use more stack. Read
+  the same range on the truck at speed before E2.
 - [ ] **B3. Start-up copy.** Copy the tables from their factory addresses to RAM on
   **every** start, after the factory RAM clear (`0x028E30`) and before the first table
   read. With no marker to skip it, any restart returns to the flashed tune.
@@ -118,8 +135,7 @@ Read from the factory program; none of it is tried. Requirements are in
 
 Needs the operator's permission for each flash.
 
-- [ ] **D1.** Read the candidate RAM on the factory program, key on, several times and
-  after a restart (B2). No flash needed.
+- [x] **D1.** Read the candidate RAM on the factory program (B2). No flash needed.
 - [ ] **D2.** Flash our ROM. It answers on CAN and K-line, no new trouble codes beyond
   those of a manual calibration on a bare bench, and the calibration reads back.
 - [ ] **D3.** W11's list: a write of the same bytes, one cell, a whole table timed, a key

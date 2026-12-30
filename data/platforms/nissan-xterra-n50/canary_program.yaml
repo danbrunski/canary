@@ -30,6 +30,12 @@ calibration:
         which expects a transmission control unit on the bus, and a lost transmission
         frame is then a torque cap in every gear.
 
+  # The id this image reports, so nothing can take it for the UpRev-patched program,
+  # whose tables are elsewhere. A scan tool shows it. Chosen by the operator, 2026-12-29.
+  calibration_id:
+    addresses: [0x8204, 0x820F]
+    was: 1ZS44A00000
+    value: 1ZS44ACAN01
   # Nissan values changed on purpose, on top of the truck's calibration.
   edits:
     - address: 0x8D4B
