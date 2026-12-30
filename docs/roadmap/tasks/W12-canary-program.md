@@ -386,7 +386,9 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
     empty receive slot in the table at `0x095F1`.
   - **Where manifold pressure would enter the fuel calculation:** the fuel-pressure correction at
     `0x053B8C`, which works from an estimated vacuum and can't see boost. The flow scaler is
-    applied after it, so the two don't collide.
+    applied after it, so the two don't collide. **Rail pressure enters at the same place**, for the
+    350 kPa the ECM assumes (`0x8A89`). Measure it first:
+    [supercharger build](../supercharger-build.md), F6.
   - **Where charge temperature would enter:** the intake-temperature retard, which reads inlet air
     today.
 

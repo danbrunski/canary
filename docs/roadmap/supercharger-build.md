@@ -568,3 +568,24 @@ First-start monitoring, in order, each step gated on the one before:
   (the rail adapter), the first second of boost below 2,000 rpm (it reads λ 0.88-0.91), and `-4`'s own drive.
 - [ ] **F5 — Compare with the baseline.** NA8's curves against the new engine;
   acceleration (NA5) before and after.
+- [ ] **F6 — Rail pressure in boost, and what to do with it** (operator, 2026-12-29: "let's add that
+  to the roadmap. I'll get the sensor put back in eventually"). It has never been read on this
+  engine, and the fueling has been leaned out without it. The ECM has no rail sensor: its
+  pressure correction assumes 350 kPa and estimates a vacuum. Calculated, not measured: boost
+  at home (about 31 kPa) costs 4-5 % of injector flow, and a 5 psi sag would cost about 5 % more.
+  - [ ] **F6.1 Refit the gauge (operator).** The adapter for the new rail, then the gauge on the
+    HAT (H08.11) or back on the USB ADC. **Read it before it goes on the rail**, open to the air
+    with the key on: that is the zero check F0 and M01.15 still owe, and it is easiest now while
+    the sensor is off. Then update `rail_sensor_evidence` in `fuel_system.yaml`.
+  - [ ] **F6.2 One boosted drive on an unchanged tune**, with the prediction written down first.
+    Report rail pressure against airflow, the lowest value at full pedal, and whether it repeats
+    from pull to pull. Recommended before any leaner fuel or more boost.
+  - [ ] **F6.3 Does it explain the drift?** Delivery has moved 11-14 % between drives at one
+    request. For the rail alone to cause 14 %, it would have to move by 12-13 psi. If it holds
+    steady, the cause is elsewhere.
+  - [ ] **F6.4 A warning when it falls under load**, with the floor taken from F6.2's clean pulls, not
+    guessed. The response is to lift, and later to allow less boost. Never to add fuel: longer
+    pulses ask more of a pump that is already behind.
+  - [ ] **F6.5 Correct the fuel for it.** With the TMAP's scale checked under boost (P2), the expected
+    flow is `√(ΔP / ΔP_ref)` (P5). If the loss repeats, carry it in the fuel tables. Only if it
+    varies is a live correction in the ECM worth building (W12.F8).
