@@ -148,6 +148,27 @@ loader's exact internals if we want to rewrite it:
   bits), not on that EEPROM write, so `A0 84` is UpRev's bookkeeping rather than
   the unlock gate. (The live `7F 27 11` was read here as session-state routing;
   it is the handler refusing a level its program does not serve, below.)
+- **Service 0xA0 is also on CAN, and reads the EEPROM (2026-12-29, bench ECU).**
+  It is Nissan's own service: the same handlers, byte for byte, in the bench ECM's
+  factory ROM, the truck's UpRev ROM and CANary's. On CAN it needs `10 85`, then
+  `10 FB`. The first request is answered `7F A0 23` (not finished); the same request
+  sent again gets the data. No SecurityAccess is needed.
+
+  | Request | What it does |
+  |---|---|
+  | `A0 93 <addr hi> <addr lo>` | reads 32 bytes; the chip is 4,096 bytes |
+  | `A0 92 <addr hi> <addr lo>` | reads one byte |
+  | `A0 82 <rec>` | reads one word, at address 2 × rec |
+  | `A0 84` `88` `94` `98` | **write** a word, a block, a byte, a block |
+  | `A0 81` `91` `85` `95` `96` | **overwrite the whole chip**: a test pattern, `FF`, or `FF` and then 146 default bytes |
+  | `A0 61` / `A0 05` | clears the learned RAM and restarts / hangs until the watchdog resets it |
+
+  Read on the bench: 128 `A0 93` requests take 2.9 s, two whole reads were identical,
+  and `82`, `92` and `93` agreed. Records `E0`-`E8` hold the VIN, and 0-4 are the exact
+  complements of `78`-`7C`, as the firmware expects. `D8`, UpRev's marker, is 0 there.
+  The writes and wipes are from the code only; none was sent. **Never probe this
+  service by trying sub-functions.** An EEPROM write is a non-volatile write: the
+  operator's explicit permission, each time.
 - **The security key — worked out (2026-12-28).** SID `0x27` level 3/4 on
   K-line uses the public **NPT_DDL** algorithm (`genkey1` → `enc1`;
   fenugrec/nissutils and nisprog, GPLv3). This ECM's scramble code (`scode`) is
