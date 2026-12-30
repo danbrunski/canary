@@ -22,7 +22,7 @@ from pydantic import Field, model_validator
 from src.collection.obd_registry import decode_vin
 from src.strict_model import StrictModel
 from src.vehicle.vin import VIN_LENGTH, normalize_vin
-from src.yaml_load import load_yaml
+from src.yaml_load import load_yaml_model
 
 #: File name of the recipe in a vehicle profile or platform directory.
 EEPROM_FILE = "rom_eeprom.yaml"
@@ -187,7 +187,7 @@ class EepromRecipe(StrictModel):
 
 
 def load_eeprom_recipe(path: Path) -> EepromRecipe:
-    return EepromRecipe.model_validate(load_yaml(path.read_text()))
+    return load_yaml_model(path, EepromRecipe).model
 
 
 # -- a copy's records ---------------------------------------------------------
