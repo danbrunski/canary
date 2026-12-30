@@ -601,7 +601,7 @@ Both banks' mean, 1.5 s or more into a pull. Two reads in a row are needed to fa
 **Lift if** it pings, goes flat or stumbles. A clean drive opens the second step, 11.5 on both banks; read rail pressure in boost first if the
 gauge adapter is in. Scripts: `~/canary-data/analysis-scripts/2026-12-28/`.
 
-## Leaner everywhere: `ZS44A-Tuned-20261228-2` (placed 2026-12-28, not flashed)
+## Leaner everywhere: `ZS44A-Tuned-20261228-2` (on the truck since 2026-12-28)
 
 Operator, 2026-12-28: "I think we can lean it out a bit everywhere. if we get knock we'll enrich as needed". SHA-256 `c364dca0…bf0e`, image
 `a9a02423…40cc`, from `20261228-1`. **One category of change:** Fuel Targets, all five slots. Against `20261227-3`, on the truck now:
@@ -632,3 +632,27 @@ Both banks' mean, warm. Two reads in a row are needed to fail.
 
 **What knock control can and cannot show.** The sensors read healthy, but they have never had a knock to react to over this blower, so zero
 retard is not proof of margin. An audible ping counts as knock whatever the log says. Every drive so far had inlet air under 26 degC.
+
+### Result: two drives, 2026-12-29 (`...T220313`, `...T234505`)
+
+**No limit reached; keep it, and go no leaner.** 23 pulls, 30 reads at 1.5 s or more (17 + 13), inlet 6-27 degC, coolant 75-84. The ECM's own
+flash read back as this file (checksum words `34229c47...8799`), and the recorded full-pedal target matches its table at a median of -0.1 % and 0.0 %.
+
+| rpm | Reads / pulls | Asked | Got, median | Range | Inside prediction 1 |
+|---|---|---|---|---|---|
+| to 3,400 | 9 / 4 | 11.0-11.5 | 11.8 | 11.2-12.24 | 7 |
+| 3,400-4,400 | 11 / 7 | 11.1-11.4 | 11.7 | 11.5-12.06 | 8 |
+| above 4,400 | 10 / 4 | 11.3-11.5 | 11.6 | 10.9-11.97 | 6 |
+
+At 80 % throttle and up: 11.7 median, 11.3-12.0, 14 reads in 3 pulls.
+
+1. **Missed on the lean side.** 21 of 30 inside. The rest are up to 0.4 lean of the band, none rich of it. The first 1.5 s after flooring it from
+   under 2,500 rpm also ran past 12.1: 12.3 at 0.5 s and 12.0-12.1 at 1.0 s (the read at 0 s still shows the air before the pull).
+2. *Failing lean:* not reached. Leanest settled read 12.24, once, at half throttle; the limit is 12.25 twice in a row. Sensor voltage falls toward
+   the top of both pulls that got there (0.96 to 0.56 V, 0.90 to 0.76 V); the one rise, 0.22 V, came with the lift.
+3. Knock retard 0 on all 4,393 reads, knock sensor faults 0. Every drive so far had cold inlet air, so this is still not proof of margin on a warm day.
+4. Airflow 187 g/s and 4.6 psi at 5,200 rpm. No pull went past 5,440, so the top 500 rpm is untested on this file.
+
+Delivered is 1-5 % leaner than asked up to 5,000 rpm and 3-4 % richer above (4 reads per bank). `20261227-3`'s five drives had the rich side
+starting at 4,200. A step to 11.5 everywhere would add 2-3 % fuel below 5,000 rpm and leave the top alone. Both captures' verdicts read *fail* on Mode 01
+rate; the second also lost 32,746 CAN frames in its first 38 s (H10.5), before any pull. Scripts: `~/canary-data/analysis-scripts/2026-12-29/`.
