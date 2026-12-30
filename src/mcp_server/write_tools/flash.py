@@ -77,8 +77,7 @@ async def start_ecu_flash(
     resolved independently; a mismatch is refused.
 
     ``revision`` names the entry written to the tune history once the write has
-    verified. Omitted, the flash still happens and is still in the sidecar;
-    only the history goes unwritten.
+    verified. Omitted, it takes the image's name in the ROM library.
 
     Refusals come back as 409 and name *every* failing precondition, including
     ``vehicle_state`` (a flash needs ``ignition_only`` -- key on, engine off,

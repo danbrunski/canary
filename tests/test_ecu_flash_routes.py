@@ -493,3 +493,29 @@ def test_a_recorded_flash_carries_the_fingerprint_the_ecu_will_report(tmp_path: 
     recorded = {r.revision: r.fingerprint for r in registry.revisions}
     assert recorded["kept"] == image[0x9598:0x95A4].hex()
     assert "not-in-the-library" in recorded and recorded["not-in-the-library"] is None
+
+    # The same tune flashed again is the newest entry, not a refused duplicate.
+    again = datetime(2099, 1, 3, 4, 5, 6, tzinfo=UTC)
+    name = _record(config, library, TuneRevision(revision="kept", flashed_at=again))
+    assert name == "kept (2099-01-03 04:05:06)"
+    registry = active_registry(config)
+    assert registry is not None
+    assert [r.revision for r in registry.revisions][-1] == name
+
+
+def test_an_unnamed_flash_takes_the_images_name_in_the_library() -> None:
+    from src.dashboard.routes.ecu_flash import _library_name
+
+    entries: dict[str, dict[str, Any]] = {
+        "a" * 64: {"label": "Two richer", "filename": "x.bin"},
+        "b" * 64: {"label": None, "filename": "ZS44A-Tuned-20261228-2.OsirisROM"},
+        "c" * 64: {"label": None, "filename": None},
+    }
+
+    class _Library:
+        def entry(self, sha: str) -> dict[str, Any]:
+            return entries[sha]
+
+    library: Any = _Library()
+    named = [_library_name(library, letter * 64) for letter in "abcd"]
+    assert named == ["Two richer", "ZS44A-Tuned-20261228-2", "c" * 12, "d" * 12]

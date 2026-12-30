@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
@@ -111,9 +112,8 @@ class EcuFlashRequest(StrictModel):
     #: :mod:`src.control.nonvolatile_write` enforces both, so a caller cannot
     #: spend attested evidence on an ordinary write.
     stationary_attested_by: str = ""
-    #: The revision name to record once the write has verified. Omitted, the
-    #: flash still happens and is still in the sidecar; only the tune history
-    #: goes unwritten.
+    #: What the tune history calls this flash once the write has verified. Omitted,
+    #: it takes the image's name in the ROM library.
     revision: str | None = None
     notes: str = ""
     #: Do everything up to the first erase, then restart the ECM: nothing is
@@ -143,9 +143,27 @@ class EcuFlashRequest(StrictModel):
         return self
 
 
-def _record(config: CanaryConfig, library: RomLibrary, revision: TuneRevision) -> None:
+def _library_name(library: RomLibrary, image_sha256: str) -> str:
+    try:
+        entry = library.entry(image_sha256)
+    except (KeyError, OSError, ValueError):
+        return image_sha256[:12]
+    named = entry.get("label") or Path(entry.get("filename") or "").stem
+    return str(named or image_sha256[:12])
+
+
+def _record(config: CanaryConfig, library: RomLibrary, revision: TuneRevision) -> str:
     """Append the revision with the fingerprint the ECU will now report, so a later
-    flash nobody recorded is noticed. The record never fails for want of one."""
+    flash nobody recorded is noticed. The record never fails for want of one.
+
+    Returns the name it went in under. The history holds each name once, and a tune can be
+    flashed again: the second time gets its date too, because a flash left out of the history
+    has every later log credited to the tune it replaced.
+    """
+    registry = active_registry(config)
+    if registry is not None and any(r.revision == revision.revision for r in registry.revisions):
+        dated = f"{revision.revision} ({revision.flashed_at:%Y-%m-%d %H:%M:%S})"
+        revision = revision.model_copy(update={"revision": dated})
     did_map = load_repo_did_map()
     access = None if did_map is None or did_map.access is None else did_map.access.calibration_id
     if access is not None and access.fingerprint is not None and revision.image_sha256:
@@ -155,6 +173,7 @@ def _record(config: CanaryConfig, library: RomLibrary, revision: TuneRevision) -
         except (KeyError, OSError, ValueError):
             log.warning("flash recorded without a fingerprint", exc_info=True)
     append_flash(config, revision)
+    return revision.revision
 
 
 #: Where road speed is read from, freshest wins. The broadcast channel updates
@@ -395,6 +414,7 @@ def build_flash_job(app: FastAPI, ctx: AppContext) -> EcuFlashJob | None:
         sidecar_dir=config.daemon.flash_jobs_dir,
         wear=wear,
         record_revision=lambda revision: _record(config, library, revision),
+        image_name=lambda sha: _library_name(library, sha),
         publish=ctx.publish_control_event,
     )
 

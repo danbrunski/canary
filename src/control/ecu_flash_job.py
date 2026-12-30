@@ -272,7 +272,8 @@ class EcuFlashJob:
         eeprom_copy: Callable[[], bool | None] = lambda: None,
         store_image: Callable[[bytes], str] | None = None,
         wear: FlashWearLedger | None = None,
-        record_revision: Callable[[TuneRevision], None] | None = None,
+        record_revision: Callable[[TuneRevision], str] | None = None,
+        image_name: Callable[[str], str] = lambda sha: sha[:12],
         publish: Callable[[str, str, dict[str, Any]], None] | None = None,
         read_kernel: Callable[[Path], bytes] = lambda p: p.read_bytes(),
         now: Callable[[], float] = time.time,
@@ -309,7 +310,10 @@ class EcuFlashJob:
         #: unreadable.
         self._store_image = store_image
         self._wear = wear
+        #: Appends to the tune history and returns the name it used.
         self._record_revision = record_revision
+        #: What to call a flash nobody named.
+        self._image_name = image_name
         #: Records an event in the audit log *and* sends it to listeners, so an
         #: event goes here or to ``audit``, never both.
         self._publish = publish
@@ -1519,7 +1523,8 @@ class EcuFlashJob:
         *,
         counted: bool,
     ) -> None:
-        """Record the new calibration in the revision history, if asked to.
+        """Record the new calibration in the revision history, named or not: the newest
+        entry is what every later log is taken to have run.
 
         ``calibration_id`` is the written image's own. The id the daemon holds
         was read before the flash, so after a conversion it names the program
@@ -1529,10 +1534,11 @@ class EcuFlashJob:
         did not, the ledger is not told about the revision either, so the next
         start counts the flash from the history.
         """
-        if self._record_revision is None or revision is None:
+        if self._record_revision is None:
             return
         try:
-            self._record_revision(
+            revision = revision or self._image_name(image_sha256)
+            recorded = self._record_revision(
                 TuneRevision(
                     revision=revision,
                     calibration_id=calibration_id,
@@ -1543,7 +1549,7 @@ class EcuFlashJob:
                 )
             )
             if self._wear is not None and counted:
-                self._wear.note_revision(revision)
+                self._wear.note_revision(recorded)
         except Exception as exc:  # noqa: BLE001 - the flash itself succeeded
             self._emit(
                 "ecu_flash.record",

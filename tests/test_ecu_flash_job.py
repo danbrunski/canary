@@ -164,8 +164,17 @@ def _job(
         backup_for=backup_for,
         store_image=None if stored is None else _store(stored, fails=store_fails),
         wear=wear,
-        record_revision=(revisions.append if revisions is not None else None),
+        record_revision=(None if revisions is None else _history(revisions)),
+        image_name=lambda sha: f"library name of {sha[:4]}",
     )
+
+
+def _history(revisions: list[TuneRevision]) -> Callable[[TuneRevision], str]:
+    def record(revision: TuneRevision) -> str:
+        revisions.append(revision)
+        return f"{revision.revision}, as recorded"
+
+    return record
 
 
 def _described_by_the_profile(image: bytes) -> RomMap | None:
@@ -613,6 +622,24 @@ def test_a_ledger_that_fails_mid_write_does_not_stop_the_write(tmp_path: Path) -
     assert wear.noted_revisions() == frozenset()
 
 
+def test_a_flash_nobody_named_is_in_the_tune_history_too(tmp_path: Path) -> None:
+    """Left out, every later log was credited to the tune it replaced (bench, 2026-12-30)."""
+    image = _edited_image()
+    sha = hashlib.sha256(image).hexdigest()
+    recorder = Recorder(image)
+    recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
+    wear = FlashWearLedger(tmp_path / "wear.json", budget=100)
+    revisions: list[TuneRevision] = []
+    job = _job(tmp_path, recorder, image=image, wear=wear, revisions=revisions)
+
+    assert _run(job, image_sha256=sha)["status"] == "ok"
+
+    name = f"library name of {sha[:4]}"
+    assert [(r.revision, r.image_sha256) for r in revisions] == [(name, sha)]
+    # The wear ledger knows it by the name the history used, or it would count it twice.
+    assert wear.noted_revisions() == {f"{name}, as recorded"}
+
+
 def test_a_worn_sector_is_reported_but_does_not_refuse(tmp_path: Path) -> None:
     image = _edited_image()
     recorder = Recorder(image)
@@ -1020,7 +1047,7 @@ def test_the_recorded_revision_names_the_written_images_calibration(tmp_path: Pa
     assert state["status"] == "ok", state["detail"]
     assert revisions[0].calibration_id == "1ZS02C00000"
     # Its erases are in the observed count, so the seed must leave it out.
-    assert wear.noted_revisions() == {"conv-1"}
+    assert wear.noted_revisions() == {"conv-1, as recorded"}
 
 
 # --- what each ending leaves the ECM running ---------------------------------

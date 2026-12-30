@@ -408,7 +408,19 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
     -0.35 %: its targets step by up to 5 % between loads 127 and 128, one count apart. That shift is
     along targets the tune already has. How large it is: K at -2 % makes the mixture up to 6.7 % leaner
     near a load of 95 at 2,800 rpm, where enrichment begins, and 6 % just above 127 at 2,000 rpm.
-  - It takes about 12 ms on the laptop. Not timed on the Pi.
+  - It takes about 12 ms on the laptop; a whole preview takes 30 ms on the Pi.
+- [x] **F3b. The wider limits on the bench ECM** (2026-12-30, with the operator's permission for that
+  flash; image `bc186b9efe25…`, over `8f51c035…`). Blocks 14 and 8, 26 s, and the whole flash matched.
+  - In a raw test each table took a cell exactly at the new limit, both ways, and refused one count
+    past it; all of W12.F6's checks passed again. Same 11 trouble codes.
+  - Through CANary's routes, every table alone and all at once. The scaler's lean step passes, and so
+    does K's; the two together are refused (2.29 % at full pedal, 3,200 rpm), and so is Fuel Comp -3 in one
+    full-load cell. The same cell change at light load passes, and a lean scaler with a richer K does.
+  - It showed a mistake: CANary still named the tune before it. A flash sent without a name was left
+    out of the tune history, and so was a name used before. Both are recorded now, under the image's
+    library name or with the date.
+
+  Scripts and output: `~/canary-data/bench-ecu/w12-ecm-limits-20261230/`.
 - [x] **F4. CANary's side.** The three show and edit in the ROM Editor and go through W13's steps
   like the others (on the bench ECM through the page, W13.D2). The simulator does not carry a MAF curve edit through to airflow (E09.8).
   For each of the three, simulate the edit or say it is not simulated; never show "no change".
