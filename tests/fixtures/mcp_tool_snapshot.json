@@ -1704,7 +1704,7 @@
     }
   },
   "preview_ram_tables": {
-    "description": "What sending this library image's tables to RAM would change. Sends nothing.\n\n    ``image_sha256=None`` previews going back to the flashed table. ``target_id``\n    is what ``set_ram_tables`` must be given back. Show the operator ``changes``\n    and ``warnings`` before sending. A 409 names the cell and the limit.\n    ",
+    "description": "What sending this library image's tables to RAM would change. Sends nothing.\n\n    ``image_sha256=None`` previews going back to the flashed table. ``target_id``\n    is what ``set_ram_tables`` must be given back. Show the operator ``changes``\n    and ``warnings`` before sending. A 409 names the cell and the limit, or\n    the tables that together make high load too lean.\n    ",
     "inputSchema": {
       "properties": {
         "image_sha256": {

@@ -354,13 +354,21 @@ describe("Try on the ECM (W13.A2)", () => {
     expect(screen.getByLabelText(/^Name for this tune/)).toBeInTheDocument();
   });
 
-  it("shows a refusal in plain words, without its code", async () => {
-    const detail = "needs_a_flash: the image also changes the torque cap";
+  it.each([
+    [
+      "needs_a_flash: the image also changes the torque cap",
+      "The image also changes the torque cap.",
+    ],
+    [
+      "combined_lean: together, these changes take 3.10 % of the flashed tune's fuel away at 2,000 rpm and load 127 (21.4 ms). At high load the most allowed is 2 %. What adds up there: MAF curve -1.9 %, K (injector constant) -1.2 %",
+      "Together, these changes take 3.10 % of the flashed tune's fuel away at 2,000 rpm and load 127 (21.4 ms). At high load the most allowed is 2 %. What adds up there: MAF curve -1.9 %, K (injector constant) -1.2 %.",
+    ],
+  ])("shows a refusal in plain words, without its code", async (detail, shown) => {
     open({ ram: ramState(), flash: flashState() }, TRIED_TUNE, {
       routes: { [`POST ${RAM}/preview`]: new HttpError(409, JSON.stringify({ detail })) },
     });
     await click(await button("Compare with the ECM"));
-    expect(await screen.findByText("The image also changes the torque cap.")).toBeInTheDocument();
+    expect(await screen.findByText(shown)).toBeInTheDocument();
   });
 
   it("says when there is nothing to try", async () => {

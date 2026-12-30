@@ -23,7 +23,7 @@ from src.analysis.canary_program import (
     with_receiver,
 )
 from src.analysis.ecm_receiver import load_receiver_code, receiver_config, receiver_layout
-from src.analysis.ram_tables import load_ram_tables
+from src.analysis.ram_tables import RamTables, load_ram_tables
 from src.analysis.rom_map import load_rom_map
 from src.control import ram_table_receiver as rr
 from src.control.rom_backup_recipe import BackupRecipe, load_backup_recipe
@@ -43,6 +43,21 @@ MESSAGE = 0xFFFFA35D
 STATUS, BEGIN, STAGE, USE, FLASHED = 1, 2, 3, 4, 5
 NO_SUBFUNCTION, BAD_LENGTH, NOT_PARKED, NOT_BEGUN = 0x12, 0x13, 0x22, 0x24
 OUT_OF_RANGE, BAD_SUM = 0x31, 0x72
+
+
+#: What the lean limit reads from flash beside the live tables: the axes of the fuel targets
+#: and Fuel Comp, the load scale, the schedule's ceiling and the two multipliers. Facts of
+#: the vehicle's files and docs, not ROM bytes.
+LOOKUPS = {
+    0xCAA5: bytes([24, 32, 40, 56, 72, 80, 88, 104]),
+    0xC894: bytes([52, 68, 93, 100, 108, 110, 127, 128]),
+    0xCACD: bytes(range(8, 129, 8)),
+    0xCB29: bytes([*range(16, 241, 16), 255]),
+    0x9416: (44_019).to_bytes(2, "big"),
+    0xD8B3: b"\xff" * 16,
+    0x89D2: bytes([226]),
+    0x88AD: bytes([3]),
+}
 
 
 def checksum(data: bytes) -> bytes:
@@ -72,6 +87,8 @@ def base_image() -> bytes:
         ),
         "intake_cam_target": bytes(128 + k % 71 for k in range(256)),
     }
+    for address, held in LOOKUPS.items():
+        image[address : address + len(held)] = held
     for table in R.tables:
         homes = HOMES[table.id]
         for home in homes:
@@ -84,8 +101,8 @@ def base_image() -> bytes:
     return bytes(image)
 
 
-def patched(base: bytes) -> bytes:
-    return with_receiver(base, RECIPE, ROM_MAP.checksums, limits=LIMITS, rom_map=ROM_MAP, code=CODE)
+def patched(base: bytes, limits: RamTables = LIMITS) -> bytes:
+    return with_receiver(base, RECIPE, ROM_MAP.checksums, limits=limits, rom_map=ROM_MAP, code=CODE)
 
 
 class Ecm:
@@ -171,6 +188,10 @@ class Ecm:
         return self.send(USE, checksum(self.ram(R.staged)))
 
 
+def lean_inputs(image: bytes) -> dict[str, bytes]:
+    return LAYOUT.read_lean_inputs(lambda at, size: image[at : at + size])
+
+
 def flashed_window(image: bytes) -> bytes:
     window = bytearray(b"\xff" * R.size)
     for table in R.tables:
@@ -187,6 +208,15 @@ def offset_of(table: str, cell: int = 0) -> int:
 CANARY_MAP = canary_rom_map(ROM_MAP, RECIPE)
 LAYOUT = receiver_layout(R, LIMITS, CANARY_MAP)
 CONFIG = receiver_config(R, LIMITS, CANARY_MAP)
+#: The limits built into the ECM, in the planner's place: for comparing the two. The ECM
+#: does not check the combined lean limit.
+ECM_LIMITS = LIMITS.model_copy(
+    update={
+        "tables": [t.in_ecm for t in LIMITS.tables],
+        "combined_lean": LIMITS.combined_lean.model_copy(update={"max_percent": 99.0}),
+    }
+)
+ECM_LAYOUT = receiver_layout(R, ECM_LIMITS, CANARY_MAP)
 CALIBRATION_ID = range(0x8204, 0x820F)
 REQUEST_ID, RESPONSE_ID = 0x7E0, 0x7E8
 

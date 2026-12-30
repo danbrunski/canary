@@ -243,6 +243,10 @@ The order is `read_ram_tables`, then `preview_ram_tables`, then `set_ram_tables`
 with the preview's `target_id`. The read and the change return at once; poll
 `get_ram_tables` until `running` is `null`, then read `last`.
 
+Each table has limits, and all of them together have one: at high load a change may not
+take away more than 2 % of the fuel the flashed tables give. That 409 names the worst
+rpm and load and which tables add up there.
+
 An ECM restart loads the flashed table. With CANary's own ROM the daemon then loads the
 last applied change again by itself, unless the vehicle has already moved; `reload` says
 how that went. `stop_ram_table_reload` ends it. With UpRev's patch, start again from the

@@ -69,6 +69,8 @@ class TableLink(Protocol):
     def require_identity(self) -> None:
         """Refuse an ECM that is not running the patch these addresses belong to."""
 
+    def read(self, address: int, size: int) -> bytes: ...
+
     def read_window(self, address: int) -> bytes: ...
 
     def read_table(self) -> bytes: ...
@@ -140,11 +142,14 @@ class KlineTableLink:
         service = self._spec.service
         return self._ask(service.read_function, address.to_bytes(4, "big"), service.read_size)
 
+    def read(self, address: int, size: int) -> bytes:
+        step = self._spec.service.read_size
+        return b"".join(self._read(address + k) for k in range(0, size, step))[:size]
+
     def read_window(self, address: int) -> bytes:
         """As many bytes as the table window holds, from ``address``: the live
         table, or the flashed one it was loaded from."""
-        size, step = self._spec.window.size, self._spec.service.read_size
-        return b"".join(self._read(address + k) for k in range(0, size, step))[:size]
+        return self.read(address, self._spec.window.size)
 
     def read_table(self) -> bytes:
         return self.read_window(self._spec.window.address)

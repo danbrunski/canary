@@ -54,21 +54,49 @@ service:
     seen on a wire: that it writes exactly the bytes it is given, and refuses
     nothing by address, engine speed or road speed, is read from the program.
 
+# All tables together, on top of each table's own limits below. CANary checks this one; the
+# ECM does not. It covers temporary (RAM) changes only, never a ROM edit or a flash.
+combined_lean:
+  max_percent: 2.0
+  target_from: 130
+  fuel_comp_load_from: 128
+  full_pedal: {load_from: 90, fuel_comp_load_from: 200}
+  evidence: >-
+    The 2 % was agreed by the operator, 2026-12-30; what counts as high load was chosen from the
+    data. Closed loop does not correct a lean step at full pedal, and the steps below add up to
+    about 8 %, or 12 % with the fuel targets. Less K, MAF curve or Fuel Comp also reads the
+    target at a lighter load; that is not counted (src/analysis/lean_limit.py). High load is where the flashed target is 130 or more: below that the ECM
+    commands stoichiometric (0x8B39, 0x055E5C) and its trims correct the mixture. The other
+    three numbers are measured on the 25 tuning captures of 2026-12-25 to 12-29 at 78-83 kPa,
+    fill rebuilt from throttle and rpm. In 612 steady reads at high load the fill was never
+    under 143, so 128 leaves room for sea level, where the same load needs less throttle. The
+    full-pedal switch sets at 638 throttle counts and clears at 612, where the fill is 204 to
+    224 at any rpm. Held at full pedal, the load was never under 127 (from 2,000 rpm); 90 leaves
+    room for the thin air of a mountain pass.
+
 # Every table a change may touch, and how far. Anything else in the window is
-# refused. The ECM checks none of this, so these limits are the only ones.
+# refused.
 #
 # minimum/maximum are raw cells inside rom_map's decode mask, and are the span of
 # all 16 images flashed to the truck up to 2026-12-28. Bits outside the mask (the
 # timing trims' bit 7 flag) may never change. max_increase/max_decrease are
 # measured from the FLASHED cell, so small steps cannot add up past them. They
-# were proposed on 2026-12-29, not measured, and are tighter toward lean and
-# toward advance: this engine is supercharged.
+# are a judgment, not measured, and are tighter toward lean and toward advance: this
+# engine is supercharged.
+#
+# These are CANary's own limits. `ecm` holds the ones built into CANary's ROM, which that
+# ROM checks by itself; UpRev's checks nothing. Changing `ecm` needs a flash and changing
+# CANary's does not, so the ECM's are wider (operator, 2026-12-30): twice CANary's step,
+# and one CANary step more at each end of the range. CANary's may be loosened up to them.
+# Two stay where they are because the end is a physical one: fuel targets never go leaner than
+# stoichiometric, and the cam stays between its stop and Nissan's own most advance.
 tables:
   - table: fuel_targets
     minimum: 128
     maximum: 189
     max_increase: 24
     max_decrease: 8
+    ecm: {minimum: 128, maximum: 213, max_increase: 48, max_decrease: 16}
     evidence: >-
       AFR is 1881.6 / raw, so more counts is richer: 14.7 to 9.95 AFR, never
       leaner than stoichiometric. From an 11.5 cell the steps reach 10.0 rich and
@@ -78,6 +106,7 @@ tables:
     maximum: 68
     max_increase: 2
     max_decrease: 6
+    ecm: {minimum: 37, maximum: 70, max_increase: 4, max_decrease: 12}
     evidence: >-
       More counts is more advance. No cell has moved more than 10 counts between
       flashes.
@@ -86,6 +115,7 @@ tables:
     maximum: 68
     max_increase: 2
     max_decrease: 6
+    ecm: {minimum: 37, maximum: 70, max_increase: 4, max_decrease: 12}
     evidence: >-
       As timing_trim_a. A knock-sensor circuit fault selects this table, and from
       ZS44A-Tuned-20261229-1 so does sustained knock below 3,000 rpm
@@ -95,6 +125,7 @@ tables:
     maximum: 139
     max_increase: 8
     max_decrease: 3
+    ecm: {minimum: 122, maximum: 147, max_increase: 16, max_decrease: 6}
     evidence: >-
       128 is 100 % and a count is 0.78 %, so more counts is richer. No cell has
       moved more than 9 counts between flashes.
@@ -104,18 +135,19 @@ tables:
     maximum: 29797
     max_increase: 861
     max_decrease: 574
+    ecm: {minimum: 26515, maximum: 30658, max_increase: 1722, max_decrease: 1148}
     evidence: >-
       Allowed by the operator, 2026-12-29. More counts is richer everywhere, in
       proportion. K also scales the load the fuel and timing tables are looked up
       with, so less K is leaner AND more advanced: the smaller step. The bounds
       are 1.00 and 1.10 times UpRev's base K (1.00 to 1.07 has been flashed); from
-      28,715 the steps are +3 % and -2 %, proposed, not measured. The ECM's only
+      28,715 the steps are +3 % and -2 %, a judgment, not measured. The ECM's only
       two reads of K (0x03C6E0, 0x05E7E2) take the RAM copy. The service writes
       byte by byte, so a read between the two bytes can be up to 255 counts off.
 
   # The next three are read from flash by UpRev's program, so only CANary's own ROM has
-  # them in RAM (W12.F). Their steps were proposed on 2026-12-29, not measured, and the
-  # operator has not agreed them yet.
+  # them in RAM (W12.F). Their limits were agreed by the operator, 2026-12-30. They were chosen
+  # by judgment, not measured.
   - table: injector_flow_scaler
     canary_only: true
     minimum: 4067
@@ -123,6 +155,7 @@ tables:
     step: 1024th
     max_increase: 30
     max_decrease: 20
+    ecm: {minimum: 3988, maximum: 5115, max_increase: 60, max_decrease: 40}
     evidence: >-
       Multiplies every pulse before dead time, so more counts is richer everywhere, and
       load X does not move. +2.9 % and -1.95 % of the flashed value, as K's steps are.
@@ -136,13 +169,15 @@ tables:
     step: 1024th
     max_increase: 51
     max_decrease: 20
+    ecm: {minimum: 0, maximum: 65313, max_increase: 102, max_decrease: 40}
     must_rise: true
     evidence: >-
       Raising a cell reports more air: richer, and further along every load axis. Lowering
       one is leaner and usually more advance, so it gets the smaller step: +5.0 % and
-      -1.95 % of the flashed cell. 62,215 is the factory curve's last cell. The ECM
-      interpolates between cells, so a fall would make the reported air drop while the real
-      air rises.
+      -1.95 % of the flashed cell. 62,215 is the factory curve's last cell, so that cell
+      can only go down. In the ECM's range one step more is 65,313: the word holds it, and the
+      airflow sums after it are longer words or stop at 65,535. The ECM interpolates
+      between cells, so a fall would make the reported air drop while the real air rises.
 
   - table: intake_cam_target
     canary_only: true
@@ -150,6 +185,7 @@ tables:
     maximum: 198
     max_increase: 10
     max_decrease: 30
+    ecm: {minimum: 128, maximum: 198, max_increase: 20, max_decrease: 60}
     evidence: >-
       Two counts are one degree: 128 is the retarded stop, and 198 (35 degrees) is the
       most advance anywhere in the factory map, so no cell passes what Nissan allows. +5

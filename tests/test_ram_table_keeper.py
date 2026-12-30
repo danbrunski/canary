@@ -388,6 +388,28 @@ def test_a_newer_change_that_did_not_land_leaves_nothing_approved(
     assert (tuned.status, tuned.bus.ecm.live) == ("nothing_approved", FLASHED)
 
 
+def test_a_change_the_ecm_holds_too_wide_leaves_what_runs_known(tuned: Truck) -> None:
+    """The ROM's own limits are narrower than CANary's: refused, with nothing put in doubt."""
+    answer = tuned.bus._answer
+
+    def narrow(request: bytes) -> bytes:
+        refused = request[:2] == bytes([0xBA, STAGE])
+        return bytes([0x7F, 0xBA, 0x31]) if refused else answer(request)
+
+    tuned.bus._answer = narrow  # type: ignore[method-assign]
+    last = tuned.approve("2" * 64)
+    assert (last["outcome"], last["operation"]) == ("refused", "apply")
+    assert "limits of its own" in last["detail"]
+    seen = tuned.job.state()["tables"]
+    assert seen["live_id"] == rt.table_id(APPROVED)
+    assert tuned.recorded_at(tuned.now) == rt.table_id(APPROVED)
+    # What was approved before still is, and says why it can't come back either.
+    tuned.key_off(10)
+    tuned.run(5)
+    assert tuned.status == "not_reloaded"
+    assert "limits of its own" in tuned.keeper.state()["detail"]
+
+
 def test_the_newest_approval_is_the_one_sent(tuned: Truck) -> None:
     assert tuned.approve("2" * 64)["outcome"] == "applied"
     tuned.key_off(10)

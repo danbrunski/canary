@@ -7,6 +7,7 @@ fake cannot drift into answering what the ECM does not.
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 
 from src.analysis.ram_tables import RamTables, TableLayout, load_ram_tables, slot_layout
@@ -16,6 +17,7 @@ from src.collection.kline.transport import KlineTransport, Mode
 from src.control.ram_table_writer import KlineTableLink
 from src.paths import DATA_DIR
 from tests.kline_builders import PINS, PROFILE, FakeLines, FakePort, World
+from tests.receiver_builders import base_image
 
 SPEC_FILE = DATA_DIR / "platforms" / "nissan-xterra-n50" / "ram_tables.yaml"
 _START = bytes.fromhex("8110fc810e")
@@ -45,6 +47,21 @@ def flashed() -> bytes:
     return bytes(table)
 
 
+def lean_inputs() -> dict[str, bytes]:
+    """What the lean limit reads from flash beside the slot."""
+    return layout().read_lean_inputs(flash_bytes)
+
+
+@functools.cache
+def _calibration() -> bytes:
+    return base_image()
+
+
+def flash_bytes(address: int, size: int) -> bytes:
+    """The calibration beside the slot, as the receiver's made-up image has it."""
+    return _calibration()[address : address + size]
+
+
 def edited(table: bytes, cells: dict[int, int]) -> bytes:
     """``table`` with ``{offset: raw}`` replaced."""
     out = bytearray(table)
@@ -61,6 +78,8 @@ class PatchedEcm:
         self.ram: dict[int, int] = {}
         self.poke(self.spec.window.address, table)
         self.poke(self.spec.restart_marker.address, b"\xaa\x55\x55\xaa")
+        for source in layout().lean_sources:
+            self.poke(source.address, flash_bytes(source.address, source.size))
         self.identity = self.spec.service.identity_bytes
         #: Every table or marker write that landed, in order.
         self.written: list[tuple[int, bytes]] = []

@@ -54,7 +54,9 @@ each word `sum = (sum ^ word) * 0x01000193`, modulo 2^32, then `sum = sum ^ (sum
 | `0x400` | Intake cam target, warm | 256 |
 
 Each table's limits are in the ROM: the lowest and highest value, and the furthest a cell may
-go from the flashed one, in counts or in 1024ths of that cell. A table can also be marked as
+go from the flashed one, in counts or in 1024ths of that cell. They are the `ecm` limits in
+`ram_tables.yaml`. CANary's own are narrower, so those can be loosened without a flash. How lean
+all tables are together is checked by CANary only. A table can also be marked as
 a curve that may only rise; the ECM checks that when a set is to go live, because a cell's
 neighbors may arrive later. A fall the flashed table has too is let through.
 

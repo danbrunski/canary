@@ -2,9 +2,8 @@
 
 The code is ``firmware/ecm-ram-tables``: compiled, committed, and the same for every
 image. What differs is data, written here as one configuration block: where the tables
-are, and how far each cell may move. The limits come from the vehicle's
-``ram_tables.yaml``, the file CANary's own planner enforces, so the ECM and CANary cannot
-hold different ones.
+are, and how far each cell may move. The limits are the ``ecm`` ones in the vehicle's
+``ram_tables.yaml``, beside the narrower ones CANary's own planner enforces.
 
 :func:`add_receiver` checks that every byte it is about to change is the factory
 program's own, and refuses otherwise. Pure: bytes in, bytes out.
@@ -20,6 +19,7 @@ from pathlib import Path
 
 from pydantic import Field, model_validator
 
+from src.analysis.lean_limit import fuel_sources
 from src.analysis.ram_tables import (
     RAM_END,
     RAM_START,
@@ -174,6 +174,7 @@ def _place(
     for table in spec.tables:
         limit, known = allowed[table.id], decoded[table.id]
         check_limits_fit(limit, known)
+        ecm = limit.ecm
         width = DTYPE_BYTES[known.dtype]
         one = _Placed(
             spec=table,
@@ -182,10 +183,10 @@ def _place(
             width=width,
             mask=value_mask(known),
             limits=(
-                limit.minimum,
-                limit.maximum,
-                limit.max_increase,
-                limit.max_decrease,
+                ecm.minimum,
+                ecm.maximum,
+                ecm.max_increase,
+                ecm.max_decrease,
                 int(limit.step == "1024th"),
                 int(limit.must_rise),
             ),
@@ -240,7 +241,7 @@ def same_layout(held: bytes, expected: bytes) -> bool:
     """Whether two configuration blocks put the same tables in the same places.
 
     Their limits may differ: CANary and the ECM each hold a change to their own, so the
-    narrower one decides, and new limits in ``ram_tables.yaml`` do not need a flash.
+    narrower one decides, and a ROM built with other limits is still this receiver.
     """
     return len(held) == len(expected) and _without_limits(held) == _without_limits(expected)
 
@@ -276,6 +277,8 @@ def receiver_layout(spec: ReceiverSpec, limits: RamTables, rom_map: RomMap) -> T
         max_write_bytes=MAX_STAGED_BYTES,
         placed=tuple(placed),
         copied=tuple(copied),
+        lean=limits.combined_lean,
+        lean_sources=fuel_sources(rom_map, {p.table.id for p in placed}),
     )
 
 

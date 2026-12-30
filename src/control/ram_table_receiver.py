@@ -63,6 +63,9 @@ _NO_CELL = 0xFFFF
 
 SERVICE_NOT_SUPPORTED = 0x11
 OUT_OF_RANGE = 0x31
+#: The refusal of a change CANary allows and the ROM in the ECM, built with narrower limits,
+#: does not. Raised while staging, so the running tables were not touched.
+PAST_ECM_LIMITS = "past_ecm_limits"
 #: The diagnostic session lapsed: enter it again.
 _SESSION_LOST = frozenset({0x7F, 0x80})
 _REFUSALS = {
@@ -235,15 +238,23 @@ class ReceiverLink:
             echo = self._receiver(STAGE, offset + data, "a staged cell")
         except ReceiverRefusedError as exc:
             if exc.code == OUT_OF_RANGE:
-                raise TableLinkError(f"{exc} ({self._refused_cell()})") from exc
+                raise RamTableRefusalError(
+                    PAST_ECM_LIMITS,
+                    f"the ROM in the ECM has limits of its own, and {self._refused_cell()} is past "
+                    "them. Nothing was changed. Make the change smaller, or flash the ROM built "
+                    "with this CANary",
+                ) from exc
             raise
         if echo != offset:
             raise TableLinkError(f"cells at +0x{offset.hex()} were answered {echo.hex(' ')}")
 
     def _refused_cell(self) -> str:
-        at = self.status().refused_offset
+        try:
+            at = self.status().refused_offset
+        except TableLinkError:  # a lost reply must not hide the refusal itself
+            at = None
         if at is None:
-            return "it names no cell"
+            return "a cell"
         placed = self._layout.owner(at)
         width = placed.table.size // (placed.table.rows * placed.table.cols)
         row, col = divmod((at - placed.offset) // width, placed.table.cols)
@@ -398,6 +409,7 @@ def _listen_only_to(bus: can.BusABC, response_id: int) -> None:
 
 __all__ = [
     "HOLDER",
+    "PAST_ECM_LIMITS",
     "ReceiverLink",
     "ReceiverRefusedError",
     "ReceiverStatus",

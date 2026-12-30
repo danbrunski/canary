@@ -35,9 +35,10 @@ from tests.receiver_builders import (
     BAD_SUM,
     BEGIN,
     CODE,
+    ECM_LAYOUT,
+    ECM_LIMITS,
     FLASHED,
     HOMES,
-    LAYOUT,
     LIMITS,
     MESSAGE,
     NO_SUBFUNCTION,
@@ -56,6 +57,7 @@ from tests.receiver_builders import (
     base_image,
     checksum,
     flashed_window,
+    lean_inputs,
     offset_of,
     patched,
 )
@@ -229,14 +231,13 @@ def test_no_request_writes_outside_the_receivers_own_ram(ecm: Ecm) -> None:
         assert {at for at, _ in ecm.cpu.writes} <= own
 
 
-# --- the ECM's limits are CANary's -----------------------------------------------------
+# --- the ECM's limits ------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("table", [t.id for t in R.tables])
-def test_the_ecm_and_canary_allow_exactly_the_same_values(
-    ecm: Ecm, image: bytes, table: str
-) -> None:
-    limits = next(t for t in LIMITS.tables if t.table == table)
+def test_the_ecm_allows_exactly_what_its_limits_say(ecm: Ecm, image: bytes, table: str) -> None:
+    """The planner's own check, given the ECM's limits, is what the compiled code does."""
+    limits = next(t for t in ECM_LIMITS.tables if t.table == table)
     width = DTYPE_BYTES[TABLES[table].dtype]
     # A cell in the middle: the first is zero in one table and nothing can move it.
     at = TABLES[table].size // width // 2 * width
@@ -267,9 +268,30 @@ def test_the_ecm_and_canary_allow_exactly_the_same_values(
     assert not all(taken)
 
 
+@pytest.mark.parametrize("table", [t.id for t in R.tables])
+def test_the_ecm_takes_every_cell_canary_may_send(ecm: Ecm, image: bytes, table: str) -> None:
+    """At the ends of CANary's own reach, on every cell of the table."""
+    limits = next(t for t in LIMITS.tables if t.table == table)
+    width = DTYPE_BYTES[TABLES[table].dtype]
+    mask = value_mask(TABLES[table])
+    home, size = HOMES[table][0], TABLES[table].size
+    ends = (bytearray(), bytearray())
+    for at in range(home, home + size, width):
+        raw = int.from_bytes(image[at : at + width], "big")
+        value = raw & mask
+        down, up = limits.reach(value)
+        low, high = max(limits.minimum, value - down), min(limits.maximum, value + up)
+        for end, to in zip(ends, (low, high), strict=True):
+            end += (raw & ~mask | to).to_bytes(width, "big")
+    for end in ends:
+        ecm.send(BEGIN)
+        for at in range(0, size, 32):
+            assert isinstance(ecm.stage(offset_of(table, at), bytes(end[at : at + 32])), bytes)
+
+
 def test_small_steps_cannot_add_up_past_the_limit(ecm: Ecm) -> None:
     at = offset_of("fuel_compensation")
-    limit = next(t for t in LIMITS.tables if t.table == "fuel_compensation")
+    limit = next(t for t in ECM_LIMITS.tables if t.table == "fuel_compensation")
     start = ecm.live[at]
     steps = 0
     while isinstance(ecm.change({at: ecm.live[at] + 1}), bytes):
@@ -316,8 +338,8 @@ def test_a_curve_that_would_fall_is_not_used(ecm: Ecm, image: bytes) -> None:
     assert isinstance(_staged_words(ecm, curve, {62: was[62] + 5, 63: was[63]}), bytes)
 
 
-def test_the_ecm_and_canary_agree_on_whole_curves(image: bytes) -> None:
-    """Random MAF curves: CANary plans one exactly when the ECM would run it."""
+def test_the_ecm_and_the_planner_agree_on_whole_curves(image: bytes) -> None:
+    """Random MAF curves: with the ECM's limits, the planner takes what the ECM would run."""
     rng = random.Random(5)  # noqa: S311
     at = offset_of("maf_transfer_curve")
     flashed = flashed_window(image)
@@ -326,7 +348,7 @@ def test_the_ecm_and_canary_agree_on_whole_curves(image: bytes) -> None:
     for trial in range(60):
         curve = list(was)
         for cell in rng.sample(range(64), 1 + trial % 4):
-            curve[cell] = round(was[cell] * rng.uniform(0.978, 1.055))
+            curve[cell] = min(0xFFFF, round(was[cell] * rng.uniform(0.956, 1.11)))
         target = flashed[:at] + struct.pack(">64H", *curve) + flashed[at + 128 :]
         if target == flashed:
             continue
@@ -336,7 +358,13 @@ def test_the_ecm_and_canary_agree_on_whole_curves(image: bytes) -> None:
         taken = all(isinstance(ecm.stage(*half), bytes) for half in halves)
         taken = taken and isinstance(ecm.use(), bytes)
         try:
-            plan_table_change(layout=LAYOUT, flashed=flashed, live=flashed, target=target)
+            plan_table_change(
+                layout=ECM_LAYOUT,
+                flashed=flashed,
+                live=flashed,
+                target=target,
+                lean_inputs=lean_inputs(image),
+            )
             planned = True
         except RamTableRefusalError:
             planned = False

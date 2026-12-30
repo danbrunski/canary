@@ -19,6 +19,7 @@ from src.analysis import ram_tables as rt
 from src.analysis.ecm_receiver import (
     CONFIG_SIZE,
     MAX_TABLES,
+    receiver_config,
     receiver_layout,
     same_layout,
     table_sum,
@@ -54,6 +55,7 @@ from tests.receiver_builders import (
     base_image,
     checksum,
     flashed_window,
+    lean_inputs,
     named,
     offset_of,
     patched,
@@ -69,6 +71,7 @@ TRUCK = DATA_DIR / "nissan-xterra-2008"
 
 IMAGE = patched(named(base_image()))
 FLASHED = flashed_window(IMAGE)
+LEAN_INPUTS = lean_inputs(IMAGE)
 
 
 def edited(table: bytes, cells: dict[int, int]) -> bytes:
@@ -77,6 +80,30 @@ def edited(table: bytes, cells: dict[int, int]) -> bytes:
         out[offset] = raw
     return bytes(out)
 
+
+#: What the ROM of 2026-12-29 was built with: CANary's own numbers in the ECM too.
+_ENDS = set(rt.CellLimits.model_fields)
+FIRST_ROM_LIMITS = LIMITS.model_copy(
+    update={
+        "tables": [
+            t.model_copy(update={"ecm": rt.CellLimits(**t.model_dump(include=_ENDS))})
+            for t in LIMITS.tables
+        ]
+    }
+)
+#: CANary's own fuel target step loosened, as it may be without a flash.
+LOOSENED = receiver_layout(
+    R,
+    LIMITS.model_copy(
+        update={
+            "tables": [
+                t.model_copy(update={"max_increase": 40}) if t.table == "fuel_targets" else t
+                for t in LIMITS.tables
+            ]
+        }
+    ),
+    CANARY_MAP,
+)
 
 #: Every table at once: a fuel cell, all of trim A, a few of Fuel Comp, and K.
 FIRST = edited(
@@ -115,7 +142,9 @@ def idling(**changes: Any) -> NonvolatileWriteSignals:
 
 
 def plan(target: bytes, live: bytes = FLASHED) -> rt.TableChangePlan:
-    return rt.plan_table_change(layout=LAYOUT, flashed=FLASHED, live=live, target=target)
+    return rt.plan_table_change(
+        layout=LAYOUT, flashed=FLASHED, live=live, target=target, lean_inputs=LEAN_INPUTS
+    )
 
 
 def send(
@@ -303,17 +332,31 @@ def test_tables_that_moved_since_they_were_read_are_refused(
 def test_a_stricter_ecm_wins_and_names_the_cell(
     bus: ReceiverBus, audit: ControlAuditLogger
 ) -> None:
-    """Limits widened in the file after the ROM was built are not in that ROM."""
-    wider = [
-        t.model_copy(update={"max_increase": 40}) if t.table == "fuel_targets" else t
-        for t in LIMITS.tables
-    ]
-    layout = receiver_layout(R, LIMITS.model_copy(update={"tables": wider}), CANARY_MAP)
+    """The ROM proven on 2026-12-29 holds CANary's own limits of that day. It is still this
+    receiver, and what it will not take is a refusal, not an ECM in an unknown state."""
+    bus.ecm = Ecm(patched(named(base_image()), limits=FIRST_ROM_LIMITS))
+    assert receiver_config(R, FIRST_ROM_LIMITS, CANARY_MAP) != CONFIG
+    with session(bus) as link:
+        link.require_receiver()
     target = edited(FLASHED, {FUEL + 9: FLASHED[FUEL + 9] + 30})
-    made = rt.plan_table_change(layout=layout, flashed=FLASHED, live=FLASHED, target=target)
-    with pytest.raises(TableLinkError, match=r"past the limits .*fuel_targets row 1, column 1"):
+    made = rt.plan_table_change(
+        layout=LOOSENED, flashed=FLASHED, live=FLASHED, target=target, lean_inputs=LEAN_INPUTS
+    )
+    with pytest.raises(rt.RamTableRefusalError, match=r"fuel_targets row 1, column 1") as caught:
         send(bus, audit, made)
+    assert caught.value.reason == rr.PAST_ECM_LIMITS
     assert bus.ecm.live == FLASHED
+    assert results(audit) == ["refused"]
+
+
+def test_the_new_rom_takes_what_the_first_one_refuses(
+    bus: ReceiverBus, audit: ControlAuditLogger
+) -> None:
+    target = edited(FLASHED, {FUEL + 9: FLASHED[FUEL + 9] + 30})
+    made = rt.plan_table_change(
+        layout=LOOSENED, flashed=FLASHED, live=FLASHED, target=target, lean_inputs=LEAN_INPUTS
+    )
+    assert send(bus, audit, made).outcome == "applied"
 
 
 # --- the wrong ECM ---------------------------------------------------------------------

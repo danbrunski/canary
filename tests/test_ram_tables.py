@@ -11,15 +11,17 @@ from src.analysis.rom_editor import export_edits
 from src.analysis.rom_map import DTYPE_BYTES
 from src.paths import DATA_DIR
 from src.yaml_load import load_yaml
-from tests.ram_table_builders import SPEC_FILE, edited, flashed, layout, rom_map
+from tests.ram_table_builders import SPEC_FILE, edited, flashed, layout, lean_inputs, rom_map
 from tests.rom_fixtures import synthetic_image, with_checksums
 
-FLASHED = flashed()
+FLASHED, LEAN_INPUTS = flashed(), lean_inputs()
 FUEL, TRIM_A, COMP = 0x220, 0x020, 0x660
 
 
 def plan(target: bytes, *, live: bytes = FLASHED) -> rt.TableChangePlan:
-    return rt.plan_table_change(layout=layout(), flashed=FLASHED, live=live, target=target)
+    return rt.plan_table_change(
+        layout=layout(), flashed=FLASHED, live=live, target=target, lean_inputs=LEAN_INPUTS
+    )
 
 
 def refusal(target: bytes, *, live: bytes = FLASHED) -> str:
@@ -57,7 +59,7 @@ def test_applying_the_writes_to_the_live_table_gives_the_target() -> None:
     target = edited(
         FLASHED,
         {TRIM_A + k: FLASHED[TRIM_A + k] + 1 for k in range(256)}
-        | {COMP + k: FLASHED[COMP + k] - 2 for k in range(0, 256, 3)},
+        | {COMP + k: FLASHED[COMP + k] + 2 for k in range(0, 256, 3)},
     )
     made = plan(target)
     table = bytearray(FLASHED)
@@ -116,7 +118,7 @@ def test_k_changes_as_one_two_byte_cell() -> None:
 
 def test_k_may_go_further_up_than_down() -> None:
     plan(with_k(28_715 + 861))
-    plan(with_k(28_715 - 574))
+    plan(with_k(28_715 - 574))  # -2 %, all the combined limit allows
     assert refusal(with_k(28_715 + 862)) == "too_far"
     assert refusal(with_k(28_715 - 575)) == "too_far"
 
@@ -187,6 +189,41 @@ def test_a_table_only_canarys_rom_has_in_ram_is_not_in_another_tuners_window() -
     ours = {t.table for t in loaded().tables if t.canary_only}
     assert ours == {"injector_flow_scaler", "maf_transfer_curve", "intake_cam_target"}
     assert not ours & {placed.table.id for placed in layout().placed}
+
+
+@pytest.mark.parametrize(
+    ("end", "by"), [("minimum", 1), ("maximum", -1), ("max_increase", -1), ("max_decrease", -1)]
+)
+def test_an_ecm_limit_narrower_than_canarys_does_not_load(end: str, by: int) -> None:
+    raw = load_yaml(SPEC_FILE.read_text(encoding="utf-8"))
+    table = next(t for t in raw["tables"] if t["table"] == "k_constant")
+    table["ecm"][end] = table[end]
+    rt.RamTables.model_validate(raw)  # as wide as CANary's own is enough
+    table["ecm"][end] += by
+    with pytest.raises(ValueError, match=f"the ECM's {end} is narrower"):
+        rt.RamTables.model_validate(raw)
+
+
+def test_the_ecms_limits_and_the_lean_limit_must_be_stated() -> None:
+    raw = load_yaml(SPEC_FILE.read_text(encoding="utf-8"))
+    del raw["tables"][0]["ecm"], raw["combined_lean"]["max_percent"]
+    with pytest.raises(ValueError, match="2 validation errors"):
+        rt.RamTables.model_validate(raw)
+
+
+def test_the_ecms_limits_are_twice_canarys_step_and_one_step_more_at_each_end() -> None:
+    """The operator's rule (2026-12-30), and the two ends that are physical."""
+    physical = {("fuel_targets", "minimum"), ("intake_cam_target", "minimum")}
+    physical.add(("intake_cam_target", "maximum"))
+    for t in loaded().tables:
+        down, up = t.max_decrease, t.max_increase
+        assert (t.ecm.max_decrease, t.ecm.max_increase) == (2 * down, 2 * up)
+        relative = t.step == "1024th"
+        low = t.minimum - (t.minimum * down // 1024 if relative else down)
+        high = t.maximum + (t.maximum * up // 1024 if relative else up)
+        for end, value in (("minimum", low), ("maximum", high)):
+            wanted = getattr(t, end) if (t.table, end) in physical else value
+            assert getattr(t.ecm, end) == wanted, (t.table, end)
 
 
 def test_a_relative_step_follows_the_size_of_the_cell() -> None:

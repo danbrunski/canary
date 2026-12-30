@@ -35,7 +35,8 @@ async def preview_ram_tables(client: DaemonClient, *, image_sha256: str | None) 
 
     ``image_sha256=None`` previews going back to the flashed table. ``target_id``
     is what ``set_ram_tables`` must be given back. Show the operator ``changes``
-    and ``warnings`` before sending. A 409 names the cell and the limit.
+    and ``warnings`` before sending. A 409 names the cell and the limit, or
+    the tables that together make high load too lean.
     """
     return await client.post_json("/control/ecu/ram-tables/preview", {"image_sha256": image_sha256})
 

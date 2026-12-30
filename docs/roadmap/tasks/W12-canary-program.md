@@ -12,7 +12,8 @@ stationary. No unattended run may flash or write anything to an ECM from this ch
 **Status (2026-12-29).** The ROM with version 2 of the receiver, which keeps eight tables in
 RAM, is proven on the bench ECM (D, F6), through CANary's own link and page. The way back to
 the factory ROM is proven too. It has not been on the truck. Before that: E, the load scale
-(F5), and the operator's word on the step sizes (F3).
+(F5). The limits are agreed (F3, 2026-12-30), and the ROM with the ECM's wider ones is built but
+not yet run on an ECM.
 
 ## Decisions (operator, 2026-12-29)
 
@@ -152,9 +153,9 @@ Addresses and what each word must hold before it is changed: `receiver:` in
 - [x] **B4. The moved pointers**: fuel targets, both timing trims, Fuel Comp and K, 11
   words, each checked to name a factory copy of its table before it is moved. The other
   tables stay in flash.
-- [x] **B5. Limits in the ECM.** They are written from `ram_tables.yaml`, the file CANary's
-  own planner enforces, so the two cannot differ; a test tries the values around every
-  edge on both. A cell is checked when it arrives, against the flashed one. A set goes
+- [x] **B5. Limits in the ECM.** They are written from the `ecm` limits in `ram_tables.yaml`,
+  beside the narrower ones CANary's own planner enforces (F3); a test tries the values around
+  every edge on the compiled code. A cell is checked when it arrives, against the flashed one. A set goes
   live whole, only with zero road speed and at most 1,200 rpm. An accepted table stays
   when CANary goes quiet.
 - [x] **B6. Version and state.** `BA 01` gives the version, whether a change is staged,
@@ -303,8 +304,18 @@ the truck is the first real test of the whole program.
   image, so the truck's program is flashed once.
 - [ ] **E3.** Key on, engine off: tables, identity, trouble codes. Then idle, then a short
   drive without boost, then a normal one, against the last drives on `20261228-2`.
-- [ ] **E4.** What is lost: UpRev's own software, its map switching, and its K-line data
-  service. Check that no CANary capture still needs any of them.
+- [~] **E4.** What is lost: UpRev's own software, its map switching, and its K-line data
+  service. **Checked 2026-12-30, by reading the code and data.** No capture uses the K-line service.
+  Every other RAM channel is a variable of Nissan's program, which ours leaves where it was. Two
+  things still assume UpRev's program:
+  - [ ] **The `tuning` capture reads two of its bytes**, `ECM_UPREV_MAGIC` and `ECM_ACTIVE_MAP`
+    (`0xFFFFB004`, `0xFFFFB008`). In our ROM those addresses are inside the staged copy, so they
+    would record table bytes under those names. Reading them is harmless; the values are not true.
+  - [ ] **The fuel-target prediction refuses our ROM.** `target_phi_twin.yaml` names one program,
+    `1ZS44A00000`, and proves which table is live from those same bytes, so on our ROM it answers
+    `wrong_program`. The measured target and mixture are not affected. Go through the other analysis
+    that names that id too (`fuel_comp_inputs`, `fuel_comp_rom`, `operating_context`), by running it
+    on a stored drive as if it had run our image: the numbers must equal the UpRev image's.
 - [x] **E5. The UpRev license does not hold up E2** (operator, 2026-12-30: "If it messes it up,
   then so be it. I intend to replace it with canary anyway"). UpRev says flashing its Back To
   Stock file clears the license; whether our program does the same, and whether flashing the
@@ -353,16 +364,51 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
     the same build: the space before the code (`0x0DE800`-`0x0DE9FF`) holds up to 23.
   - A bigger window takes longer to sum. The slowest request already takes 9,100 of the 10,000
     instructions a test allows (B7), so measure it again, then on the ECM as in D5.
-- [~] **F3. Limits**, in `ram_tables.yaml` and in the ECM. **Built 2026-12-29 with proposed steps;
-  the operator has not agreed them.** From the flashed value: scaler +2.9 % and -1.95 % (within
-  10 % of 4,519), MAF curve +5.0 % and -1.95 % per cell and never falling, cam +5° and -15°.
-  Tests hold CANary's planner and the ECM's code to the same answer, on every edge and on random
-  curves. CANary's limits can be narrowed without a flash; widening them needs one.
+- [x] **F3. Limits**, in `ram_tables.yaml` and in the ECM. Built 2026-12-29, **agreed by the
+  operator, 2026-12-30**. They were chosen by judgment, not measured. From the flashed value:
+  scaler +2.9 % and -1.95 % (within 10 % of 4,519), MAF curve +5.0 % and -1.95 % per cell and never
+  falling, cam +5° and -15°.
+  - **The ECM's own limits are wider** (operator, 2026-12-30), so CANary's can be loosened up to them
+    without a flash: twice CANary's step, and one CANary step more at each end of the range. Fuel
+    targets still stop at 14.7:1 and the cam at 0 and 35°. They are the required `ecm` fields in
+    `ram_tables.yaml`, and one narrower than CANary's does not load
+    (`test_an_ecm_limit_narrower_than_canarys_does_not_load`).
+  - Tests hold the ECM's compiled code to those limits, on every edge and on random curves
+    (`test_the_ecm_allows_exactly_what_its_limits_say`,
+    `test_the_ecm_and_the_planner_agree_on_whole_curves`), and check that it takes both ends of
+    CANary's reach on every cell (`test_the_ecm_takes_every_cell_canary_may_send`).
+  - The ROM on the bench ECM (`edf04e6633ae…`) has the narrower limits. It is still the same receiver
+    to CANary. A value it won't take comes back as a refusal naming the cell, and what the ECM
+    runs stays known (`test_a_stricter_ecm_wins_and_names_the_cell`,
+    `test_a_change_the_ecm_holds_too_wide_leaves_what_runs_known`).
+  - Built, not flashed: `bc186b9efe25…`, in
+    `~/canary-data/rom-candidates/w12-receiver-v2-ecm-limits-20261230/`. It differs from
+    `edf04e66…` in 41 bytes: the limits at `0x0DE83F`-`0x0DE8EB` and the two checksums. The same
+    inputs with the old limits give `edf04e66…` again.
   - Cam: 128 to 198 counts, which is 0 to 35°, never past the factory's own most advance.
   - Scaler: small steps in proportion, as K has.
   - MAF curve: the receiver holds one fixed step per table, and these cells run from 204 to
     62,215, so no single step fits. It needs a step in percent of the flashed cell, and a check
     that the curve never falls. That changes the receiver's table format: version 2, with B8.
+- [x] **F3a. One limit for all tables together, toward lean** (operator, 2026-12-30). Built
+  2026-12-30, in CANary only: `src/analysis/lean_limit.py`, called by the planner, so the page, MCP and
+  the reload after a restart all have it. At high load the tables together may not take away more
+  than 2 % of the fuel the flashed ones give at the same air and rpm. It covers RAM changes only, never a ROM edit or
+  a flash, and going back to the flashed tables always passes.
+  - **High load** is where the flashed fuel target is 130 or more, because below that the ECM commands
+    14.7:1 and its trims correct the mixture. Full pedal counts from a load of 90 up, with the
+    last column of the targets. The numbers and their evidence are `combined_lean` in
+    `ram_tables.yaml`.
+  - It follows the ECM's chain without its rounding, at every cell, every axis point and between
+    them. No point of 300,000 random ones, worked out separately, is leaner than the one reported by
+    more than 0.1 % (`tests/test_lean_limit.py`).
+  - **Not counted: less K, MAF curve or Fuel Comp also reads the fuel target at a lighter load**, which
+    leans part throttle further. At full pedal the ECM reads the last column whatever the load, so
+    nothing moves there. The first build counted it, and on the tune of 2026-12-29 refused K at
+    -0.35 %: its targets step by up to 5 % between loads 127 and 128, one count apart. That shift is
+    along targets the tune already has. How large it is: K at -2 % makes the mixture up to 6.7 % leaner
+    near a load of 95 at 2,800 rpm, where enrichment begins, and 6 % just above 127 at 2,000 rpm.
+  - It takes about 12 ms on the laptop. Not timed on the Pi.
 - [x] **F4. CANary's side.** The three show and edit in the ROM Editor and go through W13's steps
   like the others (on the bench ECM through the page, W13.D2). The simulator does not carry a MAF curve edit through to airflow (E09.8).
   For each of the three, simulate the edit or say it is not simulated; never show "no change".
@@ -495,7 +541,14 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
   - cam: the measured angle (`ECM_INTAKE_CAM_ANGLE_B1`/`_B2`) follows the new target. Then check
     fuel again, because the cam changes the air.
 - [ ] **F8. Leave room for adaptive control and the TMAP** (operator's question, 2026-12-29). None of
-  its code goes in this build; this only keeps the way open.
+  its code goes in this build; this only keeps the way open. **Agreed 2026-12-30: the TMAP waits for
+  version 2**, so the truck's first start with our program changes as little as possible. The MAF
+  stays the main fuel input; the TMAP corrects injector flow for boost. The order:
+  1. At the desk: work out the correction from recorded drives, and see whether it explains the
+     measured mixture. Pressure under boost and rail pressure (F6) are still unproven inputs.
+  2. Build it and prove it on the bench ECM, lost and late messages included.
+  3. In the truck, the ECM works the correction out and reports it but does not use it.
+  4. Turned on, with small limits.
   - **RAM:** keep `0xFFFFB200`-`0xFFFFB2FF` free for received measurements and state, on the same
     conditions as F2. Its margin tables belong in flash, so it needs little more.
   - **Flash:** 4,348 bytes are blank after the receiver in sector 14, and about 128 KB in sector 15.

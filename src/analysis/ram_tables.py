@@ -14,7 +14,9 @@ caller's care:
   typed, so it cannot name a byte outside the window;
 * every differing byte must fall in a table the program's layout and ``ram_tables.yaml``
   list, inside its limits, and close enough to the **flashed** cell. Anything
-  undecoded is refused.
+  undecoded is refused;
+* all of it together may not lean the engine past ``combined_lean`` at high load
+  (:mod:`src.analysis.lean_limit`).
 
 Pure: no transport, no clock. The file's facts belong to one ECM program, so
 :func:`load_ram_tables` checks them against that program's ROM map.
@@ -23,7 +25,7 @@ Pure: no transport, no clock. The file's facts belong to one ECM program, so
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -31,6 +33,15 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import Field, field_validator, model_validator
 
+from src.analysis.lean_limit import (
+    FlashSource,
+    Leanest,
+    LeanLimit,
+    LeanLimitError,
+    fuel_sources,
+    leanest,
+    read_sources,
+)
 from src.analysis.rom_image import read_calibration_id
 from src.analysis.rom_map import DTYPE_BYTES, RomMap, Table
 from src.refusal import ReasonedRefusal
@@ -122,10 +133,9 @@ class MemoryService(FrozenStrictModel):
         return bytes.fromhex(self.identity)
 
 
-class TableLimits(FrozenStrictModel):
-    """How far one table's cells may go. Raw counts, inside the decode mask."""
+class CellLimits(FrozenStrictModel):
+    """How far a table's cells may go. Raw counts, inside the decode mask."""
 
-    table: str = Field(min_length=1)
     minimum: int = Field(ge=0)
     maximum: int = Field(ge=0)
     #: The most a cell may sit above or below the flashed table, however many
@@ -133,6 +143,15 @@ class TableLimits(FrozenStrictModel):
     #: dangerous one: leaner, or more advance.
     max_increase: int = Field(ge=0)
     max_decrease: int = Field(ge=0)
+
+
+class TableLimits(CellLimits):
+    """One table's limits: CANary's own, and in :attr:`ecm` the ones built into its ROM."""
+
+    table: str = Field(min_length=1)
+    #: What the receiver in the ECM checks by itself. Never narrower than CANary's, or a
+    #: change CANary allows would be refused by the ECM. Changing these needs a flash.
+    ecm: CellLimits
     #: What those two count: raw counts, or 1024ths of the flashed cell, for a table
     #: whose cells differ too much in size for one step to suit them all.
     step: Literal["count", "1024th"] = "count"
@@ -146,9 +165,30 @@ class TableLimits(FrozenStrictModel):
     def _ordered(self) -> TableLimits:
         if self.minimum > self.maximum:
             raise ValueError(f"{self.table}: minimum {self.minimum} exceeds {self.maximum}")
-        if self.step == "1024th" and max(self.max_increase, self.max_decrease) > STEP_WHOLE:
+        ecm = self.ecm
+        narrower = [
+            name
+            for name, inside in (
+                ("minimum", ecm.minimum <= self.minimum),
+                ("maximum", ecm.maximum >= self.maximum),
+                ("max_increase", ecm.max_increase >= self.max_increase),
+                ("max_decrease", ecm.max_decrease >= self.max_decrease),
+            )
+            if not inside
+        ]
+        if narrower:
+            raise ValueError(
+                f"{self.table}: the ECM's {', '.join(narrower)} is narrower than CANary's, so the "
+                "ECM would refuse what CANary allows"
+            )
+        if self.step == "1024th" and max(ecm.max_increase, ecm.max_decrease) > STEP_WHOLE:
             raise ValueError(f"{self.table}: a step is more than the whole cell")
         return self
+
+    @property
+    def in_ecm(self) -> TableLimits:
+        """These limits with the ECM's numbers in place of CANary's."""
+        return self.model_copy(update=self.ecm.model_dump())
 
     def reach(self, flashed: int) -> tuple[int, int]:
         """How far below and above ``flashed`` a cell may go, in counts. The receiver in
@@ -174,6 +214,7 @@ class RamTables(FrozenStrictModel):
     window: RamWindow
     restart_marker: RestartMarker
     service: MemoryService
+    combined_lean: LeanLimit
     tables: list[TableLimits] = Field(min_length=1)
     refused: list[RefusedTable] = Field(default_factory=list)
 
@@ -196,8 +237,8 @@ def check_limits_fit(limits: TableLimits, table: Table) -> None:
             f"{limits.table} is not a verified, editable table in the ROM map; a live "
             "write needs at least what an exported ROM needs"
         )
-    if limits.maximum > value_mask(table):
-        raise ValueError(f"{limits.table}: maximum {limits.maximum} does not fit a cell")
+    if limits.ecm.maximum > value_mask(table):  # never below CANary's own
+        raise ValueError(f"{limits.table}: maximum {limits.ecm.maximum} does not fit a cell")
 
 
 def check_against_rom_map(spec: RamTables, rom_map: RomMap) -> None:
@@ -296,6 +337,9 @@ class TableLayout:
     max_write_bytes: int
     placed: tuple[PlacedTable, ...]
     copied: tuple[CopiedSpan, ...]
+    lean: LeanLimit
+    #: Flash the lean limit depends on and the window does not hold.
+    lean_sources: tuple[FlashSource, ...]
     refused: tuple[RefusedSpan, ...] = ()
     #: The map slot the window is a copy of, in a program that has map slots.
     slot: int | None = None
@@ -307,6 +351,10 @@ class TableLayout:
         for span in self.copied:
             window[span.offset : span.offset + span.size] = read(span.address, span.size)
         return bytes(window)
+
+    def read_lean_inputs(self, read: Callable[[int, int], bytes]) -> dict[str, bytes]:
+        """What :func:`plan_table_change` needs from flash beside the window."""
+        return read_sources(self.lean_sources, read)
 
     def owner(self, offset: int) -> PlacedTable:
         """The table the byte at ``offset`` belongs to, or a refusal."""
@@ -352,6 +400,8 @@ def slot_layout(spec: RamTables, rom_map: RomMap) -> TableLayout:
         max_write_bytes=spec.service.max_write_bytes,
         placed=tuple(placed),
         copied=(CopiedSpan(0, slots.slot_base(spec.window.slot), spec.window.size),),
+        lean=spec.combined_lean,
+        lean_sources=fuel_sources(rom_map, {p.table.id for p in placed}),
         refused=tuple(refused),
         slot=spec.window.slot,
     )
@@ -567,13 +617,63 @@ def _writes(
     )
 
 
+def combined_lean(
+    *, layout: TableLayout, flashed: bytes, target: bytes, lean_inputs: Mapping[str, bytes]
+) -> Leanest | None:
+    """The high-load point where ``target`` gives least fuel against ``flashed``; ``None`` when
+    it changes no fuel table."""
+
+    def tables(window: bytes) -> dict[str, bytes]:
+        return {placed.table.id: window[placed.offset : placed.end] for placed in layout.placed}
+
+    return leanest(layout.lean, layout.rom_map, lean_inputs, tables(flashed), tables(target))
+
+
+def _check_combined_lean(
+    *, layout: TableLayout, flashed: bytes, target: bytes, lean_inputs: Mapping[str, bytes]
+) -> None:
+    try:  # Going back changes no table against flash, so it passes whatever the flash holds.
+        worst = combined_lean(
+            layout=layout, flashed=flashed, target=target, lean_inputs=lean_inputs
+        )
+    except LeanLimitError as exc:
+        raise RamTableRefusalError(
+            "lean_limit_unknown",
+            "how lean these changes make the engine at full pedal could not be worked out "
+            f"({exc.detail})",
+        ) from exc
+    most = layout.lean.max_percent
+    if worst is None or worst.percent <= most + 1e-9:
+        return
+    scale = layout.rom_map.table("load_point_scaler").decode
+    milliseconds = "" if scale is None else f" ({scale.apply(round(worst.schedule)):.1f} ms)"
+    where = "full pedal" if worst.full_pedal else f"load {worst.load:.0f}{milliseconds}"
+    parts = ", ".join(
+        f"{layout.rom_map.table(name).tree_label} {percent:+.1f} %"
+        for name, percent in sorted(worst.parts.items(), key=lambda part: part[1])
+        if abs(percent) >= 0.05
+    )
+    raise RamTableRefusalError(
+        "combined_lean",
+        f"together, these changes take {worst.percent:.2f} % of the flashed tune's fuel away at "
+        f"{worst.rpm:,.0f} rpm and {where}. At high load the most allowed is {most:g} %. "
+        f"What adds up there: {parts}",
+    )
+
+
 def plan_table_change(
-    *, layout: TableLayout, flashed: bytes, live: bytes, target: bytes
+    *,
+    layout: TableLayout,
+    flashed: bytes,
+    live: bytes,
+    target: bytes,
+    lean_inputs: Mapping[str, bytes],
 ) -> TableChangePlan:
     """The writes that turn ``live`` into ``target``, or a refusal naming the cell.
 
     ``flashed`` is what start-up loads (:func:`flashed_table`), ``live`` the table
-    just read from the ECM, ``target`` the whole table wanted. A live table that
+    just read from the ECM, ``target`` the whole table wanted, ``lean_inputs`` what
+    :meth:`TableLayout.read_lean_inputs` read from the same flash. A live table that
     is itself outside the limits is refused first: CANary did not put it there,
     so what the ECM is running is not understood.
     """
@@ -594,6 +694,7 @@ def plan_table_change(
         raise RamTableRefusalError("nothing_to_change", "the ECM already runs this table")
     # A cell the change leaves alone is inside the limits because the live table is.
     cells = _changed_cells(layout, flashed=flashed, live=live, target=target)
+    _check_combined_lean(layout=layout, flashed=flashed, target=target, lean_inputs=lean_inputs)
     return TableChangePlan(
         layout=layout,
         live=live,
@@ -702,6 +803,7 @@ def flash_edits(*, layout: TableLayout, flashed: bytes, winner: bytes) -> list[d
 __all__ = [
     "RAM_TABLES_FILE",
     "CellChange",
+    "CellLimits",
     "LiveCell",
     "CopiedSpan",
     "MemoryService",
@@ -717,6 +819,7 @@ __all__ = [
     "TableLimits",
     "STEP_WHOLE",
     "changes_from_flashed",
+    "combined_lean",
     "check_against_rom_map",
     "check_limits_fit",
     "flash_edits",
