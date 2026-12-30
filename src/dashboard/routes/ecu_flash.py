@@ -38,7 +38,12 @@ from src.collection.kline.profile import load_kline_profile
 from src.config import CanaryConfig
 from src.control.calibration import append_flash
 from src.control.ecu_flash_entry import load_entry_provider
-from src.control.ecu_flash_job import EcuFlashJob, FlashOperation, FlashRefusedError
+from src.control.ecu_flash_job import (
+    EcuFlashJob,
+    FlashOperation,
+    FlashRefusedError,
+    flash_attempts,
+)
 from src.control.flash_wear import FlashWearLedger, FlashWearUnreadableError
 from src.control.nonvolatile_write import (
     SUPPLY_VOLTAGE_SOURCES,
@@ -478,17 +483,7 @@ def register_ecu_flash_routes(app: FastAPI, ctx: AppContext) -> None:
 
     @router.get("/control/ecu/flash/history")
     async def get_ecu_flash_history() -> dict[str, Any]:
-        import json
-
-        directory = config.daemon.flash_jobs_dir
-        attempts: list[dict[str, Any]] = []
-        if directory.is_dir():
-            for path in sorted(directory.glob("flash-*.json"), reverse=True):
-                try:
-                    attempts.append(json.loads(path.read_text()))
-                except (OSError, ValueError):
-                    attempts.append({"ok": False, "detail": f"unreadable sidecar {path.name}"})
-        return {"attempts": attempts}
+        return {"attempts": flash_attempts(config.daemon.flash_jobs_dir)}
 
     mount_router(app, router)
 

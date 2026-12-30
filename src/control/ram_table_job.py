@@ -26,10 +26,10 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -46,6 +46,7 @@ from src.analysis.ram_tables import (
     table_from_image,
     table_id,
 )
+from src.analysis.rom_image import read_calibration_id
 from src.collection.kline.actions import (
     KLINE_ACTIONS,
     KlineAction,
@@ -237,7 +238,7 @@ class RamTableJob:
         *,
         vehicle: Callable[[], VehicleTables],
         image_for: Callable[[str], bytes],
-        flashed_image: Callable[[], tuple[str, bytes] | None],
+        flashed_images: Callable[[], Iterable[tuple[str, bytes]]],
         signals: Callable[[], NonvolatileWriteSignals],
         audit: ControlAuditLogger,
         ledger: Path,
@@ -246,7 +247,7 @@ class RamTableJob:
     ) -> None:
         self._vehicle = vehicle
         self._image_for = image_for
-        self._flashed_image = flashed_image
+        self._flashed_images = flashed_images
         self._signals = signals
         self._audit = audit
         self._ledger = ledger
@@ -283,9 +284,12 @@ class RamTableJob:
         }
         try:
             layout = self._vehicle().layout
-            described["changes"] = _cells(
-                changes_from_flashed(layout=layout, flashed=seen.flashed, live=seen.live)
-            )
+            described["changes"] = [
+                asdict(cell)
+                for cell in changes_from_flashed(
+                    layout=layout, flashed=seen.flashed, live=seen.live
+                )
+            ]
         except (RamTableRefusalError, FileNotFoundError) as exc:
             described["not_understood"] = str(exc)
         return described
@@ -350,23 +354,28 @@ class RamTableJob:
     def _confirmed_flashed_image(
         self, layout: TableLayout, seen: SeenTables, warnings: list[str]
     ) -> bytes | None:
-        """The recorded flash, if the ECM's own flashed table agrees with it."""
+        """The newest recorded flash that the ECM's own flashed table agrees with."""
         unchecked = (
             "Not checked: whether this image also changes something only a flash can carry "
             "(an injector constant, the torque cap). "
         )
-        recorded = self._flashed_image()
-        if recorded is None:
-            warnings.append(unchecked + "The image now flashed is not in the ROM library.")
-            return None
-        name, image = recorded
-        if flashed_table(image, layout) != seen.flashed:
-            warnings.append(
-                unchecked
-                + f"The flash history says {name}, but the ECM's flashed table is another."
+        others: list[str] = []
+        for name, image in self._flashed_images():
+            if (
+                read_calibration_id(image, layout.rom_map) in layout.calibration_ids
+                and flashed_table(image, layout) == seen.flashed
+            ):
+                return image
+            others.append(name)
+        warnings.append(
+            unchecked
+            + (
+                f"The last recorded flash is {others[0]}, but the ECM's flashed table is another."
+                if others
+                else "No recorded flash names an image in the ROM library."
             )
-            return None
-        return image
+        )
+        return None
 
     def start_apply(self, image_sha256: str | None, confirm_target_id: str) -> dict[str, Any]:
         """Send the change :meth:`preview` showed. ``confirm_target_id`` is its

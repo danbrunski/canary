@@ -10,8 +10,8 @@ Then flash it to the truck, replacing the UpRev ROM. This replaces section D of
 stationary. No unattended run may flash or write anything to an ECM from this checklist.
 
 **Status (2026-12-29).** The ROM with the receiver runs on the bench ECM, and RAM changes
-work there (D2–D5). CANary has its own link to it, tested offline (C1). It has not been
-on the truck.
+work there (D2–D5). CANary has its own link to it, which works there too (C1). It has
+not been on the truck.
 
 ## Decisions (operator, 2026-12-29)
 
@@ -172,7 +172,7 @@ Addresses and what each word must hold before it is changed: `receiver:` in
 
 ## C. CANary's side
 
-- [~] **C1. CANary's own link** (2026-12-29, not yet run on an ECM). The routes, tools,
+- [x] **C1. CANary's own link** (2026-12-29). The routes, tools,
   preview, limits and records from W11 serve both programs; the calibration id the ECM
   reports picks one. `src/control/ram_table_receiver.py` stages a change over CAN, checks
   the ECM's sum, makes it live in one request and reads the RAM back.
@@ -184,7 +184,15 @@ Addresses and what each word must hold before it is changed: `receiver:` in
   - Requests longer than a frame are the CAN client's job now, for any service.
   - Tested against the compiled receiver behind a simulated bus
     (`tests/test_ram_table_receiver.py`): lost requests and replies, the cable pulled, a
-    vehicle the ECM knows is moving. **Owed:** the same on the bench ECM.
+    vehicle the ECM knows is moving.
+  - **On the bench ECM**, key on, engine off, through the HTTP routes: a read, one fuel
+    cell, one cell in each of the other four tables, then 499 cells at once, then back to
+    the flashed tables. Each took 0.5–0.7 s, was read back whole, and gave the table id
+    worked out beforehand from the image where one was (three of the four). Mode 01 polling
+    was silent for 1.8 s at most.
+  - Two faults that run showed, both fixed. `GET` listed the flashed value of a changed
+    cell as the live one. And a preview could not check an image against the one flashed
+    when CANary had flashed it, because only the hand-kept history was read.
 - [x] **C2. Tables at their factory addresses.** `TableLayout` says where a program keeps
   its tables, in RAM and in flash, and the planner works from that. The ROM Editor now
   reads an image of CANary's ROM with that ROM's map, so a tune is edited and exported

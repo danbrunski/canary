@@ -7,8 +7,9 @@ does need the vehicle parked, which is checked before every request sent.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
@@ -29,6 +30,7 @@ from src.collection import tuning_profile
 from src.collection.can_bus import bus_factory
 from src.collection.kline.profile import load_kline_profile
 from src.config import CanaryConfig
+from src.control.ecu_flash_job import flash_attempts
 from src.control.ram_table_job import (
     RAM_TABLES_LEDGER,
     RamTableJob,
@@ -42,6 +44,7 @@ from src.control.rom_library import RomLibrary, RomNotFoundError
 from src.dashboard.app_context import AppContext, mount_router
 from src.dashboard.routes.ecu_flash import read_flash_signals
 from src.strict_model import StrictModel
+from src.timefmt import assume_utc
 from src.vehicle.profiles.scope import config_data_file
 from src.yaml_load import load_yaml_model
 
@@ -63,7 +66,9 @@ def vehicle_tables(config: CanaryConfig, library: RomLibrary) -> VehicleTables:
     reported = tuning_profile.calibration_snapshot()["ecu_calibration_id"]
     if reported is None:
         raise RamTableRefusalError(
-            "no_calibration", "the ECM has not reported its calibration id yet; is the key on?"
+            "no_calibration",
+            "the ECM has not reported its calibration id yet. With the key on, CANary reads it "
+            "about a minute after it starts",
         )
     match = library.map_for_calibration(str(reported))
     if match.rom_map is None or match.reason is not None:
@@ -113,16 +118,27 @@ def _canary_tables(
     )
 
 
-def flashed_image(library: RomLibrary) -> tuple[str, bytes] | None:
-    """The image the flash history says the ECM holds, when the library has it."""
+def flashed_images(library: RomLibrary, flash_jobs_dir: Path) -> Iterator[tuple[str, bytes]]:
+    """The images recorded as flashed that the library has, newest flash first: the flash
+    history's, which the operator keeps, and the ones CANary wrote itself."""
+    recorded = [
+        (
+            datetime.fromisoformat(attempt["finished_at"]),
+            f"{attempt['image_sha256'][:12]} (flashed by CANary)",
+            attempt["image_sha256"],
+        )
+        for attempt in flash_attempts(flash_jobs_dir)
+        if attempt["ok"] and not attempt.get("rehearsal")
+    ]
     registry = library.registry()
     revision = None if registry is None else registry.at(datetime.now(UTC))
-    if revision is None or revision.image_sha256 is None:
-        return None
-    try:
-        return revision.revision, library.image(revision.image_sha256)
-    except RomNotFoundError:
-        return None
+    if revision is not None and revision.image_sha256 is not None:
+        recorded.append((assume_utc(revision.flashed_at), revision.revision, revision.image_sha256))
+    for _, name, sha256 in sorted(recorded, reverse=True):
+        try:
+            yield name, library.image(sha256)
+        except RomNotFoundError:
+            continue
 
 
 def register_ram_table_routes(app: FastAPI, ctx: AppContext) -> None:
@@ -134,7 +150,7 @@ def register_ram_table_routes(app: FastAPI, ctx: AppContext) -> None:
         job = RamTableJob(
             vehicle=lambda: vehicle_tables(config, library),
             image_for=library.image,
-            flashed_image=lambda: flashed_image(library),
+            flashed_images=lambda: flashed_images(library, config.daemon.flash_jobs_dir),
             signals=lambda: read_flash_signals(config, ctx),
             audit=ctx.audit_logger,
             ledger=config.daemon.flash_jobs_dir / RAM_TABLES_LEDGER,
@@ -181,7 +197,7 @@ def register_ram_table_routes(app: FastAPI, ctx: AppContext) -> None:
 __all__ = [
     "RamTableChangeRequest",
     "RamTablePreviewRequest",
-    "flashed_image",
+    "flashed_images",
     "register_ram_table_routes",
     "vehicle_tables",
 ]

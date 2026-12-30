@@ -1966,7 +1966,7 @@
     }
   },
   "read_ram_tables": {
-    "description": "Ask the ECM which tables it runs, and which a restart would load. Writes nothing.\n\n    Starts the read and returns; poll ``get_ram_tables`` until ``running`` is\n    ``null``. CAN polling pauses for about 15 seconds. Run it before the first\n    change and after every ECM restart: a restart puts the flashed table back.\n    ",
+    "description": "Ask the ECM which tables it runs, and which a restart would load. Writes nothing.\n\n    Starts the read and returns; poll ``get_ram_tables`` until ``running`` is\n    ``null``. CAN polling pauses for about a second with CANary's own ROM in the\n    ECM, and about 15 with UpRev's patch. Run it before the first change and\n    after every ECM restart: a restart puts the flashed table back.\n    ",
     "inputSchema": {
       "properties": {},
       "title": "read_ram_tablesArguments",

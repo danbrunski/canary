@@ -428,7 +428,7 @@ def test_send_drive_send_again_go_back_and_flash_the_winner(
     job = rj.RamTableJob(
         vehicle=lambda: rj.over_can(LAYOUT, lambda: session(bus)),
         image_for=library.__getitem__,
-        flashed_image=lambda: ("on the ECM", IMAGE),
+        flashed_images=lambda: [("on the ECM", IMAGE)],
         signals=idling,
         audit=ControlAuditLogger(tmp_path / "audit.jsonl"),
         ledger=tmp_path / rj.RAM_TABLES_LEDGER,

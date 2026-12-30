@@ -366,6 +366,21 @@ class CellChange:
 
 
 @dataclass(frozen=True)
+class LiveCell:
+    """One cell the ECM runs with a value other than the flashed one."""
+
+    table: str
+    row: int
+    col: int
+    flashed: int
+    live: int
+    #: In the table's own unit, where its decode is known.
+    flashed_value: float | None
+    live_value: float | None
+    unit: str | None
+
+
+@dataclass(frozen=True)
 class RamWrite:
     address: int
     before: bytes
@@ -538,10 +553,22 @@ def plan_table_change(
     )
 
 
-def changes_from_flashed(*, layout: TableLayout, flashed: bytes, live: bytes) -> list[CellChange]:
+def changes_from_flashed(*, layout: TableLayout, flashed: bytes, live: bytes) -> list[LiveCell]:
     """Every cell ``live`` differs from the flashed table in, or a refusal when
     CANary could not have written it."""
-    return _changed_cells(layout, flashed=flashed, live=flashed, target=live)
+    return [
+        LiveCell(
+            table=cell.table,
+            row=cell.row,
+            col=cell.col,
+            flashed=cell.flashed,
+            live=cell.target,
+            flashed_value=cell.live_value,
+            live_value=cell.target_value,
+            unit=cell.unit,
+        )
+        for cell in _changed_cells(layout, flashed=flashed, live=flashed, target=live)
+    ]
 
 
 def table_from_image(*, layout: TableLayout, image: bytes, flashed_image: bytes | None) -> bytes:
@@ -612,7 +639,7 @@ def flash_edits(*, layout: TableLayout, flashed: bytes, winner: bytes) -> list[d
     """
     groups: dict[tuple[str, int], list[list[int]]] = {}
     for cell in changes_from_flashed(layout=layout, flashed=flashed, live=winner):
-        groups.setdefault((cell.table, cell.target), []).append([cell.row, cell.col])
+        groups.setdefault((cell.table, cell.live), []).append([cell.row, cell.col])
     slot = {} if layout.slot is None else {"slot": layout.slot}
     return [
         {"table": table, **slot, "cells": cells, "set_raw": raw}
@@ -623,6 +650,7 @@ def flash_edits(*, layout: TableLayout, flashed: bytes, winner: bytes) -> list[d
 __all__ = [
     "RAM_TABLES_FILE",
     "CellChange",
+    "LiveCell",
     "CopiedSpan",
     "MemoryService",
     "PlacedTable",

@@ -6,8 +6,9 @@ import asyncio
 import functools
 import json
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -24,10 +25,12 @@ from src.config import KlineConfig
 from src.control import ram_table_job as rj
 from src.control.audit import ControlAuditLogger
 from src.control.ram_table_writer import KlineTableLink
+from src.control.rom_library import RomLibrary, RomNotFoundError
 from src.dashboard.api import create_app
 from src.dashboard.routes import ram_tables as ram_table_routes
 from src.paths import DATA_DIR
 from src.telemetry import TelemetryRecord
+from src.vehicle.tune_revisions import TuneRevision, TuneRevisionRegistry
 from tests.app import auth_headers
 from tests.configs import daemon_test_config
 from tests.ecu_flash_builders import signals
@@ -67,7 +70,7 @@ class Rig:
         self.ecm = PatchedEcm(FLASHED)
         self.ecm.poke(SLOT, FLASHED)
         self.session = tmp_path / "sessions" / "2026-12-30T100000"
-        self.recorded: tuple[str, bytes] | None = ("ZS44A-flashed", FLASHED_IMAGE)
+        self.recorded = [("ZS44A-flashed", FLASHED_IMAGE)]
         self.speed = 0.0
         self.events: list[tuple[str, str]] = []
         self.on_ecm: Callable[..., Any] = self.converse
@@ -85,7 +88,7 @@ class Rig:
         return rj.RamTableJob(
             vehicle=lambda: rj.over_kline(spec(), layout(), 0x10, lambda *a: self.on_ecm(*a)),
             image_for=LIBRARY.__getitem__,
-            flashed_image=lambda: self.recorded,
+            flashed_images=lambda: self.recorded,
             signals=read_signals,
             audit=ControlAuditLogger(self.root / "audit.jsonl"),
             ledger=self.root / rj.RAM_TABLES_LEDGER,
@@ -115,10 +118,11 @@ def test_a_read_reports_what_runs_and_what_a_restart_loads(rig: Rig) -> None:
     assert (tables["live_id"], tables["flashed_id"]) == (rt.table_id(FIRST), rt.table_id(FLASHED))
     assert not tables["runs_flashed_table"]
     assert not tables["restart_reloads_flashed"]  # the marker is still there
-    assert [(c["table"], c["target"]) for c in tables["changes"]] == [
-        ("timing_trim_a", FIRST[TRIM_A + 9]),
-        ("fuel_targets", FIRST[FUEL + 3]),
+    assert [(c["table"], c["flashed"], c["live"]) for c in tables["changes"]] == [
+        ("timing_trim_a", FLASHED[TRIM_A + 9], FIRST[TRIM_A + 9]),
+        ("fuel_targets", FLASHED[FUEL + 3], FIRST[FUEL + 3]),
     ]
+    assert all(c["flashed_value"] != c["live_value"] for c in tables["changes"])
     assert rig.ecm.written == []
 
 
@@ -182,12 +186,62 @@ def test_an_image_that_needs_a_flash_is_refused_by_name(rig: Rig) -> None:
 def test_an_unknown_flashed_image_is_a_warning_not_a_pass(rig: Rig) -> None:
     rig.read()
     assert rig.job.preview("1" * 64)["warnings"] == []
-    rig.recorded = None
+    rig.recorded = []
     (missing,) = rig.job.preview("3" * 64)["warnings"]
-    assert "not in the ROM library" in missing
-    rig.recorded = ("ZS44A-other", SECOND_IMAGE)
+    assert "No recorded flash" in missing
+    rig.recorded = [("ZS44A-other", SECOND_IMAGE)]
     (differs,) = rig.job.preview("3" * 64)["warnings"]
     assert "ZS44A-other" in differs
+
+
+def test_an_older_record_is_used_when_the_ecm_agrees_with_it(rig: Rig) -> None:
+    """Flashed back to an earlier image by something that records nothing."""
+    rig.read()
+    rig.recorded.insert(0, ("ZS44A-other", SECOND_IMAGE))
+    assert rig.job.preview("1" * 64)["warnings"] == []
+    with pytest.raises(rt.RamTableRefusalError, match="also changes what RAM cannot carry"):
+        rig.job.preview("3" * 64)
+
+
+def test_canarys_own_flash_is_a_recorded_one(tmp_path: Path) -> None:
+    """The bench ECM ran an image CANary had flashed and had in its library, and the
+    preview said it was not there: only the hand-kept history was read (2026-12-29)."""
+
+    def attempt(day: int, sha256: str, **fields: Any) -> None:
+        at = f"2026-12-{day}T01:13:12+00:00"
+        record = {"ok": True, "rehearsal": False, "image_sha256": sha256, "finished_at": at}
+        (tmp_path / f"flash-202612{day}T011225Z.json").write_text(json.dumps(record | fields))
+
+    attempt(10, "1" * 64)
+    attempt(20, "2" * 64)
+    attempt(21, "3" * 64, rehearsal=True)
+    attempt(22, "3" * 64, ok=False)
+    attempt(23, "9" * 64)  # no longer in the library
+    (tmp_path / "flash-20261224T000000Z.json").write_text("{")
+
+    class Library:
+        def __init__(self, *revisions: TuneRevision) -> None:
+            self.revisions = revisions
+
+        def registry(self) -> TuneRevisionRegistry | None:
+            return TuneRevisionRegistry(revisions=list(self.revisions)) if self.revisions else None
+
+        def image(self, sha256: str) -> bytes:
+            if sha256 not in LIBRARY:
+                raise RomNotFoundError(sha256)
+            return LIBRARY[sha256]
+
+    def names(library: Library) -> list[str]:
+        found = ram_table_routes.flashed_images(cast(RomLibrary, library), tmp_path)
+        return [name.split()[0] for name, _ in found]
+
+    assert names(Library()) == ["2" * 12, "1" * 12]
+    by_hand = TuneRevision(
+        revision="ZS44A-by-hand",
+        flashed_at=datetime(2026, 12, 15, tzinfo=UTC),
+        image_sha256="3" * 64,
+    )
+    assert names(Library(by_hand)) == ["2" * 12, "ZS44A-by-hand", "1" * 12]
 
 
 def test_a_change_needs_a_read_and_the_previewed_id(rig: Rig) -> None:

@@ -1528,6 +1528,17 @@ class EcuFlashJob:
             )
 
 
+def flash_attempts(sidecar_dir: Path) -> list[dict[str, Any]]:
+    """The records of past attempts in ``sidecar_dir``, newest first."""
+    attempts: list[dict[str, Any]] = []
+    for path in sorted(sidecar_dir.glob("flash-*.json"), reverse=True):
+        try:
+            attempts.append(json.loads(path.read_text()))
+        except (OSError, ValueError):
+            attempts.append({"ok": False, "detail": f"unreadable sidecar {path.name}"})
+    return attempts
+
+
 __all__ = [
     "HOLDER",
     "REPAIR_HOLDER",
@@ -1535,4 +1546,5 @@ __all__ = [
     "FlashOutcome",
     "FlashRefusedError",
     "UnverifiedWrite",
+    "flash_attempts",
 ]
