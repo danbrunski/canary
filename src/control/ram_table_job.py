@@ -295,8 +295,8 @@ class RamTableJob:
         self._running: Operation | None = None
         self._thread: threading.Thread | None = None
         self._seen: SeenTables | None = None
-        #: The library image recorded as flashed that the ECM's flashed table is from, once
-        #: looked up; "" when none is. Looked up again after each read.
+        #: The library image the ECM's flashed table is from, once one is found: asked for
+        #: again after each read, and until then, since the ROM may be read meanwhile.
         self._flashed_image: str | None = None
         self._last: dict[str, Any] | None = None
         self._approved = approved_tables(ledger)
@@ -347,8 +347,8 @@ class RamTableJob:
             ]
             if self._flashed_image is None:
                 image = self._confirmed_flashed_image(layout, seen, [])
-                self._flashed_image = "" if image is None else sha256_hex(image)
-            described["flashed_image_sha256"] = self._flashed_image or None
+                self._flashed_image = None if image is None else sha256_hex(image)
+            described["flashed_image_sha256"] = self._flashed_image
         except (RamTableRefusalError, FileNotFoundError) as exc:
             described["not_understood"] = str(exc)
         return described

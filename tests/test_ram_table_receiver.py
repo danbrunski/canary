@@ -447,7 +447,8 @@ def test_the_rom_editor_reads_canarys_rom_at_its_own_addresses() -> None:
     assert shown["export"]["ok"]
 
 
-def test_the_simulator_says_it_models_another_program() -> None:
+def test_the_simulator_does_not_model_this_made_up_program() -> None:
+    """CANary's id is not enough: tests/test_rom_sim_base.py has the ROM it does model."""
     match = {"status": "matched", "revision": "x"}
     request = SimRequest.model_construct(rpm_edges=(1000, 2000), load_edges=(10, 20), draws=1)
     with pytest.raises(SimulationRefusalError, match="CANary's own ROM") as caught:

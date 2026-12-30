@@ -186,7 +186,7 @@ class DesignSummary(FrozenStrictModel):
 
     sha256: str
     kind: str
-    base_revision: str
+    base_revision: str | None
     points: int = Field(ge=0)
     weight: float
     weight_basis: str
@@ -1242,7 +1242,7 @@ def _design(table: CellTable, run: ReportRun) -> str:
     else:
         facts.extend(
             [
-                ("base revision", _code(d.base_revision)),
+                ("base revision", _code(d.base_revision or "no flash on record")),
                 ("weight basis", _code(d.weight_basis)),
                 ("reads", _e(d.reads)),
                 ("plant states", _e(_counts(d.plant_states))),

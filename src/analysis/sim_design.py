@@ -301,7 +301,8 @@ class SimDesign(FrozenStrictModel):
     schema_version: Literal[1]
     kind: Literal["drive", "grid"]
     vehicle_profile: str
-    base_revision: str
+    #: The flash its drives ran; ``None`` for a grid on an image with no flash on record.
+    base_revision: str | None
     base_image_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     plant_version: str
     plant_file_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -339,6 +340,8 @@ class SimDesign(FrozenStrictModel):
         if self.kind == "drive":
             if not self.sessions or self.grid is not None or self.weight_basis != "dwell_s":
                 raise ValueError("a drive design has sessions, no grid, and dwell weights")
+            if self.base_revision is None:
+                raise ValueError("a drive design names the flash its drives ran")
             if sum(self.placement.values()) != self.plant_states.get(ELIGIBLE, 0):
                 raise ValueError("placement must account for every eligible read")
         elif self.sessions or self.grid is None or self.weight_basis != "grid_uniform":
@@ -410,7 +413,7 @@ def require_base(design: SimDesign, base_image_sha256: str) -> None:
     if design.base_image_sha256 != base_image_sha256:
         raise SimDesignRefusalError(
             "design_revision_mismatch",
-            f"design {design.sha256()[:12]} was built on {design.base_revision} "
+            f"design {design.sha256()[:12]} was built on {design.base_revision or 'an image'} "
             f"({design.base_image_sha256[:12]}...), the run's base image is "
             f"{base_image_sha256[:12]}...",
         )
@@ -1091,7 +1094,8 @@ def build_grid_design(
     load_edges: Sequence[float],
     *,
     profile_dir: Path,
-    base_revision: str,
+    base_revision: str | None,
+    base_image_sha256: str | None = None,
     load_basis: LoadBasis | None = None,
     baro_kpa: float | None = None,
     iat_c: float | None = None,
@@ -1105,6 +1109,8 @@ def build_grid_design(
 ) -> SimDesign:
     """One point per cell centre of a stated rpm x load grid.
 
+    The base is a recorded flash (``base_revision``), or with none any image by its own
+    ``base_image_sha256``: a grid point is stated, so it depends on no drive of either.
     ``load_edges`` are in Fuel Comp's column axis's own decode units (the
     throttle-model fill, % of the model's ceiling, from ``rom_map.yaml``).
     Every environmental value is stated; none defaults (``environment_unstated``
@@ -1141,9 +1147,13 @@ def build_grid_design(
     assert battery_v is not None and throttle_pct is not None and pedal_flag is not None
     rpm_e = _edges("rpm_edges", rpm_edges)
     load_e = _edges("load_edges", load_edges)
-    reg = _registry(profile_dir, registry)
-    base = _base(reg, base_revision)
-    assert base.image_sha256 is not None
+    if (base_revision is None) == (base_image_sha256 is None):
+        raise SimDesignRefusalError(
+            "base_ambiguous", "name the base by its revision or by its image sha256, not both"
+        )
+    if base_revision is not None:
+        base_image_sha256 = _base(_registry(profile_dir, registry), base_revision).image_sha256
+    assert base_image_sha256 is not None
     plant, plant_sha, delay, params = _plant(profile_dir, plant_version)
     _refuse_environment_outside_ve_fit(plant, params, float(baro_kpa), float(iat_c))
     rom_map = load_rom_map(profile_dir)
@@ -1232,7 +1242,7 @@ def build_grid_design(
         kind="grid",
         vehicle_profile=profile_dir.name,
         base_revision=base_revision,
-        base_image_sha256=base.image_sha256,
+        base_image_sha256=base_image_sha256,
         plant_version=plant.plant_version,
         plant_file_sha256=plant_sha,
         plant_baseline_sha256=params.baseline_sha256,

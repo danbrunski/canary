@@ -63,7 +63,7 @@ from src.analysis.paired_scenarios import (
 )
 from src.analysis.paired_scenarios import rpm_word as sim_rpm_word
 from src.analysis.paired_steady import REV_LIMITER_CUTS, TRIM_AUTHORITY_UNDECODED
-from src.analysis.rom_edit_spec import load_edit_spec
+from src.analysis.rom_edit_spec import BaseImage, load_edit_spec
 from src.analysis.rom_image import revision_match, sha256_hex, table_values
 from src.analysis.sim_cells import CLAIM_OUTPUTS
 from src.analysis.sim_contract import EcuIdentity, PlantIdentity
@@ -216,6 +216,10 @@ class Real:
     registry: TuneRevisionRegistry
     kit: SimKit
 
+    @property
+    def base(self) -> BaseImage:
+        return rom_editor.library_base(self.image, self.revision_match, sha256=self.sha256)
+
 
 @pytest.fixture(scope="module")
 def real() -> Real:
@@ -277,7 +281,7 @@ def simulate(real: Real, req: rom_editor.SimRequest, *, negative_control: bool =
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(rom_editor, "run_monte_carlo", spy)
         if negative_control:
-            base = rom_editor.library_base(real.image, real.revision_match, sha256=real.sha256)
+            base = real.base
             out = rom_editor._simulate(
                 base,
                 bytes(real.image),
@@ -300,7 +304,7 @@ def simulate(real: Real, req: rom_editor.SimRequest, *, negative_control: bool =
     ((args, result),) = runs
     # The same design the run used (built the same way; the hash says so).
     design = rom_editor._grid_design(
-        req, REVISION, PROFILE, real.registry, real.kit.plant.plant_version
+        req, real.base, PROFILE, real.registry, real.kit.plant.plant_version
     )
     assert design.sha256() == out["design"]["sha256"]
     template, candidate = args[1], args[4]
@@ -389,7 +393,7 @@ def test_the_form_suggests_these_edges_and_only_the_trimmed_grid_can_run(real: R
     with pytest.raises(SimDesignRefusalError) as err:
         rom_editor._grid_design(
             request([K_PLUS_5], load_edges=load),
-            REVISION,
+            real.base,
             PROFILE,
             real.registry,
             real.kit.plant.plant_version,
@@ -397,7 +401,7 @@ def test_the_form_suggests_these_edges_and_only_the_trimmed_grid_can_run(real: R
     assert str(err.value).startswith("load_outside_model")
     assert request([K_PLUS_5]).grid_points == FORM_CELLS
     placement = rom_editor._grid_design(
-        request([K_PLUS_5]), REVISION, PROFILE, real.registry, real.kit.plant.plant_version
+        request([K_PLUS_5]), real.base, PROFILE, real.registry, real.kit.plant.plant_version
     ).placement
     assert placement == {"placed": FORM_POINTS, **FORM_UNPLACED}
 
@@ -551,18 +555,12 @@ def wot_candidate(real: Real) -> bytes:
     """The Target AFR +4 candidate, built as ``simulate_edits`` builds it but
     without the Monte Carlo, so the ``run_paired`` cases below do not depend
     on a run's draws (``wot_run`` asserts it is the candidate its run used)."""
-    base = rom_editor.library_base(real.image, real.revision_match, sha256=real.sha256)
+    base = real.base
     slot = rom_editor.editor_slot(PROFILE)
     spec = rom_editor.editor_spec(
         base, "Target AFR WOT column +4", [TARGET_PLUS_4_WOT], real.kit.rom_map, slot=slot
     )
-    candidate, _ = rom_editor._candidate(
-        base,
-        spec,
-        rom_editor._EditContext(real.kit.rom_map, real.kit.model, real.kit.model_sha256),
-        slot=slot,
-    )
-    return candidate
+    return rom_editor.spec_candidate(spec, real.kit, base, slot=slot).image
 
 
 @pytest.fixture(scope="module")
@@ -808,7 +806,7 @@ def test_no_grid_point_reaches_e076s_wot_bfs(real: Real, wot_candidate: bytes) -
         **E076_LEARNED,
     )
     design = rom_editor._grid_design(
-        req, REVISION, PROFILE, real.registry, real.kit.plant.plant_version
+        req, real.base, PROFILE, real.registry, real.kit.plant.plant_version
     )
     (point,) = design.points
     env = {k: v for k, v in E076_WOT_ENV.items() if k != "load_basis"}

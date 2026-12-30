@@ -317,7 +317,7 @@ def test_an_edit_to_an_unverified_table_previews_but_is_never_exported(
     assert rom_editor.spec_yaml(spec, kit.rom_map).startswith("# CANary ROM Editor edit spec")
 
 
-def test_an_unrecorded_base_previews_by_file_and_says_why_it_cannot_simulate(
+def test_an_unrecorded_base_previews_by_file_and_can_be_simulated(
     kit_and_image: tuple[SimKit, bytes], tmp_path: Path
 ) -> None:
     kit, image = kit_and_image
@@ -333,8 +333,7 @@ def test_an_unrecorded_base_previews_by_file_and_says_why_it_cannot_simulate(
     ):
         preview = rom_editor.preview_edits(image, status, "x", [FC_EDIT], PROFILE, kit=kit)
         assert preview["spec"]["base"] == {"revision": None, "file": f"{sha}.bin", "sha256": sha}
-        assert preview["sim_base"]["ok"] is False
-        assert preview["sim_base"]["reason"] == "base_not_a_recorded_revision"
+        assert preview["sim_base"]["ok"] and preview["sim_base"]["reason"] is None
         # The file-based spec round-trips too, beside its image.
         (tmp_path / f"{sha}.bin").write_bytes(image)
         path = tmp_path / "spec.yaml"
@@ -432,7 +431,7 @@ def test_no_request_field_has_a_default_and_each_missing_one_is_named() -> None:
     assert err.value.errors()[0]["type"] == "extra_forbidden"
 
 
-def test_bounds_and_the_base_are_refused_before_any_work(
+def test_bounds_are_refused_before_any_work(
     kit_and_image: tuple[SimKit, bytes], matched: dict[str, Any], tmp_path: Path
 ) -> None:
     """A profile directory that does not exist would fail any work done: the
@@ -450,12 +449,6 @@ def test_bounds_and_the_base_are_refused_before_any_work(
         request(rpm_edges=edges[:33], load_edges=[float(i) for i in range(33)])
     )
     assert at_cap.grid_points == rom_editor.MAX_GRID_POINTS
-    unrecorded = revision_match(sha256_hex(image), None)
-    req = rom_editor.SimRequest.model_validate(request())
-    assert (
-        _reason(rom_editor.simulate_edits, image, unrecorded, req, nowhere)
-        == "base_not_a_recorded_revision"
-    )
 
 
 # -- simulate ---------------------------------------------------------------------------------
@@ -893,14 +886,9 @@ def test_run_job_checks_the_image_and_runs_both_kinds(
     assert wrong["refused"]["reason"] == "image_hash_mismatch"
     missing = rom_editor.run_job("rom_sim", {**params, "image_path": str(tmp_path / "x.bin")})
     assert missing["refused"]["reason"] == "image_not_found"
-    unrecorded = rom_editor.run_job(
-        "rom_sim", {**params, "revision_match": revision_match(sha256_hex(image), None)}
-    )
-    assert unrecorded["refused"] == {
-        "kind": "simulation",
-        "reason": "base_not_a_recorded_revision",
-        "message": unrecorded["refused"]["message"],
-    }
+    unrecorded = {**params, "revision_match": revision_match(sha256_hex(image), None)}
+    ran = rom_editor.run_job("rom_sim", unrecorded, kit=kit, registry=registry)
+    assert "refused" not in ran and ran["design"]["base_revision"] is None
     done = rom_editor.run_job("rom_sim", params, kit=kit, registry=registry)
     assert "refused" not in done and done["cells"]["schema_version"] == 1
     assert pickle.loads(pickle.dumps(done)) == done

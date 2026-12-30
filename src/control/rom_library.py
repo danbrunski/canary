@@ -187,6 +187,15 @@ class RomLibrary:
             maps += [(profile, m) for m in maps_of(load_rom_map(profile), programs)]
         return maps
 
+    def canary_rom(self, calibration_id: str | None) -> bool | None:
+        """Whether an image reporting ``calibration_id`` is CANary's own ROM; ``False`` when
+        one can be made from it, ``None`` when CANary has none for it."""
+        for program in programs_under(self.profiles_root):
+            ids = program.calibration.calibration_id
+            if calibration_id in (ids.value, ids.was):
+                return calibration_id == ids.value
+        return None
+
     def canary_program(self, calibration_id: str) -> CanaryProgram | None:
         """The recipe of CANary's own ROM that reports ``calibration_id``, if it is one."""
         return next(
@@ -497,6 +506,7 @@ class RomLibrary:
             ),
             "revision_match": self.revision_match(meta["sha256"], match.profile_dir),
             "map_reason": reason,
+            "canary_rom": self.canary_rom(calibration_id),
             # The profile whose map describes the image (its data directory's
             # name), or null when none does.
             "map_profile": match.profile_dir.name if reason is None else None,
@@ -518,6 +528,15 @@ class RomLibrary:
                 continue
             out.append(self._entry_from(self._read_meta(sha), self._bin(sha).read_bytes(), maps))
         return sorted(out, key=lambda e: e["last_added_at"], reverse=True)
+
+    def ecu_reads(self) -> list[tuple[str, str]]:
+        """When each image that was read out of the ECU was read, and its sha256."""
+        return [
+            (record["added_at"], meta["sha256"])
+            for meta in (self._read_meta(path.stem) for path in self.root.glob("*.json"))
+            for record in meta.get("sources") or []
+            if record.get("source") == "ecu_read"
+        ]
 
     def backup_for(self, calibration_id: str, excluding: str | None) -> dict[str, Any] | None:
         """The image to go back to on an ECU reporting ``calibration_id``.

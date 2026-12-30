@@ -357,10 +357,10 @@ def _run_rom_sim(kind: str, params: dict[str, Any], config: CanaryConfig) -> dic
     A refusal comes back as data (``{"refused": ...}``): the simulator's
     refusal classes, and the flash-history errors below, take ``(reason,
     message)`` and do not survive pickling out of this child. The grid design
-    names its base revision in the flash history the library matched the image
+    of a flashed base names its revision in the flash history the library matched the image
     against (tracked + dashboard-recorded), not only the tracked file it would
     otherwise read, so that history is loaded here -- but only for a matched
-    base (the only one that reaches the design), and an unreadable history is
+    base (any other is its image's sha256), and an unreadable history is
     a refusal, never an exception past this function.
     """
     from src.analysis.rom_editor import run_job

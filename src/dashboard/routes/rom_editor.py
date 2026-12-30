@@ -41,9 +41,8 @@ it: the active vehicle on a Pi, the one whose map names its calibration on a
 desk or a companion (``daemon.rom_map_lookup``). Map, flash history, simulator
 kit and typical values all come from that one profile.
 
-Order of checks on simulate: 404 / 409-no-map, then the base (an unrecorded one
-is a 400 before anything is deferred or spawned: it is a fact about the request,
-not about the load), then the capture deferral, then the child.
+Order of checks on simulate: 404 / 409-no-map, then the capture deferral, then the
+child. The base need not have been flashed (:mod:`src.analysis.rom_sim_base`).
 
 Preview persists nothing and a candidate never leaves the simulator: what a
 caller keeps is the edit spec YAML. Export is the one route that stores an
@@ -51,7 +50,7 @@ edited image, and only into the library. Nothing here reaches the ECU.
 
 Saved runs (W09.7, operator decision 2026-12-10). A simulate that reached the
 simulator is saved under ``daemon.sim_runs_dir`` (:mod:`src.control.sim_runs`):
-``ok``, ``refused`` (400 ``sim_refused``, the child's or the base check's) and
+``ok``, ``refused`` (400 ``sim_refused``) and
 ``failed`` (503 ``analysis_unavailable``). A request that never ran (404, 409
 deferral or busy, 422) is not a run. The response carries ``run_id``; a refusal's
 detail does too. A save that fails does not fail the simulate: the body says
@@ -127,18 +126,6 @@ def _map_unavailable(exc: FileNotFoundError) -> HTTPException:
 
 def _definition_unavailable(exc: FileNotFoundError) -> HTTPException:
     return HTTPException(409, f"ROM Editor definition unavailable for this vehicle: {exc}")
-
-
-def _unrecorded_message(revision_match: dict[str, Any]) -> str:
-    """Why this base cannot be simulated, in the words ``simulate_edits`` uses,
-    plus the library's own reason (an unreadable flash history says why)."""
-    why = revision_match.get("reason")
-    return (
-        f"revision_match is {revision_match.get('status')!r}"
-        + (f" ({why})" if why else "")
-        + ": only a flashed revision in tune_revisions.yaml can be simulated "
-        "(the page still previews the edits)"
-    )
 
 
 def _with_run(body: dict[str, Any], run_id: str | None, why: str | None) -> dict[str, Any]:
@@ -246,26 +233,8 @@ def register_rom_editor_routes(app: FastAPI, ctx: AppContext) -> None:
     store = SimRunStore(config.daemon.sim_runs_dir)
 
     def simulate_params(sha: str, body: SimRequest) -> dict[str, Any]:
-        """Blocking: the entry checks, the base check, the child's params."""
-        state = entry_state(sha)
-        revision_match = state[1]
-        base = rom_editor.sim_base(revision_match)
-        if not base["ok"]:
-            raise HTTPException(
-                400,
-                {
-                    "error": "sim_refused",
-                    "kind": "simulation",
-                    "reason": base["reason"],
-                    "message": _unrecorded_message(revision_match),
-                },
-            )
-        return job_params(sha, state, request=body.model_dump(mode="json"))
-
-    def revision_match_of(sha: str) -> dict[str, Any]:
-        """The flash-history match the run was made against, for a run saved
-        before the child was given params (the base check's refusal). Blocking."""
-        return entry_state(sha)[1]
+        """Blocking: the entry checks, the child's params."""
+        return job_params(sha, entry_state(sha), request=body.model_dump(mode="json"))
 
     def save_run(
         sha: str,
@@ -345,7 +314,7 @@ def register_rom_editor_routes(app: FastAPI, ctx: AppContext) -> None:
     async def post_rom_simulate(
         sha: str, body: SimRequest, run_label: str | None = None, run_note: str | None = None
     ) -> dict[str, Any]:
-        """The edits on a recorded base, over a stated grid. Every field of the
+        """The edits on any library image, over a stated grid. Every field of the
         body is required: nothing is defaulted (422 names what is missing).
 
         The run is saved (module docstring). ``run_label`` and ``run_note`` are
@@ -355,21 +324,7 @@ def register_rom_editor_routes(app: FastAPI, ctx: AppContext) -> None:
             SimRunStore.check_annotation(run_label, run_note)
         except SimRunInvalidError as exc:
             raise HTTPException(422, {"error": exc.reason, "message": exc.message}) from exc
-        try:
-            params = await run_in_threadpool(simulate_params, sha, body)
-        except HTTPException as exc:
-            detail = exc.detail
-            if (
-                exc.status_code == 400
-                and isinstance(detail, dict)
-                and detail.get("error") == "sim_refused"
-            ):
-                match = await run_in_threadpool(revision_match_of, sha)
-                run_id, why = await run_in_threadpool(
-                    save_run, sha, match, body, "refused", dict(detail), run_label, run_note
-                )
-                raise HTTPException(400, _with_run(detail, run_id, why)) from exc
-            raise
+        params = await run_in_threadpool(simulate_params, sha, body)
         match = dict(params["revision_match"])
         try:
             try:

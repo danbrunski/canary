@@ -121,8 +121,9 @@ def _canary_tables(
 
 
 def flashed_images(library: RomLibrary, flash_jobs_dir: Path) -> Iterator[tuple[str, bytes]]:
-    """The images recorded as flashed that the library has, newest flash first: the flash
-    history's, which the operator keeps, and the ones CANary wrote itself."""
+    """The images the ECM is known to have held that the library has, newest first: the
+    flash history's, which the operator keeps, the ones CANary wrote itself, and the ones
+    CANary read out of the ECM."""
     recorded = [
         (
             datetime.fromisoformat(attempt["finished_at"]),
@@ -131,6 +132,10 @@ def flashed_images(library: RomLibrary, flash_jobs_dir: Path) -> Iterator[tuple[
         )
         for attempt in flash_attempts(flash_jobs_dir)
         if attempt["ok"] and not attempt.get("rehearsal")
+    ]
+    recorded += [
+        (assume_utc(datetime.fromisoformat(at)), f"{sha256[:12]} (read from the ECM)", sha256)
+        for at, sha256 in library.ecu_reads()
     ]
     registry = library.registry()
     revision = None if registry is None else registry.at(datetime.now(UTC))

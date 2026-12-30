@@ -528,12 +528,15 @@ the plain image).
                "algorithm": "be32_sum_xor"},
   "revision_match": {"revision": "ZS44A-20260920", "status": "matched", "reference": null},
   "map_reason": null, "map_profile": "nissan-xterra-2008",
+  "canary_rom": false,
   "extent": {"verdict": "no_sign", "summary": "nothing points past 0x0FFFFF: ...", "...": "..."},
   "read_meta": null
 }
 ```
 
 `source` is the first source; `sources` every distinct source, oldest first.
+`canary_rom` is `true` for CANary's own ROM, `false` when one can be made with this
+tune's tables (`POST .../canary-rom`), `null` when CANary has none for this calibration.
 `revision_match.status` is `matched` (a flashed revision's `image_sha256` in
 `tune_revisions.yaml`), `reference` (a never-flashed known image, e.g. the
 UpRev base, named in `reference`), `unrecognised`, or `unknown` when the flash
@@ -746,8 +749,8 @@ candidate image is stored, added to the library or
 offered for download (a candidate is `flashable: false`
 with stale checksums on purpose). What a caller keeps is the **edit spec YAML**
 in the preview's `spec_yaml`: reviewable, hashable, and the same input the
-simulator takes on the laptop. A flash stays the Flash page's own, explicit,
-per-operation act. Both routes need a map for the vehicle (`rom_map.yaml`);
+simulator takes on the laptop. A flash is an explicit, per-operation act of its own
+(`POST /control/ecu/flash`). Both routes need a map for the vehicle (`rom_map.yaml`);
 without it they answer `409` with the words of `GET .../tables` (`"ROM map
 definition unavailable for this vehicle: ..."`). Simulate also needs the
 vehicle's simulator definitions (`409 "ROM Editor definition unavailable for
@@ -878,10 +881,17 @@ is `matched` (the YAML then resolves through `tune_revisions.yaml` on any
 machine) and `{"revision": null, "file": "<sha>.bin", "sha256": "<sha>"}`
 otherwise. `provenance.cells` are raw old -> new (decode them from `tables`);
 `effect.changed_nodes` is the reach and `moved_lookups` the other lookups the
-edit moves. `sim_base.ok` is whether a simulate is offered: `false` with
-`reason: "base_not_a_recorded_revision"` unless `revision_match.status` is
-`matched` (a `reference` image, a tuner's base that was never flashed, is not a
-revision); the preview still works.
+edit moves. `sim_base.ok` is whether a simulate is offered. The tune need not have
+been flashed. It is `false` with `sim_kit_undeclared` (no simulator for the vehicle)
+or `sim_other_program` (it does not model the image's program); the preview still
+works.
+
+**CANary's own ROM** (`1ZS44ACAN01`) runs the same Nissan code as the program the
+simulator models, on tables kept at other addresses. After checking that its program is
+that one, the simulator runs a copy with the tables where it reads them. The copy exists
+in memory only. `provenance.simulated_as` names it (`why`, `base_image_sha256`,
+`candidate_image_sha256`); `provenance.cells`, `tables` and the spec are the image's own,
+while the addresses in `provenance.ranges` and `levers` are the copy's.
 
 Errors: `400` `{"detail": {"error": "edit_refused", "kind": <kind>, "reason":
 "<name>", "message": "..."}}`; `404`; `409`; `422`. `kind` is the refusal class
@@ -943,7 +953,13 @@ lambda and fuel per event are `unsupported` with the reason
 `fuel_multiplier_zero`, whatever else applies), `draws` an integer >= 1 and `seed` an integer >= 0, never
 defaulted. Bounds, refused before any work: `grid_too_large` (more than
 `MAX_GRID_POINTS = 1024` cells) and `draws_too_many` (more than `MAX_DRAWS =
-2000`). The base must be a recorded revision (`base_not_a_recorded_revision`).
+2000`).
+
+**The base** is any library image, flashed or not. A flash on record decides which engine
+the tune ran on, and so whether the fuel plant describes it. Without one, the engine in
+the vehicle now is taken, `caveats` says so, and `design.base_revision` is `null`. A
+result on CANary's own ROM says in `caveats` how it was simulated, and its
+`provenance` and `cells` hashes are the copy's (`candidate.simulated_as`).
 
 **Coarse vs fine (W09.9).** Both are the same request with a different `draws`
 and different edges, and neither is a server default. For a **quick check**
@@ -1082,7 +1098,7 @@ Errors (each a `{"detail": ...}`):
 
 | Status | `detail` | When |
 |---|---|---|
-| `400` | `{"error": "sim_refused", "kind": <kind>, "reason": "...", "message": "..."}` | the child (or the route, for the base) refused. `kind` is one of `edit_spec`, `rom_effect`, `sim_design`, `simulation`, `fuel_plant`, `application_model`, `image_format`, `request` (`request` only for a `run_job` caller that skipped the route's validation: the route answers a bad body 422 first). `reason` is open-ended. The route's tests produce any edit reason above, `grid_edges_invalid`, `grid_too_large`, `draws_too_many`, `base_not_a_recorded_revision` and `flash_history_unreadable`; the code also names `load_outside_model`, `design_empty`, `uncertainty_missing`, `uncertainty_invalid` and `image_hash_mismatch` / `image_not_found` (the library changed under the request), and a new refusal is a new `reason`, not a new shape |
+| `400` | `{"error": "sim_refused", "kind": <kind>, "reason": "...", "message": "..."}` | the child refused. `kind` is one of `edit_spec`, `rom_effect`, `sim_design`, `simulation`, `fuel_plant`, `application_model`, `image_format`, `request` (`request` only for a `run_job` caller that skipped the route's validation: the route answers a bad body 422 first). `reason` is open-ended. The route's tests produce any edit reason above, `grid_edges_invalid`, `grid_too_large`, `draws_too_many` and `flash_history_unreadable`; the code also names `load_outside_model`, `design_empty`, `sim_other_program`, `uncertainty_missing`, `uncertainty_invalid` and `image_hash_mismatch` / `image_not_found` (the library changed under the request), and a new refusal is a new `reason`, not a new shape |
 | `404` | `"no ROM library entry '<sha>'"` | unknown or malformed sha |
 | `409` | `"ROM map definition unavailable for this vehicle: ..."` | no map |
 | `409` | `"ROM Editor definition unavailable for this vehicle: ..."` | the map is there but another definition is not (application model, simulator contract, plant); the message names the file |
@@ -1091,12 +1107,8 @@ Errors (each a `{"detail": ...}`):
 | `422` | pydantic's list | a missing, unknown or mistyped body field |
 | `503` | `{"error": "analysis_unavailable", "reason": "child_timed_out" \| "child_failed" \| "child_out_of_memory", "message"}` | the child did not finish (900 s), died, or hit its address-space ceiling |
 
-**Order of checks:** 404 (unknown sha), 409 (no map), then the base: an image
-whose `revision_match.status` is not `matched` (a `reference`, an `unrecognised`
-image, or `unknown` when the flash history is unreadable, in which case the
-message says why) is a 400 `base_not_a_recorded_revision` **before** anything is
-deferred or spawned, so it is the same answer whether or not a capture records.
-Then the capture deferral (409), then the child (409 busy, 503, 400). The
+**Order of checks:** 404 (unknown sha), 409 (no map), then the capture deferral
+(409), then the child (409 busy, 503, 400). The
 child reads the flash history itself (tracked file merged with the dashboard's
 operational one) only for a matched base; if it has become unreadable since the
 route matched the image, the child returns it as data: 400

@@ -209,7 +209,8 @@ def test_an_older_record_is_used_when_the_ecm_agrees_with_it(rig: Rig) -> None:
 
 def test_canarys_own_flash_is_a_recorded_one(tmp_path: Path) -> None:
     """The bench ECM ran an image CANary had flashed and had in its library, and the
-    preview said it was not there: only the hand-kept history was read (2026-12-29)."""
+    preview said it was not there: only the hand-kept history was read (2026-12-29). An
+    image read out of the ECM says what it held just as well."""
 
     def attempt(day: int, sha256: str, **fields: Any) -> None:
         at = f"2026-12-{day}T01:13:12+00:00"
@@ -226,6 +227,10 @@ def test_canarys_own_flash_is_a_recorded_one(tmp_path: Path) -> None:
     class Library:
         def __init__(self, *revisions: TuneRevision) -> None:
             self.revisions = revisions
+            self.reads: list[tuple[str, str]] = []
+
+        def ecu_reads(self) -> list[tuple[str, str]]:
+            return self.reads
 
         def registry(self) -> TuneRevisionRegistry | None:
             return TuneRevisionRegistry(revisions=list(self.revisions)) if self.revisions else None
@@ -245,7 +250,10 @@ def test_canarys_own_flash_is_a_recorded_one(tmp_path: Path) -> None:
         flashed_at=datetime(2026, 12, 15, tzinfo=UTC),
         image_sha256="3" * 64,
     )
-    assert names(Library(by_hand)) == ["2" * 12, "ZS44A-by-hand", "1" * 12]
+    library = Library(by_hand)
+    assert names(library) == ["2" * 12, "ZS44A-by-hand", "1" * 12]
+    library.reads = [("2026-12-25T10:00:00+00:00", "3" * 64)]
+    assert names(library) == ["3" * 12, "2" * 12, "ZS44A-by-hand", "1" * 12]
 
 
 def test_a_change_needs_a_read_and_the_previewed_id(rig: Rig) -> None:

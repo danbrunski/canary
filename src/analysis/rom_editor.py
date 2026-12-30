@@ -60,8 +60,9 @@ What it makes impossible rather than documented:
   (:data:`CALIBRATION_NOT_MAPPED`), when the parent's checksum fails
   (:data:`PARENT_CHECKSUM_FAILED`), and when an edited table is only inferred
   (``table_not_verified``). Nothing here stores it; the library does.
-* **The simulator needs a recorded base** (``base_not_a_recorded_revision``):
-  a grid design names its ``tune_revisions.yaml`` revision.
+* **Any tune can be a base**, flashed or not (operator, 2026-12-29), and so can
+  CANary's own ROM: :mod:`src.analysis.rom_sim_base`. What such a base takes for
+  granted is in the result's ``caveats`` and ``simulated_as``.
 * **Nothing is defaulted.** :class:`SimRequest` has no field with a default:
   environment, learned state, candidate events, load basis, draws and seed
   are all stated (E08.2's ``environment_unstated``, E08.3's draws and seed).
@@ -102,7 +103,7 @@ from pydantic import (
 )
 
 from src.analysis.canary_program import map_of_image
-from src.analysis.ecu_application import ApplicationModel, ApplicationModelRefusalError
+from src.analysis.ecu_application import ApplicationModelRefusalError
 from src.analysis.fuel_comp_inputs import FUEL_COMP_FILE, load_fuel_comp_declaration
 from src.analysis.fuel_plant import FuelPlantRefusalError, plant_qualification
 from src.analysis.paired_scenarios import LearnedState, PairedScenario, SimKit
@@ -126,6 +127,12 @@ from src.analysis.rom_image import (
 )
 from src.analysis.rom_levers import classify_edit
 from src.analysis.rom_map import ROM_MAP_FILE, RomMap, rom_map_sha256
+from src.analysis.rom_sim_base import (
+    SIM_OTHER_PROGRAM,
+    ModeledBase,
+    modeled_base,
+    on_its_engine,
+)
 from src.analysis.sim_cells import (
     CellTable,
     Grid,
@@ -207,13 +214,8 @@ LEARNED_HELD: dict[str, float] = {
 #: The :class:`TimingState` says where it came from too (``tools/rom_sim.py``
 #: says ``cli: ...``).
 TIMING_SOURCE = "stated: ROM Editor"
-#: Why a base that is not a flashed revision cannot be simulated.
-BASE_NOT_RECORDED = "base_not_a_recorded_revision"
 #: Why a vehicle with no ``sim_kit.yaml`` previews without a simulator.
 SIM_KIT_UNDECLARED = "sim_kit_undeclared"
-#: Why an image of CANary's own ROM previews without one: the simulator models the
-#: program with UpRev's map slots.
-SIM_OTHER_PROGRAM = "sim_other_program"
 #: Why an edit's spec cannot be exported.
 TABLE_NOT_VERIFIED = "table_not_verified"
 #: Why an image cannot be exported: the map does not describe its calibration.
@@ -303,17 +305,14 @@ def _base_ref(base: BaseImage) -> dict[str, Any]:
 
 
 def sim_base(revision_match: Mapping[str, Any], *, kit_reason: str | None = None) -> dict[str, Any]:
-    """Whether the base can be simulated, and why not. ``kit_reason`` is why
-    the vehicle has no simulator at all (:data:`SIM_KIT_UNDECLARED`), which
-    outranks anything about the base."""
-    status = revision_match.get("status")
-    recorded = status == "matched" and bool(revision_match.get("revision"))
-    ok = recorded and kit_reason is None
+    """Whether the base can be simulated, and why not: the vehicle has no simulator
+    (:data:`SIM_KIT_UNDECLARED`), or it models another program than the image's
+    (:data:`SIM_OTHER_PROGRAM`). A flash on record is not needed."""
     return {
-        "ok": ok,
-        "status": status,
-        "revision": revision_match.get("revision") if recorded else None,
-        "reason": None if ok else kit_reason or BASE_NOT_RECORDED,
+        "ok": kit_reason is None,
+        "status": revision_match.get("status"),
+        "revision": revision_match.get("revision"),
+        "reason": kit_reason,
     }
 
 
@@ -433,17 +432,6 @@ def spec_export(spec: EditSpec, rom_map: RomMap) -> dict[str, Any]:
 # -- shared ---------------------------------------------------------------------------------
 
 
-@dataclasses.dataclass(frozen=True)
-class _EditContext:
-    rom_map: RomMap
-    model: ApplicationModel
-    model_sha256: str
-
-    @classmethod
-    def of(cls, kit: SimKit) -> _EditContext:
-        return cls(kit.rom_map, kit.model, kit.model_sha256)
-
-
 def _sim_kit(profile_dir: Path, kit: SimKit | None) -> SimKit:
     """The kit an edit resolves, traces and is classified through: the
     caller's (tests on a synthetic image), else the simulator's own, the one
@@ -452,25 +440,21 @@ def _sim_kit(profile_dir: Path, kit: SimKit | None) -> SimKit:
     return kit if kit is not None else load_sim_kit(profile_dir).kit
 
 
-def _preview_kit(
-    image: bytes, profile_dir: Path, kit: SimKit | None
-) -> tuple[SimKit | None, RomMap, str | None]:
-    """The kit a preview traces through, and the map that reads the image. No kit, and
-    why, when the vehicle declares no simulator (:data:`SIM_KIT_UNDECLARED`) or it is for
-    another program than the image's (:data:`SIM_OTHER_PROGRAM`). Only those degrade: a
-    kit that is declared and broken is still refused by name."""
-    if kit is not None:
-        return kit, kit.rom_map, None
-    rom_map = map_of_image(image, profile_dir)
+def _preview_model(
+    base: BaseImage, profile_dir: Path, kit: SimKit | None, *, slot: int
+) -> tuple[ModeledBase | None, RomMap, str | None]:
+    """The base as a preview traces it, and the map that reads the image. Nothing to
+    trace through, and why, when the vehicle declares no simulator
+    (:data:`SIM_KIT_UNDECLARED`) or it models another program than the image's
+    (:data:`SIM_OTHER_PROGRAM`). Only those degrade: a kit that is declared and broken
+    is still refused by name."""
     try:
-        kit = _sim_kit(profile_dir, None)
-        if rom_map.calibration_ids == kit.rom_map.calibration_ids:
-            return kit, kit.rom_map, None
-        return None, rom_map, SIM_OTHER_PROGRAM
+        modeled = modeled_base(base, _sim_kit(profile_dir, kit), profile_dir, slot=slot)
     except SimulationRefusalError as exc:
-        if exc.reason != SIM_KIT_UNDECLARED:
+        if exc.reason not in (SIM_KIT_UNDECLARED, SIM_OTHER_PROGRAM):
             raise
-        return None, rom_map, SIM_KIT_UNDECLARED
+        return None, map_of_image(base.image, profile_dir), exc.reason
+    return modeled, modeled.rom_map, None
 
 
 def compare_images(
@@ -498,22 +482,20 @@ def compare_images(
     )
 
 
-def _traced_on(ctx: SimKit | _EditContext, slot: int) -> dict[str, Any]:
+def _traced_on(kit: SimKit, slot: int) -> dict[str, Any]:
     """What a candidate is traced through: the kit's application model, on
     ``slot``, named :data:`SLOT_SOURCE` (an edit spec and an edited image alike)."""
     return {
-        "model": ctx.model,
-        "model_sha256": ctx.model_sha256,
+        "model": kit.model,
+        "model_sha256": kit.model_sha256,
         "slot": slot,
         "slot_source": SLOT_SOURCE,
     }
 
 
-def spec_candidate(
-    spec: EditSpec, ctx: SimKit | _EditContext, base: BaseImage, *, slot: int
-) -> Candidate:
+def spec_candidate(spec: EditSpec, kit: SimKit, base: BaseImage, *, slot: int) -> Candidate:
     """The candidate an E08.1 edit spec makes on ``base``, traced on ``slot``."""
-    return build_candidate(spec, ctx.rom_map, base, **_traced_on(ctx, slot))
+    return build_candidate(spec, kit.rom_map, base, **_traced_on(kit, slot))
 
 
 def file_candidate(path: Path, kit: SimKit, base: BaseImage, *, slot: int) -> Candidate:
@@ -523,10 +505,18 @@ def file_candidate(path: Path, kit: SimKit, base: BaseImage, *, slot: int) -> Ca
 
 
 def _candidate(
-    base: BaseImage, spec: EditSpec, ctx: _EditContext, *, slot: int
-) -> tuple[bytes, dict[str, Any]]:
-    made = spec_candidate(spec, ctx, base, slot=slot)
-    return made.image, made.provenance
+    base: BaseImage, spec: EditSpec, modeled: ModeledBase
+) -> tuple[bytes, bytes, dict[str, Any]]:
+    """The edited image, the image the simulator reads for it (the same one, unless
+    :attr:`ModeledBase.layout` says otherwise) and the provenance: the caller's own
+    image and cells, and the reach the simulator traced."""
+    made = spec_candidate(modeled.spec(spec), modeled.kit, modeled.base, slot=modeled.slot)
+    simulated_as = modeled.simulated_as(made.image_sha256)
+    if simulated_as is None:
+        return made.image, made.image, made.provenance
+    own = build_untraced_candidate(spec, modeled.rom_map, base)
+    traced = {key: made.provenance[key] for key in ("ranges", "effect")}
+    return own.image, made.image, {**own.provenance, **traced, "simulated_as": simulated_as}
 
 
 # -- preview --------------------------------------------------------------------------------
@@ -552,24 +542,26 @@ def preview_edits(
     here words it. ``kit`` replaces the profile's simulator kit (tests on a
     synthetic image).
 
-    A vehicle with no ``sim_kit.yaml``, and an image of CANary's own ROM, preview from
-    the map alone (:func:`~src.analysis.rom_edit_spec.build_untraced_candidate`):
+    A vehicle with no ``sim_kit.yaml``, and an image whose program the simulator does
+    not model, preview from the map alone
+    (:func:`~src.analysis.rom_edit_spec.build_untraced_candidate`):
     ``provenance["effect"]`` and ``levers`` are None and ``sim_base`` says
     :data:`SIM_KIT_UNDECLARED` or :data:`SIM_OTHER_PROGRAM`. ``spec_yaml`` is None when
     an edited table is not verified, and ``export`` says why (:func:`spec_export`)."""
     profile_dir = Path(profile_dir)
     base = library_base(image, revision_match, sha256=sha256)
-    kit, rom_map, kit_reason = _preview_kit(image, profile_dir, kit)
     slot = editor_slot(profile_dir)
+    modeled, rom_map, kit_reason = _preview_model(base, profile_dir, kit, slot=slot)
     spec = editor_spec(base, label, edits, rom_map, slot=slot)
     levers: dict[str, Any] | None = None
-    if kit is None:
+    if modeled is None:
         made = build_untraced_candidate(spec, rom_map, base)
         candidate_image, provenance = made.image, made.provenance
     else:
-        candidate_image, provenance = _candidate(base, spec, _EditContext.of(kit), slot=slot)
+        kit = modeled.kit
+        candidate_image, simulated, provenance = _candidate(base, spec, modeled)
         levers = classify_edit(
-            compare_images(base.image, candidate_image, kit, slot=slot, in_mode=True),
+            compare_images(modeled.base.image, simulated, kit, slot=slot, in_mode=True),
             rom_map=kit.rom_map,
             model=kit.model,
             contract=kit.contract,
@@ -768,18 +760,6 @@ def _bounded(request: SimRequest) -> None:
         raise SimulationRefusalError(
             "draws_too_many", f"{request.draws} draws; at most {MAX_DRAWS}"
         )
-
-
-def _recorded(base: BaseImage) -> str:
-    """The base's revision, or the refusal: a design names a recorded revision."""
-    if base.identity.get("source") != "revision" or not base.identity.get("revision"):
-        raise SimulationRefusalError(
-            BASE_NOT_RECORDED,
-            f"{base.label} is not a flashed revision in tune_revisions.yaml (a reference or "
-            "unrecognised image): a grid design names the revision its base is, so this base "
-            "can be previewed but not simulated",
-        )
-    return str(base.identity["revision"])
 
 
 def _uncertainty(profile_dir: Path, kit: SimKit) -> LoadedUncertainty:
@@ -984,7 +964,7 @@ def simulate_cells(
 
 def _grid_design(
     request: SimRequest,
-    revision: str,
+    base: BaseImage,
     profile_dir: Path,
     registry: TuneRevisionRegistry | None,
     plant_version: str | None = None,
@@ -993,7 +973,8 @@ def _grid_design(
         request.rpm_edges,
         request.load_edges,
         profile_dir=profile_dir,
-        base_revision=revision,
+        base_revision=base.identity["revision"],
+        base_image_sha256=None if base.identity["revision"] else base.image_sha256,
         load_basis=request.load_basis,
         baro_kpa=request.baro_kpa,
         iat_c=request.iat_c,
@@ -1021,9 +1002,8 @@ def _simulate(
     candidate is whatever bytes it is given, so the negative control (the
     base's own bytes, which E08.1 refuses as a no-op spec) can run through
     the same path :func:`simulate_edits` uses."""
-    revision = _recorded(base)
     _bounded(request)
-    design = _grid_design(request, revision, profile_dir, registry, kit.plant.plant_version)
+    design = _grid_design(request, base, profile_dir, registry, kit.plant.plant_version)
     require_base(design, base.image_sha256)
     slot = editor_slot(profile_dir)
     template = scenario_template(
@@ -1093,43 +1073,33 @@ def simulate_edits(
     kit: SimKit | None = None,
     registry: TuneRevisionRegistry | None = None,
 ) -> dict[str, Any]:
-    """The request's edits on a recorded base, simulated over its grid.
+    """The request's edits on ``image``, simulated over its grid.
 
-    Refuses a base that is not a matched revision, then an oversized grid or
-    draw count, before any work. ``kit`` and ``registry`` replace the
-    profile's (tests on a synthetic image state its registry entry)."""
+    An oversized grid or draw count is refused before any work. ``kit`` and
+    ``registry`` replace the profile's (tests on a synthetic image state its registry
+    entry). A base with no flash on record, and CANary's own ROM, add what they take
+    for granted to ``caveats``; ``simulated_as`` names the image that stood in for the
+    second (:mod:`src.analysis.rom_sim_base`)."""
     profile_dir = Path(profile_dir)
     base = library_base(image, revision_match, sha256=sha256)
-    if revision_match.get("status") != "matched":
-        raise SimulationRefusalError(
-            BASE_NOT_RECORDED,
-            f"revision_match is {revision_match.get('status')!r}: only a flashed revision in "
-            "tune_revisions.yaml can be simulated (the page still previews the edits)",
-        )
-    _recorded(base)
     _bounded(request)
-    replaced, kit = kit, _sim_kit(profile_dir, kit)
-    if replaced is None:
-        own, modeled = map_of_image(image, profile_dir).calibration_ids, kit.rom_map.calibration_ids
-        if own != modeled:
-            raise SimulationRefusalError(
-                SIM_OTHER_PROGRAM,
-                f"the image is calibration {', '.join(own)}, CANary's own ROM; the simulator "
-                f"models {', '.join(modeled)} (the page still previews the edits)",
-            )
     slot = editor_slot(profile_dir)
-    spec = editor_spec(base, request.label, request.edits, kit.rom_map, slot=slot)
-    candidate_image, provenance = _candidate(base, spec, _EditContext.of(kit), slot=slot)
+    modeled = modeled_base(base, _sim_kit(profile_dir, kit), profile_dir, slot=slot)
+    modeled, engine_taken = on_its_engine(modeled, base, revision_match, registry)
+    spec = editor_spec(base, request.label, request.edits, modeled.rom_map, slot=slot)
+    _, simulated, provenance = _candidate(base, spec, modeled)
     out = _simulate(
-        base,
-        candidate_image,
+        modeled.base,
+        simulated,
         provenance,
         request,
-        kit=kit,
+        kit=modeled.kit,
         profile_dir=profile_dir,
         registry=registry,
     )
-    out.update(spec_export(spec, kit.rom_map))
+    out["caveats"] += [said for said in (modeled.layout, engine_taken) if said is not None]
+    out["design"]["base_revision"] = base.identity["revision"]
+    out.update(spec_export(spec, modeled.rom_map))
     out["spec_sha256"] = spec.sha256()
     return out
 
@@ -1436,7 +1406,6 @@ def run_job(
 
 
 __all__ = [
-    "BASE_NOT_RECORDED",
     "CALIBRATION_NOT_MAPPED",
     "JOB_KINDS",
     "LEARNED_HELD",

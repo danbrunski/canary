@@ -359,11 +359,11 @@ async def preview_rom_edit(
     unbuilt). The last line refuses a torque/power claim for the edit by name
     ("torque/power claim for this edit (<controls>): refused; ..."). Read
     ``levers.messages``, one line each, the same text ``rom_sim inspect``
-    prints. ``sim_base.ok`` is whether
-    ``simulate_rom_edit`` is offered: false unless the image is a recorded
-    revision (``reason: "base_not_a_recorded_revision"``) and the vehicle has a
-    simulator (``"sim_kit_undeclared"``, when ``levers`` and
-    ``provenance.effect`` are null: nothing was traced). ``spec_yaml`` is null
+    prints. ``sim_base.ok`` is whether ``simulate_rom_edit`` is offered. The tune
+    need not have been flashed. False (``reason``) when the vehicle has no
+    simulator (``"sim_kit_undeclared"``) or it does not model the image's
+    program (``"sim_other_program"``); then ``levers`` and
+    ``provenance.effect`` are null: nothing was traced. ``spec_yaml`` is null
     unless every edited table is ``confidence: verified``; ``export`` names the
     rest (``reason: "table_not_verified"``, ``tables``).
 
@@ -395,8 +395,10 @@ async def simulate_rom_edit(
 ) -> dict[str, Any]:
     """Simulate edits to a ROM library image: paired Monte Carlo over a stated grid.
 
-    The base must be a recorded revision (``preview_rom_edit``'s
-    ``sim_base.ok``). Runs in the workbench child (up to 900 s); the call waits
+    The base may be any library image, flashed or not, CANary's own ROM
+    included (``preview_rom_edit``'s ``sim_base.ok``). With no flash on record it
+    is taken to run on the engine in the vehicle now, and ``caveats`` says so.
+    Runs in the workbench child (up to 900 s); the call waits
     it out. **The run is saved on the daemon** (W09.7, kept forever): its id is
     the body's ``run_id`` (or ``run_save_error`` when the save failed; the
     result is still returned), and a refusal's body carries ``run_id`` too.
@@ -509,7 +511,7 @@ async def simulate_rom_edit(
     (``edit_spec`` / ``rom_effect`` / ``sim_design`` / ``simulation``),
     ``reason`` (any ``preview_rom_edit`` reason, ``grid_edges_invalid``,
     ``load_outside_model``, ``grid_too_large``, ``draws_too_many``,
-    ``base_not_a_recorded_revision``, ``uncertainty_missing``) and ``message``.
+    ``sim_other_program``, ``uncertainty_missing``) and ``message``.
     **404**: unknown or malformed sha. **409** ``analysis_deferred`` (a capture
     is recording; ``laptop_path`` says how to run the spec on the laptop) or
     ``analysis_busy`` (another analysis is running; retry later), or no ROM map.
@@ -557,7 +559,7 @@ async def list_sim_runs(client: DaemonClient, *, sha: str | None = None) -> dict
 async def get_sim_run(client: DaemonClient, *, run_id: str) -> dict[str, Any]:
     """One saved simulation run, whole: its header, ``request`` (everything
     ``simulate_rom_edit`` was given, enough to re-run it), ``revision_match``
-    (the recorded revision the base was), ``annotation`` and ``response`` (the
+    (the recorded flash the base was, if any), ``annotation`` and ``response`` (the
     daemon's body for that run, exactly as it was returned, without the
     ``run_id`` the route adds). No recompute: this is what the simulator said
     then. Mirrors ``GET /control/rom/sim/runs/{run_id}`` (404 for an unknown

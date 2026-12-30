@@ -95,6 +95,7 @@ def test_a_tune_becomes_a_canary_rom_with_either_program(
         "canary_rom",
         True,
     )
+    assert (tune["canary_rom"], entry["canary_rom"]) == (False, True)
     assert entry["source_records"][0]["made_from"] == {
         "tables_sha256": tune["sha256"],
         "program_sha256": program["sha256"],
@@ -103,6 +104,9 @@ def test_a_tune_becomes_a_canary_rom_with_either_program(
     built = build_image(factory, another(tuned), recipe_for(factory), CHECKSUMS)
     assert library.image(entry["sha256"]) == patched(built.image)
     assert make_canary_rom(library, tune["sha256"])[1] is False
+    assert library.ecu_reads() == []
+    library.add_image(library.image(entry["sha256"]), source="ecu_read")
+    assert [sha for _, sha in library.ecu_reads()] == [entry["sha256"]]
 
 
 def test_what_is_missing_is_named(library: RomLibrary, tuned: bytes, ours: bytes) -> None:

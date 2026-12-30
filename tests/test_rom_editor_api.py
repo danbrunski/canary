@@ -294,9 +294,7 @@ def test_preview_is_the_pure_function_and_adds_nothing_of_its_own(
     }
 
 
-def test_preview_of_an_unrecorded_base_is_a_file_spec_that_cannot_simulate(
-    client: TestClient, unrecorded: str
-) -> None:
+def test_preview_of_an_unrecorded_base_is_a_file_spec(client: TestClient, unrecorded: str) -> None:
     response = client.post(preview_url(unrecorded), json=preview_body(FC_EDIT), headers=AUTH)
     assert response.status_code == 200, response.text
     body = response.json()
@@ -305,8 +303,7 @@ def test_preview_of_an_unrecorded_base_is_a_file_spec_that_cannot_simulate(
         "file": f"{unrecorded}.bin",
         "sha256": unrecorded,
     }
-    assert body["sim_base"]["ok"] is False
-    assert body["sim_base"]["reason"] == "base_not_a_recorded_revision"
+    assert body["sim_base"]["ok"] and body["sim_base"]["reason"] is None
 
 
 @pytest.mark.parametrize(
@@ -631,36 +628,17 @@ def test_a_revision_recorded_from_the_dashboard_is_simulated_as_the_library_sees
     pool.shutdown(wait=True)
 
 
-def test_an_unrecorded_base_is_refused_before_anything_is_deferred_or_spawned(
-    client: TestClient,
-    unrecorded: str,
-    in_process: CountingExecutor,
-    monkeypatch: pytest.MonkeyPatch,
+def test_an_unrecorded_base_is_simulated_and_its_run_is_saved(
+    client: TestClient, unrecorded: str, in_process: CountingExecutor
 ) -> None:
-    """A fact about the request, not about the load: it is a 400 whether or not a
-    capture records, and no child is spawned for it."""
-    for recording in (False, True):
-        if recording:
-            monkeypatch.setattr(tuning_profile, "is_active", lambda: True)
-            monkeypatch.setattr(
-                tuning_profile,
-                "active_profile",
-                lambda: type("P", (), {"name": "tuning"})(),
-            )
-        response = client.post(simulate_url(unrecorded), json=sim_request(), headers=AUTH)
-        assert response.status_code == 400, (recording, response.text)
-        body = detail(response)
-        assert (body["error"], body["kind"], body["reason"]) == (
-            "sim_refused",
-            "simulation",
-            "base_not_a_recorded_revision",
-        )
-        assert "'unrecognised'" in body["message"] and "previews" in body["message"]
-        run_id = body.pop("run_id")
-        assert set(body) == {"error", "kind", "reason", "message"}
-        stored = client.get(f"/control/rom/sim/runs/{run_id}", headers=AUTH).json()
-        assert stored["status"] == "refused" and stored["base_sha256"] == unrecorded
-    assert in_process.submitted == 0
+    response = client.post(simulate_url(unrecorded), json=sim_request(draws=2), headers=AUTH)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["design"]["base_revision"] is None
+    assert any(c.startswith("no flash of this tune is on record") for c in body["caveats"])
+    stored = client.get(f"/control/rom/sim/runs/{body['run_id']}", headers=AUTH).json()
+    assert stored["status"] == "ok" and stored["base_sha256"] == unrecorded
+    assert in_process.submitted == 1
 
 
 def test_every_request_field_is_required_and_a_missing_one_is_a_422(
@@ -751,15 +729,14 @@ def write_operational_history(config: CanaryConfig, image: bytes, *, flashed_at:
     )
 
 
-def test_a_conflicting_flash_history_is_a_400_and_spawns_nothing(
+def test_a_conflicting_flash_history_does_not_stop_a_simulation(
     config: CanaryConfig,
     kit_and_image: tuple[SimKit, bytes],
     real_child: RealChild,
 ) -> None:
-    """One revision name recorded as two different flashes (tracked vs
-    operational) is a RegistryConflictError, which does not pickle: in a child
-    it was a 503. The library reports that history as ``unknown``, and a base
-    that is not a recorded revision is refused before a child is spawned."""
+    """One revision name recorded as two different flashes (tracked vs operational).
+    The library reports that history as ``unknown``, so the result
+    says so and which engine it ran the tune on."""
     _, image = kit_and_image
     write_operational_history(config, image, flashed_at="2026-10-02T00:00:00Z")
     with TestClient(make_app(config)) as client:
@@ -768,20 +745,9 @@ def test_a_conflicting_flash_history_is_a_400_and_spawns_nothing(
             "revision_match"
         ]
         assert match["status"] == "unknown" and "RegistryConflictError" in match["reason"]
-        response = client.post(simulate_url(sha), json=sim_request(), headers=AUTH)
-        assert response.status_code == 400, response.text
-        body = detail(response)
-        assert (body["error"], body["kind"], body["reason"]) == (
-            "sim_refused",
-            "simulation",
-            "base_not_a_recorded_revision",
-        )
-        assert "flash history unreadable" in body["message"]
-        # The preview does not need the history: it still works, by file.
-        previewed = client.post(preview_url(sha), json=preview_body(FC_EDIT), headers=AUTH)
-        assert previewed.status_code == 200, previewed.text
-        assert previewed.json()["sim_base"]["reason"] == "base_not_a_recorded_revision"
-    assert real_child.calls == []
+        response = client.post(simulate_url(sha), json=sim_request(draws=2), headers=AUTH)
+        assert response.status_code == 200, response.text
+        assert any(c.startswith(match["reason"]) for c in response.json()["caveats"])
 
 
 def test_a_flash_history_that_breaks_after_the_check_is_a_400_from_the_real_child(
@@ -1112,8 +1078,7 @@ def test_the_list_is_newest_first_by_created_time_and_filters_by_base(
     config: CanaryConfig,
 ) -> None:
     first = simulate_ok(client, sha, run_label="first")["run_id"]
-    refused = client.post(simulate_url(unrecorded), json=sim_request(), headers=AUTH)
-    assert refused.status_code == 400
+    simulate_ok(client, unrecorded)
     second = simulate_ok(client, sha, run_label="second")["run_id"]
     everything = client.get(RUNS, headers=AUTH).json()
     ids = [r["run_id"] for r in everything["runs"]]
@@ -1126,7 +1091,7 @@ def test_the_list_is_newest_first_by_created_time_and_filters_by_base(
     assert row["annotation"]["label"] == "second" and row["status"] == "ok"
     assert row["edit_summary"].startswith(sim_request()["label"])
     other = client.get(RUNS, params={"sha": unrecorded}, headers=AUTH).json()
-    assert [r["status"] for r in other["runs"]] == ["refused"]
+    assert [r["base_sha256"] for r in other["runs"]] == [unrecorded]
 
 
 def test_the_list_names_the_current_contract_to_compare_each_run_with(
