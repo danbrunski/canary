@@ -91,9 +91,12 @@ export interface RomEditProvenance {
   /** Empty when `effect` is null. */
   ranges: Record<string, unknown>[];
   /** Null when nothing traced the edit: a vehicle with no simulator
-   *  (`sim_base.reason` `sim_kit_undeclared`), or an image of CANary's own ROM
-   *  (`sim_other_program`). Never an empty reach. */
+   *  (`sim_base.reason` `sim_kit_undeclared`), or an image whose program it does
+   *  not model (`sim_other_program`). Never an empty reach. */
   effect: RomEditEffect | null;
+  /** On CANary's own ROM: the images that stood in for this one, and why. The
+   *  addresses in `ranges` are theirs; those in `cells` are this image's. */
+  simulated_as?: { why: string; base_image_sha256: string; candidate_image_sha256: string };
 }
 
 /** Whether the spec may be exported (`rom_editor.spec_export`): only an edit
@@ -107,15 +110,14 @@ export interface RomSpecExport {
   tables: string[];
 }
 
-/** Whether the base can be simulated (`rom_editor.sim_base`). `ok` is true
- *  only for a library entry whose revision is recorded as `matched`. */
+/** Whether the base can be simulated (`rom_editor.sim_base`). A flash on record
+ *  is not needed. */
 export interface RomSimBase {
   ok: boolean;
   status?: string | null;
   revision: string | null;
-  /** `sim_kit_undeclared` (the vehicle has no simulator), `sim_other_program`
-   *  (it models another program than this image's) or
-   *  `base_not_a_recorded_revision` when not ok. */
+  /** `sim_kit_undeclared` (the vehicle has no simulator) or `sim_other_program`
+   *  (it models another program than this image's) when not ok. */
   reason: string | null;
 }
 
@@ -513,7 +515,8 @@ export interface SimCellTable {
 export interface SimDesignSummary {
   sha256: string;
   kind: string;
-  base_revision: string;
+  /** Null when no flash of the base is on record. */
+  base_revision: string | null;
   points: number;
   weight: number;
   weight_basis: string;

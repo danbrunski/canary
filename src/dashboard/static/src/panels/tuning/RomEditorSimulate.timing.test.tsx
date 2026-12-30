@@ -130,7 +130,7 @@ describe("the ignition timing state and the timing trims (E09.7)", () => {
     await showRomView("Edits & Preview");
     const pending = screen.getByRole("list", { name: "Pending edits" });
     expect(pending).toHaveTextContent("Ignition timing trim B: add raw -3 on 1 cell");
-    type(screen.getByLabelText("Label for this edit set"), "trim B -3");
+    type(screen.getByLabelText("Name for this tune"), "trim B -3");
     await showRomView("Simulate");
     const form = screen.getByRole("form", { name: "Simulate form" });
     state(form);
@@ -169,7 +169,7 @@ describe("the ignition timing state and the timing trims (E09.7)", () => {
     });
     type(within(operation).getByLabelText("Raw counts to add"), "-3");
     await click(within(operation).getByRole("button", { name: "Apply to selection" }));
-    type(screen.getByLabelText("Label for this edit set"), "trim A -3");
+    type(screen.getByLabelText("Name for this tune"), "trim A -3");
     await showRomView("Simulate");
     const form = screen.getByRole("form", { name: "Simulate form" });
     state(form);

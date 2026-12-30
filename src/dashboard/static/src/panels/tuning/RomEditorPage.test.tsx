@@ -173,15 +173,13 @@ async function applyScale(grid: HTMLElement) {
 }
 
 describe("ROM Editor page: base and table (W09.3)", () => {
-  it("lists each image with its revision and whether it can be simulated; choosing one loads it and keeps the sha in the URL", async () => {
+  it("lists each image with its revision; choosing one loads it and keeps the sha in the URL", async () => {
     route();
     renderRomEditor(null);
     const images = await screen.findByRole("table", { name: "Base images" });
     const rows = within(images).getAllByRole("row");
     expect(within(rows[1]).getByText("ZS44A-20260920")).toBeVisible();
-    expect(within(rows[1]).getByText("can simulate")).toBeVisible();
     expect(within(rows[2]).getByText("unrecognised")).toBeVisible();
-    expect(within(rows[2]).getByText("preview only")).toBeVisible();
     // Nothing was chosen, so nothing is loaded or in the URL.
     expect(screen.queryByRole("grid")).not.toBeInTheDocument();
     expect(new URLSearchParams(window.location.search).get("rom")).toBeNull();
@@ -190,11 +188,10 @@ describe("ROM Editor page: base and table (W09.3)", () => {
     await waitFor(() =>
       expect(new URLSearchParams(window.location.search).get("rom")).toBe(SHA_K106),
     );
-    // The Simulate slot says why it is off for an image that is not a revision.
+    // An image that was never flashed can be simulated too.
     await showRomView("Simulate");
-    expect(
-      await screen.findByText(/Simulate is unavailable: base_not_a_recorded_revision/),
-    ).toBeVisible();
+    expect(screen.getByRole("form", { name: "Simulate form" })).toBeVisible();
+    expect(screen.queryByText(/Simulate is unavailable/)).not.toBeInTheDocument();
   });
 
   it("opens the image the URL names", async () => {
@@ -314,7 +311,7 @@ describe("ROM Editor page: operation, pending edits and preview", () => {
 
     // No label, no preview.
     expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
-    type(screen.getByLabelText("Label for this edit set"), "idle richer");
+    type(screen.getByLabelText("Name for this tune"), "idle richer");
     await click(screen.getByRole("button", { name: "Preview" }));
 
     const result = await screen.findByRole("region", { name: "Preview result" });
@@ -376,7 +373,7 @@ describe("ROM Editor page: operation, pending edits and preview", () => {
     const grid = await openFuelComp();
     await applyScale(grid);
     await showRomView("Edits & Preview");
-    type(screen.getByLabelText("Label for this edit set"), "x");
+    type(screen.getByLabelText("Name for this tune"), "x");
     await click(screen.getByRole("button", { name: "Preview" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Refused: value_out_of_range");
@@ -402,7 +399,7 @@ describe("ROM Editor page: operation, pending edits and preview", () => {
     const grid = await openFuelComp();
     await applyScale(grid);
     await showRomView("Edits & Preview");
-    type(screen.getByLabelText("Label for this edit set"), "x");
+    type(screen.getByLabelText("Name for this tune"), "x");
     await click(screen.getByRole("button", { name: "Preview" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Refused: no_op_edit");
@@ -474,14 +471,14 @@ describe("ROM Editor page: operation, pending edits and preview", () => {
     fireEvent.click(await findTreeTable("Fuel Compensation (Map 1)"));
     await applyScale(screen.getByRole("grid", { name: "Fuel Compensation (Map 1) cells" }));
     await showRomView("Edits & Preview");
-    type(screen.getByLabelText("Label for this edit set"), "kept");
+    type(screen.getByLabelText("Name for this tune"), "kept");
     first.unmount();
 
     // The reload comes back on the same view (`?view=edits`).
     renderRomEditor(null);
     const list = await screen.findByRole("list", { name: "Pending edits" });
     expect(within(list).getByText(/scale raw ×1\.02/)).toBeVisible();
-    expect(screen.getByLabelText("Label for this edit set")).toHaveValue("kept");
+    expect(screen.getByLabelText("Name for this tune")).toHaveValue("kept");
 
     // Another image does not see them.
     chooseRecent(/Edit from k106\.bin/);
@@ -495,7 +492,7 @@ describe("ROM Editor page: spec download and no image", () => {
     const grid = await openFuelComp();
     await applyScale(grid);
     await showRomView("Edits & Preview");
-    type(screen.getByLabelText("Label for this edit set"), "idle richer");
+    type(screen.getByLabelText("Name for this tune"), "idle richer");
     await click(screen.getByRole("button", { name: "Preview" }));
     await screen.findByRole("region", { name: "Preview result" });
 
@@ -543,7 +540,7 @@ async function previewWithLevers(levers: RomLevers | null | "absent") {
   const grid = await openFuelComp();
   await applyScale(grid);
   await showRomView("Edits & Preview");
-  type(screen.getByLabelText("Label for this edit set"), "idle richer");
+  type(screen.getByLabelText("Name for this tune"), "idle richer");
   await click(screen.getByRole("button", { name: "Preview" }));
 }
 
@@ -589,7 +586,7 @@ describe("ROM Editor page: Export to library", () => {
     const grid = await openFuelComp();
     await applyScale(grid);
     await showRomView("Edits & Preview");
-    type(screen.getByLabelText("Label for this edit set"), "idle richer");
+    type(screen.getByLabelText("Name for this tune"), "idle richer");
     await click(screen.getByRole("button", { name: "Preview" }));
     const result = await screen.findByRole("region", { name: "Preview result" });
     await click(within(result).getByRole("button", { name: "Export to library" }));
@@ -717,21 +714,20 @@ describe("ROM Editor page: what the edit can and cannot show (E09.14b)", () => {
 });
 
 describe("ROM Editor page: the Simulate slot", () => {
-  it("holds the Simulate form for a matched revision (W09.4) and gives the reason otherwise", async () => {
+  it("holds the Simulate form for a flashed tune (W09.4) and for one never flashed (W13.C1)", async () => {
     route();
     renderRomEditor();
     await screen.findByRole("grid");
     await showRomView("Simulate");
-    let slot = screen.getByRole("region", { name: "Simulate" });
-    // A matched revision: the form is there, nothing says it is unavailable.
+    const slot = screen.getByRole("region", { name: "Simulate" });
     expect(within(slot).getByRole("form", { name: "Simulate form" })).toBeVisible();
     expect(within(slot).queryByRole("note")).not.toBeInTheDocument();
     chooseRecent(/Edit from k106\.bin/);
-    expect(await screen.findByRole("note")).toHaveTextContent(
-      /Simulate is unavailable: base_not_a_recorded_revision\. The simulator needs a base recorded/,
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get("rom")).toBe(SHA_K106),
     );
-    slot = screen.getByRole("region", { name: "Simulate" });
-    expect(within(slot).getByRole("button", { name: "Run simulation" })).toBeDisabled();
+    expect(await screen.findByRole("form", { name: "Simulate form" })).toBeVisible();
+    expect(screen.queryByText(/Simulate is unavailable/)).not.toBeInTheDocument();
   });
 });
 
@@ -785,16 +781,10 @@ describe("ROM Editor page: Open ROM (W09.8)", () => {
     await waitFor(() =>
       expect(new URLSearchParams(window.location.search).get("rom")).toBe(SHA_UNRECORDED),
     );
-    // The header names the file and its state: preview only, with the reason on the Simulate slot.
+    // The header names the file and its state.
     const loaded = await screen.findByLabelText("Loaded ROM");
     expect(within(loaded).getByText("tuner-base.bin")).toBeVisible();
     expect(within(loaded).getByText("unrecognised")).toBeVisible();
-    expect(within(loaded).getByText("preview only")).toBeVisible();
-    await showRomView("Simulate");
-    expect(
-      await screen.findByText(/Simulate is unavailable: base_not_a_recorded_revision/),
-    ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Run simulation" })).toBeDisabled();
     // Not announced as a new import step, and the control is now "another".
     expect(screen.queryByText(/already in the library/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open another ROM…" })).toBeEnabled();
@@ -802,15 +792,14 @@ describe("ROM Editor page: Open ROM (W09.8)", () => {
     expect(recentEntry(/Edit from tuner-base\.bin/)).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("a recorded revision opened from a file can simulate", async () => {
+  it("names the recorded revision of an opened file", async () => {
     route(undefined, { [UPLOAD("tuned.bin")]: { ...ENTRY_TUNED, created: false } });
     window.history.replaceState(null, "", `/?rom=${SHA_K106}`);
     renderRomEditor(null);
     await screen.findByRole("grid");
     await openFile(pickFile("tuned.bin"));
     const loaded = await screen.findByLabelText("Loaded ROM");
-    await within(loaded).findByText("can simulate");
-    expect(within(loaded).getByText("tuned.bin")).toBeVisible();
+    expect(await within(loaded).findByText("tuned.bin")).toBeVisible();
     expect(within(loaded).getByText("ZS44A-20260920")).toBeVisible();
     expect(screen.queryByText(/Simulate is unavailable/)).not.toBeInTheDocument();
   });
@@ -888,7 +877,7 @@ describe("ROM Editor page: Open ROM (W09.8)", () => {
     expect(screen.getByRole("button", { name: "Edits & Preview (1)" })).toBeVisible();
 
     await openFile(pickFile("tuner-base.bin"));
-    await within(await screen.findByLabelText("Loaded ROM")).findByText("preview only");
+    await within(await screen.findByLabelText("Loaded ROM")).findByText("tuner-base.bin");
     await showRomView("Edits & Preview");
     await waitFor(() => expect(screen.getByText("No pending edits.")).toBeVisible());
 
@@ -936,7 +925,10 @@ describe("ROM Editor page: starts unloaded (W09.8)", () => {
     expect(screen.queryAllByRole("button", { pressed: true })).toHaveLength(0);
     expect(new URLSearchParams(window.location.search).get("rom")).toBeNull();
     // Only reads: no table fetch, no POST.
-    expect(allCalls().map((call) => call.path)).toEqual(["/control/rom/library"]);
+    expect(new Set(allCalls().map((call) => call.path))).toEqual(
+      new Set(["/control/rom/library", "/control/ecu/ram-tables", "/control/ecu/flash"]),
+    );
+    expect(callsTo(() => true, "POST")).toHaveLength(0);
     expect(window.localStorage.length).toBe(0);
   });
 
@@ -1060,7 +1052,7 @@ describe("ROM Editor page: three views (W10.9)", () => {
       within(views())
         .getAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["Tables", "Edits & Preview", "Simulate"]);
+    ).toEqual(["Tables", "Edits & Preview", "Simulate", "Try on the ECM"]);
     expect(pressed()).toEqual(["Tables"]);
     await showRomView("Simulate");
     const params = new URLSearchParams(window.location.search);

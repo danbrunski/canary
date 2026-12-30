@@ -108,7 +108,7 @@ async function openAndEdit(page: Page, label: string) {
   await operation.getByLabel("Rounding").selectOption("nearest");
   await operation.getByRole("button", { name: "Apply to selection" }).click();
   await showView(page, "Edits & Preview");
-  await page.getByLabel("Label for this edit set").fill(label);
+  await page.getByLabel("Name for this tune").fill(label);
   return grid;
 }
 
@@ -159,7 +159,6 @@ test("open a file, select one cell then a range, scale +2 %, preview, download t
   expect(upload?.contentType).toBe("application/octet-stream");
   expect(upload?.body?.equals(FILE_BYTES)).toBe(true);
   await expect(loaded).toContainText(ENTRY_TUNED.sha256.slice(0, 12));
-  await expect(loaded.getByText("can simulate")).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`\\?rom=${ENTRY_TUNED.sha256}`));
 
   await (await treeCopy(page, "Fuel Compensation", 1)).click();
@@ -205,7 +204,7 @@ test("open a file, select one cell then a range, scale +2 %, preview, download t
   // Preview needs a name for the set.
   const previewButton = page.getByRole("button", { name: "Preview", exact: true });
   await expect(previewButton).toBeDisabled();
-  await page.getByLabel("Label for this edit set").fill(label);
+  await page.getByLabel("Name for this tune").fill(label);
   await previewButton.click();
 
   // The request carries the exact cells, the scale and the rounding.
@@ -469,7 +468,7 @@ test("timing trims: edit trim B on its value bits with the flag kept, state the 
   await expect(page.getByRole("list", { name: "Pending edits" })).toContainText(
     "Ignition timing trim B: add raw -3 on 1 cell",
   );
-  await page.getByLabel("Label for this edit set").fill(label);
+  await page.getByLabel("Name for this tune").fill(label);
   await page.getByRole("button", { name: "Preview", exact: true }).click();
 
   const [previewed] = api.posted("/edits/preview") as RomEditPreviewRequest[];
@@ -776,7 +775,7 @@ test.describe("at phone width (412 x 915)", () => {
   });
 });
 
-test("an unrecorded base is preview only: Simulate is off and gives the reason", async ({
+test("a tune that was never flashed can be simulated, before and after a preview", async ({
   page,
 }) => {
   const api = await open(page, {
@@ -786,18 +785,11 @@ test("an unrecorded base is preview only: Simulate is off and gives the reason",
   await chooseFile(page, "tuner-base.bin");
   const loaded = page.getByLabel("Loaded ROM");
   await expect(loaded).toContainText("tuner-base.bin");
-  await expect(loaded.getByText("preview only")).toBeVisible();
-  await expect(loaded.getByText("can simulate")).toHaveCount(0);
 
   await showView(page, "Simulate");
   const form = page.getByRole("form", { name: "Simulate form" });
-  await expect(form.getByRole("note")).toContainText(
-    "Simulate is unavailable: base_not_a_recorded_revision.",
-  );
-  await expect(form.getByRole("button", { name: "Run simulation" })).toBeDisabled();
-  await expect(form.getByLabel("Baro (kPa)", { exact: true })).toBeDisabled();
+  await expect(form.getByLabel("Baro (kPa)", { exact: true })).toBeEnabled();
 
-  // It still previews: preview-only is not unusable, and the reason survives it.
   await showView(page, "Tables");
   await (await treeCopy(page, "Fuel Compensation", 1)).click();
   const grid = page.getByRole("grid", { name: "Fuel Compensation (Map 1) cells" });
@@ -808,13 +800,12 @@ test("an unrecorded base is preview only: Simulate is off and gives the reason",
   await operation.getByLabel("Rounding").selectOption("nearest");
   await operation.getByRole("button", { name: "Apply to selection" }).click();
   await showView(page, "Edits & Preview");
-  await page.getByLabel("Label for this edit set").fill("tuner base probe");
+  await page.getByLabel("Name for this tune").fill("tuner base probe");
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(page.getByRole("button", { name: "Download spec" })).toBeVisible();
   await showView(page, "Simulate");
-  await expect(form.getByRole("note")).toContainText("base_not_a_recorded_revision");
-  await expect(form.getByRole("button", { name: "Run simulation" })).toBeDisabled();
-  expect(api.posted("/simulate")).toEqual([]);
+  await expect(form.getByText(/Simulate is unavailable/)).toHaveCount(0);
+  await expect(form.getByLabel("Baro (kPa)", { exact: true })).toBeEnabled();
   expect(api.unexpected).toEqual([]);
 });
 

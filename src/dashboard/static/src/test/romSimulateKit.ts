@@ -93,7 +93,7 @@ export async function withPendingEdit(
   type(within(operation).getByLabelText("Scale (%)"), "2");
   fireEvent.change(within(operation).getByLabelText("Rounding"), { target: { value: "nearest" } });
   await click(within(operation).getByRole("button", { name: "Apply to selection" }));
-  type(screen.getByLabelText("Label for this edit set"), label);
+  type(screen.getByLabelText("Name for this tune"), label);
   await showRomView("Simulate");
   return screen.getByRole("form", { name: "Simulate form" });
 }

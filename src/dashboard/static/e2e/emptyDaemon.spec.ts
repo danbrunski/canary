@@ -15,9 +15,7 @@ import { mockDaemon } from "./fixtures/mockDaemon";
  * thing between a field rename and a dead page.
  */
 
-const PAGES = NAV.flatMap((group) => group.items)
-  .filter((item) => !item.planned)
-  .map((item) => item.id);
+const PAGES = NAV.flatMap((group) => group.items).map((item) => item.id);
 
 for (const signedIn of [false, true]) {
   // Signed in, the authenticated panels (power, capture, update) fetch too.

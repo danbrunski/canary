@@ -316,6 +316,13 @@ export async function exportRomEdits(token: string, sha: string, request: RomEdi
   return requireFields(path, body, ["entry", "created", "provenance"]);
 }
 
+/** CANary's own ROM with this tune's tables, stored in the library. */
+export async function makeCanaryRom(token: string, sha: string) {
+  const path = `${librarySha(sha)}/canary-rom`;
+  const body = await controlJson<RomUploadResponse>(path, token, { method: "POST" });
+  return requireFields(path, body, ["sha256", "revision_match"]);
+}
+
 /** `POST /control/rom/library/{sha}/simulate` — the edits run against the base
  *  over a stated grid, as one bounded off-loop job (W09). Every request field
  *  is required. A refusal is a 400 `sim_refused`, a recording capture a 409

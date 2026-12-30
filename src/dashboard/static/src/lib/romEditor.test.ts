@@ -20,7 +20,6 @@ import {
   selectionCells,
   selectionRange,
   selectionText,
-  simulateReason,
   specFileName,
   storageKey,
   valueForRaw,
@@ -453,13 +452,6 @@ describe("persistence and names", () => {
   it("names the spec file for its label", () => {
     expect(specFileName("idle 2 % richer")).toBe("idle_2_richer.edit-spec.yaml");
     expect(specFileName("  ")).toBe("rom-edit.edit-spec.yaml");
-  });
-
-  it("allows simulation only for a matched revision", () => {
-    expect(simulateReason({ status: "matched", revision: "ZS44A-20261004" })).toBeNull();
-    for (const status of ["reference", "unrecognised", "unknown"]) {
-      expect(simulateReason({ status, revision: null })).toBe("base_not_a_recorded_revision");
-    }
   });
 });
 

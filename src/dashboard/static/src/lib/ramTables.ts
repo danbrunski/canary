@@ -1,4 +1,4 @@
-// What the RAM Tables page says about cells, results and refusals (W11.C6).
+// What the ROM Editor says about a temporary tune: cells, results and refusals (W13).
 
 import type { RamLiveCell, RamPlannedCell, RamTablesResult } from "../types/ramTables";
 import type { RomTableAxis, RomTableValues } from "../types/romLibrary";
@@ -95,7 +95,7 @@ export function resultNotice(last: RamTablesResult | null): NoticeState | null {
         kind: "ok",
         text:
           last.operation === "reload"
-            ? "The ECM restarted, and CANary loaded your tables again."
+            ? "The ECM restarted, and CANary loaded your temporary tune again."
             : "Loaded, and read back from the ECM.",
       };
     case "restored":
@@ -106,7 +106,7 @@ export function resultNotice(last: RamTablesResult | null): NoticeState | null {
       if (last.operation !== "read") {
         return {
           kind: "error",
-          text: `The change did not finish. Read the ECM's tables before you drive. ${why}`,
+          text: `The change did not finish. Ask the ECM what it runs before you drive. ${why}`,
         };
       }
   }

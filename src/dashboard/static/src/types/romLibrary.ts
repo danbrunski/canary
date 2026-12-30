@@ -10,7 +10,8 @@
 
 /** How an image entered the library. An image added twice keeps one entry
  *  and gains the second source. */
-export type RomSource = "upload_plain" | "upload_osirisrom" | "ecu_read" | "rom_editor_export";
+export type RomSource =
+  "upload_plain" | "upload_osirisrom" | "ecu_read" | "rom_editor_export" | "canary_rom";
 
 /** Where a ROM Editor export came from (`rom_editor.export_edits`): the parent
  *  image, the edit spec, the map and the calibration it was made with. */
@@ -163,6 +164,9 @@ export interface RomLibraryEntry {
   revision_match: RomRevisionMatch;
   /** Why the vehicle's map does not apply to this image, when it does not. */
   map_reason?: string | null;
+  /** Whether this is CANary's own ROM; false when one can be made with its tables, null
+   *  when CANary has none for its calibration. */
+  canary_rom?: boolean | null;
   /** The profile whose map describes the image (`daemon.rom_map_lookup`: on a
    *  desk or companion, the one naming its calibration); null when none does. */
   map_profile?: string | null;

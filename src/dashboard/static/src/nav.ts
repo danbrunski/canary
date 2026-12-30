@@ -26,8 +26,6 @@ export const NAV: NavGroupDef[] = [
       { id: "tuning-rom-library", label: "ROM Library", group: "tuning" },
       { id: "tuning-calibration", label: "Calibration", group: "tuning" },
       { id: "tuning-rom-editor", label: "ROM Editor", group: "tuning" },
-      { id: "tuning-ram-tables", label: "RAM Tables", group: "tuning" },
-      { id: "tuning-flash", label: "Flash", group: "tuning", planned: true },
     ],
   },
   {

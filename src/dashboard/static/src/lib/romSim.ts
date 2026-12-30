@@ -784,15 +784,13 @@ export function seedForm(
 
 // -- blocked, and failures ------------------------------------------------------------------
 
-/** Why Simulate is off. `base_not_a_recorded_revision` is the server's own
- *  reason (`rom_editor.sim_base`); `preview_refused` is the page's. */
+/** Why Simulate is off: the server's own reasons (`rom_editor.sim_base`), and
+ *  `preview_refused`, the page's. A tune need not have been flashed. */
 export const SIM_BLOCK_TEXT: Record<string, string> = {
-  base_not_a_recorded_revision:
-    "The simulator needs a base recorded in tune_revisions.yaml. This image is not one (a reference image, such as a tuner's base that was never flashed, is not a revision), so edits can be previewed but not simulated.",
   sim_kit_undeclared:
     "This vehicle declares no simulator (no sim_kit.yaml), so edits can be previewed from the ROM map but not simulated, and what they reach is not traced.",
   sim_other_program:
-    "This image is CANary's own ROM, and the simulator models the program it replaces. Edits can be previewed and exported, but not simulated, and what they reach is not traced.",
+    "This image says it is CANary's own ROM, but its program is not the one that ROM is built with, so the simulator does not know it. Edits can be previewed but not simulated, and what they reach is not traced.",
   preview_refused:
     "The last preview was refused, so these edits cannot run. Fix or remove the edit that was refused, then preview again.",
 };

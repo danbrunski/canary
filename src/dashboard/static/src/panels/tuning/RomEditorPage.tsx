@@ -4,9 +4,10 @@ import { getRomLibrary, getRomTables, uploadRomImage } from "../../api/workbench
 import { Notice } from "../../components/Notice";
 import { Panel } from "../../components/Panel";
 import { SegmentedControl, type SegmentOption } from "../../components/SegmentedControl";
-import { reloaded } from "../../hooks/followUpRead";
+import { followUpFailureText, reloaded } from "../../hooks/followUpRead";
 import { TelemetryChannelsContext } from "../../hooks/telemetryChannels";
 import { useControlResource } from "../../hooks/useControlResource";
+import { useEcmTune } from "../../hooks/useEcmTune";
 import { useEditSession } from "../../hooks/useEditSession";
 import { useGeneration } from "../../hooks/useGeneration";
 import { useIsNarrow } from "../../hooks/useMediaQuery";
@@ -15,7 +16,6 @@ import { usePreviewExport } from "../../hooks/usePreviewExport";
 import { useSimRun } from "../../hooks/useSimRun";
 import type { LoadedRom } from "../../hooks/useTuningContext";
 import {
-  SIMULATE_REASON_TEXT,
   buildEdits,
   describeOperation,
   duplicateCells,
@@ -23,7 +23,6 @@ import {
   isSimulatedSlot,
   isViewableTable,
   pendingCellSet,
-  simulateReason,
   specFileName,
   tableChoice,
   valueMask,
@@ -36,13 +35,15 @@ import {
   refusalText,
 } from "../../lib/romLibrary";
 import { SIM_BLOCK_TEXT, resultFileName } from "../../lib/romSim";
+import { buttonClass } from "../../styles";
 import type { StatusResponse, WorkbenchItem } from "../../types";
 import type { CellSelection, RomEditOperation } from "../../types/romEditor";
 import type { RomLibraryEntry, RomTableValues } from "../../types/romLibrary";
 import { downloadText } from "../../util/browser";
-import { BasePicker, SimulateChip } from "./romEditor/BasePicker";
+import { BasePicker } from "./romEditor/BasePicker";
 import type { GridOverlay } from "../cellOverlay";
 import { CellGrid } from "./romEditor/CellGrid";
+import { EcmTune, type TuneActions } from "./romEditor/EcmTune";
 import { LiveOverlay } from "./romEditor/LiveOverlay";
 import { OpenRom } from "./romEditor/OpenRom";
 import { OperationPanel } from "./romEditor/OperationPanel";
@@ -54,6 +55,7 @@ import { SimCancelled, SimFailureAlert, SimRunning } from "./romEditor/SimRunSta
 import { SavedRuns } from "./romEditor/SavedRuns";
 import { SimResults } from "./romEditor/SimResults";
 import { TableTree } from "./romEditor/TableTree";
+import { TryView } from "./romEditor/TryView";
 import { RevisionChip } from "./romLibraryParts";
 import { TokenRequired } from "../../components/TokenRequired";
 
@@ -83,9 +85,9 @@ function writeShaToUrl(sha: string) {
  *  unknown value is Tables. */
 const VIEW_PARAM = "view";
 
-type RomView = "tables" | "edits" | "simulate";
+type RomView = "tables" | "edits" | "simulate" | "try";
 
-const ROM_VIEWS: readonly RomView[] = ["tables", "edits", "simulate"];
+const ROM_VIEWS: readonly RomView[] = ["tables", "edits", "simulate", "try"];
 
 function viewFromUrl(): RomView {
   try {
@@ -118,19 +120,19 @@ const NO_CHANNELS = new Map<string, ChannelSnapshot>();
  *  edited table is verified.
  *
  *  Loaded, the image is a one-line header (name, sha, chips, Open another
- *  ROM…, Recent ▾) over three views (W10): Tables (a tree grouped as
+ *  ROM…, Recent ▾) over four views (W10, W13): Tables (a tree grouped as
  *  `rom_map.yaml` files the tables, each slotted table one family over its
  *  Map 1-5 copies, with Editable / View only / All; a select below 900px;
- *  beside the chosen table's grid and operation), Edits & Preview, and
- *  Simulate. There is no slot choice: the slot is the chosen table's own. The
+ *  beside the chosen table's grid and operation), Edits & Preview, Simulate,
+ *  and Try on the ECM, which loads the tune as a temporary one and is where a
+ *  tried tune is kept (flashed) or dropped. There is no slot choice: the slot is the chosen table's own. The
  *  view rides
  *  in `?view=` beside `?rom=`. Hidden views stay mounted, so a half-typed
  *  operation or Simulate form survives a switch, and a run keeps going when
  *  its view is left. The live overlay (inferred cell, ECM cell, log coverage)
  *  sits behind a toggle on the tables the vehicle maps a trace to, mounted
- *  only while Tables shows. The edited image never leaves the server: it is
- *  not stored, not downloadable, and not flashable. A flash is the Flash
- *  page's explicit act. */
+ *  only while Tables shows. With nothing loaded, the page starts from what the
+ *  ECM runs. */
 export function RomEditorPage({
   token,
   channels = NO_CHANNELS,
@@ -154,14 +156,15 @@ export function RomEditorPage({
     useCallback((signal: AbortSignal) => getRomLibrary(token, signal), [token]),
     { enabled, intervalMs: null },
   );
-  const stored = library.data?.entries ?? [];
   // A file just opened is held here until the library list has caught up, so
   // the editor never shows another image in between.
   const [opened, setOpened] = useState<OpenedRom | null>(null);
-  const entries =
-    opened && !stored.some((entry) => entry.sha256 === opened.entry.sha256)
+  const entries = useMemo(() => {
+    const stored = library.data?.entries ?? [];
+    return opened && !stored.some((entry) => entry.sha256 === opened.entry.sha256)
       ? [opened.entry, ...stored]
       : stored;
+  }, [library.data, opened]);
   const [chosen, setChosen] = useState<string | null>(shaFromUrl);
   // Unloaded until the operator opens a file, picks a recent one, or arrives
   // by a `?rom=<sha>` link: never a base nobody chose.
@@ -224,12 +227,42 @@ export function RomEditorPage({
   useEffect(() => {
     onLoadedChange?.(selectedSha && name ? { sha256: selectedSha, name } : null);
   }, [onLoadedChange, selectedSha, name]);
-  const choose = (sha: string) => {
+  const choose = useCallback((sha: string) => {
     setChosen(sha);
     writeShaToUrl(sha);
-  };
+  }, []);
+  const editTune = useCallback(
+    (sha: string) => {
+      writeViewToUrl("tables");
+      choose(sha);
+    },
+    [choose],
+  );
+  const refreshLibrary = library.refresh;
+  const [listError, setListError] = useState<string | null>(null);
+  /** Open a tune that was just stored, where it can be tried. */
+  const openMade = useCallback(
+    async (entry: RomLibraryEntry) => {
+      writeViewToUrl("try");
+      setOpened({ entry, name: entryTitle(entry), existed: false });
+      choose(entry.sha256);
+      setListError(null);
+      setListError(followUpFailureText(await refreshLibrary()));
+    },
+    [choose, refreshLibrary],
+  );
   return (
     <section className="space-y-4">
+      {nothingLoaded && !loading && (
+        <OnThisEcm
+          token={token}
+          status={status}
+          entries={entries}
+          onEdit={editTune}
+          onMade={openMade}
+          onLibraryChanged={refreshLibrary}
+        />
+      )}
       {/* Not clipped: the Recent ▾ menu hangs below this one-line panel. */}
       <Panel
         title="ROM Editor"
@@ -239,16 +272,14 @@ export function RomEditorPage({
         <div className={nothingLoaded ? "space-y-4" : "space-y-2"}>
           {nothingLoaded && (
             <p className="text-sm text-fg-dim">
-              Look at every table in a ROM, shaded from low to high, and edit the fuel chain (Fuel
-              Targets, Fuel Compensation and K) and the ignition timing trims (A and B) in the map
-              slot the engine runs, then see the tables after the edits. The edited image is never
-              stored or offered: you get an edit spec, a reviewable file that reproduces the edit
-              from its base. Opening a file adds it to the ROM library, kept by its hash. Nothing
-              here writes the ECU.
+              Open a tune and edit its fuel and timing tables, simulate the change if you like, then
+              try it on the ECM. A tune you try is temporary until you keep it. Opening a file adds
+              it to the ROM library.
             </p>
           )}
           {!token && <TokenRequired purpose="use the ROM Editor" />}
           {library.error && <Notice notice={{ kind: "error", text: library.error }} />}
+          {listError && <Notice notice={{ kind: "error", text: listError }} />}
           <OpenRom
             label={nothingLoaded ? "Open ROM…" : "Open another ROM…"}
             primary={nothingLoaded && !loading}
@@ -270,7 +301,6 @@ export function RomEditorPage({
                   {selected.sha256.slice(0, 12)}
                 </span>
                 <RevisionChip match={selected.revision_match} />
-                <SimulateChip reason={simulateReason(selected.revision_match)} />
               </div>
             ) : (
               <span className="text-sm text-fg-dim">
@@ -306,14 +336,28 @@ export function RomEditorPage({
             key={selected.sha256}
             token={token}
             entry={selected}
+            entries={entries}
             status={status}
             selectedLogId={selectedLogId}
             onNavigate={onNavigate}
+            onEdit={editTune}
+            onMade={openMade}
+            onLibraryChanged={refreshLibrary}
           />
         </TelemetryChannelsContext.Provider>
       )}
     </section>
   );
+}
+
+function OnThisEcm(
+  props: TuneActions & {
+    token: string;
+    status: StatusResponse | null;
+    entries: RomLibraryEntry[];
+  },
+) {
+  return <EcmTune ecm={useEcmTune(props.token)} {...props} />;
 }
 
 interface OpenedRom {
@@ -329,12 +373,17 @@ interface OpenedRom {
 const Workspace = memo(function Workspace({
   token,
   entry,
+  entries,
   status,
   selectedLogId,
   onNavigate,
-}: {
+  onEdit,
+  onMade,
+  onLibraryChanged,
+}: TuneActions & {
   token: string;
   entry: RomLibraryEntry;
+  entries: RomLibraryEntry[];
   status: StatusResponse | null;
   selectedLogId: string | null;
   onNavigate?: (item: WorkbenchItem) => void;
@@ -371,6 +420,14 @@ const Workspace = memo(function Workspace({
   );
   const session = useEditSession(sha, invalidate);
   const { pending, edits, label } = session;
+  const { clear } = session;
+  const openSaved = useCallback(
+    (made: RomLibraryEntry) => {
+      clear();
+      void onMade(made);
+    },
+    [clear, onMade],
+  );
   const simRun = useSimRun({ token, sha, entry, baseTables, pending, edits });
   const { sim } = simRun;
 
@@ -432,11 +489,11 @@ const Workspace = memo(function Workspace({
       ? "preview_refused"
       : preview.kind === "ok"
         ? preview.data.sim_base.reason
-        : simulateReason(entry.revision_match);
+        : null;
   const simBlocked = simBlockedReason
     ? {
         reason: simBlockedReason,
-        text: SIM_BLOCK_TEXT[simBlockedReason] ?? SIMULATE_REASON_TEXT[simBlockedReason] ?? "",
+        text: SIM_BLOCK_TEXT[simBlockedReason] ?? "",
       }
     : null;
 
@@ -456,7 +513,12 @@ const Workspace = memo(function Workspace({
       label: pending.length > 0 ? `Edits & Preview (${pending.length})` : "Edits & Preview",
     },
     { id: "simulate", label: `Simulate${simState}` },
+    { id: "try", label: "Try on the ECM" },
   ];
+  const show = (next: RomView) => {
+    setView(next);
+    writeViewToUrl(next);
+  };
   const chooseTable = (item: RomTableValues) => {
     setChoice(tableChoice(item));
     setSelection(null);
@@ -481,10 +543,7 @@ const Workspace = memo(function Workspace({
         label="ROM Editor views"
         options={views}
         value={view}
-        onChange={(next) => {
-          setView(next);
-          writeViewToUrl(next);
-        }}
+        onChange={show}
         className="flex-wrap"
       />
       {/* Every view stays mounted while hidden: SimForm's typed fields and
@@ -621,9 +680,36 @@ const Workspace = memo(function Workspace({
                 onDownloadImage={(exportSha) => void downloadExport(exportSha)}
               />
             )}
+            {preview.kind === "ok" && (
+              <div role="group" aria-label="Next step" className="flex flex-wrap gap-2">
+                <button type="button" className={buttonClass} onClick={() => show("simulate")}>
+                  Simulate it
+                </button>
+                <button type="button" className={buttonClass} onClick={() => show("try")}>
+                  Try it on the ECM
+                </button>
+              </div>
+            )}
           </div>
         </Panel>
       </div>
+
+      {/* Mounted only while shown: it asks the daemon about the ECM as it goes. */}
+      {view === "try" && (
+        <TryView
+          token={token}
+          status={status}
+          entry={entry}
+          entries={entries}
+          tables={baseTables}
+          edits={edits}
+          label={label}
+          onLabel={session.setLabel}
+          onSaved={openSaved}
+          onEdit={onEdit}
+          onLibraryChanged={onLibraryChanged}
+        />
+      )}
 
       <section
         aria-label="Simulate"

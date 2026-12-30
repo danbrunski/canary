@@ -223,12 +223,7 @@ export function previewFor(
       : LEVERS_TIMING_TRIM,
     sim_base: matched
       ? { ok: true, status: "matched", revision: "ZS44A-20260920", reason: null }
-      : {
-          ok: false,
-          status: "unrecognised",
-          revision: null,
-          reason: "base_not_a_recorded_revision",
-        },
+      : { ok: true, status: "unrecognised", revision: null, reason: null },
   };
 }
 

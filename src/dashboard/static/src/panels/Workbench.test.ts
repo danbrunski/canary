@@ -72,7 +72,7 @@ describe("Workbench navigation", () => {
       "aria-current",
       "page",
     );
-    for (const label of ["Logging", "Logs", "ROM Library", "ROM Editor", "RAM Tables"]) {
+    for (const label of ["Logging", "Logs", "ROM Library", "ROM Editor"]) {
       expect(sidebar().getByRole("button", { name: label })).toBeInTheDocument();
     }
     for (const label of ["Charts", "Anomalies", "System Info"]) {
@@ -156,12 +156,6 @@ describe("Workbench navigation", () => {
   it("no nav item is left marked 'soon' — data-sessions (6.13) was the last placeholder", () => {
     renderAt("observe-charts");
     expect(screen.queryByText("soon")).not.toBeInTheDocument();
-  });
-
-  it("distinguishes planned entries from backend placeholders", () => {
-    renderAt("tuning-flash");
-    expect(screen.getAllByText("planned").length).toBeGreaterThan(0);
-    expect(screen.getByText(/waits on the server-side flash interlocks/)).toBeInTheDocument();
   });
 
   it("tuning-logs loads directly with empty group state: the browser, no viewer (W04)", async () => {

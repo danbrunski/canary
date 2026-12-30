@@ -18,8 +18,8 @@ import {
   field,
   presetState,
 } from "../../test/romSimulateKit";
-import { callsTo, click, renderRomEditor, type } from "../../test/controlRoutes";
-import { chooseRecent, showRomView } from "../../test/romEditorViews";
+import { callsTo, click, type } from "../../test/controlRoutes";
+import { showRomView } from "../../test/romEditorViews";
 import { documentedSimFields } from "../../test/romSimDoc";
 import { SHIPPED_TYPICAL, leftEmptyOf, typicalWith } from "../../test/romTypicalFixtures";
 
@@ -147,9 +147,7 @@ describe("Fill typical values", () => {
     ]).toEqual(edges);
     expect(field(form, "Draws").value).toBe("");
     expect(field(form, "Seed").value).toBe("");
-    expect(screen.getByLabelText<HTMLInputElement>("Label for this edit set").value).toBe(
-      "idle richer",
-    );
+    expect(screen.getByLabelText<HTMLInputElement>("Name for this tune").value).toBe("idle richer");
     expect(presetState(form)).toHaveTextContent("No preset pressed");
   });
 
@@ -405,13 +403,17 @@ describe("Fill typical values", () => {
   });
 
   it("is off when Simulate is, with the form's own reason", async () => {
-    route({ typical: SHIPPED_TYPICAL });
-    renderRomEditor();
-    await screen.findByRole("grid");
+    const refusal = { error: "edit_refused", kind: "rom_effect", reason: "value_out_of_range" };
+    route({
+      typical: SHIPPED_TYPICAL,
+      preview: new HttpError(400, JSON.stringify({ detail: { ...refusal, message: "no" } })),
+    });
+    const form = await withPendingEdit();
+    await showRomView("Edits & Preview");
+    await click(screen.getByRole("button", { name: "Preview" }));
+    await screen.findByText("Refused: value_out_of_range");
     await showRomView("Simulate");
-    chooseRecent(/Edit from k106\.bin/);
-    await screen.findByRole("note");
-    const form = screen.getByRole("form", { name: "Simulate form" });
+    expect(within(form).getByRole("note")).toHaveTextContent(/preview_refused/);
     expect(typicalButton(form)).toBeDisabled();
     expect(typicalCalls()).toHaveLength(0);
   });

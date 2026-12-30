@@ -48,7 +48,7 @@ function Provenance({
         </dd>
         <dt className="text-fg-dim">kind, base revision</dt>
         <dd>
-          {design.kind}, {design.base_revision}
+          {design.kind}, {design.base_revision ?? "no flash on record"}
         </dd>
         <dt className="text-fg-dim">points, weight</dt>
         <dd>

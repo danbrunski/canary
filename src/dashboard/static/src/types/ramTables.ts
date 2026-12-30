@@ -40,6 +40,8 @@ export interface RamTablesRead {
   restart_reloads_flashed: boolean;
   /** The library image last sent as the live tables; null when CANary did not send them. */
   image_sha256: string | null;
+  /** The library image the flashed tables are from; null when none is known to be. */
+  flashed_image_sha256: string | null;
   changes: RamLiveCell[];
   /** Why `changes` could not be worked out, when it could not. */
   not_understood: string | null;
@@ -70,6 +72,9 @@ export interface RamTablesState {
   /** Null until read, and again whenever the ECM stops or a change is running. */
   tables: RamTablesRead | null;
   last: RamTablesResult | null;
+  /** Whether the ECM runs CANary's own ROM, the only one that takes a tune without a
+   *  flash; null until it has said what it runs. */
+  canary_rom: boolean | null;
   /** Null where nothing watches for an ECM restart. */
   reload: RamTablesReload | null;
 }

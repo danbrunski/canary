@@ -62,7 +62,6 @@ import { ModelHealthPanel } from "./ModelHealthPanel";
 import { ModelPanel } from "./ModelPanel";
 import { MonitorsPanel } from "./MonitorsPanel";
 import { NetworkPanel } from "./NetworkPanel";
-import { PlaceholderPanel } from "./PlaceholderPanel";
 import { PairedDevicesPanel } from "./PairedDevicesPanel";
 import { PowerPanel } from "./PowerPanel";
 import { ProfilesPanel } from "./ProfilesPanel";
@@ -91,7 +90,6 @@ const loadTuning = {
   analysis: () => import("./tuning/AnalysisPage"),
   romLibrary: () => import("./tuning/RomLibraryPage"),
   calibration: () => import("./tuning/CalibrationPage"),
-  ramTables: () => import("./tuning/RamTablesPage"),
 };
 const LoggingPage = lazyChunk(loadTuning.logging, "LoggingPage");
 const RomEditorPage = lazyChunk(loadTuning.romEditor, "RomEditorPage");
@@ -99,7 +97,6 @@ const LogsPage = lazyChunk(loadTuning.logs, "LogsPage", { memoised: true });
 const AnalysisPage = lazyChunk(loadTuning.analysis, "AnalysisPage", { memoised: true });
 const RomLibraryPage = lazyChunk(loadTuning.romLibrary, "RomLibraryPage", { memoised: true });
 const CalibrationPage = lazyChunk(loadTuning.calibration, "CalibrationPage", { memoised: true });
-const RamTablesPage = lazyChunk(loadTuning.ramTables, "RamTablesPage");
 
 /** Fetch every Engine Tuning chunk, one after another, so the service worker
  *  caches them and the pages open while the Pi is unreachable (operator,
@@ -171,7 +168,6 @@ const Pure = {
   DatasetHealthPanel: memo(DatasetHealthPanel),
   CustomPidsPanel: memo(CustomPidsPanel),
   ExportPanel: memo(ExportPanel),
-  PlaceholderPanel: memo(PlaceholderPanel),
 };
 
 /** The parked workspace: the area bar (one tab per NAV group, W10), the
@@ -249,13 +245,12 @@ export function Workbench({ active, onNavigate, data, phone = false }: Workbench
               <button
                 key={item.id}
                 type="button"
-                className={cn(navItemClass(active === item.id), item.planned && "text-fg-faint")}
+                className={navItemClass(active === item.id)}
                 aria-current={active === item.id ? "page" : undefined}
                 onClick={() => onNavigate(item.id)}
               >
                 {item.label}
                 {item.placeholder && <span className="ml-1.5 text-micro text-fg-faint">soon</span>}
-                {item.planned && <span className="ml-1.5 text-micro text-fg-faint">planned</span>}
               </button>
             ))}
           <button
@@ -386,8 +381,6 @@ function renderItem(
       return <RomLibraryPage token={d.token} status={d.status} />;
     case "tuning-calibration":
       return <CalibrationPage token={d.token} status={d.status} />;
-    case "tuning-ram-tables":
-      return <RamTablesPage token={d.token} status={d.status} onNavigate={onNavigate} />;
     case "tuning-rom-editor":
       return (
         <RomEditorPage
@@ -397,14 +390,6 @@ function renderItem(
           selectedLogId={tuning.selectedLogId}
           onNavigate={onNavigate}
           onLoadedChange={tuning.setLoadedRom}
-        />
-      );
-    case "tuning-flash":
-      return (
-        <Pure.PlaceholderPanel
-          title="Flash"
-          task="W07"
-          summary="Module programming waits on the server-side flash interlocks."
         />
       );
   }

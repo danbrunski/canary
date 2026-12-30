@@ -719,17 +719,3 @@ export function specFileName(label: string): string {
     .replace(/^_+|_+$/g, "");
   return `${stem || "rom-edit"}.edit-spec.yaml`;
 }
-
-/** Whether a library entry can be simulated and, if not, the reason. The
- *  rule is `rom_editor.sim_base`: a `matched` revision only. */
-export function simulateReason(
-  revisionMatch: { status: string; revision: string | null } | null | undefined,
-): string | null {
-  if (revisionMatch?.status === "matched" && revisionMatch.revision) return null;
-  return "base_not_a_recorded_revision";
-}
-
-export const SIMULATE_REASON_TEXT: Record<string, string> = {
-  base_not_a_recorded_revision:
-    "The simulator needs a base recorded in tune_revisions.yaml. This image is not one (a reference image, such as a tuner's base that was never flashed, is not a revision), so edits can be previewed but not simulated.",
-};

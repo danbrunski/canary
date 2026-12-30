@@ -43,17 +43,15 @@ const save = vi.mocked(downloadText);
 setUpSimulateTests();
 
 describe("the Simulate form: off, empty, and honest about it", () => {
-  it("is off for a base that is not a recorded revision, with the reason", async () => {
+  it("is on for a tune that was never flashed", async () => {
     route();
     renderRomEditor();
     await screen.findByRole("grid");
     await showRomView("Simulate");
     chooseRecent(/Edit from k106\.bin/);
-    const note = await screen.findByRole("note");
-    expect(note).toHaveTextContent(/Simulate is unavailable: base_not_a_recorded_revision\./);
-    const form = screen.getByRole("form", { name: "Simulate form" });
-    expect(runButton(form)).toBeDisabled();
-    expect(within(form).getByLabelText("Baro (kPa)")).toBeDisabled();
+    const form = await screen.findByRole("form", { name: "Simulate form" });
+    expect(within(form).getByLabelText("Baro (kPa)")).toBeEnabled();
+    expect(screen.queryByText(/Simulate is unavailable/)).not.toBeInTheDocument();
   });
 
   it("is off while the preview has a refusal, with the reason", async () => {

@@ -100,6 +100,7 @@ export const SOURCE_TEXT: Record<RomSource, string> = {
   upload_osirisrom: "uploaded .OsirisROM",
   ecu_read: "ECU read",
   rom_editor_export: "ROM Editor export",
+  canary_rom: "made by CANary",
 };
 
 /** Every source an entry arrived by, deduplicated, oldest first. */

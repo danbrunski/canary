@@ -19,7 +19,7 @@ export function PendingEdits({
   busy: boolean;
 }) {
   const blocked =
-    pending.length === 0 ? "Apply at least one edit." : !label.trim() ? "Name the edit set." : null;
+    pending.length === 0 ? "Apply at least one edit." : !label.trim() ? "Name the tune." : null;
   return (
     <div className="space-y-3">
       {pending.length === 0 ? (
@@ -54,7 +54,7 @@ export function PendingEdits({
       )}
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex min-w-60 flex-1 flex-col gap-1 text-sm">
-          Label for this edit set
+          Name for this tune
           <input
             className={inputClass}
             value={label}

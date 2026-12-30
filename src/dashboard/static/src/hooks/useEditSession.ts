@@ -44,5 +44,13 @@ export function useEditSession(sha: string, onEdited: () => void) {
     [onEdited],
   );
 
-  return { pending, edits, label, add, remove, setLabel };
+  /** The edits were stored as a tune of their own. Written here as well as by the effect,
+   *  which does not run when the caller opens that tune in the same step. */
+  const clear = useCallback(() => {
+    saveEditorState(sha, { label: "", pending: [] });
+    setPending([]);
+    setLabel("");
+  }, [sha, setLabel]);
+
+  return { pending, edits, label, add, remove, setLabel, clear };
 }

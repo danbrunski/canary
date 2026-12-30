@@ -1,25 +1,10 @@
 import { TableScroll } from "../../../components/TableScroll";
-import { simulateReason } from "../../../lib/romEditor";
 import { entryTitle } from "../../../lib/romLibrary";
 import { buttonClass, cn, smallLabelClass } from "../../../styles";
 import type { RomLibraryEntry } from "../../../types/romLibrary";
-import { Chip, RevisionChip } from "../romLibraryParts";
+import { RevisionChip } from "../romLibraryParts";
 
-/** Whether the simulator can use an image: a recorded revision only. */
-export function SimulateChip({ reason }: { reason: string | null }) {
-  return reason === null ? (
-    <Chip tone="ok" title="A recorded revision: the simulator can use it as a base">
-      can simulate
-    </Chip>
-  ) : (
-    <Chip tone="warn" title={reason}>
-      preview only
-    </Chip>
-  );
-}
-
-/** The library images an edit can start from: label, revision match, and
- *  whether the simulator can use the image (a matched revision only). */
+/** The library images an edit can start from: label and revision match. */
 export function BasePicker({
   entries,
   selectedSha,
@@ -37,14 +22,12 @@ export function BasePicker({
             <th className="py-2 pr-3">Image</th>
             <th className="py-2 pr-3">Calibration</th>
             <th className="py-2 pr-3">Revision</th>
-            <th className="py-2 pr-3">Simulate</th>
             <th className="py-2" />
           </tr>
         </thead>
         <tbody>
           {entries.map((entry) => {
             const title = entryTitle(entry);
-            const reason = simulateReason(entry.revision_match);
             const selected = entry.sha256 === selectedSha;
             return (
               <tr
@@ -60,9 +43,6 @@ export function BasePicker({
                 <td className="py-2 pr-3 font-num">{entry.calibration_id ?? "not readable"}</td>
                 <td className="py-2 pr-3">
                   <RevisionChip match={entry.revision_match} />
-                </td>
-                <td className="py-2 pr-3">
-                  <SimulateChip reason={reason} />
                 </td>
                 <td className="py-2">
                   <button

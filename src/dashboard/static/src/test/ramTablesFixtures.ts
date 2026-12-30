@@ -1,8 +1,8 @@
 // `/control/ecu/ram-tables` as the daemon answered it on the bench ECM on 2026-12-29
-// (W11.C6): one fuel cell changed in RAM.
+// (W13): one fuel cell changed by a temporary tune.
 
 import type { RamTablesPreview, RamTablesRead, RamTablesState } from "../types/ramTables";
-import { SHA_TUNED } from "./romLibraryFixtures";
+import { SHA_K106, SHA_TUNED } from "./romLibraryFixtures";
 
 export const FLASHED_READ: RamTablesRead = {
   read_at: "2026-12-30T04:19:21Z",
@@ -11,6 +11,7 @@ export const FLASHED_READ: RamTablesRead = {
   runs_flashed_table: true,
   restart_reloads_flashed: true,
   image_sha256: null,
+  flashed_image_sha256: SHA_K106,
   changes: [],
   not_understood: null,
 };
@@ -39,6 +40,7 @@ export function ramState(overrides: Partial<RamTablesState> = {}): RamTablesStat
     running: null,
     tables: FLASHED_READ,
     last: null,
+    canary_rom: true,
     reload: {
       status: "nothing_approved",
       detail: "after a restart the ECM stays on its flashed tables",

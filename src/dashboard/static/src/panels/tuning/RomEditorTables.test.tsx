@@ -239,7 +239,7 @@ describe("ROM Editor: every table, shaded", () => {
   it("says Opening a file adds it to the library before anything is loaded, and not after", async () => {
     route(TABLES_ALL_2D);
     render(<RomEditorPage token="t" status={null} />);
-    const intro = /Opening a file adds it to the ROM library, kept by its hash/;
+    const intro = /Opening a file adds it to the ROM library/;
     expect(await screen.findByText(intro)).toBeVisible();
     fireEvent.click(await screen.findByRole("button", { name: /Edit from/ }));
     await screen.findByRole("navigation", { name: "Tables" });

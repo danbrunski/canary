@@ -19,8 +19,6 @@ export type WorkbenchItem =
   | "tuning-rom-library"
   | "tuning-calibration"
   | "tuning-rom-editor"
-  | "tuning-ram-tables"
-  | "tuning-flash"
   | "diag-anomalies"
   | "diag-dtc"
   | "diag-functions"
@@ -57,8 +55,6 @@ export interface NavItemDef {
   /** Backend exists; the rich UI is a later Phase-6 task (rendered as a
    *  labeled placeholder for now so the shell can already hold it). */
   placeholder?: boolean;
-  /** Reserved workflow whose implementation intentionally has not landed. */
-  planned?: boolean;
 }
 
 export interface NavGroupDef {

@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 
 import { PHONE_TABS, moreNavGroups, phoneTabFor } from "../nav";
-import { bottomBarClass, bottomTabClass, cn, sheetItemClass } from "../styles";
+import { bottomBarClass, bottomTabClass, sheetItemClass } from "../styles";
 import type { AppMode, NavGroupDef, WorkbenchItem } from "../types";
 import { Sheet } from "./Sheet";
 
@@ -69,7 +69,7 @@ export function PhoneNav({ mode, item, onDrive, onNavigate, groups }: PhoneNavPr
                     <button
                       key={entry.id}
                       type="button"
-                      className={cn(sheetItemClass(current), entry.planned && "text-fg-faint")}
+                      className={sheetItemClass(current)}
                       aria-current={current ? "page" : undefined}
                       onClick={() => {
                         onNavigate(entry.id);
@@ -79,9 +79,6 @@ export function PhoneNav({ mode, item, onDrive, onNavigate, groups }: PhoneNavPr
                       {entry.label}
                       {entry.placeholder && (
                         <span className="ml-1.5 text-caption text-fg-faint">soon</span>
-                      )}
-                      {entry.planned && (
-                        <span className="ml-1.5 text-caption text-fg-faint">planned</span>
                       )}
                     </button>
                   );
