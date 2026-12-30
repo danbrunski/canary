@@ -121,7 +121,8 @@ engine torque map. K is in the slot too, and the
 operator allowed it on 2026-12-29 (see "Design rules"). CANary refuses the rev limiter and
 torque map for now. Torque cap
 (`0x8EBC`, `0x9308`), injector constants, MAF curve and the hold limit (`0x8794`) still
-need a flash.
+need a flash. CANary's own ROM is to add the MAF curve, the injector-flow scaler and the cam
+target ([W12](../roadmap/tasks/W12-canary-program.md), section F).
 
 **Replaced the same day:** the ECM side becomes our own code on Nissan's factory program,
 [W12](../roadmap/tasks/W12-canary-program.md), not UpRev's service. The paragraph below

@@ -23,6 +23,8 @@ not been on the truck.
   Nissan's code and our own requirements.
 - **No 180 km/h fuel cut.** The truck does not have it today.
 - **The bench proves it before the truck gets it.**
+- **Three more tables go in RAM, and the load scale is raised, in the next build** (operator,
+  same day: "agreed. Add all of this to the roadmap"). See F.
 
 ## What the comparison found
 
@@ -293,7 +295,8 @@ the truck is the first real test of the whole program.
   the update rolled back. The installer now rewrites only its own five lines.
 - [ ] **E1.** The way back first: the current UpRev image, stored and verified.
   A copy of the truck's EEPROM too (W14.D2): the image does not hold it.
-- [ ] **E2.** Flash, six sectors. Expect the learned trims to be cleared.
+- [ ] **E2.** Flash, six sectors. Expect the learned trims to be cleared. With F in the
+  image, so the truck's program is flashed once.
 - [ ] **E3.** Key on, engine off: tables, identity, trouble codes. Then idle, then a short
   drive without boost, then a normal one, against the last drives on `20261228-2`.
 - [ ] **E4.** What is lost: UpRev's own software, its map switching, and its K-line data
@@ -302,3 +305,96 @@ the truck is the first real test of the whole program.
   clears the license. Whether replacing its program with ours does the same, and whether
   flashing the stored image back (E1) restores a licensed ECM, is unknown. The operator
   decides with that in view.
+
+## F. More tables, and the load scale, in the next build
+
+Agreed with the operator on 2026-12-29, after checking what the tunes so far needed and UpRev's
+Nissan Tuning Guide (Rev 8). Nothing here is built. It goes in the same build as B8, because
+each change to the receiver costs a flash.
+
+| Add | Factory address | Size | Program word to move | Why |
+|---|---|---|---|---|
+| Intake cam target, warm | `0xA579` | 16 × 16 bytes | `0x0C5924` | The main performance table still missing. Its values are for the engine without the blower: 20 to 35° of advance from 1,600 to 4,000 rpm at full load. That other values suit the blower better is likely, not tested |
+| MAF curve | `0xE27E` | 64 words | `0x03BD78` | The guide sets it before Fuel Compensation (pp. 10-11). No tune has changed it yet |
+| Injector-flow scaler | `0x9254` | 1 word | `0x053DE8` | Changes every pulse without moving the load value. K moves both, so a K change also shifts the timing and cam lookups |
+
+Each word is the only one in the program that names its table, in the bench factory image and
+in CANary's ROM alike, and no word names an address inside one (searched 2026-12-29).
+
+- [ ] **F1. Map the cam targets** in `rom_map.yaml`; no cam table is there today. The warm map is
+  (count − 128) ÷ 2 degrees of advance, rows `0xDAFB` × 50 rpm, columns `0xDADB` in load X.
+  No program word names `0xDADB`, so read from the code how the lookup finds its columns.
+  Map the cold one (`0xA679`, 8 × 8) and the High Det one (`0xA319`, 4 × 4) to show only. The
+  ECM uses the cold map below about 57 °C coolant and blends to the warm one by about 61 °C, so an
+  edit to the warm map does nothing on a cold engine.
+- [ ] **F2. Room in RAM.** The MAF curve and the scaler fit in the gap at `0x042`-`0x0FF`. The cam
+  map does not, so the window grows from `0x400` to `0x500` bytes: live `0xFFFFA800`, staged
+  `0xFFFFAD00`, ending at `0xFFFFB1FF`. The factory program had not written there on the bench
+  (B2). B2's check of the stack on the truck at speed has to pass first. While UpRev's ROM is
+  on the truck its slot copy fills `0xFFFFB000`-`0xFFFFB83F`, so that read shows how deep the
+  stack goes, not that the range is free.
+  - Eight tables is the receiver's limit (`MAX_TABLES`), and this makes eight. Raise it to 16 in
+    the same build: the space before the code (`0x0DE800`-`0x0DE9FF`) holds up to 23.
+  - A bigger window takes longer to sum. The slowest request already takes 9,100 of the 10,000
+    instructions a test allows (B7), so measure it again, then on the ECM as in D5.
+- [ ] **F3. Limits**, in `ram_tables.yaml` and in the ECM. The step sizes are the operator's to
+  agree.
+  - Cam: 128 to 198 counts, which is 0 to 35°, never past the factory's own most advance.
+  - Scaler: small steps in proportion, as K has.
+  - MAF curve: the receiver holds one fixed step per table, and these cells run from 204 to
+    62,215, so no single step fits. It needs a step in percent of the flashed cell, and a check
+    that the curve never falls. That changes the receiver's table format: version 2, with B8.
+- [ ] **F4. CANary's side.** The three show and edit in the ROM Editor and go through W13's steps
+  like the others. The simulator does not carry a MAF curve edit through to airflow (E09.8).
+  For each of the three, simulate the edit or say it is not simulated; never show "no change".
+- [ ] **F5. Raise the load scale**, `load_point_scaler` (`0x9416`). It is 44,019, and full pedal now
+  reaches a base fuel schedule of 47,000 to 48,000. Every table ends at 44,019, so above it the
+  ECM holds the last column, and timing and cam can't be set separately there. The guide says to
+  set the scale to the highest load expected and not to edit the axes (p. 13). It is a flash
+  change, not a RAM table: it moves every table looked up by load at once.
+  - First list everything that reads the scale or the load value from it. Five program words
+    name it: `0x03CCD8`, `0x0661A4`, `0x066400`, `0x0754EC`, `0x075648`.
+  - Agree the new value with the operator. The highest reading so far is 48,038, at home. At sea
+    level the same pedal is estimated at 58,000 to 59,000
+    ([adaptive control plan](../../skunkworks/adaptive-control-plan.md), section 4), so a scale of
+    about 50,000 would run out again there. Either cover sea level, with columns about a third
+    wider than today's, or hold the air to what is proven at home with the barometer torque map,
+    as that plan proposes.
+  - Re-space fuel targets, both timing trims, the cam maps and whatever else the list finds, so
+    the tune is unchanged below 44,019. Known answer: the same looked-up value, within a
+    count, at every logged rpm and load, before and after.
+  - Fuel targets keep their last column's meaning: the full-pedal switch selects it
+    whatever the load.
+  - CANary has the 44,019 written into `rom_viewer.yaml` text and past results. Compare old and
+    new sessions by base fuel schedule, not by load X.
+- [ ] **F6. Prove it on the bench ECM**, with its own permission to flash: each new table read, changed,
+  read back and restored, a restart, D4's refusals and D5's timing again.
+- [ ] **F7. On the truck, after E3, one table at a time.** Each has a known answer:
+  - scaler +2 %: closed-loop trims settle about 2 % lower and load X does not move;
+  - MAF curve: a change to the cells used at a steady cruise moves the reported airflow by the same
+    percentage;
+  - cam: the measured angle (`ECM_INTAKE_CAM_ANGLE_B1`/`_B2`) follows the new target. Then check
+    fuel again, because the cam changes the air.
+- [ ] **F8. Leave room for adaptive control and the TMAP** (operator's question, 2026-12-29). None of
+  its code goes in this build; this only keeps the way open.
+  - **RAM:** keep `0xFFFFB200`-`0xFFFFB2FF` free for received measurements and state, on the same
+    conditions as F2. Its margin tables belong in flash, so it needs little more.
+  - **Flash:** 4,348 bytes are blank after the receiver in sector 14, and about 128 KB in sector 15.
+  - **Its own way in, not service `0xBA`.** That service refuses changes while the vehicle moves,
+    which stays so, and needs session `FB`, in which Mode 01 is not answered (D5), so steady
+    sending would stop polling. Measurements would come in as an ordinary CAN message, through an
+    empty receive slot in the table at `0x095F1`.
+  - **Where manifold pressure would enter the fuel calculation:** the fuel-pressure correction at
+    `0x053B8C`, which works from an estimated vacuum and can't see boost. The flow scaler is
+    applied after it, so the two don't collide.
+  - **Where charge temperature would enter:** the intake-temperature retard, which reads inlet air
+    today.
+
+**These stay in flash:**
+
+| Setting | Why |
+|---|---|
+| Fuel target lookup delay (`0x8794`), injector dead time and short-pulse values, first-gear torque cap | Set once for the hardware. The guide wants the delay at 0 for boost, and it is. CANary's ROM already has the truck's values for all of them |
+| Cranking fuel | Every ECM start reloads the flashed tables, so a temporary value is awkward to test |
+| Rev limits, knock and High Det thresholds | They protect the engine |
+| Idle speed targets | Little to gain |

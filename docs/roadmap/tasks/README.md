@@ -6,6 +6,8 @@ program with the truck's calibration, adds CANary's own RAM-table receiver, prov
 the bench ECM, then replaces the UpRev ROM on the truck. The ROM is on the bench ECM, and
 changing tables in RAM works there through CANary, a reload after an ECM restart included.
 Not on the truck: that flash needs the operator's permission.
+Next build (section F): the cam target, MAF curve and injector-flow scaler in RAM too, and a
+load scale that covers boost.
 
 **Status 2026-12-29: W11, tuning in the ECM's RAM, flashing once.**
 [`W11-ram-table-tuning.md`](W11-ram-table-tuning.md) builds the loop the operator asked
