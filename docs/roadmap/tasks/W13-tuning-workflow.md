@@ -111,4 +111,9 @@ tables", "PROM" or "live id".
   CANary ROM from `ZS44A-20261228-2` took 1 s on the Pi and gave the same file as the laptop.
   The bench profile has no simulator, so simulating that ROM was checked on the laptop with
   the truck's profile: 5.7 s for 224 points.
-- [ ] **D2.** Keep, on the bench ECM. **A flash: needs the operator's explicit yes.**
+- [x] **D2. Keep, on the bench ECM** (2026-12-29, with the operator's permission for the bench ECM
+  that night). On the page: one cam cell, two MAF curve cells and the injector flow edited, tried,
+  one changed and tried again. The page was then opened afresh, as after a drive: it showed the
+  temporary tune, "Keep it: flash…" named the way back, and 13.3 s after "Flash it" it said
+  "Flashed and checked". Only sector 8 was written. The ECM started on the tune, and there was
+  nothing left to reload.

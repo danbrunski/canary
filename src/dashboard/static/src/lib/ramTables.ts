@@ -3,6 +3,7 @@
 import type { RamLiveCell, RamPlannedCell, RamTablesResult } from "../types/ramTables";
 import type { RomTableAxis, RomTableValues } from "../types/romLibrary";
 import type { NoticeState } from "../styles";
+import { treeLabel } from "./romEditor";
 import { axisBreakpoints, formatCell, refusalText } from "./romLibrary";
 
 /** One changed cell as the page lists it. */
@@ -31,7 +32,8 @@ export function findTable(tables: RomTableValues[], id: string): RomTableValues 
 }
 
 export function tableName(tables: RomTableValues[], id: string): string {
-  return findTable(tables, id)?.name ?? id;
+  const table = findTable(tables, id);
+  return table ? treeLabel(table) : id;
 }
 
 function breakpoint(axis: RomTableAxis | null | undefined, index: number): string | null {
@@ -76,7 +78,7 @@ function placed(it: { table: string; row: number; col: number }, tables: RomTabl
   const table = findTable(tables, it.table);
   return {
     key: `${it.table}:${it.row}:${it.col}`,
-    table: table?.name ?? it.table,
+    table: table ? treeLabel(table) : it.table,
     place: cellPlace(table, it.row, it.col),
   };
 }

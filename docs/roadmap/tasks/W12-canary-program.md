@@ -9,9 +9,10 @@ Then flash it to the truck, replacing the UpRev ROM. This replaces section D of
 **Every flash here is W10's operation with its own explicit permission**, engine off and
 stationary. No unattended run may flash or write anything to an ECM from this checklist.
 
-**Status (2026-12-29).** The ROM with the receiver runs on the bench ECM, and RAM changes
-work there (D2–D5). CANary has its own link to it, which works there too (C1). It has
-not been on the truck.
+**Status (2026-12-29).** The ROM with version 2 of the receiver, which keeps eight tables in
+RAM, is proven on the bench ECM (D, F6), through CANary's own link and page. The way back to
+the factory ROM is proven too. It has not been on the truck. Before that: E, the load scale
+(F5), and the operator's word on the step sizes (F3).
 
 ## Decisions (operator, 2026-12-29)
 
@@ -280,8 +281,10 @@ Needs the operator's permission for each flash.
   needs session `FB`, in which Mode 01 is not answered**, so a sender must hand back the
   default session (`10 81`). With that, polling never paused more than 0.4 s; without it,
   34 s. C1 has to do this.
-- [ ] **D6.** A calibration flash leaves the receiver working, and the factory ROM goes
-  back byte for byte. Each is a flash with its own permission.
+- [x] **D6. Both ways** (2026-12-29, with the operator's permission for the bench ECM that night).
+  The factory ROM went back over ours in 46 s, blocks 8, 9, 10 and 14, and the whole flash
+  matched its image; the ECM answered as `1ZS02C`. A calibration flash of a tried tune, through
+  the page (W13.D2), wrote block 8 alone, and the receiver test passed again after it.
 
 Scripts and output: `~/canary-data/bench-ecu/w12-first-flash-20261229/`.
 
@@ -359,15 +362,15 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
   - MAF curve: the receiver holds one fixed step per table, and these cells run from 204 to
     62,215, so no single step fits. It needs a step in percent of the flashed cell, and a check
     that the curve never falls. That changes the receiver's table format: version 2, with B8.
-- [ ] **F4. CANary's side.** The three show and edit in the ROM Editor and go through W13's steps
-  like the others. The simulator does not carry a MAF curve edit through to airflow (E09.8).
+- [x] **F4. CANary's side.** The three show and edit in the ROM Editor and go through W13's steps
+  like the others (on the bench ECM through the page, W13.D2). The simulator does not carry a MAF curve edit through to airflow (E09.8).
   For each of the three, simulate the edit or say it is not simulated; never show "no change".
   - [x] The simulator half (2026-12-29). The scaler is simulated (W13.C4). A cam target or MAF
     curve edit, alone or beside a Fuel Comp edit, gives no number for any output, and the result
     and the page start with "not simulated", the table, and every output it may move
     (`paired_scenarios.unsimulated_edits`, `tests/test_rom_sim_injector_and_air_edits.py`,
     `SimResults.test.tsx`).
-- [ ] **F5. Raise the load scale**, `load_point_scaler` (`0x9416`). It is 44,019, and full pedal now
+- [~] **F5. Raise the load scale**, `load_point_scaler` (`0x9416`). It is 44,019, and full pedal now
   reaches a base fuel schedule of 47,000 to 48,000. Every table ends at 44,019, so above it the
   ECM holds the last column, and timing and cam can't be set separately there. The guide says to
   set the scale to the highest load expected and not to edit the axes (p. 13). It is a flash
@@ -387,8 +390,100 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
     whatever the load.
   - CANary has the 44,019 written into `rom_viewer.yaml` text and past results. Compare old and
     new sessions by base fuel schedule, not by load X.
-- [ ] **F6. Prove it on the bench ECM**, with its own permission to flash: each new table read, changed,
-  read back and restored, a restart, D4's refusals and D5's timing again.
+  - **Desk work done 2026-12-29. Left: the operator's value and its flash.** The readers are listed
+    in `data/nissan-xterra-2008/load_scale.yaml`; `src/analysis/load_scale.py` and
+    `tools/load_scale.py` make the edits and report what they cannot keep. No ROM was built.
+  - **The throttle does not depend on the scale.** Four of the five program words feed the torque
+    model, but not the part that opens the throttle:
+
+    | Program word | Makes | Drives | To keep it |
+    |---|---|---|---|
+    | `0x03CCD8` | X (`0xFFFF104E`, `103E`) | every table below | re-space the tables |
+    | `0x0661A4` | torque from load (`0xFFFF1AF2`) | the net torque on CAN `0x23D`, and a learned torque factor with no reader found | re-space the map at slot `+0x460` (`0xC474` in the factory program) |
+    | `0x066400` | loss torque (`0xFFFF1AE8`) | the same, and it is added to and then taken off the full-load torque limit, so the limit does not move while the barometer map `0xB374` is 1.0 | `0x91EC` up and `0x87BB` down with the scale |
+    | `0x0754EC` | a fuel limit (`0xFFFF3CA0`) | the injector pulse, only with a throttle sensor fault set | cannot be kept: its curves belong to the throttle model |
+    | `0x075648` | `0xFFFF1FD2` | nothing found | nothing |
+
+    In CANary's own program, a spare word holding 44,019 with the last four pointed at it would
+    keep all four exactly. That is a program change and is not made.
+  - **What reads X.** With the full-pedal switch on, the trims, the fuel targets and the cam take
+    the last column whatever X is.
+
+    | Reader | Table | When the scale rises |
+    |---|---|---|
+    | Fuel targets `0x055DB2` | `0xA169` (slot `+0x220`) | re-space |
+    | Timing trims `0x04E6D8`; knock control `0x04A4E0`, at X itself | slot `+0x020`, `+0x120` | re-space, and the bit that lets knock control retard moves with the load |
+    | Cam: warm, cold, High Det `0x0C5684` | `0xA579`, `0xA679`, `0xA319` (all zero) | re-space |
+    | Base timing `0x04BA6C`, `0x03D110` | `0x9AF9`, `0x9B89` | re-space |
+    | Base timing `0x04B9D0`, `0x04BA52` | `0xCD9B` | leave: X cancels |
+    | Enrichment retard cap `0x04C9D8` | `0xD19F`, `0xD1AF` | values up with the scale |
+    | Wall film `0x052DBE` | `0xCEF3`, at 2X | re-space |
+    | Enrichment `0x053400`, `0x055386` | `0xA329`, `0xA0D9`, `0xD26F`, at 2X | re-space |
+    | Hot-coolant enrichment `0x0556EC` | limits `0xC8E9` | limits down with the scale |
+    | Airflow-meter check `0x0839A2` | `0xD0C7` | values down with the scale; left alone, load reads low against it |
+    | Second cam family `0x0C78DE` | `0xA439`, `0xA479`, `0xA309` | nothing: all zero |
+    | Scan-tool absolute load (PID `0x43`), stored fault data | none | reads lower in proportion |
+
+    Not affected, because they read base fuel schedule itself: fuel cuts, knock thresholds, the
+    pulse, air-fuel feedback, purge, misfire, CAN fuel flow, cam enable. High Det's entry is on the
+    retard (`0xFFFF1400`), not on load.
+  - **Highest load logged is 49,322, not 48,038**: `_capture-tuning-2026-12-28T160946`, 82 kPa. The
+    same pedal at sea level is then about 60,750 (x 101 / 82), and at home at -10 °C about 52,800.
+
+    | Scale | Columns wider | Trim columns above 44,019 | Over 49,322 (48,038) | Against 58,000-59,000 | Worst fuel, trim, cam difference |
+    |---|---|---|---|---|---|
+    | 44,019 (today) | 0 % | none | -10.8 % (-8.4 %) | -24 to -25 % | 0, 0, 0 |
+    | 48,500 | 10.2 % | 45,469, 48,500 | -1.7 % (+1.0 %) | -16 to -18 % | 18, 1, 17 |
+    | 50,000 | 13.6 % | 46,875, 50,000 | +1.4 % (+4.1 %) | -14 to -15 % | 17, 2, 19 |
+    | 53,000 | 20.4 % | 46,375, 49,688, 53,000 | +7.5 % (+10.3 %) | -9 to -10 % | 15, 2, 19 |
+    | 56,000 | 27.2 % | 45,500 to 56,000 (4) | +13.5 % (+16.6 %) | -3 to -5 % | 11, 2, 22 |
+    | 60,000 | 36.3 % | 45,000 to 60,000 (5) | +21.6 % (+24.9 %) | +2 to +3 % | 19, 3, 23 |
+
+    Differences are in raw counts on ZS44A-20261226-4 with the axes held. The last column of the
+    trims, fuel targets and both cam maps is at the scale; the base timing maps end at 7/8 of it,
+    the High Det cam map at 3/4, one enrichment curve at 7/16.
+  - Other ceilings: base fuel schedule stops at 65,280 (`0xD8B3`). From 52,429 the torque-from-load
+    divide overflows and reads its last column, at any scale, as today. The misfire monitor holds
+    off from 53,760. The X byte itself runs out only at twice the scale.
+  - **Recommended, for the operator to agree: 53,000**, with the barometer torque map holding the
+    air below that at low altitude. It clears the highest load logged by 7.5 % and a -10 °C day at
+    home, and gives the trims two columns inside today's loads. 60,000 is still short of the new
+    sea-level estimate and makes every column a third wider.
+  - **It changes less than hoped at full pedal.** Of 373 logged reads above 44,019, 231 were below the
+    throttle where the switch clears and could use the new columns. At full pedal the switch still
+    picks the last column, so timing and cam there still cannot follow load unless the switch's
+    threshold (`0xCEDB`) changes too.
+  - **"Within a count" does not hold with the axes held**, except on the trims (2 counts). Their
+    breakpoints are close enough together; the other tables bend between the new ones. The one that
+    matters is base timing: at 53,000 its two 4 x 4 maps would give up to 3 counts more advance
+    near 36,000 at 3,200 rpm. Moving their load axis (`0xC88C`, read by nothing else) instead keeps
+    it within 1. `--move-axis` does that for the six axes only load tables read: fuel targets
+    15 → 4 counts, base timing maps 9 → 2, warm cam 19 → 11, cold cam 7 → 2. A moved axis still
+    ends at the old scale, so leave the trims, and the warm cam if it is to be tuned up there.
+  - Known answers (`tests/test_load_scale.py`): the same scale gives no edits; the scale alone, or
+    one wrong cell, fails the check; Nissan's own routines in the interpreter, on the tune and on the
+    re-spaced tune, differ by no more than the report says (seven tables), read the same at full
+    pedal, and give the same throttle torque limit. At the 1,463 logged points of that drive the
+    trims are within 2 counts and the fuel targets, on a moved axis, within 4.
+  - Still to do before a flash: agree the value and which axes move; let the ROM Editor take edits to
+    the scale, the axes and the tables it refuses today (the tool lists them), and to the trims' bit 7
+    (13 cells in each at 53,000), which an edit spec cannot write.
+- [x] **F6. Proven on the bench ECM** (2026-12-29, image `edf04e6633ae…`, over the factory ROM; the
+  operator's permission covered that night's bench flashes).
+  - At start-up the ECM filled all eight tables, 1,280 bytes, as flashed.
+  - In a raw test, every refusal answered as designed, among them each new table one count past
+    its step, half a cell, the gap after the scaler, and a MAF curve that falls (code 31, naming
+    the cell). 1,151 changed bytes loaded at once in 0.85 s. Requests take 1.0 to 1.7 ms in the
+    middle, 2.7 at worst, and no broadcast frame is lost; both as with version 1 (D5).
+  - Through CANary's routes: each of the eight tables alone, the whole MAF curve +1 %, one cell of
+    every table at once, and back to the flashed tables. Each took about 1.5 s with its read-back.
+  - After a restart CANary loaded the approved change again 1.4 s after the ECM was back.
+  - Trouble codes are the same 11 as with version 1.
+  - It showed two mistakes of CANary's own, both fixed (`066416ec`): a change asked for right
+    after a read was refused, because our read had stopped polling and the road speed was old;
+    and after a flash the ECM was still reported as having another version of the receiver.
+
+  Scripts and output: `~/canary-data/bench-ecu/w12-receiver-v2-20261229/`.
 - [ ] **F7. On the truck, after E3, one table at a time.** Each has a known answer:
   - scaler +2 %: closed-loop trims settle about 2 % lower and load X does not move;
   - MAF curve: a change to the cells used at a steady cruise moves the reported airflow by the same
