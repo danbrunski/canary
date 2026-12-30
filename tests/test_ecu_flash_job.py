@@ -1000,7 +1000,7 @@ def test_a_whole_image_flash_of_an_unclassified_layout_is_refused(tmp_path: Path
     job = _job(tmp_path, recorder, image=image, stored=[])
     state = _run(job, image_sha256=hashlib.sha256(image).hexdigest(), operation="whole_image")
     assert state["status"] == "failed"
-    assert "neither the stock" in state["detail"]
+    assert "no layout this map knows" in state["detail"]
     assert recorder.touched == []
 
 

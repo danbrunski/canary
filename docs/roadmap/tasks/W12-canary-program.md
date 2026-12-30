@@ -81,8 +81,19 @@ settings, not code: one Nissan program serves both gearboxes.
 - [x] **A4. Our own calibration id: `1ZS44ACAN01`** (operator, 2026-12-29), in both stored
   copies. The truck's ROM map no longer claims the image, so its slot edits are refused.
   A scan tool shows the id. The base image is now `0b85d5c3ddfb…`.
-- [ ] **A5. A ROM map for that id**, with each table at its factory address, before the ROM
-  Editor or W10 may handle the image.
+- [x] **A5. A ROM map for that id.** Worked out from the truck's map and the recipe
+  (`canary_rom_map`), so there is no second map file to drift; the ROM library offers it
+  beside the truck's. Each table is at its factory address, and only the copy the receiver
+  loads is listed. Every table reads the same bytes from our image as the truck's map reads
+  from the truck's.
+
+  **The way back needed it.** The flasher picks its map by the id the module reports, and
+  knew two layouts, stock and UpRev's. It would have refused our ROM going on, and the
+  factory ROM going back. `canary` is now a third (`canary_pointer` in both maps), flashed
+  like a stock one: a calibration flash writes sector 8 alone. In
+  `tests/test_flash_conversion_roundtrip.py` the production flash job puts our ROM on a
+  model of the bench ECM holding its real bytes and takes it off again, byte for byte. Boot
+  and UpRev's slot sector are never written.
 
 ## B. The receiver
 

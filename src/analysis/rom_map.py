@@ -134,6 +134,11 @@ class MapSlots(StrictModel):
         return self.base + self.count * self.stride - 1
 
 
+#: Which calibration copy an ECM runs: its own (``stock``), UpRev's map slot
+#: (``patched``), or its own through CANary's receiver (``canary``).
+RomLayout = Literal["stock", "patched", "canary"]
+
+
 class MapSelectorSpec(StrictModel):
     """Where the ECM reads its live calibration pointer from, and what it means.
 
@@ -143,8 +148,10 @@ class MapSelectorSpec(StrictModel):
     running ECM actually reads, and a flash must follow it rather than assume:
     ``stock_pointer`` means the ECM reads the calibration's own copy (the one in
     the block the checksum words live in), ``patched_pointer`` means it reads the
-    active map slot. Any other value is an ECU state nothing here has
-    classified, and :mod:`src.control.ecu_flash` refuses to flash it.
+    active map slot. ``canary_pointer`` means CANary's own ROM (W12): the ECM reads
+    a RAM copy too, but of the calibration's own copy, so it is flashed like a stock
+    one. Any other value is an ECU state nothing here has classified, and
+    :mod:`src.control.ecu_flash` refuses to flash it.
 
     Geometry, so it is stated here once rather than as a literal in whatever
     tool happens to need it.
@@ -156,6 +163,8 @@ class MapSelectorSpec(StrictModel):
     stock_pointer: int = Field(ge=0, le=0xFFFFFFFF)
     #: Its value on a map-switching (patched) ROM.
     patched_pointer: int = Field(ge=0, le=0xFFFFFFFF)
+    #: Its value on CANary's own ROM, where there is one for this vehicle.
+    canary_pointer: int | None = Field(default=None, ge=0, le=0xFFFFFFFF)
     confidence: Confidence
     evidence: str = Field(min_length=1)
 
@@ -166,7 +175,25 @@ class MapSelectorSpec(StrictModel):
                 "stock_pointer and patched_pointer are the same value, so the selector "
                 "could not tell a stock ROM from a patched one"
             )
+        if self.canary_pointer in (self.stock_pointer, self.patched_pointer):
+            raise ValueError("canary_pointer is the same value as another layout's pointer")
         return self
+
+    def layout(self, pointer: int) -> RomLayout | None:
+        """The layout a selector word means, or ``None`` for a value not listed."""
+        if pointer == self.stock_pointer:
+            return "stock"
+        if pointer == self.patched_pointer:
+            return "patched"
+        return "canary" if pointer == self.canary_pointer else None
+
+    @property
+    def known_values(self) -> str:
+        """The values this selector lists, for a refusal to name."""
+        listed = [("stock", self.stock_pointer), ("patched", self.patched_pointer)]
+        if self.canary_pointer is not None:
+            listed.append(("canary", self.canary_pointer))
+        return ", ".join(f"{name} 0x{value:08X}" for name, value in listed)
 
 
 class Decode(StrictModel):

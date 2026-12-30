@@ -298,3 +298,95 @@ def with_receiver(  # noqa: PLR0913
     """A :func:`build_image` result with CANary's RAM-table receiver in it."""
     homes = {t.id: t.factory for t in spec.tables}
     return checksums.write(add_receiver(base, spec.receiver, homes, limits, rom_map, code)).rom
+
+
+def canary_rom_map(tuned: RomMap, spec: CanaryProgram) -> RomMap:
+    """The map of CANary's ROM, from the map of the tuned ROM it is built from.
+
+    The two images differ only where :func:`build_image` and :func:`with_receiver` say, so
+    the map does too: each slot table moves to the calibration address the program reads
+    it from, the slots and UpRev's own regions go, and the receiver is a region. A slot
+    table the recipe has no factory address for is left out rather than guessed at.
+    """
+    if spec.calibration.calibration_id.was not in tuned.calibration_ids:
+        raise ProgramBuildError(
+            "wrong_calibration",
+            f"the map describes {tuned.calibration_ids}, not {spec.calibration.calibration_id.was}",
+        )
+    selector = tuned.map_selector
+    live = {
+        at: spec.receiver.live + table.offset
+        for table in spec.receiver.tables
+        for at in table.pointers
+    }
+    if selector is None or live.get(selector.offset) != selector.canary_pointer:
+        raise ProgramBuildError(
+            "selector_disagrees",
+            "the map's canary_pointer is not where the receiver puts the table the map "
+            "selector names, so an ECM running this ROM could not be recognized",
+        )
+    fields = tuned.model_dump()
+    fields["calibration_ids"] = [spec.calibration.calibration_id.value]
+    fields["map_slots"] = None
+    fields["regions"] = [r for r in fields["regions"] if not r["added_by_uprev"]] + [
+        {
+            "name": "CANary's RAM-table receiver",
+            "start": spec.receiver.config,
+            "end": PROGRAM.stop - 1,
+            "kind": "application",
+            "confidence": "verified",
+            "added_by_uprev": False,
+            "evidence": "firmware/ecm-ram-tables, placed by canary_program.yaml.",
+        }
+    ]
+    fields["regions"] = _without_covered(fields["regions"])
+    fields["tables"] = _tables_at_home(tuned, spec)
+    return RomMap.model_validate(fields)
+
+
+def _without_covered(regions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Without a region the receiver's own (the last one) covers or cuts."""
+    ours = regions[-1]
+    return [
+        r
+        for r in regions[:-1]
+        if r["end"] < ours["start"]
+        or r["start"] > ours["end"]
+        or (r["start"] <= ours["start"] and ours["end"] <= r["end"])
+    ] + [ours]
+
+
+def _tables_at_home(tuned: RomMap, spec: CanaryProgram) -> list[dict[str, Any]]:
+    """Every absolute table, and each slot table at its factory address in place of the
+    entry that described the unused calibration copy there."""
+    moved: dict[int, dict[str, Any]] = {}
+    for table in tuned.tables:
+        # Maps 2-5 are copies of slot 1, which is the slot the recipe restores from.
+        if table.slot_offset is None or 1 not in (table.slots or [1]):
+            continue
+        home = _home_of(table.slot_offset, table.size, spec)
+        if home is None:
+            continue
+        moved[home] = table.model_dump() | {"offset": home, "slot_offset": None, "slots": None}
+        moved[home]["evidence"] = (
+            f"At 0x{home:06X}, where the factory program reads it (canary_program.yaml). "
+            f"Layout and decode from the tuned ROM's map: {table.evidence}"
+        )
+    # The receiver fills RAM from the first address alone, so an edit to another would do
+    # nothing: such a copy is not listed as a table of this ROM.
+    live = {t.id for t in spec.receiver.tables}
+    unread = {at for block in spec.tables if block.id in live for at in block.factory}
+    kept = [
+        t.model_dump()
+        for t in tuned.tables
+        if t.offset is not None and t.offset not in unread | moved.keys()
+    ]
+    return [*moved.values(), *kept]
+
+
+def _home_of(slot_offset: int, size: int, spec: CanaryProgram) -> int | None:
+    for block in spec.tables:
+        inside = slot_offset - block.slot_offset
+        if 0 <= inside and inside + size <= block.size:
+            return block.factory[0] + inside
+    return None

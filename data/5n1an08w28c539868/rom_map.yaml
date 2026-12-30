@@ -181,6 +181,8 @@ map_selector:
   offset: 0x055EC4
   stock_pointer: 0x0000A169
   patched_pointer: 0xFFFFB260
+  # CANary's own ROM (W12): the RAM its receiver fills from 0x00A169 at every start.
+  canary_pointer: 0xFFFFA800
   confidence: inferred
   evidence: >-
     Read 0x0000A169 from this image at 0x055EC4 on 2026-12-29 -- the stock

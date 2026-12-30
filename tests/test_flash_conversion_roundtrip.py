@@ -25,11 +25,20 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from src.analysis.canary_program import (
+    CANARY_PROGRAM_FILE,
+    build_image,
+    load_canary_program,
+    with_receiver,
+)
+from src.analysis.ecm_receiver import load_receiver_code
+from src.analysis.ram_tables import RAM_TABLES_FILE, load_ram_tables
 from src.analysis.rom_map import RomMap, load_rom_map
 from src.collection import tx_gate
 from src.config import EcuFlashConfig, NonvolatileWriteConfig
@@ -37,7 +46,8 @@ from src.control import ecu_flash as ef
 from src.control.audit import ControlAuditLogger
 from src.control.ecu_flash_job import EcuFlashJob
 from src.control.rom_flash_recipe import FlashRecipe, load_flash_recipe
-from src.paths import DATA_DIR
+from src.control.rom_library import RomLibrary
+from src.paths import DATA_DIR, REPO_ROOT
 from src.vehicle.platforms import vehicle_data_file
 from tests.ecu_flash_builders import (
     KERNEL,
@@ -145,6 +155,10 @@ def _job(
     )
 
 
+def _same[T](value: T) -> T:
+    return value
+
+
 def _flash(job: EcuFlashJob, sha: str, ecu: str) -> dict[str, Any]:
     job.start(
         image_sha256=sha,
@@ -205,6 +219,51 @@ def test_a_tune_goes_onto_the_stock_bench_ecm_and_the_module_comes_back(
     assert bytes(ecu.mem) == stock, "the module is back on the bytes it started from"
     assert hashlib.sha256(bytes(ecu.mem)).hexdigest() == stock_sha
     assert library.stored == []
+
+
+def test_canarys_own_rom_goes_onto_the_bench_ecm_and_the_factory_one_goes_back(
+    tmp_path: Path,
+) -> None:
+    """W12: the same operation with our ROM. The maps come from the ROM library by the id
+    the module reports, as they do on the Pi, because the way back depends on it: once our
+    ROM is on, the module reports an id only our map names."""
+    stock, tune = _images()
+    platform = DATA_DIR / "platforms" / "nissan-xterra-n50"
+    truck_map = load_rom_map(PROFILE)
+    recipe = load_canary_program(platform / CANARY_PROGRAM_FILE)
+    ours = with_receiver(
+        build_image(stock, tune, recipe, truck_map.checksums).image,
+        recipe,
+        truck_map.checksums,
+        limits=load_ram_tables(platform / RAM_TABLES_FILE, truck_map),
+        rom_map=truck_map,
+        code=load_receiver_code(REPO_ROOT / "firmware" / "ecm-ram-tables"),
+    )
+    shas = {image: hashlib.sha256(image).hexdigest() for image in (stock, ours)}
+    maps = RomLibrary(
+        tmp_path / "library",
+        profile_dir=BENCH_PROFILE,
+        registry=lambda: None,
+        map_lookup="calibration_id",
+    )
+    library, ecu = _Library(stock, ours), FakeEcu(stock, erase_sectors())
+    written = {}
+    for calibration, image in ((BENCH_CALIBRATION, ours), ("1ZS44ACAN01", stock)):
+        described = maps.map_for_calibration(calibration)
+        assert described.reason is None, described.reason
+        rom_map = described.rom_map
+        assert rom_map is not None
+        job = _job(
+            tmp_path, library, FakeLink(ecu), partial(_same, rom_map), partial(_same, calibration)
+        )
+        state = _flash(job, shas[image], calibration)
+        assert state["status"] == "ok", state["detail"]
+        assert bytes(ecu.mem) == image
+        written[calibration] = state["verified"]
+    # The calibration last, both ways, and nothing in boot or UpRev's slot sector.
+    assert written[BENCH_CALIBRATION] == written["1ZS44ACAN01"]
+    assert written[BENCH_CALIBRATION][-1] == 8
+    assert not set(written[BENCH_CALIBRATION]) & {*BOOT_SECTORS, 15}
 
 
 def test_the_round_trip_never_erases_the_boot_block(tmp_path: Path) -> None:
@@ -268,3 +327,4 @@ def test_the_bench_map_and_the_truck_map_disagree_about_the_live_table(
     assert truck_selector.offset == selector.offset
     assert truck_selector.stock_pointer == selector.stock_pointer
     assert truck_selector.patched_pointer == selector.patched_pointer
+    assert truck_selector.canary_pointer == selector.canary_pointer

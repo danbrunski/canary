@@ -286,6 +286,8 @@ map_selector:
   offset: 0x055EC4
   stock_pointer: 0x00A169
   patched_pointer: 0xFFFFB260
+  # CANary's own ROM (W12): the RAM its receiver fills from 0x00A169 at every start.
+  canary_pointer: 0xFFFFA800
   confidence: verified
   evidence: >-
     UpRev's patch (RE workspace ~/ecu-re, FUN_000de1a4/de3e4/de358) copies the

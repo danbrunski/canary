@@ -746,14 +746,13 @@ def _check_image_layout(
     in_image = int.from_bytes(image[selector.offset : end], "big")
     if in_image == pointer:
         return
-    names = {selector.stock_pointer: "stock", selector.patched_pointer: "patched"}
     raise KernelFlashError(
-        f"this image was built for a {names.get(in_image, 'unrecognised')} ECM "
+        f"this image was built for a {selector.layout(in_image) or 'unrecognised'} ECM "
         f"(selector 0x{in_image:08X}) but the one on the bus reads "
-        f"{names.get(pointer, 'unrecognised')} (0x{pointer:08X}). A calibration flash does not "
-        "write the selector, so the ECM would keep reading the copy it reads now: flashing this "
-        "image would leave it reading a calibration this image never wrote. Build the image for "
-        "the ECM in front of you, or change which copy the ECM reads first."
+        f"{selector.layout(pointer) or 'unrecognised'} (0x{pointer:08X}). A calibration flash "
+        "does not write the selector, so the ECM would keep reading the copy it reads now: "
+        "flashing this image would leave it reading a calibration this image never wrote. "
+        "Build the image for the ECM in front of you, or change which copy the ECM reads first."
     )
 
 
@@ -767,10 +766,10 @@ def resolve_flash_plan(
 
     Reads the map selector the ``rom_map`` declares and classifies the ROM. A
     stock ROM flashes only the calibration sector (the one holding the checksum
-    words). A patched ROM flashes the map-slot sector and then the calibration
-    sector (the checksum words move with it). A pointer that is neither known
-    value is refused rather than guessed -- an unclassified ECU state never gets
-    a write.
+    words), and so does CANary's own, which copies its tables to RAM from there. A
+    patched ROM flashes the map-slot sector and then the calibration sector (the
+    checksum words move with it). A pointer that is no known value is refused rather
+    than guessed -- an unclassified ECU state never gets a write.
 
     The selector comes from the vehicle's ``rom_map``, never from the caller: a
     map that does not declare one cannot be flashed, instead of being flashed
@@ -787,9 +786,10 @@ def resolve_flash_plan(
     pointer = read_pointer_be32(link, selector.offset)
     _check_image_layout(rom_map, selector, image, pointer)
     calibration = _sector_containing(rom_map, rom_map.checksums.sum_offset)
-    if pointer == selector.stock_pointer:
+    layout = selector.layout(pointer)
+    if layout in ("stock", "canary"):
         sectors = [calibration]
-    elif pointer == selector.patched_pointer:
+    elif layout == "patched":
         if rom_map.map_slots is None:
             raise KernelFlashError(
                 "map-selector reads patched but the rom_map declares no map_slots"
@@ -798,9 +798,8 @@ def resolve_flash_plan(
         sectors = [map_sector, calibration]
     else:
         raise KernelFlashError(
-            f"map-selector @0x{selector.offset:06X} = 0x{pointer:08X} is neither the stock "
-            f"(0x{selector.stock_pointer:08X}) nor patched (0x{selector.patched_pointer:08X}) "
-            "pointer; refusing to flash an unclassified ECU state"
+            f"map-selector @0x{selector.offset:06X} = 0x{pointer:08X} is no layout this map "
+            f"knows ({selector.known_values}); refusing to flash an unclassified ECU state"
         )
     work = [_sector_work(rom_map, sector, image) for sector in sectors]
     for piece in work:

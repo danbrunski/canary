@@ -16,6 +16,7 @@ from src.analysis.canary_program import (
     CanaryProgram,
     ProgramBuildError,
     build_image,
+    canary_rom_map,
     load_canary_program,
     moved_pointers,
 )
@@ -27,7 +28,8 @@ from tests.sh2_interpreter import Sh2
 from tools import build_canary_program as build_tool
 
 RECIPE = load_canary_program(DATA_DIR / "platforms" / "nissan-xterra-n50" / CANARY_PROGRAM_FILE)
-CHECKSUMS = load_rom_map(DATA_DIR / "nissan-xterra-2008").checksums
+TUNED_MAP = load_rom_map(DATA_DIR / "nissan-xterra-2008")
+CHECKSUMS = TUNED_MAP.checksums
 CAL_ID = RECIPE.calibration.calibration_id
 SPEED_CUT, SPEED_BYTE = 0x04F6F2, 0xFFFF111C
 
@@ -281,3 +283,48 @@ def test_the_tool_never_writes_an_image_into_the_checkout(
     argv = ["--recipe", "r", "--rom-map", "m", "--factory", "f", "--tuned", "t"]
     assert build_tool.main([*argv, "--out", str(DATA_DIR / "images")]) == 1
     assert "never go into Git" in capsys.readouterr().err
+
+
+# --- the map of it ---------------------------------------------------------------------
+
+
+def test_the_roms_map_puts_every_live_table_where_the_receiver_loads_it_from() -> None:
+    ours = canary_rom_map(TUNED_MAP, RECIPE)
+    assert ours.calibration_ids == [CAL_ID.value]
+    assert ours.map_slots is None
+    homes = {t.id: t.factory for t in RECIPE.tables}
+    for table in RECIPE.receiver.tables:
+        placed = ours.table(table.id)
+        assert placed.offset == homes[table.id][0]
+        assert placed.editable
+        # Nothing else is listed at an address the ECM no longer reads.
+        assert [t.id for t in ours.tables if t.offset in homes[table.id]] == [table.id]
+
+
+def test_the_roms_map_reads_the_tables_the_truck_runs() -> None:
+    """The known answer: every table of the truck's Map 1, read from the truck's image with
+    the truck's map, is byte for byte what our map reads from ours."""
+    bench, truck = bench_ecu_image(), bench_conversion_tune()
+    if bench is None or truck is None:
+        pytest.skip("the operator's ROM images are not on this machine")
+    image = build_image(bench, truck, RECIPE, CHECKSUMS).image
+    ours = canary_rom_map(TUNED_MAP, RECIPE)
+    assert map_applies(read_calibration_id(image, ours), ours) is None
+    compared = 0
+    for table in TUNED_MAP.tables:
+        if table.id not in {t.id for t in ours.tables}:
+            continue
+        there = TUNED_MAP.table_address(table, 1)
+        here = ours.table_address(ours.table(table.id), None)
+        assert image[here : here + table.size] == truck[there : there + table.size], table.id
+        compared += 1
+    assert compared == len(ours.tables)
+
+
+def test_a_map_that_would_not_recognize_the_rom_is_refused() -> None:
+    selector = TUNED_MAP.map_selector
+    assert selector is not None
+    unlisted = selector.model_copy(update={"canary_pointer": 0xFFFFA900})
+    with pytest.raises(ProgramBuildError) as refused:
+        canary_rom_map(TUNED_MAP.model_copy(update={"map_selector": unlisted}), RECIPE)
+    assert refused.value.reason == "selector_disagrees"

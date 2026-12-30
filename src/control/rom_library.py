@@ -45,6 +45,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from src.analysis.canary_program import (
+    CANARY_PROGRAM_FILE,
+    canary_rom_map,
+    load_canary_program,
+)
 from src.analysis.rom_editor import editor_slot, with_sim_slot
 from src.analysis.rom_extent import ExtentSpec, read_extent
 from src.analysis.rom_image import (
@@ -164,7 +169,10 @@ class RomLibrary:
         """The maps :meth:`map_for` chooses among, active profile first: only
         its own under ``active_profile``; under ``calibration_id`` also every
         other ``<profiles_root>/<slug>/rom_map.yaml``, by slug (``_``-prefixed
-        directories skipped). Any invalid one raises ``ValueError``."""
+        directories skipped). A map CANary's own ROM is built from is followed by
+        that ROM's map, under the same profile: it is the same vehicle with other
+        code in it, and the ECM reports another calibration id once it is on.
+        Any invalid one raises ``ValueError``."""
         dirs = [self.profile_dir]
         if self.map_lookup == "calibration_id":
             active = self.profile_dir.resolve()
@@ -173,7 +181,22 @@ class RomLibrary:
                 for path in sorted(self.profiles_root.glob(f"*/{ROM_MAP_FILE}"))
                 if not path.parent.name.startswith("_") and path.parent.resolve() != active
             ]
-        return [(d, load_rom_map(d)) for d in dirs if (d / ROM_MAP_FILE).exists()]
+        programs = [
+            load_canary_program(path)
+            for path in sorted(self.profiles_root.glob(f"platforms/*/{CANARY_PROGRAM_FILE}"))
+        ]
+        maps = []
+        for profile in dirs:
+            if not (profile / ROM_MAP_FILE).exists():
+                continue
+            rom_map = load_rom_map(profile)
+            maps.append((profile, rom_map))
+            maps += [
+                (profile, canary_rom_map(rom_map, program))
+                for program in programs
+                if program.calibration.calibration_id.was in rom_map.calibration_ids
+            ]
+        return maps
 
     def map_for(self, image: bytes, maps: Sequence[tuple[Path, RomMap]] | None = None) -> MapMatch:
         """The profile and map that read ``image`` (module docstring).

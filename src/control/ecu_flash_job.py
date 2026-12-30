@@ -1210,10 +1210,8 @@ class EcuFlashJob:
             layout = image_format(image, rom_map)
             if not layout.known:
                 raise FlashRefusedError(
-                    "the image reads a selector that is neither the stock "
-                    f"(0x{layout.stock_pointer:08X}) nor the patched "
-                    f"(0x{layout.patched_pointer:08X}) pointer, so what writing it would change "
-                    "is unknown"
+                    "the image reads a selector that is no layout this map knows "
+                    f"({layout.known_values}), so what writing it would change is unknown"
                 )
         kernel_bytes = self._kernel_bytes()
 

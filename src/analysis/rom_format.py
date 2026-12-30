@@ -1,7 +1,7 @@
 """Which calibration layout a ROM image or a live ECM is in, and what writing
 one onto the other would be (W10.E).
 
-An N50 ECM reads its fuel targets from one of two places, and which one is a
+An N50 ECM reads its fuel targets from one of three places, and which one is a
 property of the *program*, not of the calibration:
 
 - **stock** -- the ECM reads the calibration's own copy, in the erase sector
@@ -9,6 +9,8 @@ property of the *program*, not of the calibration:
 - **patched** -- UpRev's firmware patch redirects that read to a RAM copy of
   the active map slot, so the ECM reads the block-15 slot (the dev truck,
   1ZS44A00000).
+- **canary** -- CANary's own ROM (W12): the ECM reads a RAM copy of the
+  calibration's own table, filled at every start. Flashed like a stock one.
 
 One pointer word decides it (``rom_map.map_selector``), and the same word is
 readable three ways that must agree: from a file's bytes, from a live ECM over
@@ -37,18 +39,18 @@ from typing import Any, Literal
 from src.analysis.rom_map import MapSelectorSpec, RomMap
 
 #: What a selector word says the layout is. ``unrecognised`` is a real answer
-#: and the important one: a word that is neither known value describes an ECU
+#: and the important one: a word that is no known value describes an ECU
 #: state nothing here has classified, and an unclassified state never gets a
 #: write.
-RomFormat = Literal["stock", "patched", "unrecognised"]
+RomFormat = Literal["stock", "patched", "canary", "unrecognised"]
 
 #: What writing one image onto an ECU would be.
 #:
 #: ``calibration`` -- the image is the layout the ECM already reads, so only
 #: the active calibration changes. The routine tuning flash.
-#: ``conversion`` -- the image is the *other* layout, so the flash changes
-#: which program the ECM runs (loading an UpRev tune onto a stock ECM, or
-#: reverting one to stock). Writes sectors a calibration flash never touches.
+#: ``conversion`` -- the image is *another* layout, so the flash changes
+#: which program the ECM runs (loading an UpRev tune or CANary's ROM onto a
+#: stock ECM, or reverting one to stock). Writes sectors a calibration flash never touches.
 #: ``unclassified`` -- one of the two sides is not a layout this knows, so
 #: what the write would do is unknown.
 FlashIntent = Literal["calibration", "conversion", "unclassified"]
@@ -69,12 +71,21 @@ class FormatVerdict:
     offset: int
     stock_pointer: int
     patched_pointer: int
+    canary_pointer: int | None
     #: Where the word came from: ``image``, ``ecu`` or ``kernel``.
     source: str
 
     @property
     def known(self) -> bool:
         return self.format != "unrecognised"
+
+    @property
+    def known_values(self) -> str:
+        """The values the map lists, for a refusal to name."""
+        listed = f"stock 0x{self.stock_pointer:08X}, patched 0x{self.patched_pointer:08X}"
+        if self.canary_pointer is None:
+            return listed
+        return f"{listed}, canary 0x{self.canary_pointer:08X}"
 
     @property
     def summary(self) -> str:
@@ -90,6 +101,9 @@ class FormatVerdict:
             "offset": f"0x{self.offset:06X}",
             "stock_pointer": f"0x{self.stock_pointer:08X}",
             "patched_pointer": f"0x{self.patched_pointer:08X}",
+            "canary_pointer": (
+                None if self.canary_pointer is None else f"0x{self.canary_pointer:08X}"
+            ),
             "source": self.source,
             "known": self.known,
         }
@@ -143,18 +157,13 @@ def classify_pointer(pointer: int, selector: MapSelectorSpec, *, source: str) ->
     was this image built for" and "which layout is the module in") and a
     verdict that did not say which was mistaken for the other.
     """
-    if pointer == selector.stock_pointer:
-        fmt: RomFormat = "stock"
-    elif pointer == selector.patched_pointer:
-        fmt = "patched"
-    else:
-        fmt = "unrecognised"
     return FormatVerdict(
-        format=fmt,
+        format=selector.layout(pointer) or "unrecognised",
         pointer=pointer,
         offset=selector.offset,
         stock_pointer=selector.stock_pointer,
         patched_pointer=selector.patched_pointer,
+        canary_pointer=selector.canary_pointer,
         source=source,
     )
 
@@ -208,10 +217,9 @@ def classify_intent(*, ecu: FormatVerdict, image: FormatVerdict) -> IntentVerdic
             ecu=ecu,
             image=image,
             detail=(
-                f"{unknown} reads a selector that is neither the stock "
-                f"(0x{ecu.stock_pointer:08X}) nor the patched (0x{ecu.patched_pointer:08X}) "
-                "pointer, so what this write would change is unknown. An unclassified ECU "
-                "state never gets a write."
+                f"{unknown} reads a selector that is no layout this map knows "
+                f"({ecu.known_values}), so what this write would change is unknown. An "
+                "unclassified ECU state never gets a write."
             ),
         )
     if ecu.format == image.format:

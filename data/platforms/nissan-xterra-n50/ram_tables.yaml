@@ -86,7 +86,9 @@ tables:
     maximum: 68
     max_increase: 2
     max_decrease: 6
-    evidence: As timing_trim_a. This is the table the ECM uses after heavy knock.
+    evidence: >-
+      As timing_trim_a. On this calibration only a knock-sensor circuit fault selects
+      this table; real knock cannot (data/analyses/2026-12-29-high-det-timing-table.md).
   - table: fuel_compensation
     minimum: 125
     maximum: 139
