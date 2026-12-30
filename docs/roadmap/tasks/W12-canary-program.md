@@ -232,6 +232,10 @@ Addresses and what each word must hold before it is changed: `receiver:` in
     after 2 s instead of 10, and the page asks every second instead of every five. The ECM
     itself runs on for about 4 s.
 
+  Measured by the key with these in (`1a604ec4`): key-off decided 2.3 s after the ECM's last
+  frame, key-on 0.2 s after its first, the approved cell running 2.6 s after it. Pairing by
+  the bench switch has not been tried again.
+
   **Owed:** a cut of the 12 V supply, and the truck's engine starting.
 - [ ] **C3.** Retire `A1 02` once the truck runs this ROM. Until then nothing new is
   built on it.
