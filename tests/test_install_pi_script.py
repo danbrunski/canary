@@ -28,14 +28,15 @@ import pytest
 from src.paths import REPO_ROOT
 
 INSTALL_SCRIPT = REPO_ROOT / "scripts" / "install_pi.sh"
-VENV_PYTHON = REPO_ROOT / ".venv" / "bin" / "python"
+#: The Python running the tests, not ``.venv`` in this checkout: the push gate's worktree has
+#: none, and every test here was skipped there.
+TEST_PYTHON = sys.executable
 EXAMPLE_CONFIG = REPO_ROOT / "canary.pi.example.yaml"
 
 GPS_DEVICE = "/dev/serial/by-id/usb-test-gps-if00-port0"
 
 pytestmark = [
     pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash"),
-    pytest.mark.skipif(not VENV_PYTHON.exists(), reason="needs the project .venv"),
 ]
 
 
@@ -181,7 +182,7 @@ def installer(tmp_path: Path) -> Installer:
         shutil.copy(REPO_ROOT / "hardware" / "canary-hat-firmware" / name, firmware)
     # A wrapper, not a symlink: the venv is found relative to the interpreter
     # path, so a symlinked copy would run without the venv's site-packages.
-    _write_exec(checkout / ".venv" / "bin" / "python", f'#!/bin/sh\nexec "{VENV_PYTHON}" "$@"\n')
+    _write_exec(checkout / ".venv" / "bin" / "python", f'#!/bin/sh\nexec "{TEST_PYTHON}" "$@"\n')
 
     root = tmp_path / "root"
     for rel in (
