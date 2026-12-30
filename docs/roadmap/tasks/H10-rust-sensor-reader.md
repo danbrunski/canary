@@ -5,10 +5,10 @@ question: could CANary on the Pi send the TMAP's pressure to the ECM quickly eno
 to be useful?
 
 **Status 2026-12-29: Part A's stalls are fixed and confirmed on a drive. The Rust CAN receiver
-(H10.6) passed on the bench Pi: no frame lost across a cold start, an 8 s freeze and a restart.
-The Rust ADC reader (H10.7-H10.9) is built and tested at the desk; the bench Pi's HAT has no
-such ADC. Both are off by default and neither has run in the truck.** The ECM patch that would use the reading is
-separate and stays in [adaptive ECU control](../../skunkworks/adaptive-ecu-control.md).
+(H10.6) passed on the bench Pi: no frame lost across a cold start, an 8 s freeze, a restart and
+two key-offs. The Rust ADC reader (H10.7-H10.9) is built and tested at the desk; the bench Pi's
+HAT has no such ADC. Both are off by default and neither has run in the truck.** The ECM patch
+that would use the reading is separate and stays in [adaptive ECU control](../../skunkworks/adaptive-ecu-control.md).
 
 ## The short version
 
@@ -224,6 +224,18 @@ it hands data to Python. What helps is a separate process, or not creating the P
     stopped and disabled it when the config no longer did.
   - **`can0.rx_packets` also counts the Pi's own requests** on this controller (MCP2518FD): 14,033
     in those 20 s, which is the 13,882 plus 151 sent. Subtract `tx_packets` before comparing.
+
+  **Key off and on, same Pi and receiver** (`6c2d51fd`, the operator at the ignition switch, off
+  for 63 s and then for 6 s). `obd_sleeps_with_bus` was on, as in the truck, and
+  `disarm_after_seconds` was 20 instead of 300. A second socket recorded every frame beside the
+  daemon:
+  - **Nothing was lost:** 77,693 frames received, 0 dropped. The three ids that change on every
+    frame, every ECM reply and all 8 bus error frames were stored, both key-ons included.
+  - **Requests stopped and resumed.** None was sent into either silence; the first went out
+    within 10 ms of the ECM's first frame, and it answered within 10 ms.
+  - **Recording stopped after 20 s of silence** and resumed with the first frame.
+  - `vehicle_state` read `parked` 10 s after the bus went quiet and `ignition_only` 1 s after the
+    long key-off ended.
 
   This Pi has no Torch, so its cold start is not the truck's, and the first `daemon` run used
   `vcan`, the others `vxcan`. (`vcan` hands a frame back as sent by this host, and the receiver

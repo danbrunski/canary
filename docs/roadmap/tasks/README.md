@@ -30,7 +30,7 @@ against 62 an hour before. Owed on the Pi: a two-hour memory check and two force
 Frames lost during start-up went from 41,787 to 2,618 on the Pi, all before a capture can
 open (H10.5); a real cold start in the truck is owed. A Rust process that receives and
 buffers CAN (H10.6) is built and off by default. On the bench Pi it lost no frame across a
-cold start, an 8 s freeze and a restart, where the daemon alone lost about 40 %. So is a
+cold start, an 8 s freeze, a restart (where the daemon alone lost about 40 %) and two key-offs. So is a
 second one that reads the HAT's ADC, the TMAP included, at real-time priority (H10.7-H10.9);
 that one needs a rev 2.1 HAT, so its measurements (H10.10, H10.11) need the truck.
 
