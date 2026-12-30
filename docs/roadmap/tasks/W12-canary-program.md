@@ -221,7 +221,9 @@ Addresses and what each word must hold before it is changed: `receiver:` in
   nothing: CANary found the flashed tables, and the approved cell was loaded again 1.4 s
   after its first question. The session file says not known from the moment the ECM went
   silent. After going back to the flashed tables, the same restart reloaded nothing.
-  **Owed:** the same by the key, and with the truck's engine starting.
+  By the key, off for about 10 s (operator, same day): the ECM was silent for 7 s and came
+  back on its flashed tables; the approved cell was running again 1 s after CANary noticed.
+  **Owed:** a cut of the 12 V supply, and the truck's engine starting.
 - [ ] **C3.** Retire `A1 02` once the truck runs this ROM. Until then nothing new is
   built on it.
 
