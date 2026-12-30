@@ -52,6 +52,7 @@ revisions:
     rom_sha256: c5325776b08c3084edd49d8f68587dad4668e02b0e77c7686f7548fb6f7c8fa9
     # W08.2: sha256 of the decoded plain image (ROMData), what an ECU read returns.
     image_sha256: e01cc0cb45d5beb879f82931be3054c79b7be3955220b3d93045deaabd23f18e
+    fingerprint: '0c3bbac001efe920f438fcaa'
     notes: >
       K 1.05 -> 1.06 plus smoothed AFR targets and added spark at 3000-4500
       high load, all in one flash. That combination is why the spark edit was
@@ -67,6 +68,7 @@ revisions:
     rom_sha256: 03d00051a59b86251ac0d5d9cf2ac9651682cfcba978edce81f07371f1c128a2
     # Equal to the 2026-10-04 ECU read (docs/skunkworks/uprev-backup-20261004.md).
     image_sha256: a46baa248f16db8d5ed9854913e614dd7d77b7579bb6c36bddb792741531be50
+    fingerprint: '0d3bbac001efe920f538fcaa'
     notes: >
       Single Fuel Targets Map 1 edit at 5200 RPM / BFS 18.20:
       raw A2 -> A3, AFR 11.6148148 -> 11.5435583. K and all other
@@ -85,6 +87,7 @@ revisions:
     rom_file: ZS44A-Tuned-20261004.OsirisROM
     rom_sha256: 33d5d7a5e33ccddc4747821984973716e8902bd0d5c5f26f79c109cfbe26b858
     image_sha256: 5587f7e1e6dbd0fcb9ffe0c857cc0cafebbe11bf306636c0f3265b903254d253
+    fingerprint: '61c3454d01efe92036302f15'
     notes: >
       Fuel Comp restored to UpRev base: the load axis 0xCB29 back to 16..255 (UpRev
       labels it "RPM", 800-12,750; verified from code to be load) and slot-1 Fuel
@@ -104,6 +107,7 @@ revisions:
     rom_file: ZS44A-Tuned-20261110.OsirisROM
     rom_sha256: 28d0ff291e5812d30f6c2203bc68322aad53742c21ba3970c86e49826dc7560a
     image_sha256: dfe09508c9a3291794a31d4a24549b39798c19a32c67dccd1b513251855bf06a
+    fingerprint: '69cb4d4801efe9200c0604d4'
     notes: >
       WOT Fuel Comp cut: slot-1 Fuel Comp rows 9-15 (4,000-6,400 rpm) x columns
       11-15 (load byte 192-255) lowered 2.2-5.1 % (35 cells). Built by CANary
@@ -127,6 +131,7 @@ revisions:
     rom_file: ZS44A-Tuned-20261111.OsirisROM
     rom_sha256: c919ff9612304e5f7c1a93a7ca2a28b40f1b0cfb0b54007efab358a40a22f386
     image_sha256: 2b42c6effb795edff69d49284f5a86d78de9340b9d1e7256fc4676f82d9ab412
+    fingerprint: '69cb4d4c01efe9200c0604cc'
     notes: >
       Full-pedal targets leaned to AFR 12.3: slot-1 Fuel Targets last column,
       4,400 rpm 155 -> 153 and 5,200 rpm 159 -> 153 (0xE0257, 0xE025F). Built by
@@ -148,6 +153,7 @@ revisions:
     rom_file: ZS44A-Tuned-20261111-2.OsirisROM
     rom_sha256: 3a01904fbd579860889c46465dd75d25d230c1cad8a8e4e412c39e240cdd79e7
     image_sha256: 108bb32b0156e52c7c4ae6c2fe551bdc995a44302ce1a091a7a27ba8e4e2f1ba
+    fingerprint: '18344d4c01efe9207e0504cc'
     notes: >
       First-gear torque cap switched off: main-calibration word 0x9308 (the
       gear-ratio threshold that arms the cap) 3,584 -> 32,767, above the
@@ -174,6 +180,7 @@ revisions:
     rom_file: ZS44A-Tuned-20261225-2.OsirisROM
     rom_sha256: 16defcef9ad59edeef2c03ed323e5159ee89b2a616717d2ad07e07094a155015
     image_sha256: d97f46369966830e4beaadc4f86e14106d2636c72113b21893afb85e16c72b75
+    fingerprint: '6de8ae6a01efe920091b1db8'
     notes: >
       Supercharger startup tune, built by CANary from 20261111-2 for the new
       Bosch 62416 injectors: flow scaler 0x9254 10,601 -> 4,519, dead time
@@ -197,6 +204,7 @@ revisions:
     rom_file: ZS44A-Tuned-20261225-3.OsirisROM
     rom_sha256: 19d9d89b28f7bc9ecfff71c6013de785ae3c5a0c3c92ba5a5d7326efe2ea5005
     image_sha256: 7c0288373b596631c240289871d7b925e034fa6bc1e7b3db326811a033f98a01
+    fingerprint: '74e8ae6a01efe920f01b1db8'
     notes: >
       20261225-2 with one calibration byte changed, the enrichment hold limit
       0x8794 25 -> 0, plus checksums: without it the ECM held 14.7:1 for up to
@@ -214,6 +222,7 @@ revisions:
     rom_file: ZS44A-Tuned-20261225-4.OsirisROM
     rom_sha256: 8601ba603559545ee8f8f8228a0d6d2a364124f4dc143bf37dbe1cad6d1d1a4c
     image_sha256: 7dd8ab2992231b11b38939198739d9cea199cfc65f7a5e239e12e035ceb39940
+    fingerprint: '74e1955101efe920c10df4df'
     notes: >
       20261225-3 with richer boost targets in all five map slots (Fuel Targets
       x1.07 at X 100-110, x1.04 at X 93, x1.05 in the last two columns, only
@@ -234,6 +243,7 @@ revisions:
     rom_file: ZS44A-Tuned-20261226-1.OsirisROM
     rom_sha256: b23abacb99ea55408f507fa954696ee4c443b0ec110ec9042bdbf789a9a73b11
     image_sha256: e3e6c3975e044842d7fe8bb0ba579b2490efe3e793a8f67995a9d997b0bd0642
+    fingerprint: '7dcca66b01efe92035824d9d'
     notes: >
       20261225-4 with leaner boost targets in all five map slots and the torque
       cap 0x8EBC raised from 3,138 to 3,400, plus checksums (230 bytes). Timing,
@@ -253,6 +263,7 @@ revisions:
     rom_file: ZS44A-Tuned-20261226-2.OsirisROM
     rom_sha256: c768641a753bdd5dacb120293fbe901178e1d358d797f10f1034f4dd09ef9c58
     image_sha256: 3fc68c7ffb318e7a3f99ceea2a96082d4c3b5fac3d64b3908dbbc164f58145e4
+    fingerprint: '4be2914c01efe9203087daaa'
     notes: >
       20261226-1 with the enriched fuel-target cells from load X 93 up 4 %
       richer in all five map slots, plus checksums (228 bytes). Torque cap,
@@ -272,6 +283,7 @@ revisions:
     rom_file: ZS44A-Tuned-20261226-3.OsirisROM
     rom_sha256: ba1b1ba46ea984c1f446121b303d76a0e719c3804af53052aecf0026e824a997
     image_sha256: bf89ce65b6cbd726d8d3664fa19804aa3e0c4cc75e718c50a875c8e4bc5fa84f
+    fingerprint: '4be2914c01efe920035aade0'
     notes: >
       20261226-2 with more boost timing: Timing Trim A and B +2 degrees at load X
       104-128 and +1 at X 96 from 2,400 rpm up, +1 at X 104-128 at 2,000 rpm, in
@@ -292,6 +304,7 @@ revisions:
     rom_file: ZS44A-Tuned-20261226-4.OsirisROM
     rom_sha256: c9fa8ed2edb099fc4b7836b9508122ac17b8e695060908b70501c0e80524c31d
     image_sha256: a87edb3568c44fe9da90ba7c3370a57f72e8339bb8e70f08d2837f33761010da
+    fingerprint: '4be2835e01efe9200359a8dc'
     notes: >
       20261226-3 with the last two fuel-target columns (load X 127 and 128) up to
       4 % leaner, never leaner than the X 110 column, in all five map slots, plus
@@ -312,6 +325,7 @@ revisions:
     rom_file: ZS44A-Tuned-20261227-1.OsirisROM
     rom_sha256: 3fd210791eb78867663c6fa063a164d6285edca5ed44c52654fcc416714ffdf3
     image_sha256: 27479928a4fb47f80fc9d64b312b0675d0be77d41fedabc46213c0d236c940e6
+    fingerprint: '4be2835e01efe92003b4497c'
     notes: >
       20261226-4 with more boost timing: Timing Trim A and B +1 degree at load X
       112-128 from 2,400 to 3,600 rpm (none at 3,600, X 112), +1 at X 112 and +2
@@ -334,6 +348,7 @@ revisions:
     rom_file: ZS44A-Tuned-20261227-2.OsirisROM
     rom_sha256: d55687d283bc9977da15e3a7c12c7eca0557f5b5335584966ddf6c53190702c9
     image_sha256: 828464e148c6892900fcf2ee074092e44530288dfa08737a51f7dd94b027800c
+    fingerprint: '341d835e01efe92083b3497c'
     notes: >
       20261227-1 with the torque cap off in every gear: 0x9308 0 to 32,767, as
       20261111-2 ran, plus checksums (6 bytes). Timing, fuel targets, the
@@ -353,6 +368,7 @@ revisions:
     rom_file: ZS44A-Tuned-20261227-3.OsirisROM
     rom_sha256: fbf07acca4239a5ae65bd030d7110d20e4025831c204e35c1dd882f0bb957274
     image_sha256: 52a51743056d496559836b0304b9656db8378c5e8f322758a1b7575cc7853ea6
+    fingerprint: '343d835401efe92085434b98'
     notes: >
       20261227-2 with two changes, plus checksums (46 bytes). Rev cut 5,500 to
       6,000 rpm, resume 5,800, in all five map slots; and the last Fuel Targets
@@ -375,6 +391,7 @@ revisions:
     rom_file: ZS44A-Tuned-20261228-2.OsirisROM
     rom_sha256: c364dca0805e338891b98a614d01004bfb953753679fe56981c8ec4e0128bf0e
     image_sha256: a9a02423fdf7b2c6e340a15902585efbd51e8afb897ecff585d51bd68ab240cc
+    fingerprint: '34229c4701efe92020938799'
     notes: >
       Boost fuel leaner at every engine speed than 20261227-3 (no cell asks
       beyond 11.6), plus checksums. Built from the never-flashed 20261228-1,

@@ -118,6 +118,14 @@ def calibration_entry(calibration: dict[str, Any]) -> dict[str, Any]:
                 "Confirm the new flash is recorded on the Calibration page",
             )
         return readiness_entry(True, ecu_id, f"{ecu_id} matches {revision}")
+    if matches is False and revision is None and calibration.get("ecu_fingerprint"):
+        return readiness_entry(
+            False,
+            ecu_id,
+            str(calibration.get("calibration_alert_reason")),
+            "Update CANary if this flash is already recorded, else record it on the "
+            "Calibration page",
+        )
     if matches is False:
         return readiness_entry(
             False,

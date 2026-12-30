@@ -52,6 +52,17 @@ access:
       /status showed calibration_matches_registry true. Earlier: answered
       61 10 <ASCII> inside 0xC0 on 2026-09-20 KOEO (probe_local_identifier
       sweep). candump in data/analyses/2026-09-22-w02-1-koeo-probe.md.
+    # Which tune of this calibration is running. UpRev never changes the id.
+    fingerprint:
+      address: 0x9598   # the checksum words, xor at 0x9598 and sum at 0x95A0
+      length: 12
+      evidence: >-
+        rom_map.yaml checksums (be32_sum_xor). These 12 bytes differ between
+        all 17 recorded tunes whose ROM file survives (k106 to 20261228-2,
+        2026-12-29); every file's image_sha256 matched its record and both
+        words recomputed. Read from the truck's ECU 2026-12-29 22:21Z, engine
+        idling, `23 00009598 000C` inside 0xC0 and again under 10 FB: both
+        answered 34229c4701efe92020938799, the bytes of 20261228-2.
   notes: |
     The 2008 Nissan ECM refuses service 0x22 in the default session
     (7F 22 80). Sub-functions 0x81/0x85/0xC0 all return positive 50 xx

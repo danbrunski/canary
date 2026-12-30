@@ -19,6 +19,7 @@ from src.control.profile_capture import (
     CaptureAutostart,
     ProfileCaptureSession,
 )
+from src.control.queued_update import QueuedUpdateRunner, queued_update_path
 from src.control.replay_control import ReplayController
 from src.control.unverified_write import hold_for_repair
 from src.decode.bindings import load_bindings
@@ -28,6 +29,7 @@ from src.storage.capture_manifest import recover_interrupted_capture
 from src.storage.parquet_writer import ParquetTelemetryWriter
 from src.storage.sessions import last_heard, latest_session
 from src.telemetry import TelemetryRecord
+from src.vehicle_state import derive_from_live_source
 
 from .components import CaptureLifecycle, DaemonComponents, build_components, canary_config_path
 from .drain import PipelineBarrier
@@ -57,6 +59,15 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 DRAIN_SHUTDOWN_SECONDS = 5.0
+
+
+def _vehicle_state_name(components: DaemonComponents) -> str | None:
+    """The live verdict, or ``None`` while no live source exists to give one."""
+    if components.live_source is None:
+        return None
+    return derive_from_live_source(
+        components.live_source, replay_controller=components.replay_controller
+    ).state
 
 
 def build_live_feature_source(components: DaemonComponents) -> LiveFeatureSource:
@@ -762,6 +773,13 @@ async def run_daemon(
             # E04.4: the brain's idle-time jobs. Started after the live source
             # and replay controller, which decide whether collection is active.
             _start_brain_scheduler(tasks, config, components, stop_event)
+            tasks.spawn(
+                "queued_update",
+                QueuedUpdateRunner(
+                    queued_update_path(config),
+                    lambda: _vehicle_state_name(components),
+                ).run(stop_event),
+            )
             if live_source is not None:
                 # Hot-reload the behavior-models YAML so refit deployments don't
                 # require a daemon restart (otherwise a ``label_sessions →

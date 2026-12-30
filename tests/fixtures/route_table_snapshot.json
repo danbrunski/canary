@@ -1447,6 +1447,14 @@
     {
       "auth": "control",
       "body": false,
+      "method": "DELETE",
+      "path": "/control/update/queued",
+      "query": [],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": false,
       "method": "GET",
       "path": "/control/vehicle-ledger",
       "query": [],

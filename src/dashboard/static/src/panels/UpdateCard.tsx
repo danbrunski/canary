@@ -211,6 +211,11 @@ export function UpdateCard({ token }: UpdateCardProps) {
               updated from here yet. Run <code>sudo canary-update</code> once from a shell.
             </p>
           )}
+          {update.queued && !inProgress && (
+            <p className={cn(noticeClass("busy"), "mt-2")}>
+              Update queued: it runs once the vehicle has been parked for 10 minutes.
+            </p>
+          )}
           {update.pending_request?.stuck && (
             <p className={cn(noticeClass("error"), "mt-2")}>
               Nothing picked up the last request: canary-update.path is not running on the Pi.

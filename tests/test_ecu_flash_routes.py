@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import inspect
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -465,3 +466,30 @@ def test_an_unreadable_wear_ledger_does_not_take_the_dashboard_down(
     row = {c["id"]: c for c in body["preconditions"]}["flash_wear"]
     assert row["ok"] is False and str(path) in row["detail"]
     assert path.read_text() == "{ torn"
+
+
+def test_a_recorded_flash_carries_the_fingerprint_the_ecu_will_report(tmp_path: Path) -> None:
+    """So a later flash nobody recorded reads as unknown, not as this one."""
+    from src.dashboard.routes.ecu_flash import _record
+    from src.vehicle.profiles import active_registry
+    from src.vehicle.tune_revisions import TuneRevision
+    from tests.configs import isolated_config
+
+    config = isolated_config(tmp_path)
+    image = bytes(range(256)) * 0x100
+
+    class _Library:
+        def image(self, sha: str) -> bytes:
+            if sha != "a" * 64:
+                raise KeyError(sha)
+            return image
+
+    library: Any = _Library()
+    for name, day, sha in (("kept", 1, "a" * 64), ("not-in-the-library", 2, "b" * 64)):
+        flashed = datetime(2099, 1, day, tzinfo=UTC)
+        _record(config, library, TuneRevision(revision=name, flashed_at=flashed, image_sha256=sha))
+    registry = active_registry(config)
+    assert registry is not None
+    recorded = {r.revision: r.fingerprint for r in registry.revisions}
+    assert recorded["kept"] == image[0x9598:0x95A4].hex()
+    assert "not-in-the-library" in recorded and recorded["not-in-the-library"] is None

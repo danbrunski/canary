@@ -23,6 +23,7 @@ from src.collection.calibration_id import (
     READ_LOCAL_IDENTIFIER_SERVICE,
     CalibrationIdSpec,
     decode_calibration_id,
+    decode_fingerprint,
 )
 from src.collection.can_obd_client import (
     receive_frame,
@@ -30,6 +31,7 @@ from src.collection.can_obd_client import (
 from src.collection.frame_time import FrameArrival, frame_arrival
 from src.collection.isotp import (
     FLOW_CONTROL_CTS,
+    MEMORY_READ_SERVICE,
     Exchange,
     IsoTpResponseAssembler,
     ObdResponse,
@@ -160,6 +162,51 @@ def _read_calibration_id(
             extra={"nrc": result.negative_response_code},
         )
     return calibration_id
+
+
+def _read_calibration_fingerprint(
+    bus: can.BusABC,
+    calibration: CalibrationIdSpec,
+    *,
+    timeout_seconds: float,
+    on_frame: Callable[[can.Message], None],
+    stop_event: threading.Event,
+    stats: CanObdLoopStats,
+    deadline_monotonic: float | None,
+) -> str | None:
+    """Read the flash bytes that tell one tune from another, once; cache and return
+    them as hex, or ``None``. A ReadMemoryByAddress, like any ``mem:`` channel."""
+    read = calibration.fingerprint
+    assert read is not None  # scheduled only for a spec that declares one
+    sent_before = stats.requests_sent
+    result = _query_with_tap(
+        bus,
+        PollRequest(
+            kind="memory",
+            service=MEMORY_READ_SERVICE,
+            identifier=0,
+            request_id=calibration.request_id,
+            channel="ECU_CALIBRATION_FINGERPRINT",
+            memory_read=read,
+        ),
+        timeout_seconds=timeout_seconds,
+        on_frame=on_frame,
+        stop_event=stop_event,
+        stats=stats,
+        deadline_monotonic=deadline_monotonic,
+    )
+    stats.identification_requests_sent += stats.requests_sent - sent_before
+    fingerprint = decode_fingerprint(
+        None if result.response is None else bytes(result.response.payload), read.length
+    )
+    if fingerprint is not None:
+        tuning_profile.record_ecu_fingerprint(fingerprint)
+    elif result.negative_response_code is not None:
+        log.debug(
+            "calibration fingerprint read refused",
+            extra={"nrc": result.negative_response_code},
+        )
+    return fingerprint
 
 
 @dataclass(frozen=True)

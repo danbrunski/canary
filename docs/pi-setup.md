@@ -457,6 +457,16 @@ running, and with no default route ("no internet"). Before running
 before anything starts, not after a fetch timeout. `--force` is not offered
 from the dashboard; `--full` is.
 
+**Update when parked.** An update ends a capture, so a drive refuses it. To have
+the Pi update itself once the drive is over, run `scripts/queue_pi_update.sh` on
+the laptop (`POST /control/update` with `when: "parked"`). The daemon files the
+update after the ECM has been silent for 10 minutes. It tries again every 5
+minutes while there is no internet, and stops after one run that updated or
+rolled back. `DELETE /control/update/queued` cancels it. While an update waits or
+runs, capture autostart holds, so a capture cannot start in front of it.
+`scripts/push.sh` prints a reminder when a push carries a new flash record; it
+never updates a Pi by itself.
+
 Logs: `journalctl -u canary-update` has every line `canary-update` printed.
 `install_pi.sh` installs the two units and starts `canary-update.path`. On a
 Pi installed before that, `POST /control/update` answers 503 naming

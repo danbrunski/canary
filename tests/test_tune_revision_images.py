@@ -79,6 +79,30 @@ def test_merge_refuses_two_different_image_hashes() -> None:
         merge_tune_registries(operational, path, tracked, path)
 
 
+def test_merge_takes_the_tracked_fingerprint_and_refuses_two() -> None:
+    """The Pi's own copy was written before fingerprints existed."""
+
+    def registry(fingerprint: str | None) -> TuneRevisionRegistry:
+        return TuneRevisionRegistry(
+            revisions=[TuneRevision(revision="r1", flashed_at=T0, fingerprint=fingerprint)]
+        )
+
+    path = Path("x.yaml")
+    merged = merge_tune_registries(registry(None), path, registry("aa" * 12), path)
+    assert merged is not None and merged.revisions[0].fingerprint == "aa" * 12
+    with pytest.raises(RegistryConflictError, match="fingerprint"):
+        merge_tune_registries(registry("bb" * 12), path, registry("aa" * 12), path)
+
+
+def test_the_newest_recorded_flash_carries_its_fingerprint() -> None:
+    """Without it the daemon cannot tell the newest tune from one nobody recorded:
+    ``scripts/tune_fingerprint.py <the .OsirisROM>`` prints the line to add."""
+    registry = load_tune_revisions(PROFILE / "tune_revisions.yaml")
+    assert registry is not None and registry.revisions[-1].fingerprint
+    marks = [r.fingerprint for r in registry.revisions if r.fingerprint]
+    assert len(marks) == len(set(marks)) >= 17
+
+
 def test_append_flash_keeps_reference_images(tmp_path: Path) -> None:
     from src.control.calibration import append_flash
     from src.vehicle.profiles import active_registry

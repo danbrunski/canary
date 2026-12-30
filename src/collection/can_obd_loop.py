@@ -39,6 +39,7 @@ from src.collection.can_obd_io import (
     _drain_frames_until,
     _query_batched_with_tap,
     _query_with_tap,
+    _read_calibration_fingerprint,
     _read_calibration_id,
     _send_session_control,
     _should_stop,
@@ -480,6 +481,12 @@ class _CanObdLoop:
             if spec.calibration_id is not None
             else None
         )
+        #: Which tune of that calibration it is: the same policy, its own clock.
+        self.fingerprint_schedule = (
+            CalibrationIdSchedule(spec.calibration_id, now=time.monotonic())
+            if spec.calibration_id is not None and spec.calibration_id.fingerprint is not None
+            else None
+        )
         stats.loop_started_at = time.monotonic()
 
     @property
@@ -550,7 +557,7 @@ class _CanObdLoop:
         eligible, sent = self._tick_controller(now)
         if sent:
             return
-        if self._maybe_read_calibration_id(now):
+        if self._maybe_read_calibration(now):
             return
 
         # A round ends at its deadline even while more work is due (C02.2);
@@ -854,11 +861,31 @@ class _CanObdLoop:
             return partial(_loop_request_eligible, None, True, self.forced), False
         return None, False
 
-    def _maybe_read_calibration_id(self, now: float) -> bool:
-        schedule = self.calibration_schedule
+    def _maybe_read_calibration(self, now: float) -> bool:
+        """The calibration id, then which tune of it: one read per budget slot."""
+        return self._maybe_identify(
+            self.calibration_schedule,
+            _read_calibration_id,
+            now,
+            known=tuning_profile.ecu_calibration_known(),
+        ) or self._maybe_identify(
+            self.fingerprint_schedule,
+            _read_calibration_fingerprint,
+            now,
+            known=tuning_profile.ecu_fingerprint_known(),
+        )
+
+    def _maybe_identify(
+        self,
+        schedule: CalibrationIdSchedule | None,
+        read: Callable[..., str | None],
+        now: float,
+        *,
+        known: bool,
+    ) -> bool:
         if (
             schedule is None
-            or not schedule.due(now, known=tuning_profile.ecu_calibration_known())
+            or not schedule.due(now, known=known)
             or now < self.next_budget_at
             or tuning_profile.is_paused()
             or not schedule.phase_allows(
@@ -869,7 +896,7 @@ class _CanObdLoop:
         # One identification read in this budget slot: inside a held
         # Mode-22 window when the id needs the session, bare otherwise.
         schedule.on_result(
-            _read_calibration_id(
+            read(
                 self.bus,
                 schedule.spec,
                 timeout_seconds=self.spec.request_timeout_seconds,

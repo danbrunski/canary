@@ -67,24 +67,33 @@ def calibration_status(config: CanaryConfig) -> dict[str, Any]:
         # R05.17: the two registries disagree about one flash. Which revision
         # is running is then unknown; say so on /status rather than failing it.
         registry, conflict = None, str(exc)
-    running = None if registry is None else registry.at(datetime.now(UTC))
+    newest = None if registry is None else registry.at(datetime.now(UTC))
     ecu = tuning_profile.calibration_snapshot()
     calibration_id = ecu["ecu_calibration_id"]
-    registry_id = None if running is None else running.calibration_id
+    registry_id = None if newest is None else newest.calibration_id
     matches = calibration_matches(calibration_id, registry_id)
+    running, identified_by, tune_reason = _running_tune(registry, newest, ecu["ecu_fingerprint"])
+    if tune_reason is not None and running is None:
+        matches = False
     changed = bool(ecu["ecu_calibration_changed"])
     reason: str | None = None
     if conflict is not None:
         reason = f"flash history refused: {conflict}"
+    elif tune_reason is not None:
+        reason = tune_reason
     elif matches is False:
         reason = (
             f"ECU reports {calibration_id}, flash history's running revision "
-            f"{running.revision if running is not None else '?'} records {registry_id}"
+            f"{newest.revision if newest is not None else '?'} records {registry_id}"
         )
     elif changed:
         reason = "ECU calibration id changed during this daemon lifetime"
     return {
         "running_revision": None if running is None else running.revision,
+        # ``ecu``: its own flash named the tune. ``flash_history``: the newest
+        # recorded flash, assumed because the ECU's bytes were not compared.
+        "running_revision_from": identified_by,
+        "ecu_fingerprint": ecu["ecu_fingerprint"],
         "registry_calibration_id": registry_id,
         "ecu_calibration_id": calibration_id,
         "ecu_calibration_read_at": ecu["ecu_calibration_read_at"],
@@ -98,6 +107,38 @@ def calibration_status(config: CanaryConfig) -> dict[str, Any]:
         # profile owns it, so its flashes / verified RAM catalog are not read.
         "legacy_calibration_unadopted": unadopted_legacy_calibration(config),
     }
+
+
+def _running_tune(
+    registry: TuneRevisionRegistry | None, newest: TuneRevision | None, fingerprint: str | None
+) -> tuple[TuneRevision | None, str, str | None]:
+    """``(running, how it is known, alert)``.
+
+    Every tune of one base reports the same calibration id, so until the ECU's
+    fingerprint was read a flash nobody had recorded yet kept the previous
+    tune's name, with ``calibration_matches_registry`` true (2026-12-28: 28 h).
+    Judged only against a newest flash that records its own fingerprint: with
+    none, "no match" says nothing about the ECU.
+    """
+    if registry is None or newest is None or newest.fingerprint is None or fingerprint is None:
+        return newest, "flash_history", None
+    if newest.fingerprint == fingerprint:
+        return newest, "ecu", None
+    known = registry.match_fingerprint(fingerprint)
+    if known is not None:
+        return (
+            known,
+            "ecu",
+            f"the ECU runs {known.revision}, but the newest recorded flash is "
+            f"{newest.revision}: record the flash back to it",
+        )
+    return (
+        None,
+        "ecu",
+        f"the ECU runs a tune this flash history does not have (fingerprint {fingerprint}); "
+        f"its newest is {newest.revision}. Update CANary if the flash is already recorded, "
+        "or record it",
+    )
 
 
 def calibration_payload(config: CanaryConfig) -> dict[str, Any]:

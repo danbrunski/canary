@@ -21,6 +21,7 @@ from src.collection.calibration_id import (
     CalibrationIdSchedule,
     CalibrationIdSpec,
     decode_calibration_id,
+    decode_fingerprint,
     resolve_calibration_id_spec,
 )
 from src.collection.can_obd_loop import run_can_obd_loop
@@ -39,7 +40,7 @@ from src.control.tuning_readiness import (
     vehicle_state_entry,
 )
 from src.dashboard.status import build_status
-from src.decode.dids import DidAccess, load_did_map
+from src.decode.dids import DidAccess, MemoryRead, load_did_map
 from src.decode.memory_relations import is_memory_checkable
 from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml
@@ -87,6 +88,9 @@ class _IdentifyingEcu(ScriptedEcu):
         self.calibration_id = calibration_id
         #: ``(time, session held?)`` of every ``21 10`` received.
         self.id_requests: list[tuple[float, int | None]] = []
+        #: What it answers a flash read with; ``None`` refuses it.
+        self.flash: bytes | None = None
+        self.flash_requests: list[tuple[float, int | None]] = []
 
     def send(self, msg, timeout=None):
         data = bytes(msg.data)
@@ -103,10 +107,22 @@ class _IdentifyingEcu(ScriptedEcu):
             else:
                 self._queue([bytes([0x03, 0x7F, 0x21, 0x80, 0, 0, 0, 0])], now)
             return
+        if data[1] == 0x23:
+            now = self.clock.monotonic()
+            self.sent.append((now, msg))
+            self.flash_requests.append((now, self.session))
+            assert data[2:8] == bytes.fromhex("00009598000c"), data.hex()
+            if self.flash is not None and self.session:
+                self._queue(isotp_frames(bytes([0x63]) + self.flash), now)
+            else:
+                self._queue([bytes([0x03, 0x7F, 0x23, 0x33, 0, 0, 0, 0])], now)
+            return
         super().send(msg, timeout)
 
 
-def _spec(*, needs_session: bool, retry_seconds: float = 30.0) -> CanObdSpec:
+def _spec(
+    *, needs_session: bool, retry_seconds: float = 30.0, fingerprint: MemoryRead | None = None
+) -> CanObdSpec:
     from src.config import CanBusConfig
 
     return CanObdSpec(
@@ -133,6 +149,7 @@ def _spec(*, needs_session: bool, retry_seconds: float = 30.0) -> CanObdSpec:
             request_id=0x7E0,
             needs_session=needs_session,
             retry_seconds=retry_seconds,
+            fingerprint=fingerprint,
         ),
     )
 
@@ -332,6 +349,49 @@ def test_default_session_read_goes_out_at_connect_before_any_window(clock: FakeC
     assert tuning_profile.calibration_snapshot()["ecu_calibration_id"] == CAL_ID
 
 
+#: The committed ``access.calibration_id.fingerprint``, as the loop asks for it.
+FLASH_READ = MemoryRead(address=0x9598, length=12, channels=(), offsets=())
+RUNNING = bytes.fromhex("34229c4701efe92020938799")
+
+
+def test_the_fingerprint_is_read_beside_the_id_and_cached(clock: FakeClock) -> None:
+    bus = _IdentifyingEcu(clock, id_session="session", calibration_id=CAL_ID)
+    bus.flash = RUNNING
+    stats = _run(clock, bus, _spec(needs_session=True, fingerprint=FLASH_READ), seconds=4.0)
+    assert [held for _at, held in bus.flash_requests] == [SESSION]
+    assert len(bus.id_requests) == 1 and stats.identification_requests_sent == 2
+    assert tuning_profile.calibration_snapshot()["ecu_fingerprint"] == RUNNING.hex()
+    tuning_profile.forget_ecu_calibration_id()
+    assert not tuning_profile.ecu_fingerprint_known(), "a flash changes the fingerprint too"
+
+
+def test_an_ecu_that_refuses_the_flash_read_costs_one_request_a_retry(clock: FakeClock) -> None:
+    bus = _IdentifyingEcu(clock, id_session="session", calibration_id=CAL_ID)
+    spec = _spec(needs_session=True, retry_seconds=1.0, fingerprint=FLASH_READ)
+    _run(clock, bus, spec, seconds=4.0)
+    assert 2 <= len(bus.flash_requests) <= 4
+    assert tuning_profile.calibration_snapshot()["ecu_fingerprint"] is None
+    assert tuning_profile.calibration_snapshot()["ecu_calibration_id"] == CAL_ID
+
+
+def test_a_short_or_erased_read_is_not_a_fingerprint() -> None:
+    assert decode_fingerprint(RUNNING, 12) == RUNNING.hex()
+    assert decode_fingerprint(RUNNING[:-1], 12) is None
+    assert decode_fingerprint(b"\xff" * 12, 12) is None
+    assert decode_fingerprint(None, 12) is None
+
+
+def test_the_committed_catalog_reads_both_checksum_words() -> None:
+    """Every tune differs in them (``rom_map.yaml`` checksums); nothing else must."""
+    access = load_did_map(REPO_ROOT / "data" / "dids.yaml").access
+    spec = resolve_calibration_id_spec(access)
+    assert spec is not None and spec.fingerprint is not None
+    sums = load_yaml((REPO_ROOT / "data/nissan-xterra-2008/rom_map.yaml").read_text())["checksums"]
+    start, end = spec.fingerprint.address, spec.fingerprint.address + spec.fingerprint.length
+    for word in (sums["sum_offset"], sums["xor_offset"]):
+        assert start <= word and word + 4 <= end
+
+
 def test_an_unanswered_read_is_retried_not_abandoned(clock: FakeClock) -> None:
     bus = _IdentifyingEcu(clock, id_session=None, calibration_id=CAL_ID)
     stats = _run(clock, bus, _spec(needs_session=True, retry_seconds=1.0), seconds=4.5)
@@ -416,6 +476,51 @@ def test_an_id_change_within_one_lifetime_warns_and_sets_the_flag(
     payload = build_status(config).to_dict()
     assert payload["ecu_calibration_changed"] is True
     assert payload["calibration_alert"] is True
+
+
+def _two_tunes(newest: str | None) -> str:
+    text = "schema_version: 1\nrevisions:\n"
+    for name, day, fingerprint in (("tune-1", 20, "aa" * 12), ("tune-2", 21, newest)):
+        text += f"  - revision: {name}\n    calibration_id: {CAL_ID}\n"
+        text += f"    flashed_at: 2026-09-{day}T03:08:45Z\n"
+        text += f"    fingerprint: '{fingerprint}'\n" if fingerprint else ""
+    return text
+
+
+@pytest.mark.parametrize(
+    ("newest", "ecu", "running", "known_from", "alert"),
+    [
+        ("bb" * 12, "bb" * 12, "tune-2", "ecu", None),
+        # 2026-12-28: flashed, not recorded here. The id matched all along.
+        ("bb" * 12, "cc" * 12, None, "ecu", "does not have"),
+        ("bb" * 12, "aa" * 12, "tune-1", "ecu", "record the flash back"),
+        ("bb" * 12, None, "tune-2", "flash_history", None),
+        # A newest flash with no fingerprint: "no match" says nothing.
+        (None, "cc" * 12, "tune-2", "flash_history", None),
+    ],
+)
+def test_the_ecu_names_the_running_tune(
+    tmp_path: Path,
+    newest: str | None,
+    ecu: str | None,
+    running: str | None,
+    known_from: str,
+    alert: str | None,
+) -> None:
+    config = _config(tmp_path, _two_tunes(newest))
+    tuning_profile.record_ecu_calibration_id(CAL_ID)
+    if ecu is not None:
+        tuning_profile.record_ecu_fingerprint(ecu)
+    status = calibration_status(config)
+    assert (status["running_revision"], status["running_revision_from"]) == (running, known_from)
+    assert status["ecu_fingerprint"] == ecu
+    assert status["calibration_alert"] is (alert is not None)
+    assert (alert or "") in (status["calibration_alert_reason"] or "")
+    assert status["calibration_matches_registry"] is (running is not None)
+    entry = calibration_entry(status)
+    assert entry["ok"] is (running is not None)
+    if running is None:
+        assert "does not have" in entry["detail"] and "Update CANary" in entry["fix"]
 
 
 def test_a_broken_registry_degrades_status_instead_of_failing(tmp_path: Path) -> None:

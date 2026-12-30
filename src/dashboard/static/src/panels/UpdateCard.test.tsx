@@ -101,6 +101,16 @@ describe("UpdateCard", () => {
     expect(screen.getByRole("button", { name: "Update…" })).toBeTruthy();
   });
 
+  it("says a queued update waits for the vehicle to be parked", async () => {
+    const queued = { queued_at: "2026-12-29T22:00:00+00:00", full: false };
+    vi.stubGlobal("fetch", fakePi([snapshot({ state: "idle" }, { queued })]));
+    render(<UpdateCard token="t" />);
+    await poll();
+    expect(
+      screen.getByText(/Update queued: it runs once the vehicle has been parked/),
+    ).toBeTruthy();
+  });
+
   it("reconnects after the daemon restarts and reports the new commit", async () => {
     const fetchMock = fakePi([
       snapshot({ state: "done", action: "check" }),

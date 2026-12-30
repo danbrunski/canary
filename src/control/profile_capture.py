@@ -45,6 +45,7 @@ from src.control.capture_finalize import (
     record_capture_start,
 )
 from src.control.status_error import StatusError
+from src.control.updater import update_waiting
 from src.session import issue_isolated_id
 from src.storage.async_writer import AsyncParquetTelemetryWriter
 from src.storage.capture_manifest import read_capture_manifest, stamp_capture_end
@@ -437,8 +438,10 @@ class CaptureAutostart:
         *,
         tick_seconds: Callable[[], float],
         state_path: Path | None = None,
+        update_waiting: Callable[[], bool] = update_waiting,
     ) -> None:
         self.session = session
+        self._update_waiting = update_waiting
         self.live_source = live_source
         self._replay_controller = replay_controller
         self._tick_seconds = tick_seconds
@@ -592,6 +595,9 @@ class CaptureAutostart:
             if action is None:
                 return
             rule = decider.rule
+            if action == "start" and self._update_waiting():
+                decider.reason = "holding: a software update is about to restart CANary"
+                return
             if action == "start":
                 payload = await self.session.start(
                     ProfileCaptureStart(

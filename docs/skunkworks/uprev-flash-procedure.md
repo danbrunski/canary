@@ -100,6 +100,16 @@ battery disconnect clears"); a read across a flash is still owed.
    as `source = 'kline'`, `channel = 'FRAME'`.
 6. Record the revision (`tune_revisions.yaml`, `afr_calibration.yaml`,
    `ecu_application_model.yaml`), disarm passive, re-arm capture autostart.
+   `scripts/tune_fingerprint.py <flashed>.OsirisROM` prints the entry's
+   `fingerprint` line.
+7. Get the record onto the Pi: push it, then `scripts/queue_pi_update.sh`. The
+   Pi updates once the truck has been parked for 10 minutes.
+
+If steps 6 and 7 are forgotten, `/status` says so: the daemon reads the tune's
+checksum words back from the ECU (`access.calibration_id.fingerprint` in
+`data/dids.yaml`), and a tune its history does not have reads `registry_revision:
+null` with a calibration alert. On 2026-12-28 it kept the previous tune's name for
+28 hours, because UpRev never changes the calibration id.
 
 The decoder was checked against two flashes whose answers were already on
 record: it reproduces the 2026-10-04 boundary to the microsecond

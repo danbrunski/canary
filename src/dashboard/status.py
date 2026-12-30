@@ -180,6 +180,8 @@ class StatusSnapshot:
             "ecu_calibration_read_at": calibration.get("ecu_calibration_read_at"),
             "calibration_matches_registry": calibration.get("calibration_matches_registry"),
             "registry_revision": calibration.get("running_revision"),
+            "registry_revision_from": calibration.get("running_revision_from"),
+            "ecu_fingerprint": calibration.get("ecu_fingerprint"),
             "registry_calibration_id": calibration.get("registry_calibration_id"),
             "ecu_calibration_changed": bool(calibration.get("calibration_changed")),
             "calibration_alert": bool(calibration.get("calibration_alert")),
@@ -751,6 +753,8 @@ def _calibration_status(config: CanaryConfig) -> dict[str, Any]:
         ecu = tuning_profile.calibration_snapshot()
         return {
             "running_revision": None,
+            "running_revision_from": None,
+            "ecu_fingerprint": ecu["ecu_fingerprint"],
             "registry_calibration_id": None,
             "ecu_calibration_id": ecu["ecu_calibration_id"],
             "ecu_calibration_read_at": ecu["ecu_calibration_read_at"],

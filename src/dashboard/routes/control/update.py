@@ -14,18 +14,25 @@ well; these are the ones a phone can be told about at once.
 from __future__ import annotations
 
 import time
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
 
+from src.control.queued_update import (
+    cancel_queued_update,
+    queue_update,
+    queued_update_path,
+    read_queued_update,
+)
 from src.control.updater import (
     UpdatePaths,
     active_work,
     has_default_route,
-    in_progress,
     new_request,
     pending_request,
     read_status,
+    refusal,
     write_request,
 )
 from src.dashboard.app_context import AppContext
@@ -35,13 +42,16 @@ from src.strict_model import StrictModel
 
 class UpdateActionRequest(StrictModel):
     """``check`` fetches and compares; ``update`` runs ``canary-update``.
-    ``full`` (update only) runs every deploy step regardless of the diff."""
+    ``full`` (update only) runs every deploy step regardless of the diff.
+    ``when: "parked"`` (update only) queues it: nothing refuses it now, and the
+    daemon files it once the ECM has been silent for ten minutes."""
 
     action: Literal["check", "update"]
     full: bool = False
+    when: Literal["now", "parked"] = "now"
 
 
-def update_snapshot(paths: UpdatePaths, *, now: float | None = None) -> dict[str, Any]:
+def update_snapshot(paths: UpdatePaths, queue: Path, *, now: float | None = None) -> dict[str, Any]:
     """The ``update`` payload both routes return."""
     current = time.time() if now is None else now
     status = read_status(paths.status, now=current)
@@ -51,6 +61,8 @@ def update_snapshot(paths: UpdatePaths, *, now: float | None = None) -> dict[str
         "status": status,
         "last_check": last_check,
         "pending_request": pending_request(paths, now=current),
+        # An update waiting for the vehicle to be parked, or null.
+        "queued": read_queued_update(queue),
         "trigger_installed": paths.trigger_unit.exists(),
         "internet": {"default_route": has_default_route(paths.proc_net)},
         # What an update would end right now; the update action refuses on it.
@@ -58,51 +70,36 @@ def update_snapshot(paths: UpdatePaths, *, now: float | None = None) -> dict[str
     }
 
 
-def _refusal(paths: UpdatePaths, action: str, now: float) -> tuple[int, str] | None:
-    """``(status_code, detail)`` when this request must not be filed."""
-    if not paths.trigger_unit.exists():
-        return 503, (
-            f"{paths.trigger_unit.name} is not installed, so nothing would pick the request "
-            "up. Run 'sudo canary-update' once from a shell; install_pi.sh installs it."
-        )
-    status = read_status(paths.status, now=now)
-    if in_progress(status):
-        phase = status.get("phase") or "starting"
-        return 409, f"an update {status.get('action')} is already running ({phase})"
-    pending = pending_request(paths, now=now)
-    if pending is not None and not pending["stuck"]:
-        return 409, (
-            f"a {pending['action']} request is already waiting for canary-update "
-            f"({pending['age_s']:.0f} s)"
-        )
-    if action == "update":
-        blockers = active_work()
-        if blockers:
-            return 409, "refused: " + " ".join(blockers)
-    if has_default_route(paths.proc_net) is False:
-        return 409, (
-            "no internet: the Pi has no default route. Join a WiFi network with internet "
-            "access, then try again."
-        )
-    return None
-
-
 def build_router(ctx: AppContext) -> APIRouter:
     router = ctx.router()
     paths = ctx.update_paths
+    queue = queued_update_path(ctx.config)
 
     @router.get("/control/update")
     def get_update() -> dict[str, Any]:
-        return {"update": update_snapshot(paths)}
+        return {"update": update_snapshot(paths, queue)}
 
     @router.post("/control/update", status_code=202)
     def post_update(request: UpdateActionRequest) -> dict[str, Any]:
         if request.full and request.action != "update":
             raise HTTPException(status_code=422, detail="'full' applies only to the update action")
         now = time.time()
-        refusal = _refusal(paths, request.action, now)
-        if refusal is not None:
-            raise HTTPException(status_code=refusal[0], detail=refusal[1])
+        if request.when == "parked":
+            if request.action != "update":
+                raise HTTPException(
+                    status_code=422, detail="'when' applies only to the update action"
+                )
+            try:
+                queued = queue_update(queue, full=request.full, now=now)
+            except OSError as exc:
+                raise HTTPException(
+                    status_code=503, detail=f"update queue not writable ({queue}): {exc}"
+                ) from exc
+            ctx.publish_control_event("update.queue", "ok", queued)
+            return {"queued": queued, "update": update_snapshot(paths, queue, now=now)}
+        refused = refusal(paths, request.action, now)
+        if refused is not None:
+            raise HTTPException(status_code=refused[0], detail=refused[1])
         filed = new_request(request.action, full=request.full, now=now)
         try:
             write_request(filed, paths.request)
@@ -111,8 +108,14 @@ def build_router(ctx: AppContext) -> APIRouter:
                 status_code=503,
                 detail=f"update request not writable ({paths.request}): {exc}",
             ) from exc
-        payload = {"request": filed.to_dict(), "update": update_snapshot(paths, now=now)}
+        payload = {"request": filed.to_dict(), "update": update_snapshot(paths, queue, now=now)}
         ctx.publish_control_event("update.request", "ok", filed.to_dict())
         return payload
+
+    @router.delete("/control/update/queued")
+    def delete_queued_update() -> dict[str, Any]:
+        cancelled = cancel_queued_update(queue)
+        ctx.publish_control_event("update.queue_cancel", "ok", {"cancelled": cancelled})
+        return {"cancelled": cancelled, "update": update_snapshot(paths, queue)}
 
     return router

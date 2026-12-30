@@ -31,6 +31,8 @@ elif [[ -n "$documentation_only" ]]; then
 else
   scripts/ci_gate.sh "$head" origin/main
 fi
+before="$(git rev-parse origin/main)"
 git push origin "$head:refs/heads/main"
 echo "push: pushed ${head:0:7}. GitHub CI is off (AGENTS.md): the gate above, then the tests below."
 [[ -n "$documentation_only" ]] || scripts/after_push.sh start "$head"
+scripts/queue_pi_update.sh --remind-if-flash "$before" "$head"

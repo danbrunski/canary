@@ -67,6 +67,28 @@ RAW_DID_CHANNEL_PREFIX = "DID_"
 Evidence = slices.Evidence
 
 
+class CalibrationFingerprintAccess(StrictModel):
+    """Bytes of the ECU's own flash that differ between any two tunes.
+
+    A tuning suite leaves the calibration id alone, so every tune of one base
+    reports the same id. The program's checksum words do change, and a
+    service-``0x23`` read of them says which tune is running without anybody
+    having recorded the flash.
+    """
+
+    address: int = Field(ge=0, le=0xFFFFFFFF)
+    #: One read, so no more than the ECU answers at once.
+    length: int = Field(ge=1, le=63)
+    evidence: str = Field(min_length=1)
+
+    def of(self, image: bytes) -> str:
+        """The fingerprint the ECU will report once it runs ``image``, as hex."""
+        end = self.address + self.length
+        if end > len(image):
+            raise ValueError(f"the image ends before 0x{end:06X}")
+        return image[self.address : end].hex()
+
+
 class CalibrationIdAccess(StrictModel):
     """How to read the ECU's own calibration id (service ``0x21``).
 
@@ -84,6 +106,8 @@ class CalibrationIdAccess(StrictModel):
     #: is still unverified. Required: an unexplained session fact is exactly
     #: the kind of thing nobody re-checks.
     evidence: str = Field(min_length=1)
+    #: Which tune of this calibration is running. Absent: only the id is read.
+    fingerprint: CalibrationFingerprintAccess | None = None
 
     @property
     def needs_session(self) -> bool:

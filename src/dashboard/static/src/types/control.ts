@@ -320,6 +320,8 @@ export interface CaptureProfileState {
   storage_prefix?: string;
   /** Achieved rate per channel, when the caller measured it. */
   achieved_hz?: Record<string, number>;
+  /** Which tune the ECU's own flash says it runs. */
+  ecu_fingerprint?: string | null;
   expected_total_demand_hz: number | null;
   capacity_evidence: string;
   required_tuple: string[];

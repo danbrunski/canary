@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from src.decode.dids import DidAccess
+from src.decode.dids import DidAccess, MemoryRead
 
 #: The service byte. A read; it cannot alter the ECU.
 READ_LOCAL_IDENTIFIER_SERVICE = 0x21
@@ -43,6 +43,9 @@ class CalibrationIdSpec:
     needs_session: bool
     retry_seconds: float = CALIBRATION_ID_RETRY_SECONDS
     refresh_seconds: float = CALIBRATION_ID_REFRESH_SECONDS
+    #: The flash bytes that tell one tune from another, read on the same
+    #: schedule as the id. ``None``: the vehicle declares none.
+    fingerprint: MemoryRead | None = None
 
 
 def resolve_calibration_id_spec(access: DidAccess | None) -> CalibrationIdSpec | None:
@@ -53,6 +56,9 @@ def resolve_calibration_id_spec(access: DidAccess | None) -> CalibrationIdSpec |
         local_identifier=access.calibration_id.local_identifier,
         request_id=access.ecu_request_id,
         needs_session=access.calibration_id.needs_session,
+        fingerprint=None
+        if (declared := access.calibration_id.fingerprint) is None
+        else MemoryRead(address=declared.address, length=declared.length, channels=(), offsets=()),
     )
 
 
@@ -69,6 +75,13 @@ def decode_calibration_id(payload: bytes | None) -> str | None:
     if not body or any(byte < 0x20 or byte > 0x7E for byte in body):
         return None
     return body.decode("ascii")
+
+
+def decode_fingerprint(payload: bytes | None, length: int) -> str | None:
+    """The bytes as hex, or ``None`` for a short read or erased flash."""
+    if payload is None or len(payload) != length or set(payload) == {0xFF}:
+        return None
+    return payload.hex()
 
 
 class CalibrationIdSchedule:
@@ -114,5 +127,6 @@ __all__ = [
     "CalibrationIdSchedule",
     "CalibrationIdSpec",
     "decode_calibration_id",
+    "decode_fingerprint",
     "resolve_calibration_id_spec",
 ]

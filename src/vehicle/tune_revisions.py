@@ -56,6 +56,10 @@ class TuneRevision(StrictModel):
     #: sha256 equals this; ``rom_sha256`` names a container, which an ECU read
     #: never produces.
     image_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    #: The image's bytes at the vehicle's ``access.calibration_id.fingerprint``
+    #: (its checksum words), as hex: what the daemon reads back from the ECU to
+    #: know this tune is running. ``scripts/tune_fingerprint.py`` prints it.
+    fingerprint: str | None = Field(default=None, pattern=r"^([0-9a-f]{2}){4,63}$")
     notes: str = ""
 
 
@@ -117,6 +121,10 @@ class TuneRevisionRegistry(StrictModel):
             if reference.image_sha256 == image_sha256:
                 return None, reference.name
         return None, None
+
+    def match_fingerprint(self, fingerprint: str) -> TuneRevision | None:
+        """The newest revision whose image carries ``fingerprint``."""
+        return next((r for r in reversed(self.revisions) if r.fingerprint == fingerprint), None)
 
     def at(self, when: datetime) -> TuneRevision | None:
         """The revision in force at ``when``, or ``None`` before the first flash."""
@@ -312,11 +320,13 @@ def merge_tune_registries(
                 else getattr(own, name) != getattr(item, name)
             )
         )
-        # ``image_sha256`` (W08.2) is filled in the tracked file after the
-        # fact, so an operational copy written before it existed lacks it:
-        # absent on one side is not a conflict, two different hashes are.
-        if own.image_sha256 and item.image_sha256 and own.image_sha256 != item.image_sha256:
-            differ = (*differ, "image_sha256")
+        # ``image_sha256`` (W08.2) and ``fingerprint`` are filled in the tracked
+        # file after the fact, so an operational copy written before they existed
+        # lacks them: absent on one side is not a conflict, two different ones are.
+        for name in ("image_sha256", "fingerprint"):
+            mine, theirs = getattr(own, name), getattr(item, name)
+            if mine and theirs and mine != theirs:
+                differ = (*differ, name)
         if differ:
             raise RegistryConflictError(item.revision, operational_path, tracked_path, differ)
         update: dict[str, object] = {}
@@ -326,8 +336,9 @@ def merge_tune_registries(
         # tracked file like the notes it comes from.
         if item.flashed_at_precision not in (None, own.flashed_at_precision):
             update["flashed_at_precision"] = item.flashed_at_precision
-        if own.image_sha256 is None and item.image_sha256 is not None:
-            update["image_sha256"] = item.image_sha256
+        for name in ("image_sha256", "fingerprint"):
+            if getattr(own, name) is None and getattr(item, name) is not None:
+                update[name] = getattr(item, name)
         if update:
             merged[merged.index(own)] = own.model_copy(update=update)
     merged.sort(key=lambda revision: assume_utc(revision.flashed_at))

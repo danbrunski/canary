@@ -266,6 +266,10 @@ export interface StatusResponse {
   calibration_matches_registry?: boolean | null;
   /** The flash history's running revision name and its recorded id. */
   registry_revision?: string | null;
+  /** `ecu`: its own flash named the tune; `flash_history`: the newest record. */
+  registry_revision_from?: "ecu" | "flash_history" | null;
+  /** The ECU's checksum words as hex, which differ between any two tunes. */
+  ecu_fingerprint?: string | null;
   registry_calibration_id?: string | null;
   /** The id changed during this daemon lifetime (W02.3). */
   ecu_calibration_changed?: boolean;

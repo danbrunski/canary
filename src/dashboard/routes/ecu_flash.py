@@ -53,12 +53,14 @@ from src.dashboard.app_context import AppContext, mount_router
 from src.dashboard.readers import read_latest_per_channel, read_vehicle_reading
 from src.dashboard.routes.rom_library import capture_activity
 from src.dashboard.status import derive_vehicle_state_from_storage
+from src.decode.dids import load_repo_did_map
 from src.decode.engineering import physical_value
 from src.strict_model import StrictModel
 from src.timefmt import utc_datetime
 from src.vehicle.platforms import vehicle_data_file
 from src.vehicle.profiles import active_registry
 from src.vehicle.profiles import profile_dir as vehicle_profile_dir
+from src.vehicle.tune_revisions import TuneRevision
 from src.vehicle_state import derive_from_live_source
 
 log = logging.getLogger(__name__)
@@ -135,8 +137,17 @@ class EcuFlashRequest(StrictModel):
         return self
 
 
-def _record(config: CanaryConfig, revision: Any) -> None:
-    """Append the revision, dropping the registry ``append_flash`` returns."""
+def _record(config: CanaryConfig, library: RomLibrary, revision: TuneRevision) -> None:
+    """Append the revision with the fingerprint the ECU will now report, so a later
+    flash nobody recorded is noticed. The record never fails for want of one."""
+    did_map = load_repo_did_map()
+    access = None if did_map is None or did_map.access is None else did_map.access.calibration_id
+    if access is not None and access.fingerprint is not None and revision.image_sha256:
+        try:
+            fingerprint = access.fingerprint.of(library.image(revision.image_sha256))
+            revision = revision.model_copy(update={"fingerprint": fingerprint})
+        except (KeyError, OSError, ValueError):
+            log.warning("flash recorded without a fingerprint", exc_info=True)
     append_flash(config, revision)
 
 
@@ -372,7 +383,7 @@ def build_flash_job(app: FastAPI, ctx: AppContext) -> EcuFlashJob | None:
         forget_calibration=tuning_profile.forget_ecu_calibration_id,
         sidecar_dir=config.daemon.flash_jobs_dir,
         wear=wear,
-        record_revision=lambda revision: _record(config, revision),
+        record_revision=lambda revision: _record(config, library, revision),
         publish=ctx.publish_control_event,
     )
 

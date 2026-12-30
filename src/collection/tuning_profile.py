@@ -79,6 +79,8 @@ _running_tune_revision: str | None = None
 _ecu_calibration_id: str | None = None
 _ecu_calibration_read_at: str | None = None
 _ecu_calibration_changed = False
+#: The flash bytes that differ between tunes sharing one calibration id, as hex.
+_ecu_fingerprint: str | None = None
 #: The running revision's recorded ECU id (``TuneRevision.calibration_id``).
 _registry_calibration_id: str | None = None
 #: The (ecu, registry) pair a mismatch WARNING was last logged for.
@@ -122,9 +124,10 @@ def _reset_for_tests() -> None:
     global _profile, _started_at, _started_monotonic, _session_dir, _source, _did_channels
     global _configured, _running_tune_revision, _ecu_calibration_id, _ecu_calibration_read_at
     global _ecu_calibration_changed, _registry_calibration_id, _ecu_calibration_mismatch_logged
-    global _paused, _view
+    global _paused, _view, _ecu_fingerprint
     with _lock:
         _view = None
+        _ecu_fingerprint = None
         _profile = _startup_profile()
         _started_at = None
         _started_monotonic = None
@@ -190,16 +193,36 @@ def record_ecu_calibration_id(calibration_id: str | None) -> None:
             _ecu_calibration_mismatch_logged = None
 
 
+def record_ecu_fingerprint(fingerprint: str) -> None:
+    """Cache which tune the ECU's own flash says it runs. Whether the flash history
+    knows it is judged where the history is read (``control.calibration``)."""
+    global _ecu_fingerprint
+    with _lock:
+        previous, _ecu_fingerprint = _ecu_fingerprint, fingerprint
+    if previous != fingerprint:
+        log.log(
+            logging.INFO if previous is None else logging.WARNING,
+            "ECU tune fingerprint read" if previous is None else "ECU tune changed",
+            extra={"previous": previous, "current": fingerprint},
+        )
+
+
+def ecu_fingerprint_known() -> bool:
+    with _lock:
+        return _ecu_fingerprint is not None
+
+
 def forget_ecu_calibration_id() -> None:
-    """Drop the cached id: something just rewrote the ECU's flash.
+    """Drop the cached id and fingerprint: something just rewrote the ECU's flash.
 
     What the ECU reported before is then not what it holds, and a flash is
     checked against this id. The poll loop reads it again at its next chance.
     """
-    global _ecu_calibration_id, _ecu_calibration_read_at
+    global _ecu_calibration_id, _ecu_calibration_read_at, _ecu_fingerprint
     with _lock:
         _ecu_calibration_id = None
         _ecu_calibration_read_at = None
+        _ecu_fingerprint = None
 
 
 def ecu_calibration_known() -> bool:
@@ -213,6 +236,7 @@ def calibration_snapshot() -> dict[str, Any]:
             "ecu_calibration_id": _ecu_calibration_id,
             "ecu_calibration_read_at": _ecu_calibration_read_at,
             "ecu_calibration_changed": _ecu_calibration_changed,
+            "ecu_fingerprint": _ecu_fingerprint,
             "running_tune_revision": _running_tune_revision,
             "registry_calibration_id": _registry_calibration_id,
         }
@@ -221,8 +245,9 @@ def calibration_snapshot() -> dict[str, Any]:
 def reset_ecu_calibration() -> None:
     """Forget every ECU calibration read — for tests; the daemon never calls it."""
     global _ecu_calibration_id, _ecu_calibration_read_at, _ecu_calibration_changed
-    global _ecu_calibration_mismatch_logged
+    global _ecu_calibration_mismatch_logged, _ecu_fingerprint
     with _lock:
+        _ecu_fingerprint = None
         _ecu_calibration_id = None
         _ecu_calibration_read_at = None
         _ecu_calibration_changed = False
@@ -573,6 +598,9 @@ def snapshot(achieved_hz: dict[str, float] | None = None) -> dict[str, Any]:
             "channels": sorted(_profile.mode01),
             "paused": _paused,
             "running_tune_revision": _running_tune_revision,
+            # What the ECU's own flash says it runs; the revision above is
+            # the flash history's, which may not have heard of it yet.
+            "ecu_fingerprint": _ecu_fingerprint,
         }
     if achieved_hz is not None:
         payload["achieved_hz"] = achieved_hz
@@ -595,6 +623,8 @@ __all__ = [
     "ecu_calibration_known",
     "forget_ecu_calibration_id",
     "record_ecu_calibration_id",
+    "record_ecu_fingerprint",
+    "ecu_fingerprint_known",
     "reset_ecu_calibration",
     "is_active",
     "is_configured",

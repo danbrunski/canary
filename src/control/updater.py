@@ -31,7 +31,7 @@ import stat
 import tempfile
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -407,6 +407,50 @@ def active_work() -> list[str]:
             "part-way can leave the ECU unrecoverable. Wait for it to finish."
         )
     return blockers
+
+
+def refusal(paths: UpdatePaths, action: str, now: float) -> tuple[int, str] | None:
+    """``(status_code, detail)`` when this request must not be filed."""
+    if not paths.trigger_unit.exists():
+        return 503, (
+            f"{paths.trigger_unit.name} is not installed, so nothing would pick the request "
+            "up. Run 'sudo canary-update' once from a shell; install_pi.sh installs it."
+        )
+    status = read_status(paths.status, now=now)
+    if in_progress(status):
+        phase = status.get("phase") or "starting"
+        return 409, f"an update {status.get('action')} is already running ({phase})"
+    pending = pending_request(paths, now=now)
+    if pending is not None and not pending["stuck"]:
+        return 409, (
+            f"a {pending['action']} request is already waiting for canary-update "
+            f"({pending['age_s']:.0f} s)"
+        )
+    if action == "update":
+        blockers = active_work()
+        if blockers:
+            return 409, "refused: " + " ".join(blockers)
+    if has_default_route(paths.proc_net) is False:
+        return 409, (
+            "no internet: the Pi has no default route. Join a WiFi network with internet "
+            "access, then try again."
+        )
+    return None
+
+
+def update_waiting(paths: UpdatePaths = DEFAULT_UPDATE_PATHS) -> bool:
+    """Whether an update was filed and has not finished: a capture started now would
+    make ``canary-update`` refuse it (2026-12-29: autostart reopened one 3 s after
+    it was stopped for the update). A request nobody picked up does not count."""
+    now = time.time()
+    status = read_status(paths.status, now=now)
+    if in_progress(status) and status.get("action") == "update":
+        return True
+    for path in (paths.request, paths.taken):
+        waiting = pending_request(replace(paths, request=path), now=now)
+        if waiting is not None and waiting["action"] == "update" and not waiting["stuck"]:
+            return True
+    return False
 
 
 def exit_meaning(code: int | None) -> str | None:

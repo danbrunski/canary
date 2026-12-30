@@ -77,6 +77,8 @@ export interface UpdateSnapshot {
   status: UpdateStatus;
   last_check: UpdateCheck | null;
   pending_request: UpdatePendingRequest | null;
+  /** An update the Pi files itself once the vehicle has been parked. */
+  queued?: { queued_at: string; full: boolean } | null;
   trigger_installed: boolean;
   internet: { default_route: boolean | null };
   /** What an update would end right now; non-empty refuses an update. */
