@@ -436,9 +436,8 @@ def test_the_restart_watch_runs_with_the_app_and_can_be_stopped(
     image = patched(base_image())
     bus = ReceiverBus(Ecm(image))
     monkeypatch.setattr(ram_table_routes, "bus_factory", lambda _config: bus)
-    monkeypatch.setattr(
-        tuning_profile, "calibration_snapshot", lambda: {"ecu_calibration_id": "1ZS44ACAN01"}
-    )
+    known = {**tuning_profile.calibration_snapshot(), "ecu_calibration_id": "1ZS44ACAN01"}
+    monkeypatch.setattr(tuning_profile, "calibration_snapshot", lambda: known)
     config = daemon_test_config(tmp_path)
     config.daemon.afr_calibration = DATA_DIR / "nissan-xterra-2008" / "afr_calibration.yaml"
     config.vehicle.make, config.vehicle.model, config.vehicle.year = "Nissan", "Xterra", 2008
