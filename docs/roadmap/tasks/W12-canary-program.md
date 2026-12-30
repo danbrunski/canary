@@ -305,10 +305,11 @@ the truck is the first real test of the whole program.
   drive without boost, then a normal one, against the last drives on `20261228-2`.
 - [ ] **E4.** What is lost: UpRev's own software, its map switching, and its K-line data
   service. Check that no CANary capture still needs any of them.
-- [ ] **E5. The UpRev license, before E2.** UpRev says flashing its Back To Stock file
-  clears the license. Whether replacing its program with ours does the same, and whether
-  flashing the stored image back (E1) restores a licensed ECM, is unknown. The operator
-  decides with that in view.
+- [x] **E5. The UpRev license does not hold up E2** (operator, 2026-12-30: "If it messes it up,
+  then so be it. I intend to replace it with canary anyway"). UpRev says flashing its Back To
+  Stock file clears the license; whether our program does the same, and whether flashing the
+  stored image back (E1) restores a licensed ECM, stays unknown. So E1 is the way back for the
+  engine, not for UpRev's software. E2 still needs the operator's own yes for that flash.
 
 ## F. More tables, and the load scale, in the next build
 
