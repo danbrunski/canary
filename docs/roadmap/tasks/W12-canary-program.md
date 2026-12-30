@@ -231,11 +231,10 @@ the truck is the first real test of the whole program.
 
 ## E. The truck
 
-- [ ] **E0. An update must not break the flasher.** `scripts/install_pi.sh` rewrites
-  `/etc/canary/canary.env`, dropping any line added by hand. On the bench Pi that was the
-  `PYTHONPATH` its `ecu_flash.entry_provider` needs: the daemon would not start and the
-  update rolled back. There, a `.pth` file in the venv now does the job. The installer
-  should keep such lines, or the config should name the folder.
+- [x] **E0. An update must not break the flasher** (2026-12-29). `scripts/install_pi.sh`
+  rewrote `/etc/canary/canary.env` and dropped lines added by hand. On the bench Pi that
+  was the `PYTHONPATH` its `ecu_flash.entry_provider` needs: the daemon would not start and
+  the update rolled back. The installer now rewrites only its own five lines.
 - [ ] **E1.** The way back first: the current UpRev image, stored and verified.
 - [ ] **E2.** Flash, six sectors. Expect the learned trims to be cleared.
 - [ ] **E3.** Key on, engine off: tables, identity, trouble codes. Then idle, then a short

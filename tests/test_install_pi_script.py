@@ -278,6 +278,20 @@ def test_the_daemon_config_is_owned_by_canary_and_the_secrets_stay_root(
         assert not any("control.token" in c and "canary:canary" in c for c in chowns)
 
 
+def test_an_update_keeps_the_operators_lines_in_canary_env(installer: Installer) -> None:
+    """Every update runs the installer. On the bench Pi it dropped the PYTHONPATH the
+    flasher's entry module is found by, and the daemon would not start (2026-12-29)."""
+    installer.run()
+    env = installer.root / "etc" / "canary" / "canary.env"
+    written = env.read_text()
+    added = "# the flasher's module\nPYTHONPATH=/home/canary/canary-rw\nCANARY_MCP_PORT=8002\n"
+    stale = written.replace("CANARY_CONTROL_TOKEN=", "CANARY_CONTROL_TOKEN=stale-")
+    env.write_text(stale + added)
+    for _ in range(2):
+        installer.run()
+        assert env.read_text() == written + added
+
+
 def test_the_daemon_joins_the_hat_device_groups(installer: Installer) -> None:
     """Rev 2.1's ADC is /dev/spidev0.1, group spi on Raspberry Pi OS; the IMU
     and the K-line lines are i2c and gpio. Nothing else grants them."""

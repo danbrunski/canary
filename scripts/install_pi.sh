@@ -154,6 +154,14 @@ else
   echo "Keeping existing ${CANARY_CONTROL_TOKEN_FILE}."
 fi
 
+# Only the installer's own lines are rewritten. Every update runs this, and one that
+# dropped an operator's PYTHONPATH left a daemon that could not start (2026-12-29).
+OPERATOR_ENV=""
+if [[ -f "${CANARY_ENV}" ]]; then
+  OPERATOR_ENV="$(grep -vE \
+    '^(CANARY_HOME|CANARY_CONFIG|CANARY_DATA_DIR|CANARY_CONTROL_TOKEN|CANARY_MCP_AUDIT_PATH)=' \
+    "${CANARY_ENV}" || true)"
+fi
 cat >"${CANARY_ENV}" <<EOF
 CANARY_HOME=${CANARY_HOME}
 CANARY_CONFIG=${CANARY_CONFIG}
@@ -161,6 +169,9 @@ CANARY_DATA_DIR=${CANARY_DATA_DIR}
 CANARY_CONTROL_TOKEN=$(cat "${CANARY_CONTROL_TOKEN_FILE}")
 CANARY_MCP_AUDIT_PATH=${CANARY_DATA_DIR}/audit/mcp.jsonl
 EOF
+if [[ -n "${OPERATOR_ENV}" ]]; then
+  printf '%s\n' "${OPERATOR_ENV}" >>"${CANARY_ENV}"
+fi
 chown root:"${CANARY_GROUP}" "${CANARY_ENV}"
 chmod 0640 "${CANARY_ENV}"
 
