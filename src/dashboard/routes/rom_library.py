@@ -109,6 +109,7 @@ def register_rom_library_routes(app: FastAPI, ctx: AppContext) -> RomBackupJob:
         ecu_calibration_id=lambda: tuning_profile.calibration_snapshot()["ecu_calibration_id"],
         obd_source=config.collection.obd_source,
         publish=ctx.publish_control_event,
+        when_done=lambda: app.state.eeprom_job.start_after_backup(),
     )
     app.state.rom_library = library
     app.state.rom_backup_job = job

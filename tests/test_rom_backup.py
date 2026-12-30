@@ -292,6 +292,8 @@ class Rig:
     library: RomLibrary
     channel: str
     events: list[tuple[str, str, dict[str, Any]]]
+    #: The images `when_done` was told about.
+    kept: list[str] = field(default_factory=list)
 
     def run(self, timeout: float = 20.0) -> dict[str, Any]:
         self.job.start()
@@ -346,6 +348,7 @@ def rig_factory(tmp_path: Path) -> Iterator[Callable[..., Rig]]:
             ecu_calibration_id=lambda: truck.ecu_id,
             obd_source=obd_source,
             publish=lambda action, result, payload: events.append((action, result, payload)),
+            when_done=lambda: rig.kept.append(job.state()["sha256"]),
             resume_timeout_seconds=resume_timeout,
             pre_read_listen_seconds=0.05,
             recheck_seconds=0.0,  # every block: the small read lasts ~0.1 s
@@ -526,6 +529,7 @@ def test_backup_byte_matches_the_fake_ecu_and_releases_everything(
         assert meta[key] is not None
     actions = [(a, r) for a, r, _ in rig.events]
     assert actions == [("rom_backup.start", "ok"), ("rom_backup.end", "done")]
+    assert rig.kept == [state["sha256"]]  # what the EEPROM copy waits for
     assert rig.events[1][2]["sha256"] == state["sha256"]
 
 
@@ -1507,6 +1511,7 @@ def test_a_store_failure_keeps_nothing_and_says_so(rig_factory: Callable[..., Ri
     assert state["stored"] is False and state["sha256"] is None
     end = rig.events[-1]
     assert end[0] == "rom_backup.end" and end[2]["stored"] is False
+    assert rig.kept == []
     _assert_released()
 
 

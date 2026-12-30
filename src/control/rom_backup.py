@@ -175,7 +175,8 @@ class RomBackupJob:
     * ``vehicle`` returns a :class:`VehicleReading`;
     * ``capture_active`` names an active capture window or profile, or ``None``;
     * ``ecu_calibration_id`` is the id the ECM last reported, or ``None``;
-    * ``publish`` records the start and end events.
+    * ``publish`` records the start and end events;
+    * ``when_done`` is called after an image was kept and polling is back.
     """
 
     def __init__(
@@ -189,6 +190,7 @@ class RomBackupJob:
         ecu_calibration_id: Callable[[], str | None],
         obd_source: str = "canable",
         publish: Callable[[str, str, dict[str, Any]], None] | None = None,
+        when_done: Callable[[], None] = lambda: None,
         resume_timeout_seconds: float = POLLING_RESUME_TIMEOUT_SECONDS,
         pre_read_listen_seconds: float = PRE_READ_LISTEN_SECONDS,
         recheck_seconds: float = RECHECK_SECONDS,
@@ -207,6 +209,7 @@ class RomBackupJob:
             pause="the read pauses all polling for about 10 minutes",
         )
         self._publish = publish
+        self._when_done = when_done
         self._resume_timeout = resume_timeout_seconds
         self._listen_seconds = pre_read_listen_seconds
         self._recheck_seconds = recheck_seconds
@@ -576,6 +579,8 @@ class RomBackupJob:
                     "polling_resume_note": note,
                 },
             )
+        if final["stored"]:
+            self._when_done()
 
     def _store(
         self,

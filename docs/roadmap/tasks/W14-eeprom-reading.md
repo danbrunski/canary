@@ -2,7 +2,7 @@
 
 Opened 2026-12-29 at the operator's request: "add a roadmap item to add eeprom reading to
 canary and the dashboard". A, B, C1 and C2 are implemented and tested against a simulated ECM
-(2026-12-29). CANary itself has not read a real one yet (D).
+(2026-12-29), and CANary has read the bench ECM through the page (D1). The truck is left (D2).
 
 **Why.** The ECM's serial EEPROM holds what the flash backup does not: the VIN, the learned
 throttle, pedal and idle values, the monitor counters, the total distance, a fault recording,
@@ -61,11 +61,10 @@ does it. Restoring a copy would be a plan of its own.
 
 - [x] **B1. In the ROM Library, with "Back up ECU"; no page of its own.** "Read the EEPROM"
   takes about 7 s (two reads), and the ROM backup saves a copy with it.
-  An "ECM EEPROM" panel under "Back up ECU" (`EepromPanel.tsx`). The backup's start reads the
-  EEPROM first, waits for it and for the daemon to allow the backup, and backs up even when the
-  copy fails, saying so (`saveCopyBeforeBackup` in `lib/eeprom.ts`). The page does this, not the
-  daemon: a backup started over HTTP or MCP saves no copy, and closing the dashboard in those few
-  seconds starts no backup. `EcuBackupCard.test.tsx` ("the EEPROM copy a backup saves first"),
+  An "ECM EEPROM" panel under "Back up ECU" (`EepromPanel.tsx`). The daemon makes the backup's
+  copy, once the image is kept and polling is back (`RomBackupJob.when_done`,
+  `EepromJob.start_after_backup`), so a backup started over HTTP or MCP has one too, and a copy
+  that fails costs no backup. The panel shows how it went. `test_a_rom_backup_saves_a_copy_too`,
   `EepromPanel.test.tsx`; a real ECM is D1.
 - [x] **B2. The copy in plain words**: ignition cycles, distance, monitor counters, learned
   throttle, pedal and idle values, the fault recording. Each says whether it is confirmed or
@@ -103,6 +102,10 @@ does it. Restoring a copy would be a plan of its own.
 
 ## D. On hardware
 
-- [ ] **D1.** The bench ECM, through the page.
+- [x] **D1.** The bench ECM, through the page. Done 2026-12-29 on canary-0750: "Read the EEPROM"
+  took 6 s, both reads agreed and all three checks passed. The first read had shown two mistakes
+  of ours, both fixed: the distance scale (C3) and the rule that two counters need two records.
+  A copy from before and one from after two whole-program flashes (factory ROM, then CANary's)
+  are identical: a flash leaves the EEPROM alone.
 - [ ] **D2.** The truck: the first read, **saved before its ROM is replaced** (W12.E), and one
   after to compare. A read, so it needs no flash permission.

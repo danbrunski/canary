@@ -175,6 +175,16 @@ class EepromJob:
             self._thread.start()
         return self.state()
 
+    def start_after_backup(self) -> None:
+        """The copy a ROM backup saves too, which its image does not hold. What stopped it is
+        in :meth:`state`; where this vehicle's EEPROM can't be read there is nothing to say."""
+        if self.has_copy() is None:
+            return
+        try:
+            self.start()
+        except EepromReadRefusedError as exc:
+            log.warning("no EEPROM copy after the ROM backup: %s", exc)
+
     def wait(self, timeout: float | None = None) -> bool:
         """Wait for a running read. True when none is left."""
         thread = self._thread

@@ -358,6 +358,19 @@ def test_what_happens_during_a_read_ends_it(
     assert "eeprom_read" not in tx_gate.snapshot()["ecm_session_claims"]
 
 
+def test_a_rom_backup_saves_a_copy_too(rig: Rig) -> None:
+    """However the backup was started. What stops the copy is in its state, and stops nothing."""
+    rig.capture = "a tuning drive"
+    rig.job.start_after_backup()
+    assert rig.job.state()["state"] == "refused" and rig.copies == []
+    rig.capture = None
+    rig.job.start_after_backup()
+    assert rig.job.wait(20) and len(rig.copies) == 1
+    rig.recipe_path.unlink()
+    rig.job.start_after_backup()
+    assert rig.job.state()["state"] == "done"  # nothing to say about a vehicle without a recipe
+
+
 def test_the_backup_is_refused_while_the_eeprom_is_read() -> None:
     """The holder is known to the gate, so everything that asks it is told by name."""
     tx_gate.claim_ecm_session("eeprom_read")

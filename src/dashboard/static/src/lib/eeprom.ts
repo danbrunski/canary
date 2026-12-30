@@ -1,8 +1,6 @@
 // The ECM's EEPROM in plain words (W14), for the ROM Library: why a read can't start, what a
-// check found, what a record holds, and the copy saved ahead of a ROM backup.
+// check found, and what a record holds.
 
-import { getEeprom, startEepromRead } from "../api/eeprom";
-import { getRomBackup } from "../api/workbench";
 import type { StatusResponse } from "../types";
 import type {
   EepromCheck,
@@ -12,7 +10,7 @@ import type {
   EepromValues,
 } from "../types/eeprom";
 import { sentence } from "./ramTables";
-import { VEHICLE_FIX, refusalText } from "./romLibrary";
+import { VEHICLE_FIX } from "./romLibrary";
 
 const REFUSALS: Record<string, string> = {
   obd_source: "CANary is using the ELM327 adapter, which can't be paused for the read.",
@@ -134,54 +132,4 @@ export function namedCounters(decoded: EepromDecoded) {
       could: valueOf(could),
     })).filter((monitor) => monitor.ran !== null || monitor.could !== null),
   };
-}
-
-/** How often the EEPROM read, about 7 seconds long, and then the backup's readiness are
- *  looked for, and how many times before giving up. */
-const WAIT_MS = 500;
-const WAIT_TRIES = 60;
-const pause = () => new Promise((resolve) => setTimeout(resolve, WAIT_MS));
-
-/** How saving a copy ahead of a ROM backup ended. */
-export type SavedCopy = { saved: true } | { saved: false; why: string };
-
-/** Read the EEPROM and wait for the result. Never throws: a backup goes ahead without a copy. */
-async function readCopy(token: string): Promise<SavedCopy & { read: boolean }> {
-  let read = false;
-  try {
-    let job = (await getEeprom(token)).read;
-    const recipe = job?.preconditions?.find((check) => check.id === "recipe");
-    if (recipe && !recipe.ok) return { saved: false, why: plainRefusal(recipe, null), read };
-    if (job?.state !== "running") job = await startEepromRead(token);
-    read = true;
-    for (let tries = 0; job?.state === "running" && tries < WAIT_TRIES; tries += 1) {
-      await pause();
-      job = (await getEeprom(token)).read;
-    }
-    if (job?.state === "done") return { saved: true, read };
-    if (job?.state === "running") return { saved: false, why: "The read did not end.", read };
-    return { saved: false, why: sentence(job?.reason ?? "The read failed."), read };
-  } catch (err) {
-    return { saved: false, why: sentence(refusalText(err)), read };
-  }
-}
-
-/** Polling starts again after an EEPROM read, and until it has the daemon can't see the key
- *  and engine. Wait for that, so the backup that follows is not refused for it. */
-async function backupReady(token: string): Promise<void> {
-  try {
-    for (let tries = 0; tries < WAIT_TRIES; tries += 1) {
-      if ((await getRomBackup(token)).can_start !== false) return;
-      await pause();
-    }
-  } catch {
-    // The start that follows says what is wrong.
-  }
-}
-
-/** The copy a ROM backup saves first (W14.B1): read, then leave the ECM ready for the backup. */
-export async function saveCopyBeforeBackup(token: string): Promise<SavedCopy> {
-  const { read, ...result } = await readCopy(token);
-  if (read) await backupReady(token);
-  return result;
 }

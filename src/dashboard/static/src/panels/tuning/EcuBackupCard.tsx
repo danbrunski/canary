@@ -5,7 +5,6 @@ import { Notice } from "../../components/Notice";
 import { Panel } from "../../components/Panel";
 import { followUpFailureText } from "../../hooks/followUpRead";
 import { useControlResource } from "../../hooks/useControlResource";
-import { saveCopyBeforeBackup, type SavedCopy } from "../../lib/eeprom";
 import type { RefreshOutcome } from "../../hooks/usePolling";
 import {
   backupPreconditions,
@@ -48,7 +47,7 @@ function refused(reason: string): RomBackupState {
 
 /** Back up the ECU's flash into the library (W08.8): the W08.7 refusals as
  *  live chips, an in-page confirmation, progress with Cancel, and the result
- *  linked to its library entry. A copy of the EEPROM is saved first (W14.B1).
+ *  linked to its library entry. The daemon then saves a copy of the EEPROM (W14.B1).
  *  Read-only: nothing is written to the ECU. */
 export function EcuBackupCard({
   token,
@@ -71,9 +70,6 @@ export function EcuBackupCard({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [fast, setFast] = useState(false);
-  /** The EEPROM copy taken ahead of the last backup started here. */
-  const [copy, setCopy] = useState<SavedCopy | "saving" | null>(null);
-  const saving = copy === "saving";
   const polled = useControlResource(
     useCallback((signal: AbortSignal) => getRomBackup(token, signal), [token]),
     { enabled: Boolean(token), intervalMs: fast ? RUNNING_POLL_MS : IDLE_POLL_MS },
@@ -115,10 +111,6 @@ export function EcuBackupCard({
     // The follow-up read is only news when the start went through: a refused
     // start already says why, and "Done, but" would be wrong beside it.
     let started = false;
-    // The ECM serves one read at a time, so the copy comes first. It never holds the
-    // backup back.
-    setCopy("saving");
-    setCopy(await saveCopyBeforeBackup(token));
     try {
       setPosted(await startRomBackup(token));
       started = true;
@@ -156,21 +148,6 @@ export function EcuBackupCard({
         {!token && <TokenRequired purpose="back up the ECU" />}
         {token && polled.error && !job && <Notice notice={{ kind: "error", text: polled.error }} />}
         <Notice notice={notice} />
-        {saving && (
-          <Notice
-            notice={{
-              kind: "busy",
-              text: "Saving a copy of the EEPROM first. The backup starts after it.",
-            }}
-          />
-        )}
-        {copy && copy !== "saving" && (
-          <p className={copy.saved ? "text-sm text-fg-dim" : "text-sm text-warn"}>
-            {copy.saved
-              ? "A copy of the EEPROM was saved first."
-              : `No copy of the EEPROM was saved. ${copy.why}`}
-          </p>
-        )}
         {job && (
           <BackupState
             job={job}
@@ -190,7 +167,7 @@ export function EcuBackupCard({
             />
           ))}
         </div>
-        {!running && !saving && others.length > 0 && (
+        {!running && others.length > 0 && (
           <ul aria-label="Other refusals" className="list-disc space-y-1 pl-5 text-sm text-warn">
             {others.map((check) => (
               <li key={check.id}>{check.detail}</li>
@@ -212,10 +189,13 @@ export function EcuBackupCard({
                     Key on, engine off for the whole read. If the engine starts, the read aborts.
                   </li>
                   <li>CANary&apos;s own polling pauses until the read ends.</li>
-                  <li>A copy of the ECM&apos;s EEPROM is saved first. That takes a few seconds.</li>
+                  <li>
+                    When it is done, CANary saves a copy of the ECM&apos;s EEPROM too, if it can.
+                    Leave the key on for a few more seconds.
+                  </li>
                   <li>Read-only: nothing is written to the ECU.</li>
                 </ul>
-                {blocker && !busy && <p className="text-warn">Start is disabled: {blocker}</p>}
+                {blocker && <p className="text-warn">Start is disabled: {blocker}</p>}
                 <div className="flex flex-wrap gap-2">
                   <button
                     className={buttonClass}
@@ -224,11 +204,7 @@ export function EcuBackupCard({
                   >
                     Start backup
                   </button>
-                  <button
-                    className={buttonClass}
-                    disabled={busy}
-                    onClick={() => setConfirming(false)}
-                  >
+                  <button className={buttonClass} onClick={() => setConfirming(false)}>
                     Not now
                   </button>
                 </div>
@@ -240,7 +216,6 @@ export function EcuBackupCard({
                   disabled={!!blocker || busy}
                   onClick={() => {
                     setPosted(null);
-                    setCopy(null);
                     setConfirming(true);
                   }}
                 >
