@@ -165,6 +165,7 @@ _IMMUTABLE_CALLS = frozenset(
         "Lock",
         "Path",
         "RLock",
+        "Struct",
         "TypeVar",
         "bool",
         "bytes",
@@ -190,6 +191,7 @@ NOT_STATE: dict[tuple[str, str], str] = {
         [
             ("ads1015.py", "PGA_CODES"),
             ("ads8688a.py", "RANGES"),
+            ("can_receiver.py", "DIAGNOSTIC_FILTERS"),
             ("hat_probe.py", "ADS1015_THRESHOLDS"),
             ("hat_probe.py", "ADS8688A_ANSWERS"),
             ("hat_revision.py", "POWER_BOARD_GPIOS"),
@@ -218,7 +220,6 @@ NOT_STATE: dict[tuple[str, str], str] = {
         _READ_ONLY_TABLE,
     ),
     ("capture_profile_serving.py", "_SERVING_CACHE"): "keyed by both sources' mtimes; never stale",
-    ("can_bus.py", "_MEMINFO"): "a compiled struct format, immutable",
     ("gpio_lines.py", "GPIO_V2_GET_LINE_IOCTL"): "an int computed at import",
     ("gpio_lines.py", "GPIO_V2_LINE_SET_VALUES_IOCTL"): "an int computed at import",
     ("spi_dev.py", "SPI_IOC_MAGIC"): "an int computed at import",
