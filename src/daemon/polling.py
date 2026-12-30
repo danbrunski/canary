@@ -30,6 +30,10 @@ log = logging.getLogger(__name__)
 #: expired window actually clears.
 DEFAULT_PASSIVE_TTL_POLL_SECONDS = 2.0
 
+#: Longest :func:`poll_model_managers` waits for the scoring child before it
+#: loads the models itself. A cold child takes about 30 s, after the live source.
+MAY_LOAD_TIMEOUT_SECONDS = 180.0
+
 
 async def poll_passive_ttl(
     stop_event: asyncio.Event,
@@ -84,6 +88,8 @@ async def poll_model_managers(
     interval_seconds: float,
     health: HealthMonitor | None = None,
     role_gate: DetectorRoleGate | None = None,
+    may_load: asyncio.Event | None = None,
+    may_load_timeout_seconds: float = MAY_LOAD_TIMEOUT_SECONDS,
 ) -> None:
     """Periodically call ``manager.poll()`` on each ModelManager.
 
@@ -99,7 +105,16 @@ async def poll_model_managers(
     hashes the served artifact against its alert-budget verdict, which is
     file I/O the event loop should not do, and a verdict that lands after
     its binary is picked up here.
+
+    With ``may_load`` (H10.5), the first pass waits for it: loading a model
+    here before the scoring child has read the same libraries stops every
+    thread in the daemon (``DaemonComponents.own_models_may_load``). The wait
+    is bounded, so a signal that never comes costs a late load, not no models.
     """
+    if may_load is not None and not await _wait_to_load(
+        may_load, stop_event, may_load_timeout_seconds
+    ):
+        return
     while not stop_event.is_set():
         # Snapshot: a live sequence-detector swap (Phase 9.6) mutates this dict
         # from the control thread, which would otherwise raise "dict changed
@@ -148,6 +163,27 @@ async def poll_model_managers(
             await asyncio.wait_for(stop_event.wait(), timeout=interval_seconds)
         except TimeoutError:
             continue
+
+
+async def _wait_to_load(
+    may_load: asyncio.Event, stop_event: asyncio.Event, timeout_seconds: float
+) -> bool:
+    """Wait for ``may_load`` or the timeout; ``False`` when the daemon is stopping."""
+    waits = [asyncio.create_task(may_load.wait()), asyncio.create_task(stop_event.wait())]
+    try:
+        done, _ = await asyncio.wait(
+            waits, timeout=timeout_seconds, return_when=asyncio.FIRST_COMPLETED
+        )
+    finally:
+        for wait in waits:
+            wait.cancel()
+    if not done:
+        log.warning(
+            "the scoring child has not loaded its models after %.0f s; loading them here "
+            "anyway (the daemon may stall, and lose CAN frames, while it does)",
+            timeout_seconds,
+        )
+    return not stop_event.is_set()
 
 
 def _poll_and_resolve(manager: ModelManager[Any], role_gate: DetectorRoleGate | None) -> Any:

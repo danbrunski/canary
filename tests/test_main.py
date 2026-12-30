@@ -1,6 +1,7 @@
 """Tests for the daemon entry point."""
 
 import asyncio
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +84,8 @@ def test_main_restores_passive_before_the_vin_probe(
 
     def _probe(_config: CanaryConfig, **_kwargs: object) -> object:
         seen["passive_at_probe"] = tx_gate.is_passive()
+        # H10.5: a busy thread must not starve the CAN reader from the start.
+        seen["switch_seconds"] = sys.getswitchinterval()
         raise SystemExit(0)  # stop before scope_config/run; the probe is the point
 
     monkeypatch.setattr(main_mod, "configure_logging", lambda _level: None)
@@ -93,6 +96,7 @@ def test_main_restores_passive_before_the_vin_probe(
         main_mod.main(["--config", str(tmp_path / "canary.yaml")])
 
     assert seen["passive_at_probe"] is True
+    assert seen["switch_seconds"] == pytest.approx(main_mod.THREAD_SWITCH_SECONDS)
     assert tx_gate.snapshot()["source"] == "restored:control"
     assert tx_gate.state_path() == state
 

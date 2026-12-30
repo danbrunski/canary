@@ -46,11 +46,14 @@ DEFAULT_PARSE_ERROR_OWNER = "can-obd-client"
 #: Asked of the kernel for every CAN socket (H10.3). The default 208 KiB holds
 #: about 135 ms of the Xterra's bus, and in the 2026-12-26 to 12-28 captures the
 #: daemon stalled for twice that about once a minute, so frames were lost. The
-#: kernel grants double what is asked: 3 MiB at just under 1 KiB a frame is about
-#: 2 s at 1,600 frames/s, and 0.7 s of a saturated 500 kbit/s bus. It is only
-#: used while frames wait. ``net.core.rmem_max`` caps the request, so
-#: ``systemd/sysctl-canary.conf`` raises that to match.
-RECEIVE_BUFFER_BYTES = 1536 * 1024
+#: kernel grants double what is asked: 6 MiB at just under 1 KiB a frame is about
+#: 4 s at 1,600 frames/s, and 1.4 s of a saturated 500 kbit/s bus. It was half
+#: that until a cold start on the truck's Pi still stopped the reader for 1.9 s
+#: and lost 5,850 frames (H10.5, 2026-12-29). Much more would hold frames past
+#: ``KERNEL_STAMP_MAX_SKEW_SECONDS``. It is only used while frames wait.
+#: ``net.core.rmem_max`` caps the request, so ``systemd/sysctl-canary.conf``
+#: raises that to match.
+RECEIVE_BUFFER_BYTES = 3 * 1024 * 1024
 
 #: ``SO_MEMINFO`` (Linux 4.12): the socket's memory counters as nine ``__u32``,
 #: the last of which counts frames the kernel dropped because the receive buffer

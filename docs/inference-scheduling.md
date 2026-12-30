@@ -118,8 +118,9 @@ measuring its own wake-up overshoot:
 
 Read: the scheduler's own deadlines are kept either way (the sleep to the
 next deadline is long compared to the GIL switch interval), but every other
-loop task is delayed by ~one GIL switch interval (5 ms) whenever the worker
-holds the GIL. Real sklearn/torch forward passes release the GIL inside their
+loop task is delayed by ~one GIL switch interval (5 ms here; 0.1 ms since H10.5,
+`THREAD_SWITCH_SECONDS` in `src/main.py`) whenever the worker holds the GIL.
+Real sklearn/torch forward passes release the GIL inside their
 native kernels for most of their runtime, but the pandas/numpy glue around
 them does not. So the offload buys loop *responsiveness during the native
 parts* and keeps `LiveFeatureSource` mutation single-owner; it does not make a

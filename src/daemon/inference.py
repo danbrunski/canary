@@ -1168,12 +1168,25 @@ async def run_live_inference(
         own_feature_executor=feature_executor is not None,
     )
     scheduler = TickScheduler(interval, recorder=recorder)
+    child_load = asyncio.create_task(_release_own_model_load(components, worker))
     try:
         await scheduler.run(pipeline.run_tick, stop_event)
     finally:
+        child_load.cancel()
         await pipeline.close(timeout_seconds=max(interval, 1.0))
         if worker is not None:
             worker.stop()
+
+
+async def _release_own_model_load(
+    components: DaemonComponents, worker: InferenceWorker | None
+) -> None:
+    """Let the parent load its models once the child has loaded its own (H10.5)."""
+    try:
+        if worker is not None and not await asyncio.to_thread(worker.wait_loaded):
+            log.warning("the inference worker ended before it loaded its models")
+    finally:
+        components.own_models_may_load.set()
 
 
 def _start_inference_worker(

@@ -79,6 +79,115 @@ async def test_poll_model_managers_loads_off_the_event_loop() -> None:
     assert all(ident != loop_thread for ident in polled_on)
 
 
+class _PollCounter:
+    current = None
+
+    def __init__(self) -> None:
+        self.polls = 0
+
+    def poll(self) -> SwapAttempt:
+        self.polls += 1
+        return SwapAttempt(kind="no_change")
+
+
+async def test_the_daemon_loads_its_models_after_the_scoring_child_has(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """H10.5: loading PyTorch before the child had read it stopped the daemon for 18 s."""
+    manager = _PollCounter()
+    stop, may_load = asyncio.Event(), asyncio.Event()
+    task = asyncio.create_task(
+        poll_model_managers(
+            {"isolation_forest": manager},  # type: ignore[dict-item]
+            stop,
+            interval_seconds=0.01,
+            may_load=may_load,
+        )
+    )
+    try:
+        await asyncio.sleep(0.1)
+        assert manager.polls == 0
+        may_load.set()
+        await wait_until(lambda: manager.polls >= 2, what="polls once the child has loaded")
+    finally:
+        stop.set()
+        await settle(task)
+    assert not caplog.records
+
+
+async def test_a_child_that_never_loads_does_not_cost_the_daemon_its_models(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    manager = _PollCounter()
+    stop = asyncio.Event()
+    task = asyncio.create_task(
+        poll_model_managers(
+            {"isolation_forest": manager},  # type: ignore[dict-item]
+            stop,
+            interval_seconds=0.01,
+            may_load=asyncio.Event(),
+            may_load_timeout_seconds=0.05,
+        )
+    )
+    try:
+        await wait_until(lambda: manager.polls >= 1, what="a poll after the timeout")
+    finally:
+        stop.set()
+        await settle(task)
+    assert "loading them here anyway" in caplog.text
+
+
+async def test_stopping_ends_the_wait_without_loading() -> None:
+    manager = _PollCounter()
+    stop = asyncio.Event()
+    task = asyncio.create_task(
+        poll_model_managers(
+            {"isolation_forest": manager},  # type: ignore[dict-item]
+            stop,
+            interval_seconds=0.01,
+            may_load=asyncio.Event(),
+        )
+    )
+    await asyncio.sleep(0.02)
+    stop.set()
+    await settle(task)
+    assert manager.polls == 0
+
+
+async def test_run_daemon_holds_its_models_until_inference_releases_them(
+    config: CanaryConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The wiring, in the real daemon: nothing loads until the runner says so."""
+    from src.daemon import run_daemon, runtime
+
+    manager = _PollCounter()
+    components = build_components(config, load_models=False)
+    components.model_managers.clear()
+    components.model_managers["isolation_forest"] = manager  # type: ignore[assignment]
+    started = asyncio.Event()
+
+    async def _inference(_source: Any, _components: Any, stop: asyncio.Event, **_kw: Any) -> None:
+        started.set()
+        await stop.wait()
+
+    async def _collector(_queue: asyncio.Queue[TelemetryRecord], stop: asyncio.Event) -> None:
+        await stop.wait()
+
+    monkeypatch.setattr(runtime, "run_live_inference", _inference)
+    stop = asyncio.Event()
+    task = asyncio.create_task(
+        run_daemon(config, stop, collectors=[_collector], components=components)
+    )
+    try:
+        await settle(started.wait())
+        assert manager.polls == 0
+        components.own_models_may_load.set()
+        await wait_until(lambda: manager.polls >= 1, what="the poll after the release")
+    finally:
+        stop.set()
+        await settle(task)
+
+
 # ---------------------------------------------------------------------------
 # Drain: the live sink joins the fanout when the source is ready
 # ---------------------------------------------------------------------------
@@ -235,6 +344,8 @@ async def test_run_daemon_keeps_recording_when_the_live_source_cannot_be_built(
         run_daemon(config, stop, collectors=[_collector], components=components)
     )
     await settle(pushed.wait())
+    # With no inference there is no child to wait for: the models still load.
+    await settle(components.own_models_may_load.wait())
     # The failed build is logged and skipped on the startup timeline; after
     # that the daemon must still be running, recording without it.
     await wait_until(

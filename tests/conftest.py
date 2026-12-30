@@ -8,6 +8,7 @@ from __future__ import annotations
 import gc
 import logging
 import os
+import sys
 import zlib
 from collections.abc import Iterator
 from pathlib import Path
@@ -394,6 +395,15 @@ def _restore_root_logger_state() -> Iterator[None]:
                 logger.setLevel(was_level)
             logger.propagate = was_propagate
             logger.disabled = was_disabled
+
+
+@pytest.fixture(autouse=True)
+def _restore_thread_switch_interval() -> Iterator[None]:
+    """``src.main.main`` shortens it for the process it owns (H10.5); a test that
+    calls it must not leave the rest of its worker running that way."""
+    before = sys.getswitchinterval()
+    yield
+    sys.setswitchinterval(before)
 
 
 @pytest.fixture(autouse=True)

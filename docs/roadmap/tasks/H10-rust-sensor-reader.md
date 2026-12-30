@@ -106,9 +106,11 @@ proven on the Pi.** H10.1 does that.
   Its verdict still fails, on `rate_shortfall` alone (8 Mode 01 channels), which all 15 earlier
   captures with a verdict fail too. Those also failed `acquisition_gap` on 31–36 channels; this
   one has none. It opened after start-up's losses, so it lost no CAN frames.
+  A second drive the same day (`_capture-tuning-2026-12-29T234505`, cold start) had 0 stalls in
+  the 18 minutes after the freeze, and 33 in the minute before it (H10.5).
   **Owed (Pi):** memory flat over two hours, and after a model swap and a profile change.
 - [~] **H10.3 A CAN socket buffer that outlasts a stall, and a counter.** Built 2026-12-29. Every
-  CAN socket asks for 1.5 MiB (the kernel grants double, about 2 s of this bus) through one
+  CAN socket asks for 3 MiB (1.5 until H10.5; the kernel grants double, about 4 s of this bus) through one
   constructor, `can_bus.open_bus`, and a test refuses a bus built anywhere else.
   `systemd/sysctl-canary.conf` raises the kernel's limit; `install_pi.sh` installs it, and
   `canary-update` runs that by itself because `systemd/` changed. If the limit is still low, the
@@ -127,9 +129,34 @@ proven on the Pi.** H10.1 does that.
   `src/analysis/daemon_stalls.py`). It reproduces the baseline: 268 stalls, 228 over 200 ms,
   56.9 s of CAN silence. It refuses a session that cannot show a stall instead of reporting 0,
   and with `--status` it separates the stalls a collection explains from the ones it does not.
-- [ ] **H10.5 The start-up stalls (Pi).** Autostart opened a capture 50 s before a cold boot was
-  finished (2026-12-29) and it lost about 20 s of the bus. Either start-up stops blocking the CAN
-  reader, or autostart waits for `startup.pending` to be empty. `py-spy` through a capture's first 30 s.
+- [~] **H10.5 The start-up stalls.** Built 2026-12-29. On the second drive's cold start autostart
+  opened the capture 50 s before the daemon had finished loading, and it lost about 33,000 frames
+  in its first 38 s, most of them in two back-to-back stops of the whole process (18 s together).
+  Two causes, each measured alone on the truck's Pi:
+  - **Importing PyTorch from a cold SD card holds the interpreter lock until its libraries are
+    read:** 18 s with every thread stopped. After another process has read them, 0.25 s. The daemon
+    loads its own copy of both models even though the scoring child does the scoring, so it now
+    waits until the child has loaded (`DaemonComponents.own_models_may_load`, 3 minutes at most).
+  - **One busy thread starves the CAN reader.** The reader gives up the lock on every frame and
+    waits up to Python's 5 ms switch interval to get it back. On a virtual bus carrying 1,760
+    frames/s it read 1,760, 115 and 32 with 0, 1 and 2 busy threads; at 0.1 ms, 1,760 in all three.
+    `src/main.py` now sets 0.1 ms. It costs about 2 % of one core at the drive's record rate.
+
+  The real daemon, started with an empty page cache on `vcan0`, fed 40 s of the drive's frames in a
+  loop at 1,760 frames/s:
+
+  | | Frames lost | Longest CAN gap |
+  |---|---|---|
+  | Before | 41,787 | 19.4 s |
+  | Both fixes | 5,850 | 1.9 s |
+  | And a 4 s socket buffer instead of 2 s | **2,618** | 1.1 s |
+
+  What is left falls in the first 7 s after the collectors start, while the live source is built.
+  Autostart is armed only after that build, so its capture opens after the loss. After those 7 s
+  there was no gap over 60 ms, model loads included. Autostart therefore does not wait for startup.
+  The child took about a minute to load cold, so `/status` can still count one `swap_timeout` (30 s)
+  during a cold start, as it did before.
+  **Owed (truck):** one real cold start with `tuning` armed: no `socket_dropped` inside the capture.
 
 ## Part B — What is worth moving to Rust
 

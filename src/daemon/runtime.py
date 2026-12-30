@@ -684,6 +684,7 @@ async def run_daemon(
             interval_seconds=config.daemon.model_poll_seconds,
             health=components.health_monitor,
             role_gate=components.role_gate,
+            may_load=components.own_models_may_load,
         ),
     )
     tasks.spawn("passive_ttl", poll_passive_ttl(stop_event))
@@ -780,6 +781,9 @@ async def run_daemon(
                     lambda: _vehicle_state_name(components),
                 ).run(stop_event),
             )
+            if live_source is None:
+                # No inference, so no scoring child to wait for.
+                components.own_models_may_load.set()
             if live_source is not None:
                 # Hot-reload the behavior-models YAML so refit deployments don't
                 # require a daemon restart (otherwise a ``label_sessions →

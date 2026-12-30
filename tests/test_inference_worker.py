@@ -9,8 +9,11 @@ broken must degrade to in-process scoring instead of dropping the tick.
 
 from __future__ import annotations
 
+import asyncio
 import multiprocessing as mp
 import pickle
+import threading
+import time
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, cast
@@ -18,6 +21,7 @@ from typing import Any, cast
 import pandas as pd
 import pytest
 
+from src.daemon import inference_worker
 from src.daemon.components import DaemonComponents
 from src.daemon.detectors.isolation_forest import IsolationForestDetector
 from src.daemon.detectors.sequence import SequenceDetector
@@ -342,6 +346,70 @@ def test_worker_is_handed_the_live_scoped_config_not_a_path(
     assert worker is not None
     assert captured["config"] is scoped
     assert captured["config"].daemon.models_dir == "models/nissan-xterra-2008"
+
+
+def _load_then_wait(loaded: Any, release: Any) -> None:
+    """Stand-in child: "loads" when told to, then stays up like the real one."""
+    release.wait()
+    loaded.set()
+    time.sleep(60)
+
+
+def test_wait_loaded_returns_once_a_real_child_has_loaded() -> None:
+    ctx = mp.get_context("spawn")
+    loaded, release = ctx.Event(), ctx.Event()
+    proc = ctx.Process(target=_load_then_wait, args=(loaded, release), daemon=True)
+    proc.start()
+    worker = _detached_worker(conn=None, proc=proc)
+    worker._models_loaded = loaded
+    results: list[bool] = []
+    waiter = threading.Thread(target=lambda: results.append(worker.wait_loaded()))
+    try:
+        waiter.start()
+        waiter.join(0.2)
+        assert waiter.is_alive(), "it must not answer before the child has loaded"
+        release.set()
+        waiter.join(30)
+        assert results == [True]
+    finally:
+        proc.terminate()
+        proc.join(5)
+
+
+def test_wait_loaded_ends_when_the_child_dies_or_the_worker_stops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(inference_worker, "LOADED_CHECK_SECONDS", 0.01)
+    ctx = mp.get_context("spawn")
+    for end in ("child_dies", "worker_stops"):
+        proc = _FakeProc()
+        worker = _detached_worker(conn=None, proc=proc)
+        worker._models_loaded = ctx.Event()
+        results: list[bool] = []
+        waiter = threading.Thread(target=lambda w=worker, r=results: r.append(w.wait_loaded()))
+        waiter.start()
+        if end == "child_dies":
+            proc._alive = False
+        else:
+            worker.stop()
+        waiter.join(10)
+        assert results == [False], end
+
+
+async def test_inference_releases_the_daemons_own_load_whatever_happens_to_the_child() -> None:
+    from src.daemon import inference as inference_mod
+
+    class _Worker:
+        def __init__(self, loads: bool) -> None:
+            self.loads = loads
+
+        def wait_loaded(self) -> bool:
+            return self.loads
+
+    for worker in (None, _Worker(True), _Worker(False)):
+        components = cast(DaemonComponents, SimpleNamespace(own_models_may_load=asyncio.Event()))
+        await inference_mod._release_own_model_load(components, cast(Any, worker))
+        assert components.own_models_may_load.is_set()
 
 
 def test_no_worker_is_started_when_the_flag_is_off(monkeypatch: pytest.MonkeyPatch) -> None:

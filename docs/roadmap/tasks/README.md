@@ -20,7 +20,8 @@ the daemon's ~270 ms stalls, a separate Rust process that reads the TMAP on time
 whether rev 3.0's coprocessor link should share SPI0 with the CAN controller. The stalls
 were Python's garbage collector and are gone: 0 in an 18-minute drive on 2026-12-29,
 against 62 an hour before. Owed on the Pi: a two-hour memory check and two forced stalls.
-Frames lost during start-up are the next fix (H10.5); the Rust work has not started.
+Frames lost during start-up went from 41,787 to 2,618 on the Pi, all before a capture can
+open (H10.5); a real cold start in the truck is owed. The Rust work has not started.
 
 **Status 2026-12-29: W10, flashing the ECU from CANary.**
 [`W10-ecu-flash.md`](W10-ecu-flash.md) takes the bench-proven reflash into the

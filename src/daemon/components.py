@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import functools
 import logging
 import os
@@ -136,6 +137,13 @@ class DaemonComponents:
     #: ``IdleShutdownConfig.enabled`` is false, which is the shipped default --
     #: the inference tick then skips it entirely.
     idle_shutdown: IdleShutdownMonitor | None = None
+    #: Set once this process may load its own copy of the models: the scoring
+    #: child has loaded its copy, or there is no child. Importing PyTorch from a
+    #: cold SD card holds the interpreter lock for as long as the libraries take
+    #: to read: 18 s on the truck's Pi (2026-12-29), with every thread stopped,
+    #: the CAN reader included. After the child has read them it is 0.25 s
+    #: (H10.5). ``run_live_inference`` sets it; ``poll_model_managers`` waits.
+    own_models_may_load: asyncio.Event = field(default_factory=asyncio.Event)
     #: The next three are what a root wires in, not what the record is built
     #: from (R29.12). Each stays ``None`` in a root that has none of it (the
     #: validation harness, a unit test), and a consumer's ``None`` branch is that

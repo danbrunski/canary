@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import logging
 import signal
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -102,12 +103,22 @@ async def run(
     log.info("canary stopping")
 
 
+#: How long a busy thread keeps the interpreter lock once another thread wants it.
+#: The CAN reader gives the lock up on every frame, so at Python's default of 5 ms
+#: one busy thread (an import, a model load) leaves it about 200 turns a second for
+#: a bus of 1,760 frames. On the truck's Pi, reading with 0, 1 and 2 busy threads
+#: (2026-12-29): 1,760, 115 and 32 frames/s at 5 ms; 1,760 in all three at 0.1 ms.
+#: 0.5 ms is not enough (1,469 and 630).
+THREAD_SWITCH_SECONDS = 0.0001
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     # S01.1: measured from the process start (/proc/self/stat), so the
     # interpreter and this module's imports are inside the first stage.
     startup = StartupTimeline()
     startup.mark("main_entered")
     args = parse_args(argv)
+    sys.setswitchinterval(THREAD_SWITCH_SECONDS)
     configure_logging(args.log_level)
     config = CanaryConfig.from_yaml(args.config)
     # D03.30: an armed passive persisted by the previous process is restored

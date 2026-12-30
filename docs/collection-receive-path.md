@@ -121,7 +121,7 @@ is callable).
   daemon was stalled and its receive buffer had filled. Neither of `can0`'s own
   counters includes them. It is read from the socket (`can_bus.socket_drops`),
   and is `null` for an adapter with no kernel socket. Every CAN socket opens
-  through `can_bus.open_bus`, which asks for a buffer of about 2 s of this bus;
+  through `can_bus.open_bus`, which asks for a buffer of about 4 s of this bus;
   `systemd/sysctl-canary.conf` raises the kernel limit that would cap it.
 
 ## Fanout (C07.6 / C07.7)

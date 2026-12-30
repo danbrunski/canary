@@ -57,6 +57,7 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from multiprocessing.connection import Connection
+from multiprocessing.synchronize import Event
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -90,6 +91,9 @@ RESULT_TIMEOUT_SECONDS = 5.0
 #: trips it, small enough that a wedged child is detected in seconds.
 RESULT_TIMEOUT_TICKS = 3.0
 MIN_RESULT_TIMEOUT_SECONDS = 2.0
+
+#: How often :meth:`InferenceWorker.wait_loaded` checks that the child is alive.
+LOADED_CHECK_SECONDS = 0.5
 
 #: Grace period for the child to exit on shutdown before it is terminated.
 SHUTDOWN_TIMEOUT_SECONDS = 5.0
@@ -166,7 +170,9 @@ class _PendingSwap:
     startup: bool
 
 
-def _worker_main(conn: Connection, config: Any) -> None:  # pragma: no cover - child
+def _worker_main(
+    conn: Connection, config: Any, models_loaded: Event
+) -> None:  # pragma: no cover - child
     """Child entry point: own the models, score what arrives, send it back.
 
     Runs under ``spawn``, so nothing is inherited — the parent's *live*
@@ -179,7 +185,7 @@ def _worker_main(conn: Connection, config: Any) -> None:  # pragma: no cover - c
     threads hold, and torch is unforgiving about it.
     """
     try:
-        _serve(conn, config)
+        _serve(conn, config, models_loaded)
     except (KeyboardInterrupt, EOFError):
         pass
     except Exception:
@@ -191,11 +197,12 @@ def _worker_main(conn: Connection, config: Any) -> None:  # pragma: no cover - c
             pass
 
 
-def _serve(conn: Connection, config: Any) -> None:  # pragma: no cover - child
+def _serve(conn: Connection, config: Any, models_loaded: Event) -> None:  # pragma: no cover - child
     from src.daemon.components import _load_model_managers
 
     started = time.perf_counter()
     state = _WorkerState(_load_model_managers(config), config)
+    models_loaded.set()
     # Startup is a swap from nothing (A01.6): say so once the models are in
     # memory, so the parent never waits on a tick while the child is loading.
     conn.send(state.ready(0, load_seconds=time.perf_counter() - started))
@@ -366,6 +373,9 @@ class InferenceWorker:
         self._config = config
         self._proc: mp.process.BaseProcess | None = None
         self._conn: Connection | None = None
+        #: Set by the child once its startup load is done. Beside the pipe, not
+        #: on it: :meth:`wait_loaded` runs while a tick may be reading the pipe.
+        self._models_loaded: Event | None = None
         self._failures = 0
         self._answered_once = False
         self._result_timeout_seconds = (
@@ -457,9 +467,10 @@ class InferenceWorker:
         try:
             ctx = mp.get_context("spawn")
             parent_conn, child_conn = ctx.Pipe()
+            models_loaded = ctx.Event()
             proc = ctx.Process(
                 target=_worker_main,
-                args=(child_conn, self._config),
+                args=(child_conn, self._config, models_loaded),
                 name="canary-inference",
                 daemon=True,
             )
@@ -470,12 +481,24 @@ class InferenceWorker:
             return False
         self._proc = proc
         self._conn = parent_conn
+        self._models_loaded = models_loaded
         # The child loads every model before it can score. It says when it is
         # done (WorkerReady 0); until then the parent treats the sequence
         # detector as not ready instead of blocking a tick on the load.
         self._swap = _PendingSwap(request_id=0, started=time.monotonic(), startup=True)
         log.info("inference worker started (pid %s)", proc.pid)
         return True
+
+    def wait_loaded(self) -> bool:
+        """Block until the child has loaded its models; ``False`` if it ended first.
+
+        Call it from a thread. :meth:`stop` ends the wait too.
+        """
+        loaded = self._models_loaded
+        while loaded is not None and self.alive:
+            if loaded.wait(LOADED_CHECK_SECONDS):
+                return True
+        return loaded is not None and loaded.is_set()
 
     def ready_for(self, tick: WorkerTick) -> bool:
         """Whether ``tick`` may go to the child now (A01.6).
