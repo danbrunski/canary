@@ -27,9 +27,9 @@ manifold pressure, and what belongs in the ECM against the Pi.
   (section 4).
 - **The ECM keeps everything fast and everything that must survive a dead Pi.** The Pi
   measures, predicts, learns and explains.
-- **One thing can be fixed today by an ordinary flash** (section 5): the ECM's own
-  knock fallback table is identical to its normal one in this tune, so latching it
-  changes nothing.
+- **The ECM's fallback timing table was identical to its normal one** (section 5).
+  `ZS44A-Tuned-20261229-1` lowers it 3° in boost. On this calibration only a
+  knock-sensor fault selects it; real knock does not.
 
 ## 2. What the stored drives show
 
@@ -73,7 +73,8 @@ Three layers, each slower and less authoritative than the one before.
 **Layer 1 is Nissan's and stays.** Every production controller does the same five
 things: detect against a tracked noise level, retard by a step, hold, restore 10–100
 times slower, and often keep a long-term adaptation. This ECM's long-term stage is a
-latch that swaps in a second timing table (section 5).
+learned retard, cleared at engine stop, and a latch that swaps in a second timing table
+(section 5).
 
 **Layer 2 is what production ECUs do with a sensor this one lacks.** The ECM already
 retards on intake temperature: 1° at 46 °C rising to 7° at 94 °C, about 0.11° per °C
@@ -196,11 +197,15 @@ lacks, a late frame costs little, and a Pi bug can ask for nothing the tables do
 already hold. Commands are left for slow choices: the learned per-cell retard, the
 fuel-quality scalar, the torque ceiling.
 
-**Today's fallback protects nothing.** The ECM switches from timing trim A (Main) to
-trim B (High Det) when its knock controller latches high detonation (`rom_map.yaml`;
-role names inferred). In `ZS44A-20261228-2` the two tables are byte-identical: 0 of 256
-cells differ. Lowering trim B by 2–3° in the boost cells is an ordinary calibration
-flash and needs no new code.
+**The fallback table, corrected 2026-12-29.** The ECM switches from timing trim A (Main)
+to trim B (High Det) while its HI DET latch is set. In `ZS44A-20261228-2` the two tables
+are byte-identical. `ZS44A-Tuned-20261229-1` (built, not flashed) lowers trim B by 3° at
+boost loads. Reading the knock task for that build showed the latch cannot be set by
+knock on this calibration: its threshold is −32° of learned retard and the retard limit
+is 9°. Only a knock-sensor fault sets it, and that state also holds a fixed 5° of retard.
+So the table protects a deaf ECM, not a knocking one. Moving the threshold (`0x8E94`)
+inside the retard range would make real knock select it
+(`data/analyses/2026-12-29-high-det-timing-table.md`).
 
 ## 6. Shadow mode
 
@@ -254,7 +259,8 @@ Each step states its pass condition before it runs. Stop at any step that fails.
 
 ## 8. Decisions for the operator
 
-1. **Lower trim B now?** One calibration flash, section 5.
+1. **Flash `ZS44A-Tuned-20261229-1`?** Trim B lowered, section 5. And separately: move
+   the latch threshold so real knock selects that table?
 1. **Fill the barometer torque map?** Section 4. Needed before any drive well below
    home; nothing else here protects the engine there with the Pi off.
 2. **Which way does silence fail?** This note proposes that a missing measurement makes

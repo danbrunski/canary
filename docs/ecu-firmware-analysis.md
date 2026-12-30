@@ -687,6 +687,19 @@ the reasons are below.
   *either* that fault flag *or* the accumulated-knock metric `0xFFFF1400`
   crossing a threshold. The second is normal protection selecting the High
   Det timing table (verified).
+  **Corrected 2026-12-29: on this calibration only the fault flag can set it.**
+  The task `0x04A2E8` writes `1400` from the learned retard `0xFFFF124E` (its
+  cycle copy `12AA`, × 255/256), and the learned retard is bounded by the
+  retard limit `0xFFFF26E6`: 0, 6 or 9° from table `0xCA40` (`0xCA49` under
+  the latch, same values), so `1400` ≥ −2,304. The set threshold is −8,192
+  (cal `0x8E94`) and the clear threshold +8,192 (cal `0x8E92`), so knock never
+  sets the latch and nothing clears it before engine stop. Read from code; no
+  live test.
+- **The pass on which the latch sets is bumpless.** With `0xFFFF2842` bit 2
+  clear (the previous pass's latch copy) and `0xFFFF2840` bit 6 set, the
+  retard word `1254` is written as `13FE` + (trim A − trim B) × 256,
+  unclamped. Later passes clamp it to the limit as usual, so timing settles
+  at trim B plus the retard. `2842` bit 2 is only that edge detector.
 - **UpRev's constant knock columns are not solid evidence either way.** The
   binding of UpRev's stream offsets to `0xFFFF13FE`/`283F`/`28AA` is
   inferred: the sniffer missed the frames where UpRev defines its stream.
