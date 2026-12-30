@@ -40,7 +40,7 @@ from src.collection.acquisition_client import (
     parse_packet,
     subscribe_request,
 )
-from src.collection.can_bus import broadcast_tap
+from src.collection.can_bus import POLLING_PRIORITY, broadcast_tap, mark_as_polling
 from src.collection.can_collector import CanReceiveStats
 from src.collection.can_receiver import (
     DIAGNOSTIC_FILTERS,
@@ -379,6 +379,7 @@ class _Bus:
 
     def __init__(self) -> None:
         self.filters: list[Any] = []
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
     def set_filters(self, filters: Any) -> None:
         self.filters.append(filters)
@@ -387,7 +388,10 @@ class _Bus:
         return can.Message(arbitration_id=0x1F9, data=b"\x01", timestamp=time.time())
 
     def shutdown(self) -> None:
-        pass
+        self.socket.close()
+
+    def priority(self) -> int:
+        return self.socket.getsockopt(socket.SOL_SOCKET, socket.SO_PRIORITY)
 
 
 async def test_the_obd_loop_stores_no_broadcast_and_still_hears_the_engine_start(
@@ -400,9 +404,11 @@ async def test_the_obd_loop_stores_no_broadcast_and_still_hears_the_engine_start
     power.note(12.6)
     loop = asyncio.get_running_loop()
     filters_while_polling: list[Any] = []
+    priorities: list[int] = []
 
     def poll(bus: Any, _spec: Any, *, on_frame: Any, stop_event: Any, **_: Any) -> None:
         filters_while_polling.append(bus.filters[-1])
+        priorities.append(bus.priority())
         on_frame(can.Message(arbitration_id=0x7E8, data=b"\x03"))
         loop.call_soon_threadsafe(stop.set)
         stop_event.wait(HANG_GUARD_SECONDS)
@@ -424,9 +430,21 @@ async def test_the_obd_loop_stores_no_broadcast_and_still_hears_the_engine_start
     # it takes diagnostic frames only. Neither was stored.
     assert bus.filters[0] is None
     assert filters_while_polling == [DIAGNOSTIC_FILTERS]
+    # So that the receiver can leave the loop's own requests out, and no others.
+    assert priorities == [POLLING_PRIORITY]
     silent = power.bus_silent_for()
     assert silent is not None and silent < ASLEEP_SECONDS + HANG_GUARD_SECONDS
     assert queue.empty()
+
+
+def test_both_sides_know_the_obd_loop_by_the_same_mark() -> None:
+    source = Path("rust/canary_acq/src/can.rs").read_text()
+    assert f"const POLLING_PRIORITY: u32 = {POLLING_PRIORITY};" in source
+    plain = _Bus()
+    assert plain.priority() != POLLING_PRIORITY
+    mark_as_polling(plain)  # type: ignore[arg-type]
+    assert plain.priority() == POLLING_PRIORITY
+    plain.shutdown()
 
 
 @pytest.mark.parametrize("can_id", [0x7DF, 0x7E0, 0x7E8, 0x7EF, 0x745, 0x765])

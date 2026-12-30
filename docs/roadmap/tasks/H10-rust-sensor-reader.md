@@ -195,8 +195,9 @@ it hands data to Python. What helps is a separate process, or not creating the P
   - **Off by default:** `hardware.can_receiver.mode: daemon | process`. In `process` mode a
     missing receiver is named in `/status` (`health.can_receiver`) and retried. The daemon never
     goes back to reading the bus by itself.
-  - **One known difference:** requests sent from a *second* socket in the daemon (the ad-hoc OBD
-    route, for example) are recorded today and are not in `process` mode. The replies still are.
+  - **It records other senders' requests, as `daemon` mode does** (2026-12-30): the ad-hoc OBD
+    route's, for example. The OBD loop marks its own socket with `SO_PRIORITY`, and the receiver
+    leaves out only the frames with that mark (`SO_RCVPRIORITY`, Linux 6.14; the Pi runs 6.18).
 
   | Checked at the desk | Result |
   |---|---|

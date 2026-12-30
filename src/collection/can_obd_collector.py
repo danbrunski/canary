@@ -31,7 +31,13 @@ from collections.abc import Callable
 
 import can
 
-from src.collection.can_bus import add_drops, broadcast_tap, bus_factory, socket_drops
+from src.collection.can_bus import (
+    add_drops,
+    broadcast_tap,
+    bus_factory,
+    mark_as_polling,
+    socket_drops,
+)
 from src.collection.can_obd_loop import run_can_obd_loop
 from src.collection.can_receiver import DIAGNOSTIC_FILTERS, wake_tap
 from src.collection.obd_reading import (
@@ -266,6 +272,8 @@ async def collect_can_obd_from_config(
                 if live_bus is None:
                     live_bus = factory(spec.can)
                     capture(live_bus)
+                    if not records_broadcast:
+                        mark_as_polling(live_bus)
                 slept_at = await _cycle(live_bus, slept_at)
                 if slept_at is None:
                     return

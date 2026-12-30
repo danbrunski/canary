@@ -49,8 +49,18 @@ const RECEIVE_BUFFER_BYTES: libc::c_int = 3 * 1024 * 1024;
 const BATCH: usize = 64;
 /// `struct can_frame`: id, length, three bytes of padding, eight of data.
 const CAN_FRAME_BYTES: usize = 16;
-/// Room for one `SCM_TIMESTAMPNS` (32 bytes on 64-bit Linux) and to spare.
+/// Room for one `SCM_TIMESTAMPNS` (32 bytes on 64-bit Linux) and one
+/// `SCM_PRIORITY` (24).
 const CONTROL_BYTES: usize = 64;
+
+/// The socket priority the daemon's OBD loop sends with (`POLLING_PRIORITY` in
+/// `src/collection/can_bus.py`). The loop records its own exchanges as decoded
+/// readings, so its requests are left out here. Every other frame this host
+/// sends is recorded: an ad-hoc request, or another program's.
+const POLLING_PRIORITY: u32 = 4;
+/// `SO_RCVPRIORITY` (Linux 6.14): each frame comes with its sender's
+/// `SO_PRIORITY`, in a control message of that type.
+const SO_RCVPRIORITY: libc::c_int = 82;
 
 /// The buffers `recvmmsg` points into, aligned for the headers it writes.
 #[repr(C, align(8))]
@@ -63,8 +73,7 @@ struct Buffers {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Taken {
     pub frames: usize,
-    /// Frames this host sent (OBD requests), skipped: the bus's own traffic is
-    /// what is recorded.
+    /// Requests of the daemon's OBD loop, skipped ([`POLLING_PRIORITY`]).
     pub own: usize,
 }
 
@@ -115,6 +124,9 @@ impl Receiver {
         let fd = socket.as_raw_fd();
         sys::set_option(fd, libc::SOL_SOCKET, libc::SO_RCVBUF, &RECEIVE_BUFFER_BYTES)?;
         sys::set_option(fd, libc::SOL_SOCKET, libc::SO_TIMESTAMPNS, &1i32)?;
+        // An older kernel refuses it. Then no sender is known, and everything
+        // this host sends is taken for the OBD loop's.
+        let _ = sys::set_option(fd, libc::SOL_SOCKET, SO_RCVPRIORITY, &1i32);
         sys::set_nonblocking(fd)?;
         Ok(Receiver {
             socket,
@@ -176,7 +188,8 @@ impl Receiver {
                 continue; // a CAN FD frame, which this socket never asked for
             }
             // The kernel marks a frame that a socket on this host sent.
-            if header.msg_hdr.msg_flags & libc::MSG_DONTROUTE != 0 {
+            let sent_here = header.msg_hdr.msg_flags & libc::MSG_DONTROUTE != 0;
+            if sent_here && from_the_obd_loop(priority(&header.msg_hdr)) {
                 taken.own += 1;
                 continue;
             }
@@ -207,17 +220,32 @@ fn parse(raw: &[u8; CAN_FRAME_BYTES], stamp_ns: i64, offset_ns: i64) -> Frame {
     }
 }
 
+/// Whether a frame this host sent is the OBD loop's, by its sender's priority.
+fn from_the_obd_loop(priority: Option<u32>) -> bool {
+    priority.unwrap_or(POLLING_PRIORITY) == POLLING_PRIORITY
+}
+
 fn kernel_stamp(header: &libc::msghdr) -> Option<i64> {
+    control::<libc::timespec>(header, libc::SCM_TIMESTAMPNS).map(|time| sys::timespec_ns(&time))
+}
+
+fn priority(header: &libc::msghdr) -> Option<u32> {
+    control(header, libc::SO_PRIORITY)
+}
+
+/// The socket-level control message of type `kind`. `T` is what the kernel puts
+/// in it: plain integers, valid for any bytes.
+fn control<T: Copy>(header: &libc::msghdr, kind: libc::c_int) -> Option<T> {
     // SAFETY: the kernel filled `header`; the macros walk only what it wrote,
     // and the payload is copied out without assuming its alignment.
     unsafe {
         let mut control = libc::CMSG_FIRSTHDR(header);
         while !control.is_null() {
             if (*control).cmsg_level == libc::SOL_SOCKET
-                && (*control).cmsg_type == libc::SCM_TIMESTAMPNS
+                && (*control).cmsg_type == kind
+                && (*control).cmsg_len as usize >= libc::CMSG_LEN(mem::size_of::<T>() as _) as usize
             {
-                let time: libc::timespec = ptr::read_unaligned(libc::CMSG_DATA(control).cast());
-                return Some(sys::timespec_ns(&time));
+                return Some(ptr::read_unaligned(libc::CMSG_DATA(control).cast()));
             }
             control = libc::CMSG_NXTHDR(header, control);
         }
@@ -315,6 +343,43 @@ mod tests {
         let dropped = receiver.drops().unwrap() as usize;
         assert!(dropped > 0);
         assert_eq!(received + dropped, 300);
+    }
+
+    #[test]
+    fn only_the_obd_loops_own_requests_are_left_out() {
+        assert!(from_the_obd_loop(Some(POLLING_PRIORITY)));
+        assert!(!from_the_obd_loop(Some(0)), "any other socket's");
+        assert!(from_the_obd_loop(None), "a kernel that cannot say");
+    }
+
+    #[test]
+    fn a_control_message_is_found_behind_another() {
+        // SAFETY: zeroed headers are valid, and every write stays inside
+        // `space`, which is aligned for them.
+        unsafe {
+            let mut space = [0u64; CONTROL_BYTES / 8];
+            let mut header: libc::msghdr = mem::zeroed();
+            header.msg_control = space.as_mut_ptr().cast();
+            header.msg_controllen = CONTROL_BYTES as _;
+            let time = libc::timespec {
+                tv_sec: 3,
+                tv_nsec: 7,
+            };
+            let first = libc::CMSG_FIRSTHDR(&header);
+            (*first).cmsg_level = libc::SOL_SOCKET;
+            (*first).cmsg_type = libc::SCM_TIMESTAMPNS;
+            (*first).cmsg_len = libc::CMSG_LEN(mem::size_of_val(&time) as _) as _;
+            ptr::write_unaligned(libc::CMSG_DATA(first).cast(), time);
+            assert_eq!(priority(&header), None);
+            let second = libc::CMSG_NXTHDR(&header, first);
+            assert!(!second.is_null(), "CONTROL_BYTES holds both");
+            (*second).cmsg_level = libc::SOL_SOCKET;
+            (*second).cmsg_type = libc::SO_PRIORITY;
+            (*second).cmsg_len = libc::CMSG_LEN(4) as _;
+            ptr::write_unaligned(libc::CMSG_DATA(second).cast(), 6u32);
+            assert_eq!(kernel_stamp(&header), Some(3_000_000_007));
+            assert_eq!(priority(&header), Some(6));
+        }
     }
 
     #[test]

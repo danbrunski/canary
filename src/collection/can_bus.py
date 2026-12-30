@@ -107,6 +107,26 @@ def open_bus(**kwargs: Any) -> can.BusABC:
     return bus
 
 
+#: The socket priority of the OBD loop's own bus while ``canary-can-rx`` records
+#: (:func:`mark_as_polling`): the same constant as in ``rust/canary_acq/src/can.rs``.
+#: 0-6 need no privilege, and 4 shares the default priority's transmit queue, so
+#: it changes no frame's place in line.
+POLLING_PRIORITY = 4
+
+
+def mark_as_polling(bus: can.BusABC) -> None:
+    """Tell ``canary-can-rx`` whose frames these are (H10.6).
+
+    The receiver hears what every socket on this host sends. The OBD loop records
+    its own exchanges as decoded readings, so its raw requests are left out;
+    everybody else's (an ad-hoc request, another program's) are recorded. The mark
+    is how the receiver tells them apart.
+    """
+    sock = _kernel_socket(bus)
+    if sock is not None:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_PRIORITY, POLLING_PRIORITY)
+
+
 def _kernel_socket(bus: can.BusABC) -> socket.socket | None:
     """The SocketCAN socket behind ``bus``; ``None`` for slcan, virtual and fakes."""
     sock = getattr(bus, "socket", None)
@@ -258,6 +278,7 @@ __all__ = [
     "bus_factory",
     "bus_kwargs",
     "frame_to_record",
+    "mark_as_polling",
     "open_bus",
     "receive_frame",
     "socket_drops",
