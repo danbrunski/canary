@@ -9,8 +9,8 @@ Then flash it to the truck, replacing the UpRev ROM. This replaces section D of
 **Every flash here is W10's operation with its own explicit permission**, engine off and
 stationary. No unattended run may flash or write anything to an ECM from this checklist.
 
-**Status (2026-12-29).** The base image is built and checked offline (A). It has no
-receiver yet and has not been on any ECM.
+**Status (2026-12-29).** The ROM with the receiver runs on the bench ECM, and RAM changes
+work there (D2–D5). CANary has no link to it yet (C). It has not been on the truck.
 
 ## Decisions (operator, 2026-12-29)
 
@@ -80,7 +80,7 @@ settings, not code: one Nissan program serves both gearboxes.
   `1ZS44A` the same holds for the whole image. Both are tests.
 - [x] **A4. Our own calibration id: `1ZS44ACAN01`** (operator, 2026-12-29), in both stored
   copies. The truck's ROM map no longer claims the image, so its slot edits are refused.
-  A scan tool shows the id. The base image is now `0b85d5c3ddfb…`.
+  Service `0x21` reports it whole; Mode 09 shows only `1ZS44A`. The base image is now `0b85d5c3ddfb…`.
 - [x] **A5. A ROM map for that id.** Worked out from the truck's map and the recipe
   (`canary_rom_map`), so there is no second map file to drift; the ROM library offers it
   beside the truck's. Each table is at its factory address, and only the copy the receiver
@@ -97,7 +97,7 @@ settings, not code: one Nissan program serves both gearboxes.
 
 ## B. The receiver
 
-Written and tested in the interpreter (2026-12-29); **none of it has run on an ECM**. Source,
+Written and tested in the interpreter, then on the bench ECM (D2–D5, 2026-12-29). Source,
 protocol and rules: [`firmware/ecm-ram-tables`](../../../firmware/ecm-ram-tables/README.md).
 Addresses and what each word must hold before it is changed: `receiver:` in
 `canary_program.yaml`. Requirements are in
@@ -162,11 +162,18 @@ Addresses and what each word must hold before it is changed: `receiver:` in
   service. **The interpreter has no clock, interrupts or peripherals.** The first version
   passed every test and took 111,000 instructions to accept a change, more than the 1 ms
   task has. Requests now take 3,700 to 9,100, against 2,530 for Nissan's own 63-byte
-  memory read, and a test holds them under 10,000. The real time is D3's to measure.
+  memory read, and a test holds them under 10,000. Measured on the ECM: D5.
+- [ ] **B8. A stronger sum, with the next flash.** Multiplying carries a change upward
+  only, so a change in a word's first byte reaches just the top 8 bits of the sum. One
+  changed cell always shows. Two in such columns can cancel, about 1 time in 256. Every
+  staged message is also acknowledged, so nothing is lost silently today. Folding the high
+  half into the low half at each word fixes it. Changes the protocol: version 2.
 
 ## C. CANary's side
 
-- [ ] **C1.** A link for the new service beside W11's `KlineTableLink`. The limits,
+- [ ] **C1.** A link for the new service beside W11's `KlineTableLink`. It hands back the
+  default session after every exchange (D5), and sends multi-frame requests, which
+  `/control/obd_request` cannot. The limits,
   preview, read-back, undo, job, routes and records from W11 stay.
 - [ ] **C2.** The planner takes tables at their factory addresses. The winner is then a
   calibration edit, so flashing it erases sector 8 alone instead of 8 and 15.
@@ -178,20 +185,44 @@ Addresses and what each word must hold before it is changed: `receiver:` in
 Needs the operator's permission for each flash.
 
 - [x] **D1.** Read the candidate RAM on the factory program (B2). No flash needed.
-- [ ] **D2.** Flash our ROM. It answers on CAN and K-line, no new trouble codes beyond
-  those of a manual calibration on a bare bench, and the calibration reads back.
-- [ ] **D3.** W11's list: a write of the same bytes, one cell, a whole table timed, a key
-  cycle, a quick key blip and a reset, the cable pulled halfway.
-- [ ] **D4.** Every refusal in B5, with simulated speed and rpm if the bench can make them.
-- [ ] **D5.** Polling at the drive's rate beside it loses nothing.
+- [x] **D2. Our ROM runs on the bench ECM** (operator's permission, 2026-12-29). Image
+  `20629cb7…`: the receiver, and the calibration of `ZS44A-Tuned-20261229-1` (file
+  `73ed79a0…`), so High Det sits below Main in boost and knock can select it. Two files
+  carry that name; the first build (`25126ca7…`) lacks the latch threshold.
+  - Sectors 9, 10, 14 and 8 written in 47 s, and the whole flash matched the image.
+  - It starts, reports `1ZS44ACAN01` for service `0x21` and `1ZS44A` for Mode 09, and
+    start-up fills all 1,024 bytes as intended.
+  - Trouble codes: the same as before the flash, less `U1000`.
+  - K-line and the way back: a rehearsal of the factory image from our ROM entered over
+    the K-line, uploaded the kernel and passed every step before the first erase.
+- [~] **D3. Changes to RAM.** Done: the same bytes, one cell, 824 bytes at once (583 ms
+  with 14 messages), a change left half done, and a restart, which brings the flashed
+  tables back. **Owed, and needs hands on the bench supply:** a key cycle, a quick key blip
+  (does the change stay? see B3), and the cable pulled.
+- [~] **D4.** All 12 refusals tried answer as designed, and outside the diagnostic session
+  the service answers `7F BA 80`. Road speed and rpm refusals have only run in the
+  interpreter: the bench cannot make either.
+- [x] **D5. Time.** Every request answers in 1.0 to 1.7 ms (worst 2.7), against 1.0 (worst
+  2.7) for Nissan's own 63-byte read. Over 5,000 of them, back to back, move the ECM's
+  10 ms broadcasts by nothing: worst gap 10.55 ms, 10.56 with no requests. **Our service
+  needs session `FB`, in which Mode 01 is not answered**, so a sender must hand back the
+  default session (`10 81`). With that, polling never paused more than 0.4 s; without it,
+  34 s. C1 has to do this.
 - [ ] **D6.** A calibration flash leaves the receiver working, and the factory ROM goes
-  back byte for byte.
+  back byte for byte. Each is a flash with its own permission.
+
+Scripts and output: `~/canary-data/bench-ecu/w12-first-flash-20261229/`.
 
 The bench has no engine, so it can't show fueling, timing or knock. The first start on
 the truck is the first real test of the whole program.
 
 ## E. The truck
 
+- [ ] **E0. An update must not break the flasher.** `scripts/install_pi.sh` rewrites
+  `/etc/canary/canary.env`, dropping any line added by hand. On the bench Pi that was the
+  `PYTHONPATH` its `ecu_flash.entry_provider` needs: the daemon would not start and the
+  update rolled back. There, a `.pth` file in the venv now does the job. The installer
+  should keep such lines, or the config should name the folder.
 - [ ] **E1.** The way back first: the current UpRev image, stored and verified.
 - [ ] **E2.** Flash, six sectors. Expect the learned trims to be cleared.
 - [ ] **E3.** Key on, engine off: tables, identity, trouble codes. Then idle, then a short

@@ -19,6 +19,9 @@ Plan and evidence: [`W12`](../../docs/roadmap/tasks/W12-canary-program.md).
 Service `0xBA` on CAN, in the same diagnostic sessions as service `0x23`. Every request fits
 one CAN frame except an `03` with more than three bytes of data.
 
+Ask for session `FB` before each request (`10 FB`, after one `10 85`), and hand back the
+default one (`10 81`) when done: the ECM answers no Mode 01 polling in session `FB`.
+
 | Request | Reply after `FA` | What it does |
 |---|---|---|
 | `01` | `01`, `CNRY`, version (2), staging (1), parked (1), changes since start (2), offset of the last refused cell or `FFFF` (2), sum of the running tables (4), sum of the staged ones (4) | Status |

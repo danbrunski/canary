@@ -87,8 +87,9 @@ tables:
     max_increase: 2
     max_decrease: 6
     evidence: >-
-      As timing_trim_a. On this calibration only a knock-sensor circuit fault selects
-      this table; real knock cannot (data/analyses/2026-12-29-high-det-timing-table.md).
+      As timing_trim_a. A knock-sensor circuit fault selects this table, and from
+      ZS44A-Tuned-20261229-1 so does sustained knock below 3,000 rpm
+      (data/analyses/2026-12-29-high-det-timing-table.md).
   - table: fuel_compensation
     minimum: 125
     maximum: 139
