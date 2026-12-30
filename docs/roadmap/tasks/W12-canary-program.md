@@ -137,6 +137,24 @@ Addresses and what each word must hold before it is changed: `receiver:` in
   RAM also outlived the ECM's resets, so a table left there would too: B3 copies on every
   start. Not covered: the bench has no engine, and a running one may use more stack. Read
   the same range on the truck at speed before E2.
+
+  **Read on the truck during a drive, 2026-12-30: passed.** UpRev's program, 27 minutes, reads
+  only (`23`, in the capture's own `C0` session):
+  - `0xFFFFA700`-`0xFFFFBFFF`, eight passes: not one byte changed. Outside UpRev's own block at
+    `0xFFFFB000` it is power-up noise, so nothing had written there since key-on.
+  - `0xFFFF6000`-`0xFFFF7FFF`, five passes: the stack is here. Both programs start it at
+    `0xFFFF7FFC` (reset vector). Its deepest trace is `0xFFFF7B30`, 1,228 bytes, the same after
+    18 minutes and at the end. Our tables start 10 KB above it, and it grows away from them.
+  - So the traces at `0xFFFFBC7C` on the bench were not where it normally runs. Those are return
+    addresses of the factory program exactly `0x4000` higher, read before the ECM's first power cut
+    after a flash. **Likely, not proven:** after a flash the program keeps the flash kernel's stack
+    until the next key-off. At the truck's depth that reaches `0xFFFFBB30`, 2,352 bytes above the
+    window's end (`0xFFFFB1FF`), so it is clear of the tables in both cases.
+  - Not covered: how much high rpm and full pedal the drive had was not checked.
+  - [ ] On the bench, read both ranges right after a flash or a rehearsal, and again after a power
+    cut.
+
+  Reads and scripts: `~/canary-data/bench-ecu/truck-ram-check-20261230/`.
 - [x] **B3. Start-up copy.** The word at `0x028EFC` names a routine start-up calls once,
   after the RAM clear and with interrupts masked. It now names ours, which fills the tables
   and then calls the factory routine. It runs on **every** start with no marker to skip it,
@@ -352,14 +370,15 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
   evening's power cuts `0xFFFFB000`-`0xFFFFB83F` holds power-up noise, unchanged over four passes,
   so the factory program neither clears nor writes it. None of the 45 routines that run before the
   start-up copy reads one of the three new tables (followed statically, as in B3). The longest
-  request takes 9,050 instructions, `05` again. The truck's stack is still to check, before E2.
+  request takes 9,050 instructions, `05` again. The truck's stack was checked on
+  2026-12-30 (B2).
 
   The MAF curve and the scaler fit in the gap at `0x042`-`0x0FF`. The cam
   map does not, so the window grows from `0x400` to `0x500` bytes: live `0xFFFFA800`, staged
   `0xFFFFAD00`, ending at `0xFFFFB1FF`. The factory program had not written there on the bench
-  (B2). B2's check of the stack on the truck at speed has to pass first. While UpRev's ROM is
-  on the truck its slot copy fills `0xFFFFB000`-`0xFFFFB83F`, so that read shows how deep the
-  stack goes, not that the range is free.
+  (B2). B2's check of the stack on the truck passed on 2026-12-30. While UpRev's ROM is
+  on the truck its slot copy fills `0xFFFFB000`-`0xFFFFB83F`. That copy did not change either, so
+  nothing wrote there during the drive.
   - Eight tables is the receiver's limit (`MAX_TABLES`), and this makes eight. Raise it to 16 in
     the same build: the space before the code (`0x0DE800`-`0x0DE9FF`) holds up to 23.
   - A bigger window takes longer to sum. The slowest request already takes 9,100 of the 10,000
