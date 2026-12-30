@@ -15,6 +15,7 @@ export async function getRamTables(token: string, signal?: AbortSignal): Promise
     tables: body.tables ?? null,
     last: body.last ?? null,
     canary_rom: body.canary_rom ?? null,
+    other_receiver: body.other_receiver ?? false,
     reload: body.reload ?? null,
   };
 }

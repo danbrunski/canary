@@ -37,7 +37,7 @@ RECIPE = load_canary_program(PLATFORM / CANARY_PROGRAM_FILE)
 LIMITS = load_ram_tables(PLATFORM / "ram_tables.yaml", ROM_MAP)
 CODE = load_receiver_code(SOURCE)
 R = RECIPE.receiver
-HOMES = {t.id: t.factory for t in RECIPE.tables}
+HOMES = RECIPE.homes
 TABLES = {t.id: t for t in ROM_MAP.tables}
 MESSAGE = 0xFFFFA35D
 STATUS, BEGIN, STAGE, USE, FLASHED = 1, 2, 3, 4, 5
@@ -49,6 +49,7 @@ def checksum(data: bytes) -> bytes:
     total = 0x811C9DC5
     for (word,) in struct.iter_unpack(">I", data):
         total = (total ^ word) * 0x01000193 & 0xFFFFFFFF
+        total ^= total >> 16
     return struct.pack(">I", total)
 
 
@@ -63,6 +64,13 @@ def base_image() -> bytes:
         "timing_trim_b": bytes(54 + k % 9 | (0x80 if k % 5 == 0 else 0) for k in range(256)),
         "fuel_compensation": bytes(128 + k % 6 for k in range(256)),
         "k_constant": (28_715).to_bytes(2, "big"),
+        "injector_flow_scaler": (4_519).to_bytes(2, "big"),
+        # As the factory curve: flat at first, then rising to 62,215.
+        "maf_transfer_curve": b"".join(
+            max(0, 204 if 0 < k < 7 else 62_215 * k**3 // 63**3).to_bytes(2, "big")
+            for k in range(64)
+        ),
+        "intake_cam_target": bytes(128 + k % 71 for k in range(256)),
     }
     for table in R.tables:
         homes = HOMES[table.id]

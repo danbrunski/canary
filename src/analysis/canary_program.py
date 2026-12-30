@@ -137,11 +137,26 @@ class CanaryProgram(FrozenStrictModel):
         for edit in self.calibration.edits:
             if any(start <= edit.address < end for start, end, _ in homes):
                 raise ValueError(f"0x{edit.address:06X} belongs to a restored table")
-        if unknown := {t.id for t in self.receiver.tables} - {t.id for t in self.tables}:
-            raise ValueError(f"the receiver names tables the recipe does not: {sorted(unknown)}")
+        listed = {t.id for t in self.tables}
+        for table in self.receiver.tables:
+            if (table.id in listed) == (table.factory is not None):
+                raise ValueError(
+                    f"{table.id} needs its flash address in one place: the recipe's tables, or "
+                    "the receiver's own entry when no map slot holds it"
+                )
+            if table.factory is not None and not (
+                self.calibration.start <= table.factory <= self.calibration.end
+            ):
+                raise ValueError(f"{table.id} lies outside the calibration")
         if slots[-1][1] > SLOT_SIZE:
             raise ValueError("a table runs past the end of the slot")
         return self
+
+    @property
+    def homes(self) -> dict[str, list[int]]:
+        """Every flash address the factory program reads each table from."""
+        single = {t.id: [t.factory] for t in self.receiver.tables if t.factory is not None}
+        return {t.id: t.factory for t in self.tables} | single
 
 
 def load_canary_program(path: Path) -> CanaryProgram:
@@ -220,7 +235,7 @@ def factory_program(image: bytes, spec: CanaryProgram) -> bytes:
     if not ours:
         _check_factory(image, spec)
         return image
-    receiver, homes = spec.receiver, {t.id: t.factory for t in spec.tables}
+    receiver, homes = spec.receiver, spec.homes
     out = bytearray(image)
     out[receiver.config : PROGRAM.stop] = b"\xff" * (PROGRAM.stop - receiver.config)
     struct.pack_into(">I", out, receiver.start_up_hook.address, receiver.start_up_hook.was)
@@ -329,8 +344,29 @@ def with_receiver(  # noqa: PLR0913
     code: ReceiverCode,
 ) -> bytes:
     """A :func:`build_image` result with CANary's RAM-table receiver in it."""
-    homes = {t.id: t.factory for t in spec.tables}
-    return checksums.write(add_receiver(base, spec.receiver, homes, limits, rom_map, code)).rom
+    return checksums.write(add_receiver(base, spec.receiver, spec.homes, limits, rom_map, code)).rom
+
+
+def with_current_receiver(  # noqa: PLR0913
+    image: bytes,
+    spec: CanaryProgram,
+    checksums: Checksums,
+    *,
+    limits: RamTables,
+    rom_map: RomMap,
+    code: ReceiverCode,
+) -> bytes:
+    """A CANary ROM with the receiver this CANary has, and its own calibration.
+
+    A table with two factory copies is read from the first alone, so an edit reached only
+    that one; the others follow it here.
+    """
+    base = bytearray(factory_program(image, spec))
+    for table in spec.tables:
+        first = base[table.factory[0] : table.factory[0] + table.size]
+        for at in table.factory[1:]:
+            base[at : at + table.size] = first
+    return with_receiver(bytes(base), spec, checksums, limits=limits, rom_map=rom_map, code=code)
 
 
 def canary_rom_map(tuned: RomMap, spec: CanaryProgram) -> RomMap:

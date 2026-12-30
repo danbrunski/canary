@@ -167,6 +167,9 @@ export interface RomLibraryEntry {
   /** Whether this is CANary's own ROM; false when one can be made with its tables, null
    *  when CANary has none for its calibration. */
   canary_rom?: boolean | null;
+  /** CANary's own ROM from another version of CANary: it has to be made again before a tune
+   *  can be tried on it. */
+  other_receiver?: boolean;
   /** The profile whose map describes the image (`daemon.rom_map_lookup`: on a
    *  desk or companion, the one naming its calibration); null when none does. */
   map_profile?: string | null;

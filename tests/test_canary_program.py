@@ -246,7 +246,7 @@ def test_the_roms_map_puts_every_live_table_where_the_receiver_loads_it_from() -
     ours = canary_rom_map(TUNED_MAP, RECIPE)
     assert ours.calibration_ids == [CAL_ID.value]
     assert ours.map_slots is None
-    homes = {t.id: t.factory for t in RECIPE.tables}
+    homes = RECIPE.homes
     for table in RECIPE.receiver.tables:
         placed = ours.table(table.id)
         assert placed.offset == homes[table.id][0]

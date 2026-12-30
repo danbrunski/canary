@@ -333,7 +333,7 @@ async def preview_rom_edit(
     Nothing is stored, added to the library or offered for download, and a
     candidate is ``flashable: false`` on purpose. What to keep is the response's
     ``spec_yaml`` (hash: ``spec_sha256``): the same input the simulator takes on
-    the laptop. A flash stays the Flash page's own explicit, per-operation act.
+    the laptop. A flash is a separate act that the operator asks for.
 
     ``sha`` is a library entry's sha256 (``GET /control/rom/library``). ``edits``
     is a list of E08.1 ``Edit`` objects, each ``{table, slot, <selector>,

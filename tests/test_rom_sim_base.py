@@ -116,7 +116,11 @@ def pair(tmp_path_factory: pytest.TempPathFactory) -> Pair:
     factory, tuned = bytearray(noise), bytearray(noise)
     for table in receiver.tables:
         for k, at in enumerate(table.pointers):
-            moved = homes[table.id]
+            moved = homes.get(table.id)
+            if moved is None:  # the other tuner's program reads it from flash too
+                struct.pack_into(">I", factory, at, RECIPE.homes[table.id][0])
+                struct.pack_into(">I", tuned, at, RECIPE.homes[table.id][0])
+                continue
             struct.pack_into(">I", factory, at, moved.factory[k % len(moved.factory)])
             struct.pack_into(">I", tuned, at, RECIPE.slot_ram + moved.slot_offset)
     for image in (factory, tuned):

@@ -23,7 +23,13 @@ from src.analysis.canary_program import (
     with_receiver,
 )
 from src.analysis.ecm_receiver import MAGIC, ReceiverError
-from src.analysis.ram_tables import RamTableRefusalError, _check_limits, value_mask
+from src.analysis.ram_tables import (
+    RamTableRefusalError,
+    _check_limits,
+    plan_table_change,
+    value_mask,
+)
+from src.analysis.rom_map import DTYPE_BYTES
 from tests.receiver_builders import (
     BAD_LENGTH,
     BAD_SUM,
@@ -31,6 +37,7 @@ from tests.receiver_builders import (
     CODE,
     FLASHED,
     HOMES,
+    LAYOUT,
     LIMITS,
     MESSAGE,
     NO_SUBFUNCTION,
@@ -177,8 +184,12 @@ def test_the_same_change_cannot_be_used_twice(ecm: Ecm) -> None:
 
 @pytest.mark.parametrize(
     ("offset", "size"),
-    # Gaps, runs over an end, and half of K, which is one two-byte cell.
-    [(0x042, 1), (0x03F, 2), (0x3FF, 2), (0x400, 1), (0xFFFF, 1), (0x0FF, 2), (0x40, 1), (0x41, 1)],
+    # Gaps, runs over an end, and half of a two-byte cell.
+    [
+        *((0x044, 1), (0x07F, 1), (0x500, 1), (0xFFFF, 1)),
+        *((0x03F, 2), (0x043, 2), (0x3FF, 2), (0x0FF, 2), (0x4FF, 2)),
+        *((0x040, 1), (0x041, 1), (0x080, 1), (0x081, 2)),
+    ],
 )
 def test_it_writes_nothing_outside_its_tables(ecm: Ecm, offset: int, size: int) -> None:
     ecm.send(BEGIN)
@@ -226,20 +237,25 @@ def test_the_ecm_and_canary_allow_exactly_the_same_values(
     ecm: Ecm, image: bytes, table: str
 ) -> None:
     limits = next(t for t in LIMITS.tables if t.table == table)
-    width, home = 2 if table == "k_constant" else 1, HOMES[table][0]
+    width = DTYPE_BYTES[TABLES[table].dtype]
+    # A cell in the middle: the first is zero in one table and nothing can move it.
+    at = TABLES[table].size // width // 2 * width
+    home = HOMES[table][0] + at
     was = int.from_bytes(image[home : home + width], "big")
     mask = value_mask(TABLES[table])
     value = was & mask
-    furthest = (value - limits.max_decrease, value + limits.max_increase)
+    down, up = limits.reach(value)
+    furthest = (value - down, value + up)
     edges = (limits.minimum, limits.maximum, value, *furthest)
     near = {e + d for e in edges for d in (-1, 0, 1)} | {0, mask}
     # Each with the flashed cell's flag bits, and with one of them flipped.
     flags = was & ~mask
-    values = {v | flags for v in near} | {(was & mask) | flags ^ (0x80 & ~mask)}
+    values = {v | flags for v in near if 0 <= v <= mask}
+    values |= {(was & mask) | flags ^ (0x80 & ~mask)}
     taken = []
     ecm.send(BEGIN)
     for value in sorted(values):
-        staged = ecm.stage(offset_of(table), value.to_bytes(width, "big"))
+        staged = ecm.stage(offset_of(table, at), value.to_bytes(width, "big"))
         try:
             _check_limits(table, limits, mask, was, value)
             allowed = True
@@ -273,6 +289,87 @@ def test_one_bad_cell_refuses_its_whole_message_and_is_named(ecm: Ecm) -> None:
     status = ecm.send(STATUS)
     assert isinstance(status, bytes)
     assert struct.unpack(">H", status[11:13])[0] == at + 9
+
+
+def _staged_words(ecm: Ecm, table: str, cells: dict[int, int]) -> bytes | int:
+    """Stage two-byte cells of ``table`` and use them."""
+    ecm.send(BEGIN)
+    for cell, raw in cells.items():
+        staged = ecm.stage(offset_of(table, 2 * cell), raw.to_bytes(2, "big"))
+        assert isinstance(staged, bytes), (cell, raw)
+    return ecm.use()
+
+
+def test_a_curve_that_would_fall_is_not_used(ecm: Ecm, image: bytes) -> None:
+    curve = "maf_transfer_curve"
+    home = HOMES[curve][0]
+    was = struct.unpack(">64H", image[home : home + 128])
+    before = ecm.live
+    # Inside its own step, and below the cell before it: the top of the curve is flat enough.
+    raised, lowered = was[62] * 1075 // 1024, was[63] * 1005 // 1024
+    assert raised > lowered
+    assert _staged_words(ecm, curve, {62: min(raised, 62_215), 63: lowered}) == OUT_OF_RANGE
+    status = ecm.send(STATUS)
+    assert isinstance(status, bytes)
+    assert struct.unpack(">H", status[11:13])[0] == offset_of(curve, 126), "it names the cell"
+    assert ecm.live == before
+    assert isinstance(_staged_words(ecm, curve, {62: was[62] + 5, 63: was[63]}), bytes)
+
+
+def test_the_ecm_and_canary_agree_on_whole_curves(image: bytes) -> None:
+    """Random MAF curves: CANary plans one exactly when the ECM would run it."""
+    rng = random.Random(5)  # noqa: S311
+    at = offset_of("maf_transfer_curve")
+    flashed = flashed_window(image)
+    was = struct.unpack(">64H", flashed[at : at + 128])
+    verdicts = []
+    for trial in range(60):
+        curve = list(was)
+        for cell in rng.sample(range(64), 1 + trial % 4):
+            curve[cell] = round(was[cell] * rng.uniform(0.978, 1.055))
+        target = flashed[:at] + struct.pack(">64H", *curve) + flashed[at + 128 :]
+        if target == flashed:
+            continue
+        ecm = Ecm(image)
+        ecm.send(BEGIN)
+        halves = [(at + k, target[at + k : at + k + 64]) for k in (0, 64)]
+        taken = all(isinstance(ecm.stage(*half), bytes) for half in halves)
+        taken = taken and isinstance(ecm.use(), bytes)
+        try:
+            plan_table_change(layout=LAYOUT, flashed=flashed, live=flashed, target=target)
+            planned = True
+        except RamTableRefusalError:
+            planned = False
+        assert planned == taken, curve
+        verdicts.append(taken)
+    assert 5 < sum(verdicts) < len(verdicts) - 5
+
+
+def test_a_flashed_curve_that_falls_does_not_block_other_changes() -> None:
+    """A tune with a dip can still be left, and gone back to."""
+    base = bytearray(base_image())
+    home = HOMES["maf_transfer_curve"][0]
+    struct.pack_into(">H", base, home + 60, 100)
+    ecm = Ecm(patched(bytes(base)))
+    assert isinstance(ecm.change({5: ecm.live[5] + 1}), bytes)
+    assert ecm.send(FLASHED) != NOT_BEGUN
+    assert isinstance(ecm.use(), bytes)
+    # Its neighbor moved, the dip is the change's own.
+    assert _staged_words(ecm, "maf_transfer_curve", {30: 101}) == OUT_OF_RANGE
+
+
+def test_two_changed_words_do_not_cancel_in_the_sum(ecm: Ecm) -> None:
+    """Version 1's sum kept a change in a word's top byte in the top byte (W12.B8)."""
+    rng = random.Random(8)  # noqa: S311
+    window = bytearray(ecm.live)
+    plain, seen = checksum(bytes(window)), set()
+    for _ in range(3000):
+        changed = bytearray(window)
+        for at in (0x100 + 4 * rng.randrange(64), 0x200 + 4 * rng.randrange(64)):
+            changed[at] ^= rng.randrange(1, 256)
+        seen.add(checksum(bytes(changed)))
+        assert checksum(bytes(changed)) != plain
+    assert len({total[1:] for total in seen}) > 2900, "the lower bytes change too"
 
 
 # --- time ------------------------------------------------------------------------------

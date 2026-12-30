@@ -113,6 +113,49 @@ tables:
       two reads of K (0x03C6E0, 0x05E7E2) take the RAM copy. The service writes
       byte by byte, so a read between the two bytes can be up to 255 counts off.
 
+  # The next three are read from flash by UpRev's program, so only CANary's own ROM has
+  # them in RAM (W12.F). Their steps were proposed on 2026-12-29, not measured, and the
+  # operator has not agreed them yet.
+  - table: injector_flow_scaler
+    canary_only: true
+    minimum: 4067
+    maximum: 4970
+    step: 1024th
+    max_increase: 30
+    max_decrease: 20
+    evidence: >-
+      Multiplies every pulse before dead time, so more counts is richer everywhere, and
+      load X does not move. +2.9 % and -1.95 % of the flashed value, as K's steps are.
+      The bounds are 10 % either side of 4,519, the value for the 694 cc injectors
+      (2026-12-25); other injectors need new bounds.
+
+  - table: maf_transfer_curve
+    canary_only: true
+    minimum: 0
+    maximum: 62215
+    step: 1024th
+    max_increase: 51
+    max_decrease: 20
+    must_rise: true
+    evidence: >-
+      Raising a cell reports more air: richer, and further along every load axis. Lowering
+      one is leaner and usually more advance, so it gets the smaller step: +5.0 % and
+      -1.95 % of the flashed cell. 62,215 is the factory curve's last cell. The ECM
+      interpolates between cells, so a fall would make the reported air drop while the real
+      air rises.
+
+  - table: intake_cam_target
+    canary_only: true
+    minimum: 128
+    maximum: 198
+    max_increase: 10
+    max_decrease: 30
+    evidence: >-
+      Two counts are one degree: 128 is the retarded stop, and 198 (35 degrees) is the
+      most advance anywhere in the factory map, so no cell passes what Nissan allows. +5
+      and -15 degrees from the flashed cell. The controller itself holds the cam at the
+      stop when it is not ready to move it.
+
 # Named so that refusing them says why. Any other byte is refused as unlisted.
 refused:
   - table: rev_limiter

@@ -89,6 +89,10 @@ export function TryView({
     </button>
   );
 
+  const needsRom = state?.other_receiver
+    ? "This ECM runs a ROM from another version of CANary. It needs the current one flashed once."
+    : "This ECM needs CANary's ROM flashed once.";
+
   let body: ReactNode;
   if (entry.canary_rom == null) {
     body = (
@@ -97,12 +101,13 @@ export function TryView({
         edited and exported but not tried.
       </p>
     );
-  } else if (!entry.canary_rom) {
+  } else if (!entry.canary_rom || entry.other_receiver) {
     body = (
       <>
         <p>
-          “{title}” is written for another program. To try it, CANary makes its own ROM with this
-          tune&apos;s tables.
+          {entry.canary_rom
+            ? `“${title}” was made by another version of CANary. To try it, CANary makes its ROM again with this tune's tables.`
+            : `“${title}” is written for another program. To try it, CANary makes its own ROM with this tune's tables.`}
         </p>
         {nameIt}
         {act(
@@ -116,20 +121,17 @@ export function TryView({
     );
   } else if (!state || state.canary_rom === null) {
     body = <p className="text-fg-dim">Waiting to learn what this ECM runs.</p>;
-  } else if (!state.canary_rom) {
+  } else if (!state.canary_rom || state.other_receiver) {
     body =
       edits.length > 0 ? (
         <>
-          <p>This ECM needs CANary&apos;s ROM flashed once. Save these edits as a tune first.</p>
+          <p>{needsRom} Save these edits as a tune first.</p>
           {nameIt}
           {act("Save as a tune", () => void ask("save", async () => onSaved(await store())))}
         </>
       ) : (
         <>
-          <p>
-            This ECM needs CANary&apos;s ROM flashed once. After that, tunes can be tried on it
-            without a flash.
-          </p>
+          <p>{needsRom} After that, tunes can be tried on it without a flash.</p>
           <FlashTune
             token={token}
             flash={ecm.flash}

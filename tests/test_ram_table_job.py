@@ -438,6 +438,7 @@ def test_state_before_any_read(client: TestClient) -> None:
         "tables": None,
         "last": None,
         "canary_rom": None,
+        "other_receiver": False,
         "reload": None,
     }
 

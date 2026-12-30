@@ -299,6 +299,8 @@ class RamTableJob:
         #: again after each read, and until then, since the ROM may be read meanwhile.
         self._flashed_image: str | None = None
         self._last: dict[str, Any] | None = None
+        #: The ECM answered, with a receiver this CANary does not describe.
+        self._other_receiver = False
         self._approved = approved_tables(ledger)
         self._noted_in: Path | None = None
 
@@ -312,6 +314,7 @@ class RamTableJob:
             "running": running,
             "tables": None if seen is None else self._describe(seen),
             "last": last,
+            "other_receiver": self._other_receiver,
         }
 
     @property
@@ -378,7 +381,12 @@ class RamTableJob:
         self, vehicle: VehicleTables, *, by: Actor = "operator", since: str | None = None
     ) -> SeenTables:
         """``since`` is when the ECM stopped, if it did: what it runs now, it has run since."""
-        live, flashed, reloads = vehicle.converse(lambda ecm: ecm.read())
+        try:
+            live, flashed, reloads = vehicle.converse(lambda ecm: ecm.read())
+        except RamTableRefusalError as exc:
+            self._other_receiver = exc.reason == "other_receiver"
+            raise
+        self._other_receiver = False
         seen = SeenTables(flashed=flashed, live=live, restart_reloads=reloads, read_at=_now())
         with self._lock:
             self._seen = seen

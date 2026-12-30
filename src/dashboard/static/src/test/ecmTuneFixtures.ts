@@ -19,6 +19,13 @@ export const TRIED_TUNE: RomLibraryEntry = {
   canary_rom: true,
   revision_match: { revision: null, status: "unrecognised" },
 };
+/** CANary's own ROM, from another version of CANary. */
+export const OLDER_ROM: RomLibraryEntry = {
+  ...FLASHED_TUNE,
+  other_receiver: true,
+  revision_match: { revision: "ZS44A-20261229-1", status: "matched" },
+};
+
 /** A tune for UpRev's program, the way the truck starts out. */
 export const OTHER_PROGRAM: RomLibraryEntry = {
   ...ENTRY_UNRECORDED,

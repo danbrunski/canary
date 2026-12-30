@@ -12,7 +12,13 @@ import {
   type,
   type RouteTable,
 } from "../../../test/controlRoutes";
-import { FLASHED_TUNE, OTHER_PROGRAM, TRIED_TUNE, flashState } from "../../../test/ecmTuneFixtures";
+import {
+  FLASHED_TUNE,
+  OLDER_ROM,
+  OTHER_PROGRAM,
+  TRIED_TUNE,
+  flashState,
+} from "../../../test/ecmTuneFixtures";
 import { LOADED_STATE, ramPreview, ramState } from "../../../test/ramTablesFixtures";
 import { TABLES, readyStatus } from "../../../test/romLibraryFixtures";
 import type { EcuFlashState } from "../../../types/ecuFlash";
@@ -63,22 +69,22 @@ function route(ecm: Ecm, routes: RouteTable = {}) {
 const status = (entry: RomLibraryEntry, overrides = {}) =>
   readyStatus({ ecu_calibration_id: entry.calibration_id, ...overrides });
 
-function Start({ runs }: { runs: RomLibraryEntry }) {
+function Start({ runs, entries }: { runs: RomLibraryEntry; entries: RomLibraryEntry[] }) {
   return (
     <EcmTune
       token="t"
       ecm={useEcmTune("t")}
       status={status(runs, { registry_revision: runs.revision_match.revision })}
-      entries={ENTRIES}
+      entries={entries}
       {...actions}
     />
   );
 }
 
 /** The start screen's card over an ECM that `ecm` describes. */
-function start(ecm: Ecm, routes: RouteTable = {}, runs = FLASHED_TUNE) {
+function start(ecm: Ecm, routes: RouteTable = {}, runs = FLASHED_TUNE, entries = ENTRIES) {
   route(ecm, routes);
-  render(<Start runs={runs} />);
+  render(<Start runs={runs} entries={entries} />);
 }
 
 const onSaved = vi.fn();
@@ -270,6 +276,20 @@ describe("On this ECM (W13.A1)", () => {
     await waitFor(() => expect(actions.onMade).toHaveBeenCalledWith(made));
   });
 
+  it("makes the ROM again when the ECM runs one from another version of CANary", async () => {
+    const made = { ...TRIED_TUNE, label: "Flashed tune (CANary ROM)" };
+    start(
+      { ram: ramState({ tables: null, other_receiver: true }), flash: flashState() },
+      { [`POST ${LIBRARY}/${OLDER_ROM.sha256}/canary-rom`]: made },
+      OLDER_ROM,
+      [OLDER_ROM],
+    );
+    expect(await screen.findByText(/runs a ROM from another version of CANary/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Ask the ECM" })).toBeNull();
+    await click(await button("Make a CANary ROM with its tables"));
+    await waitFor(() => expect(actions.onMade).toHaveBeenCalledWith(made));
+  });
+
   it.each([
     ["unknown", "Do not drive: turn the key off", /What the ECM runs is not known\. Do not/],
     ["failed", "the bus went away", /Ask the ECM what it runs before you drive/],
@@ -367,6 +387,19 @@ describe("Try on the ECM (W13.A2)", () => {
     });
     await click(await button("Make a CANary ROM with these tables"));
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(TRIED_TUNE));
+  });
+
+  it("makes a tune from another version of CANary again before it is tried", async () => {
+    open({ ram: ramState(), flash: flashState() }, OLDER_ROM, {
+      routes: { [`POST ${LIBRARY}/${OLDER_ROM.sha256}/canary-rom`]: TRIED_TUNE },
+    });
+    expect(await screen.findByText(/was made by another version of CANary/)).toBeVisible();
+    await click(await button("Make a CANary ROM with these tables"));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(TRIED_TUNE));
+    cleanup();
+    open({ ram: ramState({ other_receiver: true }), flash: flashState() }, TRIED_TUNE);
+    expect(await screen.findByText(/It needs the current one flashed once/)).toBeVisible();
+    expect(await group("Flash")).toHaveTextContent("Replace the ECM's program");
   });
 
   it("puts CANary's ROM on an ECM with another program by a whole flash, asked for as one", async () => {

@@ -167,7 +167,8 @@ Addresses and what each word must hold before it is changed: `receiver:` in
   passed every test and took 111,000 instructions to accept a change, more than the 1 ms
   task has. Requests now take 3,700 to 9,100, against 2,530 for Nissan's own 63-byte
   memory read, and a test holds them under 10,000. Measured on the ECM: D5.
-- [ ] **B8. A stronger sum, with the next flash.** Multiplying carries a change upward
+- [x] **B8. A stronger sum, with the next flash.** Built in version 2 (2026-12-29); a test
+  changes two cells in such columns 3,000 times and every sum differs. Multiplying carries a change upward
   only, so a change in a word's first byte reaches just the top 8 bits of the sum. One
   changed cell always shows. Two in such columns can cancel, about 1 time in 256. Every
   staged message is also acknowledged, so nothing is lost silently today. Folding the high
@@ -309,7 +310,7 @@ the truck is the first real test of the whole program.
 ## F. More tables, and the load scale, in the next build
 
 Agreed with the operator on 2026-12-29, after checking what the tunes so far needed and UpRev's
-Nissan Tuning Guide (Rev 8). Nothing here is built. It goes in the same build as B8, because
+Nissan Tuning Guide (Rev 8). It goes in the same build as B8, because
 each change to the receiver costs a flash.
 
 | Add | Factory address | Size | Program word to move | Why |
@@ -332,7 +333,13 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
   - **with the full-pedal switch on, the cam takes the last column whatever the load**, as the
     fuel targets do;
   - High Det can hold the cam back by its own map. That map is all zero today.
-- [ ] **F2. Room in RAM.** The MAF curve and the scaler fit in the gap at `0x042`-`0x0FF`. The cam
+- [x] **F2. Room in RAM** (built 2026-12-29). Read again on the running bench ECM first: after that
+  evening's power cuts `0xFFFFB000`-`0xFFFFB83F` holds power-up noise, unchanged over four passes,
+  so the factory program neither clears nor writes it. None of the 45 routines that run before the
+  start-up copy reads one of the three new tables (followed statically, as in B3). The longest
+  request takes 9,050 instructions, `05` again. The truck's stack is still to check, before E2.
+
+  The MAF curve and the scaler fit in the gap at `0x042`-`0x0FF`. The cam
   map does not, so the window grows from `0x400` to `0x500` bytes: live `0xFFFFA800`, staged
   `0xFFFFAD00`, ending at `0xFFFFB1FF`. The factory program had not written there on the bench
   (B2). B2's check of the stack on the truck at speed has to pass first. While UpRev's ROM is
@@ -342,8 +349,11 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
     the same build: the space before the code (`0x0DE800`-`0x0DE9FF`) holds up to 23.
   - A bigger window takes longer to sum. The slowest request already takes 9,100 of the 10,000
     instructions a test allows (B7), so measure it again, then on the ECM as in D5.
-- [ ] **F3. Limits**, in `ram_tables.yaml` and in the ECM. The step sizes are the operator's to
-  agree.
+- [~] **F3. Limits**, in `ram_tables.yaml` and in the ECM. **Built 2026-12-29 with proposed steps;
+  the operator has not agreed them.** From the flashed value: scaler +2.9 % and -1.95 % (within
+  10 % of 4,519), MAF curve +5.0 % and -1.95 % per cell and never falling, cam +5° and -15°.
+  Tests hold CANary's planner and the ECM's code to the same answer, on every edge and on random
+  curves. CANary's limits can be narrowed without a flash; widening them needs one.
   - Cam: 128 to 198 counts, which is 0 to 35°, never past the factory's own most advance.
   - Scaler: small steps in proportion, as K has.
   - MAF curve: the receiver holds one fixed step per table, and these cells run from 204 to
@@ -352,6 +362,11 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
 - [ ] **F4. CANary's side.** The three show and edit in the ROM Editor and go through W13's steps
   like the others. The simulator does not carry a MAF curve edit through to airflow (E09.8).
   For each of the three, simulate the edit or say it is not simulated; never show "no change".
+  - [x] The simulator half (2026-12-29). The scaler is simulated (W13.C4). A cam target or MAF
+    curve edit, alone or beside a Fuel Comp edit, gives no number for any output, and the result
+    and the page start with "not simulated", the table, and every output it may move
+    (`paired_scenarios.unsimulated_edits`, `tests/test_rom_sim_injector_and_air_edits.py`,
+    `SimResults.test.tsx`).
 - [ ] **F5. Raise the load scale**, `load_point_scaler` (`0x9416`). It is 44,019, and full pedal now
   reaches a base fuel schedule of 47,000 to 48,000. Every table ends at 44,019, so above it the
   ECM holds the last column, and timing and cam can't be set separately there. The guide says to

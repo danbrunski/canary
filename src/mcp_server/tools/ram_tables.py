@@ -23,6 +23,9 @@ async def get_ram_tables(client: DaemonClient) -> dict[str, Any]:
 
     ``last.outcome`` ``unknown`` means a change failed and what the ECM holds
     could not be confirmed: tell the operator at once, and quote ``last.detail``.
+
+    ``other_receiver`` ``true`` means the ECM runs CANary's own ROM from another version
+    of CANary: no table can be tried until that ROM is made again and flashed.
     """
     return await client.get_json("/control/ecu/ram-tables")
 

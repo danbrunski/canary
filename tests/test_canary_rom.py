@@ -120,6 +120,40 @@ def test_what_is_missing_is_named(library: RomLibrary, tuned: bytes, ours: bytes
     assert refused.value.reason == "already_canary"
 
 
+def from_another_version(rom: bytes) -> bytes:
+    """``rom`` as an earlier CANary would have made it: its receiver says another version,
+    and it leaves the newest table in flash."""
+    image = bytearray(rom)
+    struct.pack_into(">H", image, R.config + 4, R.version - 1)
+    newest = next(t for t in R.tables if t.id == "intake_cam_target")
+    for at in newest.pointers:
+        struct.pack_into(">I", image, at, RECIPE.homes[newest.id][0])
+    return CHECKSUMS.write(bytes(image)).rom
+
+
+def test_a_canary_rom_from_another_version_is_made_again(library: RomLibrary, ours: bytes) -> None:
+    edited = bytearray(from_another_version(ours))
+    table = next(t for t in RECIPE.tables if len(t.factory) > 1)
+    edited[table.factory[0]] ^= 1  # the ROM Editor writes the copy the ECM reads
+    old, _ = library.add_image(
+        CHECKSUMS.write(bytes(edited)).rom, source="upload_plain", label="Mine"
+    )
+    assert (old["canary_rom"], old["other_receiver"]) == (True, True)
+    entry, created = make_canary_rom(library, old["sha256"])
+    assert (entry["label"], created) == ("Mine (CANary ROM)", True)
+    assert (entry["canary_rom"], entry["other_receiver"]) == (True, False)
+    made = library.image(entry["sha256"])
+    assert made[table.factory[0]] == edited[table.factory[0]] == made[table.factory[1]]
+    unedited = bytearray(made)
+    for at in table.factory:
+        unedited[at] ^= 1
+    assert CHECKSUMS.write(bytes(unedited)).rom == ours
+    # Made again once more, it keeps one suffix, and it is current.
+    with pytest.raises(ProgramBuildError) as refused:
+        make_canary_rom(library, entry["sha256"])
+    assert refused.value.reason == "already_canary"
+
+
 def test_the_operators_own_images(tmp_path: Path) -> None:
     """The bench read supplies the program once; after that the CANary ROM does."""
     bench, truck = bench_ecu_image(), bench_conversion_tune()

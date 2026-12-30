@@ -41,6 +41,7 @@ export function ramState(overrides: Partial<RamTablesState> = {}): RamTablesStat
     tables: FLASHED_READ,
     last: null,
     canary_rom: true,
+    other_receiver: false,
     reload: {
       status: "nothing_approved",
       detail: "after a restart the ECM stays on its flashed tables",

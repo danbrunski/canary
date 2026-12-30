@@ -67,15 +67,17 @@ tables:
 # factory program's, read from it, and is checked to hold what is written here before it
 # is changed (docs/roadmap/tasks/W12-canary-program.md, section B).
 receiver:
-  version: 1
+  version: 2
   # Blank flash in sector 14, which a calibration flash never erases.
   config: 0x0DE800
   code: 0x0DEA00
   # Never written by the factory program: read on the running bench ECM, 2026-12-29.
   state: 0xFFFFA7C0
+  # Each copy is 0x500 bytes, so they end at 0xFFFFB1FF. 0xFFFFB200-0xFFFFB2FF is kept
+  # free for measurements an adaptive controller would receive (W12.F8).
   live: 0xFFFFA800
-  staged: 0xFFFFAC00
-  size: 0x400
+  staged: 0xFFFFAD00
+  size: 0x500
   max_idle_rpm: 1200
   rpm: {address: 0xFFFF11D8, rpm_per_count: 12.5}
   # One byte, 2 km/h per count.
@@ -87,10 +89,14 @@ receiver:
   # the range the UDS standard leaves to suppliers. Sessions as service 0x23's.
   service: {sid: 0xBA, map_byte: 0x02523E, entry: 0x024F9C, entry_index: 1, sessions: 0x4100}
   calls: {channel: 0xFFFFA358, refuse: 0x0CF9EA, reply: 0x0D014C}
-  # `pointers` are the program words that name a factory address of the table.
+  # `pointers` are the program words that name a factory address of the table. `factory`
+  # is that address for a table no map slot holds: it stays where it is in flash.
   tables:
     - {id: fuel_targets, offset: 0x000, pointers: [0x055EC4]}
     - {id: k_constant, offset: 0x040, pointers: [0x03C87C, 0x05E8E0]}
+    - {id: injector_flow_scaler, offset: 0x042, factory: 0x9254, pointers: [0x053DE8]}
+    - {id: maf_transfer_curve, offset: 0x080, factory: 0xE27E, pointers: [0x03BD78]}
     - {id: timing_trim_a, offset: 0x100, pointers: [0x04A5B4, 0x04E990, 0x04E9AC, 0x04EA5C]}
     - {id: timing_trim_b, offset: 0x200, pointers: [0x04A5C4, 0x04E98C]}
     - {id: fuel_compensation, offset: 0x300, pointers: [0x02DEAC, 0x03D188]}
+    - {id: intake_cam_target, offset: 0x400, factory: 0xA579, pointers: [0x0C5924]}

@@ -183,6 +183,19 @@ def test_the_exported_rom_carries_the_winner_byte_for_byte() -> None:
     assert rt.flashed_table(made.image, layout()) == winner
 
 
+def test_a_table_only_canarys_rom_has_in_ram_is_not_in_another_tuners_window() -> None:
+    ours = {t.table for t in loaded().tables if t.canary_only}
+    assert ours == {"injector_flow_scaler", "maf_transfer_curve", "intake_cam_target"}
+    assert not ours & {placed.table.id for placed in layout().placed}
+
+
+def test_a_relative_step_follows_the_size_of_the_cell() -> None:
+    maf = next(t for t in loaded().tables if t.table == "maf_transfer_curve")
+    assert maf.reach(1024) == (maf.max_decrease, maf.max_increase)
+    assert maf.reach(51_200) == (50 * maf.max_decrease, 50 * maf.max_increase)
+    assert maf.reach(0) == (0, 0)
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [

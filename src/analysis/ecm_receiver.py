@@ -35,11 +35,11 @@ from src.refusal import ReasonedRefusal
 from src.strict_model import FrozenStrictModel
 
 MAGIC = 0x434E5259  # "CNRY"
-MAX_TABLES = 8
+MAX_TABLES = 16
 #: Table bytes the receiver takes in one request.
 MAX_STAGED_BYTES = 64
 _HEAD = struct.Struct(">IHHIIIHHIIIIII")
-_TABLE = struct.Struct(">IHHHHHHHH")
+_TABLE = struct.Struct(">IHHHHHHHHHH")
 _ENTRY = struct.Struct(">IIIIII")
 #: What the factory service table holds where ours goes: an entry with no handler.
 EMPTY_ENTRY = _ENTRY.pack(0x51 << 24, 0, 0, 0, 0, 0)
@@ -80,6 +80,9 @@ class LiveTable(FrozenStrictModel):
     id: str = Field(min_length=1)
     offset: int = Field(ge=0)
     pointers: list[int] = Field(min_length=1)
+    #: Its one flash address, for a table no map slot holds. The recipe's own list has
+    #: the others.
+    factory: int | None = None
 
 
 class ReceiverSpec(FrozenStrictModel):
@@ -149,7 +152,7 @@ class _Placed:
     cells: int
     width: int
     mask: int
-    limits: tuple[int, int, int, int]
+    limits: tuple[int, int, int, int, int, int]
 
     @property
     def end(self) -> int:
@@ -170,6 +173,7 @@ def _place(
     placed = []
     for table in spec.tables:
         limit, known = allowed[table.id], decoded[table.id]
+        check_limits_fit(limit, known)
         width = DTYPE_BYTES[known.dtype]
         one = _Placed(
             spec=table,
@@ -177,7 +181,14 @@ def _place(
             cells=known.size // width,
             width=width,
             mask=value_mask(known),
-            limits=(limit.minimum, limit.maximum, limit.max_increase, limit.max_decrease),
+            limits=(
+                limit.minimum,
+                limit.maximum,
+                limit.max_increase,
+                limit.max_decrease,
+                int(limit.step == "1024th"),
+                int(limit.must_rise),
+            ),
         )
         if table.offset % width or one.end > spec.size:
             raise ReceiverError("bad_layout", f"{table.id} does not fit the live range")
@@ -239,6 +250,15 @@ def _without_limits(block: bytes) -> bytes:
     return block[: _HEAD.size] + b"".join(entries)
 
 
+def receiver_version(image: bytes, spec: ReceiverSpec) -> int | None:
+    """The version of the receiver in ``image``, or ``None`` without one."""
+    block = image[spec.config : spec.config + _HEAD.size]
+    if len(block) < _HEAD.size:
+        return None
+    magic, version, *_ = _HEAD.unpack(block)
+    return int(version) if magic == MAGIC else None
+
+
 def receiver_layout(spec: ReceiverSpec, limits: RamTables, rom_map: RomMap) -> TableLayout:
     """Where CANary's ROM keeps its live tables; ``rom_map`` as :func:`receiver_config`'s."""
     homes = _homes(spec, rom_map)
@@ -246,7 +266,6 @@ def receiver_layout(spec: ReceiverSpec, limits: RamTables, rom_map: RomMap) -> T
     for one in _place(spec, homes, limits, rom_map):
         table = rom_map.table(one.spec.id)
         limit = next(t for t in limits.tables if t.table == table.id)
-        check_limits_fit(limit, table)
         placed.append(PlacedTable(limit, table, one.spec.offset))
         copied.append(CopiedSpan(one.spec.offset, one.homes[0], table.size))
     return TableLayout(
@@ -277,6 +296,7 @@ def table_sum(window: bytes) -> int:
     total = 0x811C9DC5
     for (word,) in struct.iter_unpack(">I", window):
         total = (total ^ word) * 0x01000193 & 0xFFFFFFFF
+        total ^= total >> 16
     return total
 
 

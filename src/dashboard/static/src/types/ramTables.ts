@@ -75,6 +75,9 @@ export interface RamTablesState {
   /** Whether the ECM runs CANary's own ROM, the only one that takes a tune without a
    *  flash; null until it has said what it runs. */
   canary_rom: boolean | null;
+  /** The ECM runs CANary's ROM from another version of CANary: no tune can be tried on it
+   *  until the ROM is made again and flashed. */
+  other_receiver: boolean;
   /** Null where nothing watches for an ECM restart. */
   reload: RamTablesReload | null;
 }

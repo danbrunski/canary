@@ -47,6 +47,8 @@ RAM_END = 0xFFFFBFFF
 #: The one-byte length field counts the service, function and four address bytes.
 _WRITE_OVERHEAD = 6
 _MAX_PAYLOAD = 0x3F
+#: A relative step of this much is the whole flashed cell.
+STEP_WHOLE = 1024
 
 
 class RamTableRefusalError(ReasonedRefusal, ValueError):
@@ -131,13 +133,32 @@ class TableLimits(FrozenStrictModel):
     #: dangerous one: leaner, or more advance.
     max_increase: int = Field(ge=0)
     max_decrease: int = Field(ge=0)
+    #: What those two count: raw counts, or 1024ths of the flashed cell, for a table
+    #: whose cells differ too much in size for one step to suit them all.
+    step: Literal["count", "1024th"] = "count"
+    #: A curve the ECM interpolates along: no cell may be below the one before it.
+    must_rise: bool = False
+    #: In RAM only in CANary's own program; another tuner's reads it from flash.
+    canary_only: bool = False
     evidence: str = Field(min_length=1)
 
     @model_validator(mode="after")
     def _ordered(self) -> TableLimits:
         if self.minimum > self.maximum:
             raise ValueError(f"{self.table}: minimum {self.minimum} exceeds {self.maximum}")
+        if self.step == "1024th" and max(self.max_increase, self.max_decrease) > STEP_WHOLE:
+            raise ValueError(f"{self.table}: a step is more than the whole cell")
         return self
+
+    def reach(self, flashed: int) -> tuple[int, int]:
+        """How far below and above ``flashed`` a cell may go, in counts. The receiver in
+        the ECM works it out the same way, rounding down."""
+        if self.step == "count":
+            return self.max_decrease, self.max_increase
+        return (
+            flashed * self.max_decrease // STEP_WHOLE,
+            flashed * self.max_increase // STEP_WHOLE,
+        )
 
 
 class RefusedTable(FrozenStrictModel):
@@ -206,6 +227,11 @@ def check_against_rom_map(spec: RamTables, rom_map: RomMap) -> None:
         )
     for limits in spec.tables:
         table = rom_map.table(limits.table)
+        if limits.canary_only:
+            if table.offset is None:
+                raise ValueError(f"{limits.table} is in a map slot, so every program has it in RAM")
+            check_limits_fit(limits, table)
+            continue
         if table.slot_offset is None:
             raise ValueError(f"{limits.table} is not in a map slot, so it has no RAM copy")
         if table.slots is not None and spec.window.slot not in table.slots:
@@ -306,6 +332,8 @@ def slot_layout(spec: RamTables, rom_map: RomMap) -> TableLayout:
     assert slots is not None  # check_against_rom_map
     placed = []
     for limits in spec.tables:
+        if limits.canary_only:
+            continue
         table = rom_map.table(limits.table)
         assert table.slot_offset is not None  # check_against_rom_map
         placed.append(PlacedTable(limits, table, table.slot_offset))
@@ -476,12 +504,33 @@ def _check_limits(where: str, limits: TableLimits, mask: int, was: int, then: in
         raise RamTableRefusalError(
             "outside_limits", f"{where}: {value} is outside {limits.minimum}..{limits.maximum}"
         )
-    if not flashed - limits.max_decrease <= value <= flashed + limits.max_increase:
+    down, up = limits.reach(flashed)
+    if not flashed - down <= value <= flashed + up:
         raise RamTableRefusalError(
             "too_far",
             f"{where}: {value} is {value - flashed:+d} from the flashed {flashed}; the most "
-            f"allowed is -{limits.max_decrease} to +{limits.max_increase}",
+            f"allowed is -{down} to +{up}",
         )
+
+
+def _check_rising(placed: PlacedTable, flashed: bytes, target: bytes) -> None:
+    """Refuse a curve that falls where the flashed one does not."""
+    width = DTYPE_BYTES[placed.table.dtype]
+    starts = range(placed.offset, placed.end, width)
+
+    def pair(window: bytes, at: int) -> tuple[bytes, bytes]:
+        return window[at - width : at], window[at : at + width]
+
+    for number, at in enumerate(starts[1:], start=1):
+        before, after = pair(target, at)
+        if after < before and (before, after) != pair(flashed, at):
+            row, col = divmod(number, placed.table.cols)
+            raise RamTableRefusalError(
+                "curve_falls",
+                f"{placed.table.id} row {row}, column {col}: "
+                f"{int.from_bytes(after, 'big')} is below the cell before it "
+                f"({int.from_bytes(before, 'big')}), and this curve may only rise",
+            )
 
 
 def _changed_cells(
@@ -493,6 +542,9 @@ def _changed_cells(
         if now == then or (cells and offset < cells[-1].offset + cells[-1].width):
             continue
         cells.append(_cell(offset, layout.owner(offset), flashed, live, target))
+    for placed in layout.placed:
+        if placed.limits.must_rise:
+            _check_rising(placed, flashed, target)
     return cells
 
 
@@ -663,6 +715,7 @@ __all__ = [
     "TableChangePlan",
     "TableLayout",
     "TableLimits",
+    "STEP_WHOLE",
     "changes_from_flashed",
     "check_against_rom_map",
     "check_limits_fit",

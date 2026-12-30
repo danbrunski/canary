@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from src.analysis.canary_program import CanaryProgram, maps_of, programs_under
+from src.analysis.ecm_receiver import receiver_version
 from src.analysis.rom_editor import editor_slot, with_sim_slot
 from src.analysis.rom_extent import ExtentSpec, read_extent
 from src.analysis.rom_image import (
@@ -195,6 +196,14 @@ class RomLibrary:
             if calibration_id in (ids.value, ids.was):
                 return calibration_id == ids.value
         return None
+
+    def other_receiver(self, calibration_id: str | None, image: bytes) -> bool:
+        """Whether ``image`` is a CANary ROM whose receiver is another version's, so tunes
+        cannot be tried on it until it is made again (:mod:`src.control.canary_rom`)."""
+        program = None if calibration_id is None else self.canary_program(calibration_id)
+        return program is not None and (
+            receiver_version(image, program.receiver) != program.receiver.version
+        )
 
     def canary_program(self, calibration_id: str) -> CanaryProgram | None:
         """The recipe of CANary's own ROM that reports ``calibration_id``, if it is one."""
@@ -507,6 +516,7 @@ class RomLibrary:
             "revision_match": self.revision_match(meta["sha256"], match.profile_dir),
             "map_reason": reason,
             "canary_rom": self.canary_rom(calibration_id),
+            "other_receiver": self.other_receiver(calibration_id, image),
             # The profile whose map describes the image (its data directory's
             # name), or null when none does.
             "map_profile": match.profile_dir.name if reason is None else None,

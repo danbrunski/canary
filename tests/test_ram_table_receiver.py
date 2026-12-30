@@ -16,7 +16,13 @@ import can
 import pytest
 
 from src.analysis import ram_tables as rt
-from src.analysis.ecm_receiver import receiver_layout, same_layout, table_sum
+from src.analysis.ecm_receiver import (
+    CONFIG_SIZE,
+    MAX_TABLES,
+    receiver_layout,
+    same_layout,
+    table_sum,
+)
 from src.analysis.rom_editor import (
     SIM_OTHER_PROGRAM,
     SimRequest,
@@ -321,7 +327,7 @@ def test_a_program_without_the_receiver_is_named(bus: ReceiverBus) -> None:
 
 def test_a_rom_that_keeps_a_table_elsewhere_is_refused(bus: ReceiverBus) -> None:
     moved = bytearray(CONFIG)
-    first_table = len(CONFIG) - 8 * 20
+    first_table = CONFIG_SIZE - MAX_TABLES * 24
     offset = struct.unpack_from(">H", moved, first_table + 4)[0]
     struct.pack_into(">H", moved, first_table + 4, offset + 2)
     with (
@@ -332,10 +338,10 @@ def test_a_rom_that_keeps_a_table_elsewhere_is_refused(bus: ReceiverBus) -> None
 
 
 def test_limits_may_differ_from_the_ecms_and_nothing_else_may() -> None:
-    first_table = len(CONFIG) - 8 * 20
+    first_table = CONFIG_SIZE - MAX_TABLES * 24
     for at in range(len(CONFIG)):
         other = edited(CONFIG, {at: CONFIG[at] ^ 1})
-        in_limits = at >= first_table and (at - first_table) % 20 >= 12
+        in_limits = at >= first_table and (at - first_table) % 24 >= 12
         assert same_layout(other, CONFIG) == in_limits, hex(at)
 
 

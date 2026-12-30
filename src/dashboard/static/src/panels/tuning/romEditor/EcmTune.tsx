@@ -89,6 +89,12 @@ export function EcmTune({
         onClick={() => onEdit(entry.sha256)}
       />
     );
+  const takesTunes = state.canary_rom === true && !state.other_receiver;
+  const needsRom = state.canary_rom !== null && !takesTunes;
+  const canMake =
+    flashed != null &&
+    flashed.canary_rom != null &&
+    (!flashed.canary_rom || flashed.other_receiver);
   const readRom = !flashed && state.canary_rom !== null && (
     <Action
       label="Read the ROM from the ECM…"
@@ -96,6 +102,7 @@ export function EcmTune({
       onClick={() => setReading(true)}
     />
   );
+  const unknown = state.tables ? UNKNOWN : "Not known";
   const ecuId = status?.ecu_calibration_id ?? null;
 
   return (
@@ -109,19 +116,19 @@ export function EcmTune({
               Not known yet. With the key on, CANary finds out within a minute.
             </p>
           )}
-          {state.canary_rom === false && (
+          {needsRom && (
             <>
-              <Tune kind="Flashed tune" name={flashed ? entryTitle(flashed) : UNKNOWN}>
+              <Tune kind="Flashed tune" name={flashed ? entryTitle(flashed) : unknown}>
                 {edit(flashed)}
                 {readRom}
               </Tune>
               <p className="text-fg-dim">
-                This ECM does not run CANary&apos;s own ROM, so a tune can&apos;t be tried on it
-                before it is flashed.
-                {flashed?.canary_rom === false &&
-                  " Make a CANary ROM with this tune's tables, and flash it once."}
+                {state.other_receiver
+                  ? "This ECM runs a ROM from another version of CANary, so a tune can't be tried on it before it is flashed."
+                  : "This ECM does not run CANary's own ROM, so a tune can't be tried on it before it is flashed."}
+                {canMake && " Make a CANary ROM with this tune's tables, and flash it once."}
               </p>
-              {flashed?.canary_rom === false && (
+              {canMake && (
                 <Action
                   label="Make a CANary ROM with its tables"
                   disabled={!idle}
@@ -132,7 +139,7 @@ export function EcmTune({
               )}
             </>
           )}
-          {state.canary_rom && held === null && !temporary && (
+          {takesTunes && held === null && !temporary && (
             <p className="text-lead">
               {running
                 ? "Asking the ECM…"
@@ -141,13 +148,13 @@ export function EcmTune({
                   : "CANary has not asked this ECM what it runs."}
             </p>
           )}
-          {state.canary_rom && (held !== null || flashed) && (
-            <Tune kind="Flashed tune" name={flashed ? entryTitle(flashed) : UNKNOWN}>
+          {takesTunes && (held !== null || flashed) && (
+            <Tune kind="Flashed tune" name={flashed ? entryTitle(flashed) : unknown}>
               {edit(flashed)}
               {readRom}
             </Tune>
           )}
-          {state.canary_rom && temporary && (
+          {takesTunes && temporary && (
             <Tune
               kind="Temporary tune"
               name={image ? entryTitle(image) : UNKNOWN}
@@ -226,7 +233,7 @@ export function EcmTune({
           {running !== null && running !== "read" && (
             <Notice notice={{ kind: "busy", text: "Loading, then reading back…" }} />
           )}
-          {state.canary_rom && held === null && (
+          {takesTunes && held === null && (
             <Action
               label="Ask the ECM"
               disabled={!idle}
