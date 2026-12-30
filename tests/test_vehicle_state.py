@@ -36,6 +36,7 @@ def _common_telemetry(**overrides: object) -> dict[str, Any]:
         "run_time": None,
         "obd_freshness_seconds": None,
         "can_freshness_seconds": None,
+        "ecm_freshness_seconds": None,
         "supply_voltage": None,
         "supply_freshness_seconds": None,
         "replay_id": None,
@@ -750,7 +751,7 @@ def test_no_verdict_changed_when_broadcast_rpm_joined_the_state() -> None:
             "replay_id": replay,
             "passive": passive,
         }
-        state = classify_vehicle_state(**kw)
+        state = classify_vehicle_state(**kw, ecm_freshness_seconds=None)
         assert state.state == _pre_r29_14_state(**kw), kw
         can_fresh = can_age is not None and can_age <= 10.0
         assert state.broadcast_rpm == (broadcast if can_fresh else None), kw
@@ -960,3 +961,47 @@ def test_no_new_string_set_of_state_names_outside_vehicle_state() -> None:
             if set(values) <= names and len(set(values)) >= 2:
                 found[rel] = found.get(rel, 0) + 1
     assert found == _STATE_SET_LITERALS_ALLOWED
+
+
+# --- the ECM's own frame going quiet (W12.C4) -----------------------------
+
+
+@pytest.mark.parametrize(
+    ("ecm_age", "obd_age", "expected"),
+    [
+        (0.01, 0.5, "ignition_only"),
+        (1.9, 2.0, "ignition_only"),
+        (2.1, 2.3, "engine_off"),  # both stopped: eight seconds sooner than OBD alone says
+        (2.1, None, "engine_off"),
+        (6.0, 0.4, "ignition_only"),  # it still answers, so it only stopped that frame
+        (None, 2.3, "ignition_only"),  # no binding names the frame
+    ],
+)
+def test_the_ecm_going_quiet_is_the_key_off(
+    ecm_age: float | None, obd_age: float | None, expected: str
+) -> None:
+    state = classify_vehicle_state(
+        **_common_telemetry(
+            rpm=0.0,
+            broadcast_rpm=0.0,
+            obd_freshness_seconds=obd_age,
+            can_freshness_seconds=0.01,
+            ecm_freshness_seconds=ecm_age,
+        )
+    )
+    assert state.state == expected
+
+
+def test_an_ecm_that_stopped_is_not_a_running_engine() -> None:
+    """Its last engine speed, polled or broadcast, was sent before it stopped."""
+    stopped = _common_telemetry(
+        rpm=780.0,
+        broadcast_rpm=781.0,
+        obd_freshness_seconds=2.4,
+        can_freshness_seconds=0.01,
+        ecm_freshness_seconds=2.4,
+    )
+    state = classify_vehicle_state(**stopped)
+    assert (state.state, state.broadcast_rpm) == ("engine_off", None)
+    replayed = classify_vehicle_state(**{**stopped, "replay_id": "2026-05-20T180000"})
+    assert replayed.state == "replay"

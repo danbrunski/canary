@@ -250,6 +250,7 @@ export interface StatusResponse {
   /** How long garbage collection stopped the daemon (H10.1); `null` when no
    *  health monitor is wired, absent on an older daemon. */
   gc?: StatusGc | null;
+  ram_tables?: RamTableNews | null;
   last_capture?: {
     name: string;
     session_dir: string;
@@ -339,6 +340,14 @@ export interface StatusGc {
   frozen: { at: string; objects: number; collect_ms: number; longest_ms_since: number } | null;
 }
 
+/** `/status.ram_tables` — `RamTableKeeper.news()`: whether the ECM runs the RAM
+ *  tables the operator approved, and the last thing said about it. */
+export interface RamTableNews {
+  status: "nothing_approved" | "loaded" | "ecm_off" | "waiting" | "not_reloaded" | "read_again";
+  detail: string;
+  news: { at: string; result: string; message: string; age_seconds: number } | null;
+}
+
 /** Response from `GET /status?view=compact` (`compact_status`): the pollable
  *  projection of `StatusResponse`. Each field sits at the path it has in the
  *  full payload but may carry fewer keys (`capture_profile` is `{name, active}`,
@@ -356,6 +365,8 @@ export interface CompactStatusResponse {
   capture_profile: { name: string; active: boolean };
   health: Partial<StatusHealth> | null;
   detectors: { inference: Record<string, unknown> } | null;
+  /** Absent on an older daemon, `null` where nothing watches the ECM. */
+  ram_tables?: RamTableNews | null;
 }
 
 /** One `/status.tuning_readiness` entry. `ok: null` = reported but not

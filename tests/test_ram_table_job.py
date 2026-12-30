@@ -465,6 +465,10 @@ def test_the_restart_watch_runs_with_the_app_and_can_be_stopped(
         while not read_unasked():
             assert time.monotonic() < deadline
             time.sleep(0.05)
+        # A screen that is not paired is told too.
+        for view in ("compact", "full"):
+            told = client.get(f"/status?view={view}").json()["ram_tables"]
+            assert (told["status"], told["news"]) == ("nothing_approved", None)
         assert client.post(f"{path}/stop-reloading").status_code in (401, 403)
         stopped = client.post(f"{path}/stop-reloading", headers=auth_headers())
         assert (stopped.status_code, stopped.json()["reload"]["approved_table_id"]) == (200, None)

@@ -68,6 +68,7 @@ from src.collection.obd_reading import (
 from src.collection.obd_response_decode import _response_to_reading
 from src.collection.obd_scheduler import (
     AUTO_MISS_BACKOFF_SECONDS,
+    ECM_SILENCE_SECONDS,
     PRIORITY_MISS_BACKOFF_SECONDS,
     CanObdLoopStats,
     CanObdSpec,
@@ -97,6 +98,7 @@ from src.collection.obd_scheduler import (
     narrow_memory_reads,
     note_attempt,
     note_miss,
+    rearm_after_silence,
     rearm_on_engine_start,
     replan_for_generation,
     request_is_priority,
@@ -382,6 +384,9 @@ class _CanObdLoop:
         #: next tick (``rearm_on_engine_start``), never mid-batch.
         self.engine_start = EngineStartLatch()
         self.engine_start_pending = False
+        #: The last answer, and the one before a silence that has just ended.
+        self.answered_at: float | None = None
+        self.silent_since: float | None = None
         self.stop_event = stop_event
         self.deadline = deadline_monotonic
         self.on_scheduler_metrics = on_scheduler_metrics
@@ -517,6 +522,7 @@ class _CanObdLoop:
         self._on_generation_change(now)
         self._apply_triggers(now)
         self._apply_engine_start(now)
+        self._apply_silence_end(now)
         if self.discovery.version != discovery_registry.cache_version():
             # ``reset_discovery``: every walk restarts; results already in
             # the plan stay (a re-walk only adds what it newly learns).
@@ -729,11 +735,15 @@ class _CanObdLoop:
                         self.forced.add(index)
 
     def _observe_reading(self, reading: ObdReading) -> None:
-        """Watch RPM for an engine start, then hand the reading on."""
+        """Watch for an engine start and for the end of a silence, then hand it on."""
+        now, last = time.monotonic(), self.answered_at
+        if last is not None and now - last > ECM_SILENCE_SECONDS and self.silent_since is None:
+            self.silent_since = last
+        self.answered_at = now
         if (
             reading.pid == "RPM"
             and isinstance(reading.value, int | float)
-            and self.engine_start.observe(float(reading.value), time.monotonic())
+            and self.engine_start.observe(float(reading.value), now)
         ):
             self.engine_start_pending = True
         self._deliver_reading(reading)
@@ -752,6 +762,15 @@ class _CanObdLoop:
                 moved,
                 extra={"rearmed": moved},
             )
+
+    def _apply_silence_end(self, now: float) -> None:
+        """See ``rearm_after_silence``."""
+        since, self.silent_since = self.silent_since, None
+        if since is None:
+            return
+        moved = rearm_after_silence(self.requests, self.request_states, now, since=since)
+        if moved:
+            log.info("the ECM answers again: re-probing %d request(s) missed meanwhile", moved)
 
     def _publish_metrics(self, now: float) -> None:
         """The one scheduler-metrics snapshot, in the loop and at its exit."""

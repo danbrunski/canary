@@ -267,6 +267,19 @@ def test_once_the_vehicle_moves_nothing_is_sent_until_the_next_restart(tuned: Tr
     assert tuned.status == "loaded"
 
 
+def test_the_last_thing_said_stays_readable_with_its_age(tuned: Truck) -> None:
+    """For a page that was closed when it was said (``/status.ram_tables``)."""
+    assert tuned.keeper.news()["news"] is None
+    tuned.key_off(10)
+    tuned.run(3)
+    told = tuned.keeper.news()
+    assert (told["status"], told["news"]["result"]) == ("loaded", "applied")
+    assert told["news"]["message"] == "Your RAM tables are loaded again."
+    age = told["news"]["age_seconds"]
+    tuned.run(7)
+    assert tuned.keeper.news()["news"]["age_seconds"] == pytest.approx(age + 7, abs=0.6)
+
+
 def test_lost_frames_are_not_a_restart(tuned: Truck) -> None:
     """An 8 s freeze loses seconds of frames (seen on the bench Pi, 2026-12-29). The ECM is
     asked, still runs the change, and is sent nothing."""

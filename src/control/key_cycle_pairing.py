@@ -28,7 +28,9 @@ key cycle cannot do. The new device's ``method`` records who approved it.
 
 Evidence that is not the car never counts. ``replay`` re-emits a stored
 session, ``passive`` means CANary is not asking the ECM, and ``unknown`` is
-unclassified. Any of them resets the detector.
+unclassified. Any of them resets the detector. :data:`HELD` does not: CANary itself
+has the ECM for a moment. A RAM table reload does that right after every key-on, and
+resetting then made pairing impossible on an ECM with CANary's ROM (2026-12-29).
 """
 
 from __future__ import annotations
@@ -57,6 +59,10 @@ ON_STATES = KEY_ON_STATES
 #: classifier's ~10 s lag in noticing the ECM has gone quiet.
 MAX_ON_S = 60.0
 REQUEST_TTL_S = 120.0
+#: CANary's own work has the ECM, so there is no verdict about the key: nothing moves.
+HELD = "held"
+#: Longer than this is not a moment.
+MAX_HELD_S = 5.0
 #: Requests are anonymous, so cap them: a flood cannot grow memory, and it
 #: can only cause conflicts, never an approval.
 MAX_PENDING = 4
@@ -77,18 +83,34 @@ class KeyCycleDetector:
     def __init__(self) -> None:
         self.phase: Phase = "unknown"
         self.on_since: float | None = None
+        self._held_since: float | None = None
+        self._off_seen = False
 
     def reset(self) -> None:
         self.phase, self.on_since = "unknown", None
 
     def update(self, state: str, now: float) -> float | None:
         """Feed one sample; on a completed cycle, return when ON began."""
+        if state == HELD:
+            if self._held_since is None:
+                self._held_since = now
+            elif now - self._held_since > MAX_HELD_S:
+                self.reset()
+            return None
+        #: ON may have begun while the ECM was held, and a request must be older than it.
+        since = now if self._held_since is None else self._held_since
+        self._held_since = None
+        off_seen, self._off_seen = self._off_seen, False
         if state in UNTRUSTED_STATES:
             self.reset()
             return None
         on = state in ON_STATES
         if self.phase == "on" and self.on_since is not None:
             if not on:
+                # Twice in a row: one sample taken in a stall of the daemon can say off.
+                self._off_seen = True
+                if not off_seen:
+                    return None
                 began = self.on_since
                 self.phase, self.on_since = "acc", None
                 return began if now - began <= MAX_ON_S else None
@@ -97,7 +119,7 @@ class KeyCycleDetector:
             return None
         if on:
             if self.phase == "acc":
-                self.phase, self.on_since = "on", now
+                self.phase, self.on_since = "on", since
             elif self.phase == "unknown":
                 self.phase = "on_unanchored"
             return None
@@ -329,6 +351,8 @@ class KeyCyclePairing:
         log.info("key phase %s -> %s (vehicle_state %s)%s", before, after, state, held)
 
     def _observe(self, state: str | None) -> None:
+        if state == HELD:
+            return  # what was last seen still stands
         self._observed.state = state
         if state is None:
             self._observed.available, self._observed.detail = (

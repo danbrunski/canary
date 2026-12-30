@@ -210,8 +210,8 @@ Addresses and what each word must hold before it is changed: `receiver:` in
     engine must be seen stopped once the ECM is back, or nothing is sent: CANary may have
     started late, or lost frames in a stall that looks like a restart. **A morning start is
     often the first case**: the Pi takes a minute to boot;
-  - every restart, reload and miss is a control event and a notice on every dashboard page.
-    A miss stays until dismissed;
+  - every restart, reload and miss is a control event and a notice on every dashboard page,
+    paired or not (`/status.ram_tables`). A miss stays until dismissed;
   - going back to the flashed tables ends it, and so does
     `POST /control/ecu/ram-tables/stop-reloading`.
 
@@ -223,6 +223,15 @@ Addresses and what each word must hold before it is changed: `receiver:` in
   silent. After going back to the flashed tables, the same restart reloaded nothing.
   By the key, off for about 10 s (operator, same day): the ECM was silent for 7 s and came
   back on its flashed tables; the approved cell was running again 1 s after CANary noticed.
+  The operator's key test found three faults, fixed the same day:
+  - pairing by the key never finished, because the reload that follows each key-on made the
+    vehicle state `passive`, which resets it. It now waits out CANary's own few seconds;
+  - a channel that was asked as the ECM went off, or as the reload took the session, was not
+    asked again for 30 s. One key-on of 15 s got no road speed, so nothing was reloaded;
+  - the page showed a key-off up to 20 s late. The ECM's own frame going quiet now decides
+    after 2 s instead of 10, and the page asks every second instead of every five. The ECM
+    itself runs on for about 4 s.
+
   **Owed:** a cut of the 12 V supply, and the truck's engine starting.
 - [ ] **C3.** Retire `A1 02` once the truck runs this ROM. Until then nothing new is
   built on it.

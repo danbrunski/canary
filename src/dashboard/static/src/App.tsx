@@ -119,7 +119,7 @@ export default function App() {
         <PairingCard onPaired={controlToken.setToken} />
       )}
       {controlToken.hasToken && <PairingApprovalPrompt token={controlToken.token} />}
-      {controlToken.hasToken && <RamTableNotice token={controlToken.token} />}
+      <RamTableNotice state={status?.ram_tables ?? null} />
       {mode === "driving" ? (
         <PanelErrorBoundary resetKey="drive">
           <DriveScreen

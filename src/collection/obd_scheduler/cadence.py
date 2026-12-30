@@ -13,7 +13,7 @@ from collections.abc import Container, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.collection import capture_lifetime, tuning_profile
+from src.collection import capture_generation, capture_lifetime, tuning_profile
 from src.collection.obd_registry import PollTier
 from src.collection.obd_scheduler.requests import (
     PollRequest,
@@ -122,6 +122,7 @@ def note_attempt(index: int, request: PollRequest, state: PollRequestState, now:
     refuses a bare increment anywhere in the loop).
     """
     state.last_requested_at = now
+    state.sent_generation = capture_generation.current()
     state.requests_sent += 1
     if capture_lifetime.is_active() and tuning_profile.request_eligible(index, request):
         capture_lifetime.attempt(
@@ -151,6 +152,11 @@ def note_miss(  # noqa: PLR0913
       probe is the ECU still asleep, not evidence about this channel);
     * ``batch_failure`` and ``batch_unparsed`` are sends a batch swallowed;
       nobody is credited or penalised, so no back-off is set.
+
+    Neither is a request that something else interrupted: when the capture generation
+    moved between the send and the miss, the ECM's session was taken in between. A RAM
+    table read did that to SPEED, whose 30 s back-off then held up the reload that needs
+    a road speed (2026-12-29).
     """
     if kind == capture_lifetime.MISS_TIMEOUT:
         state.timeouts += 1
@@ -163,6 +169,8 @@ def note_miss(  # noqa: PLR0913
         raise ValueError(f"unknown miss kind {kind!r}")
     if nrc is not None:
         state.last_negative_response_code = nrc
+    if state.sent_generation not in (None, capture_generation.current()):
+        back_off = False
     backoff = 0.0
     selected = tuning_profile.request_eligible(index, request)
     if back_off:
@@ -333,6 +341,45 @@ def rearm_on_engine_start(
         state.next_due_at = min(state.next_due_at, now)
         moved += 1
     return moved
+
+
+#: An answer after this long without any shows the ECM was silent, not one channel.
+ECM_SILENCE_SECONDS = 3.0
+#: ...if this many other channels it had answered were missed meanwhile. One that went
+#: silent by itself can hold up the loop with its own timeouts.
+MIN_SILENT_CHANNELS = 2
+
+
+def rearm_after_silence(
+    requests: Sequence[PollRequest],
+    states: Sequence[PollRequestState],
+    now: float,
+    *,
+    since: float,
+) -> int:
+    """Lift the back-offs earned while the ECM answered nothing; returns how many moved.
+
+    Every request that is asked while the key is off is missed, which says nothing about
+    its channel. Without this a key turned back on within 30 s left whichever channel was
+    asked last silent for the rest of that time. ``since`` is the last answer before the
+    silence: a miss from before it is evidence, and its back-off stands. So does that of a
+    channel the ECM has never answered: probing a run of those is also a silence.
+    """
+    missed = [
+        state
+        for request, state in zip(requests, states, strict=True)
+        if request.kind in PROFILE_CADENCE_KINDS
+        and state.responses
+        and state.missed_at is not None
+        and state.missed_at > since
+    ]
+    if len(missed) < MIN_SILENT_CHANNELS:
+        return 0
+    held = [state for state in missed if now < state.suppressed_until < float("inf")]
+    for state in held:
+        state.suppressed_until = now
+        state.next_due_at = min(state.next_due_at, now)
+    return len(held)
 
 
 #: How long the engine must read *off* before the next start counts as one.

@@ -107,7 +107,7 @@ export function CaptureRunner({
   // `null` until the operator types: until then the field offers the
   // calibration the daemon says is running.
   const [tuneRevisionEdit, setTuneRevisionEdit] = useState<string | null>(null);
-  // `/status` polls every 5 s, so a capture that started instantly still read
+  // `/status` polls every second, so a capture that started instantly still read
   // as "not capturing" for up to five seconds — the whole reason start/stop
   // felt unresponsive. Every capture mutation already returns the new
   // snapshot; hold it here and let polling catch up.

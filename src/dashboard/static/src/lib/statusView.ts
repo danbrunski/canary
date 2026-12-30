@@ -2,7 +2,7 @@
 // (R29.9).
 //
 // The full payload is built on the Pi at 1.3-2.6 s, so the dashboard polls the
-// compact projection every few seconds and the full one on a slow cadence. The
+// compact projection every second and the full one on a slow cadence. The
 // panels keep reading one object: the last full payload with the compact
 // fields laid over it. Only fields the compact view *carries* are overlaid, so
 // an overlay can never invent a field, and a field a poll does not refresh is
@@ -12,7 +12,7 @@
 //   compact (refreshed every poll): vehicle_state, free_mb, emitter_counters,
 //     passive, capture_profile.{name, active}, the health counters
 //     (system, telemetry_sinks, can0, obd_scheduler counters),
-//     detectors.inference.
+//     detectors.inference, ram_tables.
 //   full only (refreshed on the slow cadence, faster while a panel that shows
 //     it is mounted, and at once when `compactChangeKey` moves): everything
 //     else, among them latest_session, model_versions, model_provenance,
@@ -33,6 +33,7 @@ const OVERLAY_KEYS = [
   "capture_profile",
   "health",
   "detectors",
+  "ram_tables",
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -339,7 +339,7 @@ describe("CaptureRunner — Engine Tuning → Logging (capture-profiles.md 3.2)"
   });
 
   it("shows the capture state without waiting for the next status poll", async () => {
-    // /status polls every 5 s. Before this, a capture that had already started
+    // /status polls every second. Before this, a capture that had already started
     // still read "Not capturing" for up to five seconds, which is the whole
     // "it takes a while to respond" complaint — the request was fast, the UI
     // was not. The mutation response carries the new snapshot; use it.

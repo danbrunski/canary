@@ -91,5 +91,11 @@ class BusFreshness:
             return None
         return (assume_utc(now) - self.last_frame_at).total_seconds()
 
+    def ecm_age_seconds(self, now: datetime) -> float | None:
+        """Seconds since the ECM's own frame at ``now``, or ``None`` if never heard."""
+        if self.ecm.last_at is None:
+            return None
+        return (assume_utc(now) - self.ecm.last_at).total_seconds()
+
 
 __all__ = ["ECM_STOP_GAP", "BusFreshness", "EcmHeard"]

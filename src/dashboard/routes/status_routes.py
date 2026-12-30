@@ -25,12 +25,16 @@ from src.dashboard.readers import (
 )
 from src.dashboard.status import (
     StatusView,
-    VehicleStateCache,
     build_status,
     compact_status,
     gather_status_sources,
 )
 from src.models.feedback import annotate_events_with_feedback
+from src.vehicle_state import (
+    LIVE_VEHICLE_STATE_TTL_SECONDS,
+    VEHICLE_STATE_TTL_SECONDS,
+    VehicleStateCache,
+)
 
 
 def register_status_routes(app: FastAPI, ctx: AppContext) -> None:
@@ -39,7 +43,9 @@ def register_status_routes(app: FastAPI, ctx: AppContext) -> None:
     # shared by both /status views of every app without any caller having to
     # remember to wire it (and never shared *between* apps, which would leak
     # one test's truck state into the next).
-    vehicle_state_cache = VehicleStateCache()
+    vehicle_state_cache = VehicleStateCache(
+        VEHICLE_STATE_TTL_SECONDS if ctx.live_source is None else LIVE_VEHICLE_STATE_TTL_SECONDS
+    )
 
     @app.get("/identity")
     def get_identity() -> dict[str, Any]:
@@ -65,6 +71,7 @@ def register_status_routes(app: FastAPI, ctx: AppContext) -> None:
         one :class:`~src.dashboard.status.StatusSources`, so they can never
         report different numbers for the same instant.
         """
+        keeper = getattr(app.state, "ram_table_keeper", None)
         sources = gather_status_sources(
             config,
             emitter=ctx.emitter,
@@ -75,6 +82,7 @@ def register_status_routes(app: FastAPI, ctx: AppContext) -> None:
             vehicle_state_cache=vehicle_state_cache,
             live_source=ctx.live_source,
             imu_health=ctx.imu_health,
+            ram_tables=None if keeper is None else keeper.news(),
         )
         if view == "compact":
             return compact_status(sources)

@@ -12,22 +12,29 @@ import { usePolling } from "./usePolling";
  *  daemon is doing (`compactChangeKey`) fetches it at once. */
 export const FULL_IDLE_INTERVAL_MS = 30_000;
 
-/** Polls `/status?view=compact` every ``intervalMs`` (default 5 s) after the
+/** The compact view costs the Pi about 5 ms (bench Pi, 2026-12-29), and it is what
+ *  shows the key turning: at 5 s the page was the slowest part of that. */
+export const COMPACT_INTERVAL_MS = 1000;
+
+/** A failed full poll is retried after this. */
+const FULL_RETRY_MS = 5000;
+
+/** Polls `/status?view=compact` every ``intervalMs`` (default 1 s) after the
  *  previous poll settles, and the full `/status` on the cadence above, and
  *  returns them as one `StatusResponse`: the last full payload with the
  *  compact fields laid over it (`lib/statusView`). `status` is `null` until the
  *  first full payload lands, so a panel never reads a field the compact view
  *  lacks from an object that has never had it. `loading` covers that first
  *  wait; `error` is the latest failure of either poll, and a failed full poll
- *  is retried after ``intervalMs``. */
-export function useStatus(intervalMs = 5000) {
+ *  is retried after 5 s. */
+export function useStatus(intervalMs = COMPACT_INTERVAL_MS) {
   const compact = usePolling(getStatusCompact, { intervalMs });
   const liveMs = useLiveFullStatusDemand();
-  // A failed full fetch is retried at the compact cadence: left to the 30 s
+  // A failed full fetch is retried sooner: left to the 30 s
   // interval it would keep `status` null (and the dashboard "offline") for 30 s.
   const full = usePolling(getStatus, {
     intervalMs: liveMs === null ? FULL_IDLE_INTERVAL_MS : Math.min(liveMs, FULL_IDLE_INTERVAL_MS),
-    retryMs: intervalMs,
+    retryMs: FULL_RETRY_MS,
   });
 
   const key = compact.data === null ? null : compactChangeKey(compact.data);

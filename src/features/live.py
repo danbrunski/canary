@@ -1255,6 +1255,7 @@ class LiveFeatureSource:
             "run_time": self._current_values.get(channel_key(OBD_SOURCE, "RUN_TIME")),
             "obd_freshness_seconds": _freshest_age(f"{OBD_SOURCE}{SOURCE_SEP}"),
             "can_freshness_seconds": min(can_ages, default=None),
+            "ecm_freshness_seconds": self._bus_freshness.ecm_age_seconds(now_utc),
             # The HAT's 12 V sense: a battery on the port while both buses
             # sleep is ``parked``, not ``no_data`` (vehicle_state rule 2).
             "supply_voltage": self._current_values.get(supply_key),

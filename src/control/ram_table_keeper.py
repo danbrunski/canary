@@ -76,6 +76,8 @@ class RamTableKeeper:
         self._awake = False
         #: Since the ECM came back: the engine was seen stopped, and the vehicle moving.
         self._engine_off = self._moved = False
+        #: The last thing announced, for a page that was not listening: when, and what.
+        self._news: tuple[float, dict[str, Any]] | None = None
         #: A reload broke off. What the ECM runs is still read, for the record.
         self._gave_up = False
         self._step: Literal["read", "reload"] | None = None
@@ -118,6 +120,19 @@ class RamTableKeeper:
             "approved_table_id": None if approved is None else approved.table_id,
             "approved_image_sha256": None if approved is None else approved.image_sha256,
             "approved_at": None if approved is None else approved.approved_at,
+        }
+
+    def news(self) -> dict[str, Any]:
+        """For ``/status``, which needs no token: a driver on the wrong tables has to be
+        told on whatever screen is in front of them."""
+        status, detail = self._status()
+        if self._news is None:
+            return {"status": status, "detail": detail, "news": None}
+        at, said = self._news
+        return {
+            "status": status,
+            "detail": detail,
+            "news": {**said, "age_seconds": round(self._monotonic() - at, 1)},
         }
 
     def _status(self) -> tuple[Status, str]:
@@ -265,6 +280,8 @@ class RamTableKeeper:
 
     def _announce(self, action: str, result: str, message: str) -> None:
         log.warning("%s", message)
+        said = {"at": self._now().isoformat(), "result": result, "message": message}
+        self._news = (self._monotonic(), said)
         self._publish(action, result, {"message": message, **self.state()})
 
 

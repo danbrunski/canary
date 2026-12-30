@@ -43,8 +43,9 @@ from pathlib import Path
 
 import pytest
 
-from src.collection import tuning_profile
+from src.collection import capture_generation, tuning_profile
 from src.collection.can_obd_loop import run_can_obd_loop
+from src.collection.capture_lifetime import MISS_TIMEOUT
 from src.collection.capture_profiles import CaptureProfile, CaptureProfileCatalog
 from src.collection.obd_collector import ObdReading
 from src.collection.obd_registry import MODE01_REGISTRY
@@ -57,6 +58,8 @@ from src.collection.obd_scheduler import (
     _next_request_due_at,
     build_poll_requests,
     did_alias_table,
+    note_attempt,
+    note_miss,
     profile_did_union,
 )
 from src.config import CanBusConfig, CollectionConfig
@@ -249,6 +252,65 @@ def test_engine_start_re_probes_a_channel_the_ecm_withheld_at_koeo(clock: FakeCl
     assert first - koeo_s < 3.0, f"TIMING_ADVANCE first read {first - koeo_s:.1f} s after start"
     # The back-off still held while the engine was off: 0, 30, 90 and 210 s.
     assert _requested(bus, 0x0E, before=engine_start) == 4
+
+
+@pytest.mark.parametrize("batch_max_pids", [6, 1])
+def test_a_key_turned_back_on_leaves_no_channel_waiting(
+    clock: FakeClock, batch_max_pids: int
+) -> None:
+    """2026-12-29, on the bench: SPEED was asked as the ECM went off, and stayed silent
+    for the fifteen seconds of the next key-on. A channel it never answers keeps its wait."""
+    channels = ("RPM", "SPEED", "COOLANT_TEMP", "TIMING_ADVANCE")
+    tuning_profile.configure_default(_default(dict.fromkeys(channels, 1.0)))
+    values = _payloads(channels)
+    del values[0x0E]
+    bus = ScriptedEcu(clock, latency=TRUCK_LATENCY_S, values=values)
+    began = clock.monotonic()
+
+    def key(_msg: object) -> None:
+        bus.silent = 40.0 <= clock.monotonic() - began < 50.0
+
+    bus.on_send.append(key)
+    spec = _small_spec(*channels, batch_max_pids=batch_max_pids)
+    spec = dataclasses.replace(spec, priority_channels=("RPM",))
+    readings, wall_start = _run(clock, bus, spec, 70.0)
+
+    # RPM is asked every 10 s at worst (its priority back-off), and its answer frees the rest.
+    back = min(r.timestamp for r in readings if r.timestamp - wall_start > 50.0)
+    for name in ("SPEED", "COOLANT_TEMP"):
+        first = min(r.timestamp for r in readings if r.pid == name and r.timestamp >= back)
+        assert first - back < 1.5, f"{name} came {first - back:.1f} s after the first answer"
+    assert _requested(bus, 0x0E) <= 3  # 0, 30 s, and the one still standing
+
+
+def test_two_channels_that_go_silent_are_not_the_ecm(clock: FakeClock) -> None:
+    """They keep their back-off: 30 s, then longer, while the rest is still answered."""
+    channels = ("RPM", "SPEED", "COOLANT_TEMP")
+    tuning_profile.configure_default(_default(dict.fromkeys(channels, 1.0)))
+    bus = ScriptedEcu(clock, latency=TRUCK_LATENCY_S, values=_payloads(channels))
+    began = clock.monotonic()
+
+    def lose_two(_msg: object) -> None:
+        if clock.monotonic() - began > 20.0:
+            bus.silent_pids = frozenset({_pid("SPEED"), _pid("COOLANT_TEMP")})
+
+    bus.on_send.append(lose_two)
+    _run(clock, bus, _small_spec(*channels, batch_max_pids=1), 100.0)
+    asked = _requested(bus, _pid("SPEED")) - _requested(bus, _pid("SPEED"), before=began + 20.5)
+    assert asked <= 4
+
+
+def test_a_request_that_was_interrupted_earns_no_back_off() -> None:
+    """Another module took the ECM's session between the send and the answer."""
+    (request,) = build_poll_requests(None, _small_spec("SPEED"))
+    for interrupted in (False, True):
+        state = PollRequestState()
+        note_attempt(0, request, state, 100.0)
+        if interrupted:
+            capture_generation.bump("ecm-session-ram_tables")
+        note_miss(0, request, state, now=100.2, kind=MISS_TIMEOUT)
+        assert state.timeouts == 1
+        assert (state.suppressed_until > 100.2) is not interrupted
 
 
 @pytest.mark.parametrize("batch_max_pids", [6, 1])

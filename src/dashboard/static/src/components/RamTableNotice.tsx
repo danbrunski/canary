@@ -1,64 +1,36 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-import { getRamTables, type RamTableState } from "../api/ramTables";
-import { useControlStream } from "../hooks/useControlStream";
 import { buttonClass, cn, noticeClass } from "../styles";
-import type { ControlEvent } from "../types/control";
+import type { RamTableNews } from "../types";
 
-/** How long good news stays on screen. */
-const NEWS_MS = 10_000;
-
-/** A restart, a reload or a miss (`ram_table_keeper.py`), and the operator's own change. */
-function isRamTableEvent(event: ControlEvent): boolean {
-  return typeof event.action === "string" && event.action.startsWith("ram_tables.");
-}
+/** How long good news stays on screen, by the daemon's own clock. */
+const NEWS_SECONDS = 10;
 
 /** Tells the driver, on every page, when the ECM is not running the tables they approved.
  *
  *  A key-off loads the ECM's flashed tables again, and CANary sends the approved ones back
  *  by itself. That it did is said once; that it could not stays until dismissed, because
- *  the rest of the drive would be on the wrong tune. The daemon's state is the truth: an
- *  event only says "re-read it", so a page opened later shows the miss too. */
-export function RamTableNotice({ token }: { token: string }) {
-  const { events } = useControlStream(token);
-  const latest = events.find(isRamTableEvent);
-  const [reload, setReload] = useState<RamTableState["reload"]>(null);
+ *  the rest of the drive would be on the wrong tune. It comes with `/status`, so a screen
+ *  that is not paired is told too. */
+export function RamTableNotice({ state }: { state: RamTableNews | null }) {
   /** The miss the driver has seen, so that the next one shows again. */
-  const [dismissed, setDismissed] = useState<ControlEvent | "at-load" | null>(null);
-  const [newsOver, setNewsOver] = useState<ControlEvent | null>(null);
-
-  useEffect(() => {
-    if (!token) return;
-    const controller = new AbortController();
-    getRamTables(token, controller.signal)
-      .then((state) => setReload(state.reload))
-      .catch(() => {
-        // Not authorized, or the Pi is away: nothing to say on every page about that.
-        if (!controller.signal.aborted) setReload(null);
-      });
-    return () => controller.abort();
-  }, [token, latest]);
-
-  useEffect(() => {
-    if (latest === undefined) return;
-    const timer = window.setTimeout(() => setNewsOver(latest), NEWS_MS);
-    return () => window.clearTimeout(timer);
-  }, [latest]);
-
-  const missed =
-    token && (reload?.status === "not_reloaded" || reload?.status === "read_again") ? reload : null;
-  if (missed !== null && dismissed !== (latest ?? "at-load")) {
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  if (state === null) return null;
+  const { status, detail, news } = state;
+  if (status === "not_reloaded" || status === "read_again") {
+    const miss = news?.at ?? "";
+    if (dismissed === miss) return null;
     return (
       <Notice kind="error">
         <p className="m-0 font-semibold">Your RAM tables are not loaded</p>
         <p className="m-0 mt-1 text-body text-fg">
-          The ECM is on its flashed tables, or may be: {missed.detail}.
+          The ECM is on its flashed tables, or may be: {detail}.
         </p>
         <div className="mt-2 flex justify-end">
           <button
             type="button"
             className={cn(buttonClass, "text-xs")}
-            onClick={() => setDismissed(latest ?? "at-load")}
+            onClick={() => setDismissed(miss)}
           >
             Dismiss
           </button>
@@ -66,11 +38,10 @@ export function RamTableNotice({ token }: { token: string }) {
       </Notice>
     );
   }
-  const message = latest?.payload?.message;
-  if (missed === null && latest !== newsOver && typeof message === "string") {
-    return <Notice kind={latest?.result === "applied" ? "ok" : "busy"}>{message}</Notice>;
+  if (news === null || news.age_seconds > NEWS_SECONDS || news.result === "not_reloaded") {
+    return null;
   }
-  return null;
+  return <Notice kind={news.result === "applied" ? "ok" : "busy"}>{news.message}</Notice>;
 }
 
 function Notice({ kind, children }: { kind: "ok" | "busy" | "error"; children: React.ReactNode }) {

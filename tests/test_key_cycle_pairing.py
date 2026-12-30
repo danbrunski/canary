@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from src.control.key_cycle_pairing import (
+    HELD,
     MAX_ON_S,
     MAX_PENDING,
     REQUEST_TTL_S,
@@ -75,28 +76,61 @@ def _feed(detector: KeyCycleDetector, states: list[str], start: float = 0.0) -> 
 
 
 def test_acc_on_acc_completes() -> None:
-    assert _feed(KeyCycleDetector(), [ACC, ON, ON, ACC]) == [1.0]
+    assert _feed(KeyCycleDetector(), [ACC, ON, ON, ACC, ACC]) == [1.0]
 
 
 def test_engine_running_counts_as_on() -> None:
-    assert _feed(KeyCycleDetector(), ["parked", "engine_running", "parked"]) == [1.0]
+    assert _feed(KeyCycleDetector(), ["parked", "engine_running", "parked", "parked"]) == [1.0]
 
 
 def test_on_first_seen_without_acc_does_not_count() -> None:
     detector = KeyCycleDetector()
-    assert _feed(detector, [ON, ON, ACC]) == []
-    assert _feed(detector, [ON, ACC], start=10) == [10.0]
+    assert _feed(detector, [ON, ON, ACC, ACC]) == []
+    assert _feed(detector, [ON, ACC, ACC], start=10) == [10.0]
 
 
 def test_on_held_like_driving_does_not_count() -> None:
-    states = [ACC] + [ON] * int(MAX_ON_S + 2) + [ACC]
+    states = [ACC] + [ON] * int(MAX_ON_S + 2) + [ACC, ACC]
     assert _feed(KeyCycleDetector(), states) == []
 
 
 @pytest.mark.parametrize("untrusted", ["replay", "passive", "unknown"])
 def test_untrusted_state_breaks_the_cycle(untrusted: str) -> None:
-    assert _feed(KeyCycleDetector(), [ACC, ON, untrusted, ACC]) == []
-    assert _feed(KeyCycleDetector(), [ACC, untrusted, ON, ACC]) == []
+    assert _feed(KeyCycleDetector(), [ACC, ON, untrusted, ACC, ACC]) == []
+    assert _feed(KeyCycleDetector(), [ACC, untrusted, ON, ACC, ACC]) == []
+
+
+def test_a_ram_table_reload_does_not_break_the_cycle() -> None:
+    """The bench, 2026-12-29: every key-on was followed by one, so pairing never finished."""
+    cycle = [ACC, HELD, HELD, ON, HELD, ON, ACC, ACC]
+    assert _feed(KeyCycleDetector(), cycle) == [1.0]  # ON may have begun with the first
+    assert _feed(KeyCycleDetector(), [ACC, ON, HELD, ACC, ACC]) == [1.0]
+
+
+def test_a_long_hold_is_not_a_moment() -> None:
+    assert _feed(KeyCycleDetector(), [ACC, ON, *[HELD] * 7, ON, ACC, ACC]) == []
+
+
+def test_one_off_sample_is_not_the_key_going_back() -> None:
+    assert _feed(KeyCycleDetector(), [ACC, ON, ACC, ON, ON]) == []
+
+
+def test_a_request_during_a_hold_is_not_older_than_the_key(car: Car) -> None:
+    car.hold(ACC)
+    car.hold(HELD, 2)
+    req = car.pairing.request("Android phone")
+    car.hold(ON)
+    car.hold(ACC)
+    assert _collect(car, req.id, req.secret)["status"] != "approved"
+
+
+def test_a_hold_keeps_the_step_on_the_page(car: Car) -> None:
+    car.hold(ACC)
+    req = car.pairing.request("Android phone")
+    car.hold(ON)
+    car.hold(HELD, 1)
+    status = _collect(car, req.id, req.secret)
+    assert (status["step"], status["detail"]) == ("back_to_acc", "")
 
 
 # --- the coordinator ------------------------------------------------------
@@ -303,5 +337,5 @@ def test_every_phase_change_is_logged_with_its_state_and_on_time(
     assert lines == [
         "key phase unknown -> acc (vehicle_state engine_off)",
         "key phase acc -> on (vehicle_state ignition_only)",
-        "key phase on -> acc (vehicle_state engine_off) after 5.0 s ON",
+        "key phase on -> acc (vehicle_state engine_off) after 6.0 s ON",
     ]

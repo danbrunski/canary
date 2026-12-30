@@ -150,6 +150,7 @@ class StatusSnapshot:
     hat: dict[str, Any] | None = None
     #: H10.1 — ``GcPauses.snapshot()``, or ``None`` with no health monitor.
     gc: dict[str, Any] | None = None
+    ram_tables: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         calibration = self.calibration or {}
@@ -189,6 +190,7 @@ class StatusSnapshot:
             "tuning_readiness": self.tuning_readiness,
             "startup": self.startup,
             "gc": self.gc,
+            "ram_tables": self.ram_tables,
             "hat": self.hat,
         }
 
@@ -453,6 +455,9 @@ class StatusSources:
     #: H10.1 — ``GcPauses.snapshot()``: how long each garbage collection
     #: stopped the daemon, or ``None`` when no monitor is wired.
     gc: dict[str, Any] | None = None
+    #: W12.C4 — ``RamTableKeeper.news()``: whether the ECM runs the approved RAM
+    #: tables, or ``None`` where nothing watches for it.
+    ram_tables: dict[str, Any] | None = None
 
 
 def imu_status(health: ImuHealth, *, now: float | None = None) -> dict[str, Any]:
@@ -478,6 +483,7 @@ def gather_status_sources(
     vehicle_state_cache: VehicleStateCache | None = None,
     live_source: Any = None,
     imu_health: ImuHealth | None = None,
+    ram_tables: dict[str, Any] | None = None,
 ) -> StatusSources:
     """Read every source both ``/status`` views need, exactly once.
 
@@ -508,6 +514,7 @@ def gather_status_sources(
         bus_budget=bus_budget_gate.snapshot(),
         startup=health_monitor.startup.snapshot() if health_monitor is not None else None,
         gc=health_monitor.gc_pauses.snapshot() if health_monitor is not None else None,
+        ram_tables=ram_tables,
         imu=(
             imu_status(imu_health)
             if imu_health is not None and config.hardware.imu.enabled
@@ -603,6 +610,7 @@ def compact_status(sources: StatusSources) -> dict[str, Any]:
         "health": None if health is None else _compact_health(health),
         # A dozen scalars, and the answer to "when did recording start".
         "startup": sources.startup,
+        "ram_tables": sources.ram_tables,
         # The counters, without the list of recent long pauses.
         "gc": (
             None
@@ -736,6 +744,7 @@ def build_status(
         tuning_readiness=tuning_readiness,
         startup=sources.startup,
         gc=sources.gc,
+        ram_tables=sources.ram_tables,
         hat=hat_status(config.hardware),
     )
 

@@ -56,6 +56,13 @@ VehicleStateName = Literal[
 #: past the slowest realistic refresh.
 FRESHNESS_THRESHOLD_SECONDS = 10.0
 
+#: The ECM has stopped when the frame it sends its engine speed in, every 10 ms on
+#: the Xterra, has been silent this long. OBD answers are polled, so their age cannot
+#: say so before :data:`FRESHNESS_THRESHOLD_SECONDS`.
+ECM_SILENT_SECONDS = 2.0
+#: An OBD answer this much newer than that frame shows the ECM alive without it.
+ECM_ANSWERED_SINCE_SECONDS = 1.0
+
 #: Below this RPM (with OBD fresh) we call it "ignition_only / KOEO" rather
 #: than "engine running"; the one definition is ``src.operating`` (R01.7).
 RPM_RUNNING_THRESHOLD = ENGINE_RUNNING_MIN_RPM
@@ -175,6 +182,12 @@ def _fresh(age: float | None, threshold: float) -> bool:
     return age is not None and age <= threshold
 
 
+def _ecm_stopped(ecm_age: float | None, obd_age: float | None) -> bool:
+    if ecm_age is None or ecm_age <= ECM_SILENT_SECONDS:
+        return False
+    return obd_age is None or obd_age > ecm_age - ECM_ANSWERED_SINCE_SECONDS
+
+
 def classify_vehicle_state(
     *,
     obd_rpm: float | None,
@@ -183,6 +196,7 @@ def classify_vehicle_state(
     run_time: float | None,
     obd_freshness_seconds: float | None,
     can_freshness_seconds: float | None,
+    ecm_freshness_seconds: float | None,
     supply_voltage: float | None,
     supply_freshness_seconds: float | None,
     replay_id: str | None = None,
@@ -208,6 +222,13 @@ def classify_vehicle_state(
     CAN freshness — the rule the live derivation used; the Parquet one did
     not (R03.1, recorded in the checklist). ``broadcast_rpm`` is required so
     that no caller can skip the fallback; pass ``None`` when there is none.
+
+    **When the ECM stops (W12.C4).** ``ecm_freshness_seconds`` is the age of the
+    ECM's own broadcast frame, ``None`` where no binding names it. Once that frame
+    has been silent for ``ECM_SILENT_SECONDS``, the last OBD answer and the last
+    broadcast rpm are from an ECM that has since stopped, so neither is evidence and
+    the verdict does not wait out their ten seconds. An OBD answer from after the
+    frame's last one overrules it.
 
     Precedence:
 
@@ -272,6 +293,9 @@ def classify_vehicle_state(
             passive=passive,
         )
 
+    if _ecm_stopped(ecm_freshness_seconds, obd_freshness_seconds):
+        obd_fresh = rpm_from_broadcast = False
+        fresh_broadcast_rpm = None
     engine_evidence_fresh = obd_fresh or rpm_from_broadcast
 
     if not obd_fresh and not can_fresh:
@@ -392,6 +416,7 @@ def derive_from_inputs(
             run_time=inputs.get("run_time"),
             obd_freshness_seconds=inputs.get("obd_freshness_seconds"),
             can_freshness_seconds=inputs.get("can_freshness_seconds"),
+            ecm_freshness_seconds=inputs.get("ecm_freshness_seconds"),
             supply_voltage=inputs.get("supply_voltage"),
             supply_freshness_seconds=inputs.get("supply_freshness_seconds"),
             replay_id=replay_id,
@@ -503,6 +528,8 @@ def derive_from_latest_rows(
             run_time=run_time,
             obd_freshness_seconds=obd_freshness,
             can_freshness_seconds=can_freshness,
+            # Stored frames are changes only, so their age is not the ECM's silence.
+            ecm_freshness_seconds=None,
             supply_voltage=supply,
             supply_freshness_seconds=supply_freshness,
             replay_id=replay_id,
@@ -521,6 +548,9 @@ def derive_from_latest_rows(
 #: change a verdict that a single slow request would not have changed anyway,
 #: and ``VehicleState.derived_at`` reports the age regardless.
 VEHICLE_STATE_TTL_SECONDS = 2.0
+#: The same when a live source answers from memory, in milliseconds: long enough only
+#: for the two ``/status`` views of one instant to agree.
+LIVE_VEHICLE_STATE_TTL_SECONDS = 0.5
 
 
 class VehicleStateCache:
@@ -562,6 +592,7 @@ class VehicleStateCache:
 
 __all__ = [
     "BROADCAST_RPM_CHANNEL",
+    "ECM_SILENT_SECONDS",
     "ECM_SILENT_STATES",
     "ENGINE_ON_STATES",
     "FRESHNESS_THRESHOLD_SECONDS",
@@ -571,6 +602,7 @@ __all__ = [
     "RPM_RUNNING_THRESHOLD",
     "SCORABLE_STATES",
     "UNTRUSTED_STATES",
+    "LIVE_VEHICLE_STATE_TTL_SECONDS",
     "VEHICLE_STATE_TTL_SECONDS",
     "EngineEvidence",
     "VehicleState",

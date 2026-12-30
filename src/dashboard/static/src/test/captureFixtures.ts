@@ -205,7 +205,7 @@ export function installCaptureMocks(mocks: CaptureMocks): void {
     memory: [{ name: "ECM_TARGET_EQUIV_RATIO" }, { name: "ECM_ENGINE_PERIOD" }],
   });
   // The daemon returns the new snapshot from every capture mutation and the
-  // panel applies it immediately — /status only polls every 5 s, which is what
+  // panel applies it immediately — /status only polls every second, which is what
   // made start/stop feel unresponsive. Mocks must return it or the tests
   // silently exercise the error path instead.
   mocks.startProfileCapture.mockResolvedValue({
