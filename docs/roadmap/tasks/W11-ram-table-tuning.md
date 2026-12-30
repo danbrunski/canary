@@ -94,13 +94,16 @@ change.
 - [x] **C3. HTTP routes, MCP tools and docs.** `/control/ecu/ram-tables`;
   `get_`/`preview_`/`read_`/`set_ram_tables`.
 - [~] **C4. Each session records the tune it ran.** Every read and change appends the
-  table id, the image and the whole table to `ram_tables.jsonl` in the live session.
-  Owed: a row at the start of a session nobody has read the tables in, and analysis that
-  uses the file. Until then a RAM tune is still credited to the flashed one. K matters
-  most here: the fuel analyses take K from the tune's record.
-- [ ] **C5. After an engine restart, say so.** The flashed tune is back. Read the table,
-  record it, and offer to send the last approved change again. Never send it unasked.
-  Today a change sent without a new read is refused (`table_moved`).
+  table id, the image and the whole table to `ram_tables.jsonl` in the live session. The
+  newest row at or before a moment says what ran then, and `null` is not known. A session
+  that begins with a table already running starts with a `running` row, and an ECM restart
+  is recorded from the moment the ECM went silent (W12.C4).
+  Owed: analysis that uses the file. Until then a RAM tune is still credited to the
+  flashed one. K matters most here: the fuel analyses take K from the tune's record.
+- [x] **C5. After an engine restart, say so.** Done for CANary's own ROM as W12.C4, where
+  the operator also decided that the approved change is loaded again by itself. An ECM with
+  UpRev's patch is not asked: reading it stops polling for about 15 s. There the state goes
+  back to not known, and a change sent without a new read is refused (`table_moved`).
 - [ ] **C6. A Tuning page panel:** the cells that differ from flash, the preview, send,
   and go back.
 

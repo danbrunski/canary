@@ -264,6 +264,7 @@ WRITE_DELEGATIONS: tuple[Delegation, ...] = (
     # Volatile: an ECM restart undoes it (src/mcp_server/write_tools/ram_tables.py).
     Delegation(ram_tables_write_tool.read_ram_tables, needs_audit=True),
     Delegation(ram_tables_write_tool.set_ram_tables, needs_audit=True),
+    Delegation(ram_tables_write_tool.stop_ram_table_reload, needs_audit=True),
     Delegation(jobs_write_tool.cancel_job, needs_audit=True),
     Delegation(charge_air_write_tool.set_charge_air_scale, needs_audit=True),
     Delegation(charge_air_write_tool.revert_charge_air_scale, needs_audit=True),

@@ -199,12 +199,23 @@ Addresses and what each word must hold before it is changed: `receiver:` in
   reads an image of CANary's ROM with that ROM's map, so a tune is edited and exported
   from it directly; it used to refuse. It cannot be simulated: the simulator models the
   UpRev program. A winner differs from the flashed image in sector 8 alone.
-- [ ] **C4. Notice that the ECM restarted.** `GET /control/ecu/ram-tables` keeps showing
-  the last table read, so after a key-off of more than about 4 s it lists a change the ECM
-  has dropped (found in D3). A fuel stop would do this in the middle of a tuning drive, and
-  the rest of the drive would be read against the wrong table. Wanted: the status says so,
-  and a recorded session says which table each part ran. Whether CANary then loads the
-  approved change again by itself is the operator's decision.
+- [~] **C4. After an ECM restart, load the approved change again** (operator, 2026-12-29:
+  "yes" to reloading by itself, replacing W11.C5's "never send it unasked").
+  `src/control/ram_table_keeper.py`. A restart is a gap of 0.2 s or more between the ECM's
+  own engine-speed frames, by the frames' own stamps. CANary records it, reads what the ECM
+  runs and sends the change again. The limits they agreed to, each with a test:
+  - only the change they last approved, byte for byte, and only onto the flashed tables it
+    was approved on. A newer change of theirs that did not land leaves nothing approved;
+  - only until the vehicle first moves after the restart, so not at a red light. If the
+    engine was already running when CANary started, nothing shows that it has not moved, so
+    nothing is sent. **A morning start is often that case**: the Pi takes a minute to boot;
+  - every restart, reload and miss is a control event and a notice on every dashboard page.
+    A miss stays until dismissed;
+  - going back to the flashed tables ends it, and so does
+    `POST /control/ecu/ram-tables/stop-reloading`.
+
+  A reload that breaks off is not tried again until the next restart. **Owed:** the bench
+  ECM, by its key.
 - [ ] **C3.** Retire `A1 02` once the truck runs this ROM. Until then nothing new is
   built on it.
 

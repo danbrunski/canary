@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -40,6 +41,7 @@ from src.control.monitor_state import MonitorState
 from src.control.paired_devices import PairedDevices
 from src.control.paired_devices import default_path as paired_devices_default_path
 from src.control.profile_capture import CaptureAutostart, ProfileCaptureSession
+from src.control.ram_table_keeper import RamTableKeeper
 from src.control.replay_control import ReplayController
 from src.control.sequence_detector import SequenceDetectorController
 from src.control.updater import DEFAULT_UPDATE_PATHS, UpdatePaths
@@ -110,7 +112,7 @@ log = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Run the key-cycle pairing tick while the app serves.
+    """Run the key-cycle pairing tick and the RAM-table watch while the app serves.
 
     It watches the key even with no pairing request waiting, because a lone
     ACC -> ON -> ACC is also how the owner reopens BLE setup to change WiFi.
@@ -118,9 +120,14 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     pairing: KeyCyclePairing | None = getattr(app.state, "pairing", None)
     if pairing is not None:
         pairing.ensure_running()
+    keeper: RamTableKeeper | None = getattr(app.state, "ram_table_keeper", None)
+    if keeper is not None:
+        keeper.start()
     try:
         yield
     finally:
+        if keeper is not None:
+            await run_in_threadpool(keeper.stop)
         if pairing is not None:
             await pairing.aclose()
 

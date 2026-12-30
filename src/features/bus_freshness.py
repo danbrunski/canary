@@ -13,23 +13,42 @@ fresh instance on ``reset`` (the replay-isolation boundary).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from src.can_ids import parse_can_channel
 from src.telemetry import TelemetryRecord
 from src.timefmt import assume_utc
 
+#: A longer gap than this between two of the ECM's own frames means it stopped. On the
+#: bench ECM (2026-12-29) they come 10.6 ms apart at most, and the shortest stop a key-off
+#: caused was 1.75 s.
+ECM_STOP_GAP = timedelta(seconds=0.2)
+
+
+@dataclass(frozen=True)
+class EcmHeard:
+    """When the ECM itself was last heard, by the frame it sends engine speed in."""
+
+    last_at: datetime | None = None
+    #: Stops since this source started, each ended by the ECM being heard again.
+    stops: int = 0
+    #: Its last frame before the newest stop.
+    stopped_at: datetime | None = None
+
 
 @dataclass
 class BusFreshness:
-    """The newest decodable CAN frame's stamp.
+    """The newest decodable CAN frame's stamp, and the ECM's own.
 
-    ``decodable_can_ids`` is fixed by the source's bindings and DBC database
-    at construction; ``last_frame_at`` is the state.
+    ``decodable_can_ids`` and ``ecm_can_id`` are fixed by the source's bindings
+    and DBC database at construction; the rest is the state.
     """
 
     decodable_can_ids: frozenset[int] = frozenset()
     last_frame_at: datetime | None = None
+    #: ``None`` when no binding says which frame carries engine speed.
+    ecm_can_id: int | None = None
+    ecm: EcmHeard = EcmHeard()
 
     def decodes(self, record: TelemetryRecord) -> bool:
         """Whether a raw CAN frame's id has a binding or a DBC message."""
@@ -40,8 +59,20 @@ class BusFreshness:
 
     def observe(self, record: TelemetryRecord) -> None:
         """Stamp a raw CAN frame that decodes, kept by the change filter or not."""
-        if self.decodes(record):
-            self.last_frame_at = assume_utc(record.timestamp)
+        if not self.decodes(record):
+            return
+        self.last_frame_at = at = assume_utc(record.timestamp)
+        if self.ecm_can_id is None or parse_can_channel(record.channel) != self.ecm_can_id:
+            return
+        heard = self.ecm
+        if heard.last_at is not None and at - heard.last_at > ECM_STOP_GAP:
+            self.ecm = EcmHeard(at, heard.stops + 1, heard.last_at)
+        else:
+            self.ecm = EcmHeard(at, heard.stops, heard.stopped_at)
+
+    def cleared(self) -> BusFreshness:
+        """The same source with nothing heard yet."""
+        return BusFreshness(self.decodable_can_ids, ecm_can_id=self.ecm_can_id)
 
     def seed(self, heard_at: datetime) -> None:
         """When the bus was last heard before this process started.
@@ -61,4 +92,4 @@ class BusFreshness:
         return (assume_utc(now) - self.last_frame_at).total_seconds()
 
 
-__all__ = ["BusFreshness"]
+__all__ = ["ECM_STOP_GAP", "BusFreshness", "EcmHeard"]

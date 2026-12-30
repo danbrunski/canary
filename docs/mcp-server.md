@@ -94,7 +94,7 @@ Write tools (audit-logged with `actor="mcp"` via
 | `can_activity` | `POST /control/can_activity` — capture N seconds (capped at 30) of raw CAN traffic; per-arbitration-id frame rate plus which byte positions actually changed. The RE workhorse: bracket a physical action (press the brake, flip a switch — tag what you *did*, per AGENTS.md's "tag physical actions" convention) and `changed_byte_indices` on each id answers "which ID carries that signal," without an offline candump-and-diff round trip. `ids` restricts the capture to specific arbitration ids. Pure listen — no frames transmitted, no interaction with passive mode |
 | `obd_request` | `POST /control/obd_request` — one-shot OBD/UDS request. Details: [below](#obd_request). |
 | `read_ecu_format` | `POST /control/ecu/format` — whether the ECU on the bus is in the `stock` or `patched` (UpRev) format, from four bytes of its flash. Writes nothing; pauses polling for about a second, so it needs key on, engine off and no capture. A 409 names what is missing. |
-| `read_ram_tables` / `set_ram_tables` | `POST /control/ecu/ram-tables/read` / `POST /control/ecu/ram-tables` — read the tuning tables the ECM runs from RAM, or load a library image's (W11). Volatile, not a flash. Details: [below](#get_ram_tables--preview_ram_tables--read_ram_tables--set_ram_tables). |
+| `read_ram_tables` / `set_ram_tables` / `stop_ram_table_reload` | `POST /control/ecu/ram-tables/read` / `POST /control/ecu/ram-tables` / `POST …/stop-reloading` — read the tuning tables the ECM runs from RAM, or load a library image's (W11). Volatile, not a flash. Details: [below](#get_ram_tables--preview_ram_tables--read_ram_tables--set_ram_tables--stop_ram_table_reload). |
 | `upload_model_artifact` | base64-encodes a local artifact + `POST /control/models/{type}/artifact` |
 | `replay_window` | submits a `replay_window` daemon job, polls until done, returns the inference report |
 | `start_replay` / `stop_replay` / `get_replay_status` | `POST /control/replay[...]` — runtime replay-into-collector with isolated outputs (see "End-to-end session replay" below) |
@@ -229,7 +229,7 @@ Reads of any depth are fine from here, and so are volatile, reversible writes
 (clear DTC, actuation tests, session control) via `obd_request` — those need
 none of the above.
 
-### `get_ram_tables` / `preview_ram_tables` / `read_ram_tables` / `set_ram_tables`
+### `get_ram_tables` / `preview_ram_tables` / `read_ram_tables` / `set_ram_tables` / `stop_ram_table_reload`
 
 `/control/ecu/ram-tables` and its `read` and `preview` (W11, W12): change the tuning
 tables the ECM runs from RAM, drive, change them again, and flash only the winner. It
@@ -239,8 +239,12 @@ file to flash.
 
 The order is `read_ram_tables`, then `preview_ram_tables`, then `set_ram_tables`
 with the preview's `target_id`. The read and the change return at once; poll
-`get_ram_tables` until `running` is `null`, then read `last`. After an ECM restart
-the flashed table is back, so start again from the read.
+`get_ram_tables` until `running` is `null`, then read `last`.
+
+An ECM restart loads the flashed table. With CANary's own ROM the daemon then loads the
+last applied change again by itself, unless the vehicle has already moved; `reload` says
+how that went. `stop_ram_table_reload` ends it. With UpRev's patch, start again from the
+read.
 
 This needs none of a flash's permission: it is volatile and an ECM restart undoes
 it. The operator still approves each change, so show them the preview's `changes`

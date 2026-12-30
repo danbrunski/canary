@@ -26,9 +26,9 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import TimeoutError as FutureTimeoutError
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -76,7 +76,9 @@ PICKUP_TIMEOUT_S = 10.0
 #: A change, its read-backs and both tries at undoing it, with room to spare.
 FINISH_TIMEOUT_S = 180.0
 
-Operation = Literal["read", "apply"]
+Operation = Literal["read", "apply", "reload"]
+#: Whose decision an entry in the record is. CANary only ever repeats the operator's.
+Actor = Literal["operator", "canary"]
 
 
 def run_on_ecm[T](
@@ -149,6 +151,9 @@ class VehicleTables:
 
     layout: TableLayout
     converse: Converse
+    #: Whether CANary may ask the ECM on its own after a restart. Over CAN that takes half a
+    #: second; over the K-line it stops polling for about 15.
+    unasked: bool
 
 
 @dataclass(frozen=True)
@@ -206,7 +211,7 @@ def over_kline(
     def converse(work: Callable[[EcmTables], Any]) -> Any:
         return on_ecm(spec, ecm_address, lambda link: work(_PatchedEcm(link, spec, slot.address)))
 
-    return VehicleTables(layout, converse)
+    return VehicleTables(layout, converse, unasked=False)
 
 
 def over_can(
@@ -216,7 +221,7 @@ def over_can(
         with session() as link:
             return work(_CanaryEcm(link))
 
-    return VehicleTables(layout, converse)
+    return VehicleTables(layout, converse, unasked=True)
 
 
 @dataclass(frozen=True)
@@ -228,6 +233,39 @@ class SeenTables:
     #: Whether a restart reloads the flashed table (UpRev's marker is cleared).
     restart_reloads: bool
     read_at: str
+
+
+@dataclass(frozen=True)
+class ApprovedTables:
+    """The change the operator last sent, and the flashed table it was approved on."""
+
+    table: bytes
+    flashed_id: str
+    image_sha256: str
+    approved_at: str
+
+    @property
+    def table_id(self) -> str:
+        return table_id(self.table)
+
+
+def approved_tables(ledger: Path) -> ApprovedTables | None:
+    """What the operator last sent and the ECM took. ``None`` when that was going back to
+    the flashed table, when a later change of theirs did not land, or when they said stop."""
+    found: ApprovedTables | None = None
+    for line in TailIndex().read_new(ledger).lines:
+        row = json.loads(line)
+        if row.get("by", "operator") != "operator" or row["event"] in ("read", "running"):
+            continue
+        found = None
+        if row["event"] == "applied" and row["image_sha256"] is not None:
+            found = ApprovedTables(
+                table=bytes.fromhex(row["table_hex"]),
+                flashed_id=row["flashed_table_id"],
+                image_sha256=row["image_sha256"],
+                approved_at=row["at"],
+            )
+    return found
 
 
 class RamTableJob:
@@ -258,6 +296,8 @@ class RamTableJob:
         self._thread: threading.Thread | None = None
         self._seen: SeenTables | None = None
         self._last: dict[str, Any] | None = None
+        self._approved = approved_tables(ledger)
+        self._noted_in: Path | None = None
 
     # -- what is known -------------------------------------------------------
 
@@ -270,6 +310,17 @@ class RamTableJob:
             "tables": None if seen is None else self._describe(seen),
             "last": last,
         }
+
+    @property
+    def seen(self) -> SeenTables | None:
+        """What the ECM was last read to hold; ``None`` when that no longer stands."""
+        with self._lock:
+            return self._seen
+
+    @property
+    def approved(self) -> ApprovedTables | None:
+        with self._lock:
+            return self._approved
 
     def _describe(self, seen: SeenTables) -> dict[str, Any]:
         described: dict[str, Any] = {
@@ -312,13 +363,86 @@ class RamTableJob:
         return self.state()
 
     def _read(self, vehicle: VehicleTables) -> dict[str, Any]:
+        live = self._read_tables(vehicle).live
+        return {"outcome": "read", "detail": f"the ECM runs {table_id(live)}"}
+
+    def _read_tables(
+        self, vehicle: VehicleTables, *, by: Actor = "operator", since: str | None = None
+    ) -> SeenTables:
+        """``since`` is when the ECM stopped, if it did: what it runs now, it has run since."""
         live, flashed, reloads = vehicle.converse(lambda ecm: ecm.read())
         seen = SeenTables(flashed=flashed, live=live, restart_reloads=reloads, read_at=_now())
         with self._lock:
             self._seen = seen
-        image = self._image_sent_as(table_id(live))
-        self._note("read", live, flashed, image)
-        return {"outcome": "read", "detail": f"the ECM runs {table_id(live)}"}
+        self._note("read", live, flashed, self._image_sent_as(table_id(live)), by=by, at=since)
+        return seen
+
+    # -- after the ECM stopped -------------------------------------------------
+
+    def ecm_stopped(self, at: str) -> None:
+        """What was read no longer stands: a restart loads the flashed table."""
+        with self._lock:
+            self._seen = None
+        self._note("stopped", None, None, None, by="canary", at=at)
+
+    def read_unasked(self, since: str | None) -> SeenTables:
+        """Ask the ECM what it runs without having been told to. Writes nothing."""
+        vehicle = self._vehicle()
+        if not vehicle.unasked:
+            raise RamTableRefusalError(
+                "not_unasked", "reading this ECM's tables stops polling for about 15 s"
+            )
+        with self._claim("read"):
+            return self._read_tables(vehicle, by="canary", since=since)
+
+    def reload(self) -> dict[str, Any]:
+        """Send the approved change again to an ECM that restarted, byte for byte.
+
+        The plan, the limits, the parked check and the read-back are the ones the
+        operator's own change went through. Refused unless the ECM runs the flashed table
+        the change was approved on.
+        """
+        with self._lock:
+            seen, approved = self._seen, self._approved
+        if approved is None:
+            raise RamTableRefusalError("nothing_approved", "no change is approved")
+        if seen is None:
+            raise RamTableRefusalError("not_read", "the ECM's tables have not been read")
+        if table_id(seen.flashed) != approved.flashed_id:
+            raise RamTableRefusalError(
+                "flashed_table_changed",
+                f"{approved.table_id} was approved on {approved.flashed_id}, and the ECM now has "
+                f"{table_id(seen.flashed)} in flash",
+            )
+        if seen.live != seen.flashed:
+            raise RamTableRefusalError(
+                "not_restarted", f"the ECM runs {table_id(seen.live)}, not its flashed table"
+            )
+        vehicle = self._vehicle()
+        plan = plan_table_change(
+            layout=vehicle.layout, flashed=seen.flashed, live=seen.live, target=approved.table
+        )
+        started = _now()
+        with self._claim("reload"):
+            result = self._apply(vehicle, plan, approved.image_sha256, [], by="canary")
+        last = {"operation": "reload", "started_at": started, "finished_at": _now(), **result}
+        with self._lock:
+            self._last = last
+        return last
+
+    def stop_reloading(self) -> dict[str, Any]:
+        """Forget the approved change. What the ECM runs now is left as it is."""
+        if self.approved is not None:
+            self._note("forgotten", None, None, None)
+        return self.state()
+
+    def note_session(self) -> None:
+        """Start each session's record with the table the ECM was running when it began."""
+        session, seen = self._session_dir(), self.seen
+        if session is None or seen is None or session == self._noted_in:
+            return
+        image = self._image_sent_as(table_id(seen.live))
+        self._note("running", seen.live, seen.flashed, image, by="canary", ledger=False)
 
     # -- changing ------------------------------------------------------------
 
@@ -400,6 +524,8 @@ class RamTableJob:
         plan: TableChangePlan,
         image_sha256: str | None,
         warnings: list[str],
+        *,
+        by: Actor = "operator",
     ) -> dict[str, Any]:
         with self._lock:
             before, self._seen = self._seen, None  # unknown until the read-back says otherwise
@@ -418,21 +544,37 @@ class RamTableJob:
                 with self._lock:  # no byte was sent: what was read still stands
                     self._seen = before
             raise
+        except Exception:
+            if sending:  # what the ECM runs is not known, so neither is what was approved
+                self._note("unknown", None, before.flashed, None, by=by)
+            raise
         held = {"applied": plan.target, "restored": plan.live}.get(result.outcome)
         if held is not None:
             with self._lock:
                 self._seen = SeenTables(before.flashed, held, True, _now())
         sent_as = image_sha256 if result.outcome == "applied" else None
-        self._note(result.outcome, held, before.flashed, sent_as)
+        self._note(result.outcome, held, before.flashed, sent_as, by=by)
         return {**result.to_dict(), "image_sha256": image_sha256, "warnings": warnings}
 
     # -- plumbing ------------------------------------------------------------
 
-    def _start(self, operation: Operation, work: Callable[[], dict[str, Any]]) -> None:
+    def _take(self, operation: Operation) -> None:
         with self._lock:
             if self._running is not None:
                 raise RamTableRefusalError("busy", f"a RAM table {self._running} is running")
             self._running = operation
+
+    @contextmanager
+    def _claim(self, operation: Operation) -> Iterator[None]:
+        self._take(operation)
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._running = None
+
+    def _start(self, operation: Operation, work: Callable[[], dict[str, Any]]) -> None:
+        self._take(operation)
         self._thread = threading.Thread(
             target=self._run, args=(operation, work), name=f"ram-tables-{operation}", daemon=True
         )
@@ -458,18 +600,36 @@ class RamTableJob:
             self._thread.join(timeout)
 
     def _note(
-        self, event: str, live: bytes | None, flashed: bytes, image_sha256: str | None
+        self,
+        event: str,
+        live: bytes | None,
+        flashed: bytes | None,
+        image_sha256: str | None,
+        *,
+        by: Actor = "operator",
+        at: str | None = None,
+        ledger: bool = True,
     ) -> None:
+        """Record that the ECM runs ``live`` from ``at`` on; ``None`` is not known.
+
+        In a session's record the newest row at or before a moment says what ran then.
+        """
+        noted_at = _now()
         row = {
-            "at": _now(),
+            "at": at or noted_at,
+            "noted_at": noted_at,
             "event": event,
+            "by": by,
             "table_id": None if live is None else table_id(live),
-            "flashed_table_id": table_id(flashed),
+            "flashed_table_id": None if flashed is None else table_id(flashed),
             "image_sha256": image_sha256,
             "table_hex": None if live is None else live.hex(),
         }
         session = self._session_dir()
-        for path in (self._ledger, None if session is None else session / RAM_TABLES_LEDGER):
+        if session is not None:
+            self._noted_in = session
+        paths = [self._ledger] if ledger else []
+        for path in (*paths, None if session is None else session / RAM_TABLES_LEDGER):
             if path is None:
                 logger.warning("no live session to record the RAM table %s in", event)
                 continue
@@ -477,6 +637,13 @@ class RamTableJob:
                 append_jsonl_line(path, row, sort_keys=False)
             except OSError:
                 logger.exception("could not record the RAM table %s in %s", event, path)
+        if by == "operator" and event != "read":
+            # From the row and not the file, so a full disk cannot revive an older change.
+            approved: ApprovedTables | None = None
+            if event == "applied" and live and flashed and image_sha256:
+                approved = ApprovedTables(live, table_id(flashed), image_sha256, str(row["at"]))
+            with self._lock:
+                self._approved = approved
 
 
 def _cells(cells: Any) -> list[dict[str, Any]]:
@@ -502,8 +669,10 @@ def _now() -> str:
 
 __all__ = [
     "RAM_TABLES_LEDGER",
+    "ApprovedTables",
     "RamTableJob",
     "SeenTables",
     "VehicleTables",
+    "approved_tables",
     "run_on_ecm",
 ]

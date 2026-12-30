@@ -2,6 +2,7 @@ import { Suspense } from "react";
 
 import { PageLoading } from "./components/PageLoading";
 import { PairingApprovalPrompt } from "./components/PairingApprovalPrompt";
+import { RamTableNotice } from "./components/RamTableNotice";
 import { PairingCard } from "./components/PairingCard";
 import { PanelErrorBoundary } from "./components/PanelErrorBoundary";
 import { PhoneNav } from "./components/PhoneNav";
@@ -118,6 +119,7 @@ export default function App() {
         <PairingCard onPaired={controlToken.setToken} />
       )}
       {controlToken.hasToken && <PairingApprovalPrompt token={controlToken.token} />}
+      {controlToken.hasToken && <RamTableNotice token={controlToken.token} />}
       {mode === "driving" ? (
         <PanelErrorBoundary resetKey="drive">
           <DriveScreen

@@ -74,7 +74,7 @@ from src.decode.dids import (
 )
 from src.decode.engineering import physical_value
 from src.decode.frame_decoder import FrameDecoder
-from src.features.bus_freshness import BusFreshness
+from src.features.bus_freshness import BusFreshness, EcmHeard
 from src.features.feature_transform import FeaturizedFrame, featurize_wide_frame
 from src.features.trip_integrals import TripIntegrals, TripSample
 from src.preprocessing.features import FeatureConfig
@@ -751,7 +751,15 @@ class LiveFeatureSource:
             decodable_can_ids=frozenset(self._dbc_message_by_id)
             | frozenset(
                 signal.can_id for signal in (self.bindings.signals if self.bindings else ())
-            )
+            ),
+            ecm_can_id=next(
+                (
+                    signal.can_id
+                    for signal in (self.bindings.signals if self.bindings else ())
+                    if signal.name == "ECM_RPM"
+                ),
+                None,
+            ),
         )
         self._did_by_hex = {}
         if self.did_map is not None:
@@ -1193,6 +1201,11 @@ class LiveFeatureSource:
         """
         self._bus_freshness.seed(heard_at)
 
+    @property
+    def ecm_heard(self) -> EcmHeard:
+        """When the ECM's own broadcast was last heard, and the stops in it."""
+        return self._bus_freshness.ecm
+
     def vehicle_state_inputs(self, now: datetime) -> dict[str, float | None]:
         """Cheap in-memory inputs for ``classify_vehicle_state`` (1.5).
 
@@ -1285,7 +1298,7 @@ class LiveFeatureSource:
         """
         self._generation += 1
         self._can_filter.reset()
-        self._bus_freshness = BusFreshness(self._bus_freshness.decodable_can_ids)
+        self._bus_freshness = self._bus_freshness.cleared()
         self._current_values = {}
         self._last_observed_at = {}
         self._last_tick_at = None

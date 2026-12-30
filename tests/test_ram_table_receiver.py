@@ -9,7 +9,6 @@ import dataclasses
 import json
 import struct
 from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +16,7 @@ import can
 import pytest
 
 from src.analysis import ram_tables as rt
-from src.analysis.ecm_receiver import receiver_config, receiver_layout, same_layout, table_sum
+from src.analysis.ecm_receiver import receiver_layout, same_layout, table_sum
 from src.analysis.rom_editor import (
     SIM_OTHER_PROGRAM,
     SimRequest,
@@ -33,13 +32,13 @@ from src.control import ram_table_receiver as rr
 from src.control.audit import ControlAuditLogger
 from src.control.nonvolatile_write import NonvolatileWriteSignals
 from src.control.ram_table_writer import TableChangeOutcome, TableLinkError
-from src.control.rom_backup_recipe import BackupRecipe, load_backup_recipe
 from src.paths import DATA_DIR
 from tests.ecu_flash_builders import signals
 from tests.receiver_builders import (
     CANARY_MAP,
+    CONFIG,
+    LAYOUT,
     LIMITS,
-    PLATFORM,
     REQUEST_ID,
     STAGE,
     USE,
@@ -49,31 +48,17 @@ from tests.receiver_builders import (
     base_image,
     checksum,
     flashed_window,
+    named,
     offset_of,
     patched,
+    recipe,
+    session,
 )
 from tests.waits import HANG_GUARD_SECONDS
 
-LAYOUT = receiver_layout(R, LIMITS, CANARY_MAP)
-CONFIG = receiver_config(R, LIMITS, CANARY_MAP)
 FUEL, K = offset_of("fuel_targets"), offset_of("k_constant")
 TRIM_A, COMP = offset_of("timing_trim_a"), offset_of("fuel_compensation")
-CALIBRATION_ID = range(0x8204, 0x820F)
 TRUCK = DATA_DIR / "nissan-xterra-2008"
-
-
-def recipe() -> BackupRecipe:
-    """The vehicle's own session steps, with a request timeout a test can wait for."""
-    loaded = load_backup_recipe(PLATFORM / "rom_backup.yaml", None)
-    pacing = loaded.pacing.model_copy(update={"request_timeout_seconds": 0.02})
-    return loaded.model_copy(update={"pacing": pacing})
-
-
-def named(image: bytes) -> bytes:
-    """``image`` reporting CANary's calibration id, as a built one does."""
-    out = bytearray(image)
-    out[CALIBRATION_ID.start : CALIBRATION_ID.stop] = b"1ZS44ACAN01"
-    return bytes(out)
 
 
 IMAGE = patched(named(base_image()))
@@ -117,16 +102,6 @@ def bus() -> ReceiverBus:
 @pytest.fixture
 def audit(tmp_path: Path) -> ControlAuditLogger:
     return ControlAuditLogger(tmp_path / "audit.jsonl")
-
-
-def session(bus: ReceiverBus, config: bytes = CONFIG) -> AbstractContextManager[rr.ReceiverLink]:
-    return rr.receiver_session(
-        open_bus=lambda: bus,  # type: ignore[arg-type, return-value]
-        spec=R,
-        layout=LAYOUT,
-        config=config,
-        recipe=recipe(),
-    )
 
 
 def idling(**changes: Any) -> NonvolatileWriteSignals:

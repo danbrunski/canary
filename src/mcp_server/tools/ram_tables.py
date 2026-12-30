@@ -16,6 +16,11 @@ async def get_ram_tables(client: DaemonClient) -> dict[str, Any]:
     live table. ``running`` names an operation in progress; poll this until it is
     ``null`` and then read ``last``.
 
+    ``reload`` is what happens after an ECM restart, which loads the flashed table:
+    CANary sends the change the operator last approved again, once, if the vehicle has
+    not moved. ``status`` ``not_reloaded`` or ``read_again`` means the approved change is
+    not running; tell the operator, and quote ``detail``.
+
     ``last.outcome`` ``unknown`` means a change failed and what the ECM holds
     could not be confirmed: tell the operator at once, and quote ``last.detail``.
     """

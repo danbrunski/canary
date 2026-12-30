@@ -950,7 +950,7 @@
     }
   },
   "get_ram_tables": {
-    "description": "What the ECM was last read to run, and how the last operation ended.\n\n    ``tables`` is ``null`` until ``read_ram_tables`` has run. ``live_id`` is the\n    table running, ``flashed_id`` the one an ECM restart loads, ``changes`` every\n    cell between them, and ``image_sha256`` the library image last sent as the\n    live table. ``running`` names an operation in progress; poll this until it is\n    ``null`` and then read ``last``.\n\n    ``last.outcome`` ``unknown`` means a change failed and what the ECM holds\n    could not be confirmed: tell the operator at once, and quote ``last.detail``.\n    ",
+    "description": "What the ECM was last read to run, and how the last operation ended.\n\n    ``tables`` is ``null`` until ``read_ram_tables`` has run. ``live_id`` is the\n    table running, ``flashed_id`` the one an ECM restart loads, ``changes`` every\n    cell between them, and ``image_sha256`` the library image last sent as the\n    live table. ``running`` names an operation in progress; poll this until it is\n    ``null`` and then read ``last``.\n\n    ``reload`` is what happens after an ECM restart, which loads the flashed table:\n    CANary sends the change the operator last approved again, once, if the vehicle has\n    not moved. ``status`` ``not_reloaded`` or ``read_again`` means the approved change is\n    not running; tell the operator, and quote ``detail``.\n\n    ``last.outcome`` ``unknown`` means a change failed and what the ECM holds\n    could not be confirmed: tell the operator at once, and quote ``last.detail``.\n    ",
     "inputSchema": {
       "properties": {},
       "title": "get_ram_tablesArguments",
@@ -2716,7 +2716,7 @@
     }
   },
   "set_ram_tables": {
-    "description": "Load a library image's tables into the ECM's RAM. **Volatile, not a flash.**\n\n    Only after the operator approved this change from ``preview_ram_tables``;\n    ``confirm_target_id`` is that preview's ``target_id``. ``image_sha256=None``\n    goes back to the flashed table. The vehicle must be parked, idling or with\n    the key on and the engine off.\n\n    Starts the change and returns; poll ``get_ram_tables``. ``applied`` means the\n    whole table was read back and matches. ``restored`` means it failed and the\n    earlier table is back. ``unknown`` means neither could be confirmed: tell the\n    operator not to drive and quote ``last.detail``.\n    ",
+    "description": "Load a library image's tables into the ECM's RAM. **Volatile, not a flash.**\n\n    Only after the operator approved this change from ``preview_ram_tables``;\n    ``confirm_target_id`` is that preview's ``target_id``. ``image_sha256=None``\n    goes back to the flashed table. The vehicle must be parked, idling or with\n    the key on and the engine off.\n\n    Starts the change and returns; poll ``get_ram_tables``. ``applied`` means the\n    whole table was read back and matches. ``restored`` means it failed and the\n    earlier table is back. ``unknown`` means neither could be confirmed: tell the\n    operator not to drive and quote ``last.detail``.\n\n    With CANary's own ROM an applied change is loaded again by itself after an ECM\n    restart, until ``image_sha256=None`` or ``stop_ram_table_reload``.\n    ",
     "inputSchema": {
       "properties": {
         "confirm_target_id": {
@@ -3218,6 +3218,20 @@
     "outputSchema": {
       "additionalProperties": true,
       "title": "stop_captureDictOutput",
+      "type": "object"
+    }
+  },
+  "stop_ram_table_reload": {
+    "description": "Stop CANary loading the approved change again after an ECM restart.\n\n    What the ECM runs now is left as it is; use ``set_ram_tables`` with\n    ``image_sha256=None`` to go back to the flashed table, which also stops it.\n    Sends nothing to the ECM.\n    ",
+    "inputSchema": {
+      "properties": {},
+      "title": "stop_ram_table_reloadArguments",
+      "type": "object"
+    },
+    "name": "stop_ram_table_reload",
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "stop_ram_table_reloadDictOutput",
       "type": "object"
     }
   },

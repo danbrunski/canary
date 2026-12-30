@@ -38,6 +38,7 @@ from src.control.ram_table_job import (
     over_can,
     over_kline,
 )
+from src.control.ram_table_keeper import RamTableKeeper
 from src.control.ram_table_receiver import receiver_session
 from src.control.rom_backup_recipe import ROM_BACKUP_FILE, load_backup_recipe
 from src.control.rom_library import RomLibrary, RomNotFoundError
@@ -46,6 +47,7 @@ from src.dashboard.routes.ecu_flash import read_flash_signals
 from src.strict_model import StrictModel
 from src.timefmt import assume_utc
 from src.vehicle.profiles.scope import config_data_file
+from src.vehicle_state import running_replay_id
 from src.yaml_load import load_yaml_model
 
 
@@ -158,6 +160,23 @@ def register_ram_table_routes(app: FastAPI, ctx: AppContext) -> None:
             publish=ctx.publish_control_event,
         )
     app.state.ram_table_job = job
+    keeper: RamTableKeeper | None = None
+    if job is not None and ctx.live_source is not None:
+        keeper = RamTableKeeper(
+            job,
+            ecm_heard=lambda: ctx.live_source.ecm_heard,
+            replaying=lambda: running_replay_id(ctx.replay_controller) is not None,
+            signals=lambda: read_flash_signals(config, ctx),
+            publish=ctx.publish_control_event,
+        )
+    app.state.ram_table_keeper = keeper
+
+    def with_reload(state: dict[str, Any]) -> dict[str, Any]:
+        """The job's state, less what stopped being true when the ECM did."""
+        if keeper is None:
+            return {**state, "reload": None}
+        tables = state["tables"] if keeper.ecm_talking else None
+        return {**state, "tables": tables, "reload": keeper.state()}
 
     async def call(work: Callable[[RamTableJob], dict[str, Any]]) -> dict[str, Any]:
         if job is None:
@@ -172,12 +191,12 @@ def register_ram_table_routes(app: FastAPI, ctx: AppContext) -> None:
     @router.get("/control/ecu/ram-tables")
     async def get_ram_tables() -> dict[str, Any]:
         """What the ECM was last read to run, and how the last operation ended."""
-        return await call(RamTableJob.state)
+        return await call(lambda it: with_reload(it.state()))
 
     @router.post("/control/ecu/ram-tables/read", status_code=202)
     async def post_ram_tables_read() -> dict[str, Any]:
         """Start reading the live and flashed tables from the ECM. Writes nothing."""
-        return await call(RamTableJob.start_read)
+        return await call(lambda it: with_reload(it.start_read()))
 
     @router.post("/control/ecu/ram-tables/preview")
     async def post_ram_tables_preview(request: RamTablePreviewRequest) -> dict[str, Any]:
@@ -188,8 +207,13 @@ def register_ram_table_routes(app: FastAPI, ctx: AppContext) -> None:
     async def post_ram_tables(request: RamTableChangeRequest) -> dict[str, Any]:
         """Start the change a preview showed. Volatile: an ECM restart undoes it."""
         return await call(
-            lambda it: it.start_apply(request.image_sha256, request.confirm_target_id)
+            lambda it: with_reload(it.start_apply(request.image_sha256, request.confirm_target_id))
         )
+
+    @router.post("/control/ecu/ram-tables/stop-reloading")
+    async def post_ram_tables_stop_reloading() -> dict[str, Any]:
+        """Stop loading the approved change again after an ECM restart. Sends nothing."""
+        return await call(lambda it: with_reload(it.stop_reloading()))
 
     mount_router(app, router)
 

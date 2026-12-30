@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import functools
 import json
+import threading
+import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,6 +30,8 @@ from src.control.ram_table_writer import KlineTableLink
 from src.control.rom_library import RomLibrary, RomNotFoundError
 from src.dashboard.api import create_app
 from src.dashboard.routes import ram_tables as ram_table_routes
+from src.decode.bindings import load_bindings
+from src.features.live import LiveFeatureSource
 from src.paths import DATA_DIR
 from src.telemetry import TelemetryRecord
 from src.vehicle.tune_revisions import TuneRevision, TuneRevisionRegistry
@@ -38,7 +42,7 @@ from tests.kline_builders import PINS, FakeLines, FakePort, World
 from tests.ram_table_builders import PatchedEcm, edited, flashed, layout, link_to, spec
 from tests.receiver_builders import Ecm, ReceiverBus, base_image, flashed_window, patched
 from tests.rom_fixtures import synthetic_image, with_checksums
-from tests.waits import HANG_GUARD_SECONDS
+from tests.waits import HANG_GUARD_SECONDS, hang_guard_deadline
 
 SLOT = 0xE0000
 FUEL, TRIM_A = 0x220, 0x020
@@ -421,7 +425,50 @@ def test_the_routes_need_the_token(client: TestClient) -> None:
 def test_state_before_any_read(client: TestClient) -> None:
     reply = client.get("/control/ecu/ram-tables", headers=auth_headers())
     assert reply.status_code == 200
-    assert reply.json() == {"running": None, "tables": None, "last": None}
+    assert reply.json() == {"running": None, "tables": None, "last": None, "reload": None}
+
+
+def test_the_restart_watch_runs_with_the_app_and_can_be_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clean_line: None
+) -> None:
+    """The whole of it wired as the daemon wires it: the vehicle's own frames in, and the
+    ECM asked over the bus the daemon opens."""
+    image = patched(base_image())
+    bus = ReceiverBus(Ecm(image))
+    monkeypatch.setattr(ram_table_routes, "bus_factory", lambda _config: bus)
+    monkeypatch.setattr(
+        tuning_profile, "calibration_snapshot", lambda: {"ecu_calibration_id": "1ZS44ACAN01"}
+    )
+    config = daemon_test_config(tmp_path)
+    config.daemon.afr_calibration = DATA_DIR / "nissan-xterra-2008" / "afr_calibration.yaml"
+    config.vehicle.make, config.vehicle.model, config.vehicle.year = "Nissan", "Xterra", 2008
+    config.collection.storage_path.mkdir(parents=True, exist_ok=True)
+    live = LiveFeatureSource(config=config, bindings=load_bindings(DATA_DIR / "bindings.yaml"))
+    app = create_app(
+        config,
+        anomalies_dir=tmp_path / "anomalies",
+        control_token=auth_headers()["Authorization"].removeprefix("Bearer "),
+        audit_logger=ControlAuditLogger(tmp_path / "audit.jsonl"),
+        live_source=live,
+    )
+    path, deadline = "/control/ecu/ram-tables", hang_guard_deadline()
+    with TestClient(app) as client:
+        assert client.get(path, headers=auth_headers()).json()["reload"]["status"] == (
+            "nothing_approved"
+        )
+
+        def read_unasked() -> bool:
+            live.observe(TelemetryRecord(datetime.now(UTC), "can", "0x1F9", "00" * 8))
+            tables = client.get(path, headers=auth_headers()).json()["tables"]
+            return tables is not None and tables["runs_flashed_table"]
+
+        while not read_unasked():
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        assert client.post(f"{path}/stop-reloading").status_code in (401, 403)
+        stopped = client.post(f"{path}/stop-reloading", headers=auth_headers())
+        assert (stopped.status_code, stopped.json()["reload"]["approved_table_id"]) == (200, None)
+    assert not any(t.name == "ram-table-keeper" for t in threading.enumerate())
 
 
 def test_going_back_to_the_flashed_table_must_be_asked_for(client: TestClient) -> None:

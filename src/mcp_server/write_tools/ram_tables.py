@@ -45,6 +45,9 @@ async def set_ram_tables(
     whole table was read back and matches. ``restored`` means it failed and the
     earlier table is back. ``unknown`` means neither could be confirmed: tell the
     operator not to drive and quote ``last.detail``.
+
+    With CANary's own ROM an applied change is loaded again by itself after an ECM
+    restart, until ``image_sha256=None`` or ``stop_ram_table_reload``.
     """
     return await audited_post(
         client,
@@ -55,4 +58,20 @@ async def set_ram_tables(
     )
 
 
-__all__ = ["read_ram_tables", "set_ram_tables"]
+async def stop_ram_table_reload(client: DaemonClient, audit: MCPAuditLogger) -> dict[str, Any]:
+    """Stop CANary loading the approved change again after an ECM restart.
+
+    What the ECM runs now is left as it is; use ``set_ram_tables`` with
+    ``image_sha256=None`` to go back to the flashed table, which also stops it.
+    Sends nothing to the ECM.
+    """
+    return await audited_post(
+        client,
+        audit,
+        tool="stop_ram_table_reload",
+        path="/control/ecu/ram-tables/stop-reloading",
+        body={},
+    )
+
+
+__all__ = ["read_ram_tables", "set_ram_tables", "stop_ram_table_reload"]

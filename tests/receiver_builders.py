@@ -11,6 +11,7 @@ import random
 import struct
 from collections import deque
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from typing import Any
 
 import can
@@ -21,9 +22,11 @@ from src.analysis.canary_program import (
     load_canary_program,
     with_receiver,
 )
-from src.analysis.ecm_receiver import load_receiver_code
+from src.analysis.ecm_receiver import load_receiver_code, receiver_config, receiver_layout
 from src.analysis.ram_tables import load_ram_tables
 from src.analysis.rom_map import load_rom_map
+from src.control import ram_table_receiver as rr
+from src.control.rom_backup_recipe import BackupRecipe, load_backup_recipe
 from src.paths import DATA_DIR, REPO_ROOT
 from tests.sh2_interpreter import Sh2
 
@@ -174,6 +177,9 @@ def offset_of(table: str, cell: int = 0) -> int:
 
 #: The map of CANary's own ROM, as the ROM library derives it.
 CANARY_MAP = canary_rom_map(ROM_MAP, RECIPE)
+LAYOUT = receiver_layout(R, LIMITS, CANARY_MAP)
+CONFIG = receiver_config(R, LIMITS, CANARY_MAP)
+CALIBRATION_ID = range(0x8204, 0x820F)
 REQUEST_ID, RESPONSE_ID = 0x7E0, 0x7E8
 
 
@@ -280,3 +286,27 @@ class ReceiverBus:
         if address < len(self.ecm.image):
             return self.ecm.image[address : address + size]
         return self.ecm.ram(address, size)
+
+
+def recipe() -> BackupRecipe:
+    """The vehicle's own session steps, with a request timeout a test can wait for."""
+    loaded = load_backup_recipe(PLATFORM / "rom_backup.yaml", None)
+    pacing = loaded.pacing.model_copy(update={"request_timeout_seconds": 0.02})
+    return loaded.model_copy(update={"pacing": pacing})
+
+
+def named(image: bytes) -> bytes:
+    """``image`` reporting CANary's calibration id, as a built one does."""
+    out = bytearray(image)
+    out[CALIBRATION_ID.start : CALIBRATION_ID.stop] = b"1ZS44ACAN01"
+    return bytes(out)
+
+
+def session(bus: ReceiverBus, config: bytes = CONFIG) -> AbstractContextManager[rr.ReceiverLink]:
+    return rr.receiver_session(
+        open_bus=lambda: bus,  # type: ignore[arg-type, return-value]
+        spec=R,
+        layout=LAYOUT,
+        config=config,
+        recipe=recipe(),
+    )
