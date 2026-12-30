@@ -39,7 +39,7 @@ from src.collection.hat_revision import fitted_hat
 from src.config import HardwareConfig, NonvolatileWriteConfig
 from src.control.audit import ControlAuditLogger
 from src.timefmt import parse_iso_utc
-from src.vehicle_state import VehicleState, engine_running_evidence
+from src.vehicle_state import KEY_ON_STATES, VehicleState, engine_running_evidence
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _BlockContra = TypeVar("_BlockContra", contravariant=True)
@@ -762,7 +762,7 @@ class NonvolatileWriteGuard:
                 "engine_state_unknown",
                 "cannot tell whether the engine is running from fresh OBD data",
             )
-        if state.state in ("engine_running", "ignition_only"):
+        if state.state in KEY_ON_STATES:
             self._check_no_engine(state)
         if state.state != "ignition_only":
             raise AuthorizationRefusedError(
