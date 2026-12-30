@@ -694,7 +694,15 @@ the reasons are below.
   the latch, same values), so `1400` ≥ −2,304. The set threshold is −8,192
   (cal `0x8E94`) and the clear threshold +8,192 (cal `0x8E92`), so knock never
   sets the latch and nothing clears it before engine stop. Read from code; no
-  live test.
+  live test. `124E` is not a long-term value: while knock control is active
+  below 3,000 rpm it is averaged with the retard word `1254` on every
+  102.4 ms tick (`0xFFFF84C3` bit 6), and held when control pauses. Above
+  3,000 rpm the same is done to `1250`, which the latch does not read. The
+  retard itself steps `0x133`/256 (1.2°) per knock event and recovers
+  `0xD`/256 per 10.24 ms pass, about 5° per second. `rom_map.yaml` declares
+  both thresholds (`high_det_set_threshold`, `high_det_clear_threshold`);
+  `ZS44A-Tuned-20261229-1` sets the first to −768 (−3°)
+  (`data/analyses/2026-12-29-high-det-timing-table.md`).
 - **The pass on which the latch sets is bumpless.** With `0xFFFF2842` bit 2
   clear (the previous pass's latch copy) and `0xFFFF2840` bit 6 set, the
   retard word `1254` is written as `13FE` + (trim A − trim B) × 256,

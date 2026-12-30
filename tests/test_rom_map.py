@@ -648,7 +648,8 @@ def test_the_shipped_map_marks_the_fuel_chain_and_trims_editable_in_map_1() -> N
     each verified, so its edits export. Since 2026-11-11 that includes three
     main-calibration words outside the map slots, and since 2026-11-12 the MAF
     transfer curve (F01.8). Since 2026-12-16 the pulse chain's injector
-    constants and short-pulse words (E09.9)."""
+    constants and short-pulse words (E09.9). Since 2026-12-29 the HI DET
+    latch's set threshold."""
     rom_map = load_rom_map(PROFILE)
     editable = [t for t in rom_map.tables if t.editable]
     assert {t.id for t in editable} == {
@@ -665,11 +666,13 @@ def test_the_shipped_map_marks_the_fuel_chain_and_trims_editable_in_map_1() -> N
     assert all(t.confidence == "verified" for t in editable)
 
 
-#: id -> (absolute offset, raw_range). The words 0x073474 and 0x0761C4 read.
+#: id -> (absolute offset, raw_range). The words 0x073474, 0x0761C4 and the
+#: knock task 0x04A2E8 read.
 MAIN_CAL_WORDS = {
     "first_gear_torque_cap": (0x8EBC, (0, 0x7FFF)),
     "first_gear_ratio_threshold": (0x9308, (0, 0x7FFF)),
     "output_shaft_speed_constant": (0x91F8, (1, 0xFFFF)),
+    "high_det_set_threshold": (0x8E94, (0x8000, 0xFFFF)),
 }
 
 
@@ -677,7 +680,9 @@ def test_the_main_calibration_words_are_placed_and_bounded_as_the_code_reads_the
     """Each is one big-endian word in the main calibration, inside the
     checksum range and outside every map slot, so no map switch falls back
     from it. The two the ECM loads sign-extended stop at 0x7FFF (0x8000 would
-    be a negative torque limit), and the divisor excludes 0."""
+    be a negative torque limit), and the divisor excludes 0. The HI DET latch
+    threshold is compared signed with a retard that is never positive, so it
+    stays negative: zero and up would latch with no knock."""
     rom_map = load_rom_map(PROFILE)
     assert rom_map.map_slots is not None
     for table_id, (offset, raw_range) in MAIN_CAL_WORDS.items():
@@ -726,3 +731,17 @@ def test_an_axis_cannot_be_editable() -> None:
     data = _shipped()
     _by_id(data, "fuel_targets_rpm_axis")["editable"] = True
     _refuse(data, "axes of other tables and cannot be editable")
+
+
+def test_the_high_det_set_threshold_decodes_to_degrees_of_retard() -> None:
+    """The word is read signed, in 1/256 degree: 0xE000, on every image to
+    ZS44A-20261228-2, is -32 degrees, past the 9 degree retard limit, so knock
+    could not set the latch (data/analyses/2026-12-29-high-det-timing-table.md).
+    The clear threshold is declared and not editable."""
+    rom_map = load_rom_map(PROFILE)
+    decode = rom_map.table("high_det_set_threshold").decode
+    assert decode is not None and decode.scale is not None
+    assert 0xE000 * decode.scale + decode.offset == -32
+    assert 0xFD00 * decode.scale + decode.offset == -3
+    clear = rom_map.table("high_det_clear_threshold")
+    assert (clear.offset, clear.editable) == (0x8E92, False)

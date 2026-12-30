@@ -28,8 +28,9 @@ manifold pressure, and what belongs in the ECM against the Pi.
 - **The ECM keeps everything fast and everything that must survive a dead Pi.** The Pi
   measures, predicts, learns and explains.
 - **The ECM's fallback timing table was identical to its normal one** (section 5).
-  `ZS44A-Tuned-20261229-1` lowers it 3° in boost. On this calibration only a
-  knock-sensor fault selects it; real knock does not.
+  `ZS44A-Tuned-20261229-1` (built, not flashed) lowers it 3° in boost and moves the
+  latch threshold so 3° of held knock retard below 3,000 rpm selects it. Until then
+  only a knock-sensor fault does.
 
 ## 2. What the stored drives show
 
@@ -222,8 +223,9 @@ are byte-identical. `ZS44A-Tuned-20261229-1` (built, not flashed) lowers trim B 
 boost loads. Reading the knock task for that build showed the latch cannot be set by
 knock on this calibration: its threshold is −32° of learned retard and the retard limit
 is 9°. Only a knock-sensor fault sets it, and that state also holds a fixed 5° of retard.
-So the table protects a deaf ECM, not a knocking one. Moving the threshold (`0x8E94`)
-inside the retard range would make real knock select it
+So through 20261228-2 the table protects a deaf ECM, not a knocking one. The same file
+moves the threshold (`0x8E94`) to −3°, inside the retard range, so sustained knock below
+3,000 rpm selects the table until the engine stops
 (`data/analyses/2026-12-29-high-det-timing-table.md`).
 
 ## 6. Shadow mode
@@ -284,8 +286,8 @@ Each step states its pass condition before it runs. Stop at any step that fails.
 
 ## 8. Decisions for the operator
 
-1. **Flash `ZS44A-Tuned-20261229-1`?** Trim B lowered, section 5. And separately: move
-   the latch threshold so real knock selects that table?
+1. **Flash `ZS44A-Tuned-20261229-1`?** Trim B lowered and the latch threshold moved,
+   section 5. S0 first: it shows whether the sensors would trip the latch on noise.
 1. **Fill the barometer torque map?** Section 4. Needed before any drive well below
    home; nothing else here protects the engine there with the Pi off.
 2. **Which way does silence fail?** This note proposes that a missing measurement makes

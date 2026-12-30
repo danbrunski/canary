@@ -591,6 +591,60 @@ tables:
     confidence: inferred
     evidence: >-
       As trim A in Maps 2-5: placed by the slot copy, not seen live.
+  # -- When knock selects Timing High Det (trim B): the HI DET latch's two
+  # thresholds. Read 2026-12-29 for data/analyses/2026-12-29-high-det-timing-table.md.
+  - id: high_det_set_threshold
+    name: High Det latch set threshold (cal 0x8E94)
+    short_name: High Det set threshold
+    group: ignition
+    editable: true
+    offset: 0x8E94
+    rows: 1
+    cols: 1
+    dtype: be16
+    raw_range: [0x8000, 0xFFFF]
+    decode:
+      kind: linear
+      quantity: knock retard
+      unit: deg
+      scale: 0.00390625
+      offset: -256
+      confidence: verified
+      evidence: >-
+        The word is compared with 0xFFFF1400, which the same task writes from
+        the knock retard word 0xFFFF124E (1/256 degree, zero or negative). Read
+        as a signed word, so the unsigned cell less 65,536, over 256, is
+        degrees: 0xE000 is -32 and 0xFD00 is -3.
+    confidence: verified
+    evidence: >-
+      The knock task 0x04A2E8 sets the HI DET latch (bit 6 of 0xFFFF283F) when
+      0xFFFF1400 is at or below this word (0x04A93E-0x04A954, mov.w and cmp/gt,
+      both signed) while no knock-sensor fault is flagged and the latch is
+      clear. 0xFFFF1400 is the cycle copy of 0xFFFF124E x 255/256, and 124E is
+      the running half-average, every 102.4 ms below 3,000 rpm, of the retard
+      word 0xFFFF1254, which the limit tables 0xCA40/0xCA49 hold to 9 degrees.
+      At 0xE000 (-32 degrees, every image to ZS44A-20261228-2) the latch
+      therefore cannot set from knock; only the fault flag 0xFFFF479D bit 7
+      sets it. The only literal reference to 0x8E94 in the image is this
+      compare. Zero and up would latch at once with no knock, so raw_range
+      keeps the word negative. Code, not a live test: no drive has seen the
+      latch set by knock.
+  - id: high_det_clear_threshold
+    name: High Det latch clear threshold (cal 0x8E92)
+    short_name: High Det clear threshold
+    group: ignition
+    offset: 0x8E92
+    rows: 1
+    cols: 1
+    dtype: be16
+    confidence: verified
+    evidence: >-
+      With the latch set and no knock-sensor fault, the same task clears it
+      when 0xFFFF1400 is above this word (0x04A974-0x04A98A, signed). It is
+      0x2000 (+32 degrees) on every image and 0xFFFF1400 is never positive, so
+      the latch holds until the engine stops (the gate on 0xFFFF4782 bit 5).
+      Not editable: 0xFFFF1400 follows the live retard within a few tenths of
+      a second, so a reachable value would flip the latch with every event.
   - id: timing_trim_rpm_axis
     name: Timing trim rpm axis
     offset: 0xCC93
