@@ -9,6 +9,7 @@ from __future__ import annotations
 import struct
 import zlib
 from dataclasses import dataclass, field
+from pathlib import Path
 
 SIGNATURE = b"UpRev Osiris ROM File Ver 1.0000"
 HEADER = struct.Struct("<8sIIII")
@@ -132,3 +133,9 @@ class Container:
 
     def serialize(self) -> bytes:
         return self.prefix + b"".join(s.serialize() for s in self.sections)
+
+
+def read_image_file(path: Path) -> bytes:
+    """The image in ``path``: an ``.OsirisROM`` container's, or the raw bytes."""
+    raw = path.read_bytes()
+    return Container.parse(raw).decoded() if path.suffix.lower() == ".osirisrom" else raw

@@ -48,6 +48,7 @@ from typing import Any
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from src.analysis.osiris import read_image_file  # noqa: E402
 from src.timefmt import format_epoch  # noqa: E402
 
 LINE = re.compile(r"^\((?P<ts>\d+\.\d+)\)\s+\S+\s+(?P<id>[0-9A-Fa-f]+)#(?P<data>[0-9A-Fa-f]*)")
@@ -238,16 +239,6 @@ def decode(frames: list[Frame], old: bytes, new: bytes) -> dict[str, Any]:
     }
 
 
-def read_image(path: Path) -> bytes:
-    """The 1 MiB image in ``path``: an ``.OsirisROM`` container or raw bytes."""
-    raw = path.read_bytes()
-    if path.suffix.lower() == ".osirisrom":
-        from src.analysis.osiris import Container
-
-        return Container.parse(raw).decoded()
-    return raw
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("capture", type=Path, help="candump -L log of the flash")
@@ -259,8 +250,8 @@ def main(argv: list[str] | None = None) -> int:
     capture = args.capture.read_bytes()
     result = decode(
         parse_candump(capture.decode("ascii", "replace")),
-        read_image(args.old),
-        read_image(args.new),
+        read_image_file(args.old),
+        read_image_file(args.new),
     )
     result = {"capture_sha256": hashlib.sha256(capture).hexdigest(), **result}
     brief = {k: result[k] for k in ("verdict", "boundary", "problems", "before_note", "summary")}

@@ -6892,6 +6892,32 @@
       }
     }
   },
+  "tune_fingerprint.py": {
+    "options": {
+      "--dids": {
+        "action": "_StoreAction",
+        "choices": null,
+        "default": "Path(<repo>/data/dids.yaml)",
+        "dest": "dids",
+        "nargs": null,
+        "option_strings": [
+          "--dids"
+        ],
+        "required": false,
+        "type": "Path"
+      },
+      "rom": {
+        "action": "_StoreAction",
+        "choices": null,
+        "default": null,
+        "dest": "rom",
+        "nargs": "+",
+        "option_strings": [],
+        "required": true,
+        "type": "Path"
+      }
+    }
+  },
   "tuning_report.py": {
     "options": {
       "--config": {

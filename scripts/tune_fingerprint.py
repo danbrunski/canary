@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts.decode_uprev_flash import read_image
+from src.analysis.osiris import read_image_file
 from src.decode.dids import load_did_map
 from src.paths import REPO_ROOT
 
@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dids", type=Path, default=REPO_ROOT / "data" / "dids.yaml")
     args = parser.parse_args(argv)
     for rom in args.rom:
-        image = read_image(rom)
+        image = read_image_file(rom)
         print(f"# {rom.name}: image_sha256 {hashlib.sha256(image).hexdigest()}")
         print(f"    fingerprint: '{fingerprint_of(image, args.dids)}'")
     return 0
