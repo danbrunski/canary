@@ -21,6 +21,12 @@ real program in an interpreter. **Superseded for the ECM side by W12**; the Tuni
 the ECM's RAM and flashing the winner into the ROM Editor, with the step from UpRev's ROM to
 CANary's own. In progress.
 
+**Planned 2026-12-29: W14, reading the ECM's EEPROM.**
+[`W14-eeprom-reading.md`](W14-eeprom-reading.md) saves, shows and compares the part of the ECM a
+ROM backup misses: the VIN, learned values, counters and the fault recording. The read is
+proven on the bench ECM; the truck's copy is wanted before its ROM is replaced. Nothing is
+built.
+
 **Planned 2026-12-29: R31, one owner for the ECM link.**
 [`R31-shared-ecm-link.md`](R31-shared-ecm-link.md) replaces the claims that RAM tables, the ROM
 backup, flashing and verification each make on the ECM with one module that grants turns and
