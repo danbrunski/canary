@@ -25,6 +25,32 @@ transports the project runs (virtual in tests, slcan on the Canable,
 SocketCAN on the Pi HAT) and removes the loop stall completely (numbers
 below), so the extra path buys nothing measurable.
 
+## `canary-can-rx`: receiving in another process (H10.6)
+
+With `hardware.can_receiver.mode: process` none of the above runs. The Rust
+program `canary-can-rx` (`rust/canary_acq`) receives the bus and keeps the last
+five minutes; `src/collection/can_receiver.py` fetches frames from it on the
+event loop and turns them into the same records.
+
+| | `daemon` (default) | `process` |
+|---|---|---|
+| A stall is survived for | about 4 s (the kernel's buffer) | 5 minutes |
+| Frames on the bus while the daemon restarts | not recorded | recorded, up to `backlog_seconds` (60) |
+| The ingest queue is full | frames are dropped at the handoff | frames wait in the receiver |
+| Interface | any python-can adapter | SocketCAN only |
+
+- **Acknowledge after queueing.** A batch not yet in the ingest queue is sent
+  again to the next connection. Records acknowledged but not yet written to
+  disk are lost if the daemon is killed, as in either mode.
+- **Counters** are in `telemetry_sinks.can_receive`: `socket_dropped` is the
+  kernel's loss before Rust read a frame, `buffer_dropped` is frames
+  overwritten because the daemon was away too long, `buffer_high_water` is the
+  most that ever waited.
+- **The wire format** is `rust/canary_acq/src/wire.rs`. Both sides are tested
+  against the bytes in `tests/fixtures/acq_wire/can_v1.txt`. Changing it means
+  a new `VERSION`, and `UPDATE_ACQ_WIRE=1 cargo test -p canary_acq`.
+- **Turning it on:** docs/pi-setup.md, "CAN receiver".
+
 ## Ownership and shutdown rules
 
 - `collect_can()` owns exactly one `CanReader` for the bus it is given. It

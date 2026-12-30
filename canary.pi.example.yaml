@@ -15,6 +15,11 @@ hardware:
     interface: socketcan
     channel: can0
     bitrate: 500000
+  # Receive the bus in a process of its own (canary-can-rx, Rust), which keeps
+  # five minutes of frames while the daemon stalls or restarts. After changing
+  # this run `sudo canary-update`; needs a Rust toolchain (docs/pi-setup.md).
+  # can_receiver:
+  #   mode: process
   # Serial NMEA GPS receiver. Optional — the daemon degrades gracefully without
   # it (logs a reconnect warning and keeps running on CAN/OBD). Prefer the
   # stable /dev/serial/by-id/... symlink over /dev/ttyUSB*, which renumbers on

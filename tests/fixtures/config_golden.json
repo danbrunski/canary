@@ -2048,6 +2048,78 @@
    ],
    "private": {}
   },
+  "CanReceiverConfig": {
+   "decorators": {
+    "computed_fields": [],
+    "field_serializers": [],
+    "field_validators": [],
+    "model_serializers": [],
+    "model_validators": []
+   },
+   "defaults": {
+    "ok": {
+     "backlog_seconds": 60.0,
+     "mode": "daemon",
+     "socket": "/run/canary/can-rx.sock"
+    }
+   },
+   "doc": "Who takes the vehicle's broadcast frames off the bus (H10.6).\n\n``daemon``: the daemon itself, on its own socket. Frames that arrive while\nit is stalled wait in the kernel for about four seconds, and those that\narrive while it restarts are not recorded.\n\n``process``: ``canary-can-rx`` (``rust/canary_acq``), a service of its own\nthat keeps the last five minutes and hands them over. The daemon still\nsends and receives its own OBD requests. If the service is not running no\nbroadcast frame is recorded, ``/status`` (``health.can_receiver``) says\nso, and the daemon keeps trying: it never changes back by itself.",
+   "fields": [
+    {
+     "alias": null,
+     "annotation": "Literal['daemon', 'process']",
+     "constraints": [],
+     "default": "daemon",
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "mode",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    },
+    {
+     "alias": null,
+     "annotation": "Path",
+     "constraints": [],
+     "default": "/run/canary/can-rx.sock",
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "socket",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    },
+    {
+     "alias": null,
+     "annotation": "float",
+     "constraints": [
+      "Ge(ge=0.0)",
+      "Le(le=240.0)"
+     ],
+     "default": 60.0,
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "backlog_seconds",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    }
+   ],
+   "methods": [],
+   "model_config": {
+    "extra": "forbid"
+   },
+   "mro": [
+    "CanReceiverConfig"
+   ],
+   "private": {}
+  },
   "CanaryConfig": {
    "decorators": {
     "computed_fields": [],
@@ -4438,7 +4510,12 @@
     "field_serializers": [],
     "field_validators": [],
     "model_serializers": [],
-    "model_validators": []
+    "model_validators": [
+     [
+      "_receiver_needs_socketcan",
+      "after"
+     ]
+    ]
    },
    "defaults": {
     "error": "ValidationError",
@@ -4513,6 +4590,24 @@
      "json_schema_extra": null,
      "name": "can",
      "required": true,
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    },
+    {
+     "alias": null,
+     "annotation": "CanReceiverConfig",
+     "constraints": [],
+     "default": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
+     },
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "can_receiver",
      "serialization_alias": null,
      "title": null,
      "validation_alias": null
@@ -4672,7 +4767,9 @@
      "validation_alias": null
     }
    ],
-   "methods": [],
+   "methods": [
+    "_receiver_needs_socketcan"
+   ],
    "model_config": {
     "extra": "forbid"
    },
@@ -9114,6 +9211,11 @@
       "channel": "vcan0",
       "interface": "virtual"
      },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
+     },
      "elm327_port": "/dev/ttyUSB0",
      "gps": {
       "baudrate": 9600,
@@ -9632,6 +9734,11 @@
       "channel": "vcan0",
       "interface": "virtual"
      },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
+     },
      "elm327_port": "/dev/ttyUSB0",
      "gps": {
       "baudrate": 9600,
@@ -10028,6 +10135,7 @@
     ],
     "hardware": [
      "can",
+     "can_receiver",
      "elm327_port",
      "gps",
      "hat_adc",
@@ -10274,6 +10382,11 @@
       "bitrate": 500000,
       "channel": "vcan0",
       "interface": "virtual"
+     },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
      "gps": {
@@ -10676,6 +10789,11 @@
       "channel": "vcan0",
       "interface": "virtual"
      },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
+     },
      "elm327_port": "/dev/ttyUSB0",
      "gps": {
       "baudrate": 9600,
@@ -11072,6 +11190,7 @@
     ],
     "hardware": [
      "can",
+     "can_receiver",
      "elm327_port",
      "gps",
      "hat_adc",
@@ -11318,6 +11437,11 @@
       "bitrate": 500000,
       "channel": "vcan0",
       "interface": "virtual"
+     },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
      "gps": {
@@ -11733,6 +11857,11 @@
       "bitrate": 500000,
       "channel": "can0",
       "interface": "socketcan"
+     },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
      "gps": {
@@ -12403,6 +12532,11 @@
       "bitrate": 500000,
       "channel": "/dev/ttyACM0",
       "interface": "slcan"
+     },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
      "gps": {
@@ -13312,6 +13446,11 @@
       "bitrate": 500000,
       "channel": "/dev/ttyACM0",
       "interface": "slcan"
+     },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
      "gps": {
@@ -14281,6 +14420,11 @@
       "channel": "/dev/ttyACM0",
       "interface": "slcan"
      },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
+     },
      "elm327_port": "/dev/ttyUSB0",
      "gps": {
       "baudrate": 9600,
@@ -15187,6 +15331,11 @@
       "channel": "vcan0",
       "interface": "virtual"
      },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
+     },
      "elm327_port": "/dev/ttyUSB0",
      "gps": {
       "baudrate": 9600,
@@ -15583,6 +15732,7 @@
     ],
     "hardware": [
      "can",
+     "can_receiver",
      "elm327_port",
      "gps",
      "hat_adc",
@@ -15829,6 +15979,11 @@
       "bitrate": 500000,
       "channel": "vcan0",
       "interface": "virtual"
+     },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
      "gps": {
@@ -16253,6 +16408,11 @@
       "bitrate": 500000,
       "channel": "/dev/ttyACM0",
       "interface": "slcan"
+     },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
      "gps": {
@@ -16794,6 +16954,7 @@
     ],
     "hardware": [
      "can",
+     "can_receiver",
      "elm327_port",
      "gps",
      "hat_adc",
@@ -17049,6 +17210,11 @@
       "bitrate": 500000,
       "channel": "/dev/ttyACM0",
       "interface": "slcan"
+     },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
      "gps": {
@@ -17609,6 +17775,11 @@
       "channel": "vcan0",
       "interface": "virtual"
      },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
+     },
      "elm327_port": "/dev/ttyUSB0",
      "gps": {
       "baudrate": 9600,
@@ -17988,6 +18159,7 @@
     ],
     "hardware": [
      "can",
+     "can_receiver",
      "elm327_port",
      "gps",
      "hat_adc",
@@ -18234,6 +18406,11 @@
       "bitrate": 500000,
       "channel": "vcan0",
       "interface": "virtual"
+     },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
      "gps": {
@@ -18632,6 +18809,11 @@
       "bitrate": 500000,
       "channel": "vcan0",
       "interface": "virtual"
+     },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
      "gps": {
@@ -19136,6 +19318,11 @@
       "bitrate": 500000,
       "channel": "can0",
       "interface": "socketcan"
+     },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
      "gps": {
@@ -19941,6 +20128,11 @@
       "bitrate": 500000,
       "channel": "canary-sim",
       "interface": "virtual"
+     },
+     "can_receiver": {
+      "backlog_seconds": 60.0,
+      "mode": "daemon",
+      "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/null",
      "gps": {
@@ -22542,6 +22734,7 @@
       ],
       "hardware": [
        "can",
+       "can_receiver",
        "elm327_port",
        "gps",
        "hat_adc",
@@ -22991,7 +23184,8 @@
    "AlertsConfig": "40d2a25efded30311c3a2781c21f2d566f7c0c729af3e365be5c783a60281588",
    "AutoTagConfig": "854532402701043c94e3fbcbeabfcb4c55bf4dbe98e490628def8a6eddbf6879",
    "CanBusConfig": "bd87c3879adcff6ddc4a06b2ed1ae7f1a20625abca1fa40bf2b60e631c36053f",
-   "CanaryConfig": "4b513e0ee9d300c0406275b98deb3dfcde234f9f1b0c62c95563aabd30dab338",
+   "CanReceiverConfig": "ae10b6ea11027933f25a57d81f544239893d3106aa2de4f430c18f6ca5c89c5f",
+   "CanaryConfig": "bf943ce9c767fe8f77be91dc28aa01d16b7b2e66853fd28e85a69fe282d0de9f",
    "CollectionConfig": "68761c8c1f58cf521444cf2ac6d7aeddb216f9fae1f877b56a6bd7c615bbb7cf",
    "CommitteesConfig": "9eb7046514943dd0444615e211830127965478958085f3db5e1691964eab8cbc",
    "CompanionConfig": "8002ff2c0312e9cc9801f7b06f1928332bfec8e3df86d0e4cebded3ea1f5f9f9",
@@ -23001,7 +23195,7 @@
    "EcuFlashConfig": "5a85d7a68bce701a91569aad9f13f479a0421898862b0826c6b74b6c71ff0d8b",
    "FusionConfig": "64ff6779ffadcdd5a69151de887585f0b81a3b618c5f33d405c487724e6848ec",
    "GpsConfig": "f6fb1ecdfeda60fd1f9e36aa57d14068fa3ae74bc973b69fcad0815d2f19e0d7",
-   "HardwareConfig": "c5fc5808913e9d7a47093b36653a7b9bc83e0974ee97ca038796367f9062fb82",
+   "HardwareConfig": "25837c1f26558a87a4280ba619231d2136d2582ff3ecdb354d1abd03742f8801",
    "HatAdcConfig": "82b9b12e1a43f473bc0db97dde65ed369c7a633300fd964f735b811bc0e66f4d",
    "IdleShutdownConfig": "33e046fe129cb22c3f4b282f03b6ac639da3ce5cfde05a9c836a06059f853000",
    "ImuConfig": "63608cdc6cb108a5fec8255ce066c85c8eb29925e26bfa4433cbabf70d76a096",
@@ -23158,6 +23352,36 @@
       "bitrate"
      ],
      "title": "CanBusConfig",
+     "type": "object"
+    },
+    "CanReceiverConfig": {
+     "additionalProperties": false,
+     "description": "Who takes the vehicle's broadcast frames off the bus (H10.6).\n\n``daemon``: the daemon itself, on its own socket. Frames that arrive while\nit is stalled wait in the kernel for about four seconds, and those that\narrive while it restarts are not recorded.\n\n``process``: ``canary-can-rx`` (``rust/canary_acq``), a service of its own\nthat keeps the last five minutes and hands them over. The daemon still\nsends and receives its own OBD requests. If the service is not running no\nbroadcast frame is recorded, ``/status`` (``health.can_receiver``) says\nso, and the daemon keeps trying: it never changes back by itself.",
+     "properties": {
+      "backlog_seconds": {
+       "default": 60.0,
+       "maximum": 240.0,
+       "minimum": 0.0,
+       "title": "Backlog Seconds",
+       "type": "number"
+      },
+      "mode": {
+       "default": "daemon",
+       "enum": [
+        "daemon",
+        "process"
+       ],
+       "title": "Mode",
+       "type": "string"
+      },
+      "socket": {
+       "default": "/run/canary/can-rx.sock",
+       "format": "path",
+       "title": "Socket",
+       "type": "string"
+      }
+     },
+     "title": "CanReceiverConfig",
      "type": "object"
     },
     "CollectionConfig": {
@@ -24007,6 +24231,14 @@
      "properties": {
       "can": {
        "$ref": "#/$defs/CanBusConfig"
+      },
+      "can_receiver": {
+       "$ref": "#/$defs/CanReceiverConfig",
+       "default": {
+        "backlog_seconds": 60.0,
+        "mode": "daemon",
+        "socket": "/run/canary/can-rx.sock"
+       }
       },
       "elm327_port": {
        "title": "Elm327 Port",
@@ -26027,6 +26259,36 @@
      "title": "CanBusConfig",
      "type": "object"
     },
+    "CanReceiverConfig": {
+     "additionalProperties": false,
+     "description": "Who takes the vehicle's broadcast frames off the bus (H10.6).\n\n``daemon``: the daemon itself, on its own socket. Frames that arrive while\nit is stalled wait in the kernel for about four seconds, and those that\narrive while it restarts are not recorded.\n\n``process``: ``canary-can-rx`` (``rust/canary_acq``), a service of its own\nthat keeps the last five minutes and hands them over. The daemon still\nsends and receives its own OBD requests. If the service is not running no\nbroadcast frame is recorded, ``/status`` (``health.can_receiver``) says\nso, and the daemon keeps trying: it never changes back by itself.",
+     "properties": {
+      "backlog_seconds": {
+       "default": 60.0,
+       "maximum": 240.0,
+       "minimum": 0.0,
+       "title": "Backlog Seconds",
+       "type": "number"
+      },
+      "mode": {
+       "default": "daemon",
+       "enum": [
+        "daemon",
+        "process"
+       ],
+       "title": "Mode",
+       "type": "string"
+      },
+      "socket": {
+       "default": "/run/canary/can-rx.sock",
+       "format": "path",
+       "title": "Socket",
+       "type": "string"
+      }
+     },
+     "title": "CanReceiverConfig",
+     "type": "object"
+    },
     "CollectionConfig": {
      "additionalProperties": false,
      "properties": {
@@ -26874,6 +27136,14 @@
      "properties": {
       "can": {
        "$ref": "#/$defs/CanBusConfig"
+      },
+      "can_receiver": {
+       "$ref": "#/$defs/CanReceiverConfig",
+       "default": {
+        "backlog_seconds": 60.0,
+        "mode": "daemon",
+        "socket": "/run/canary/can-rx.sock"
+       }
       },
       "elm327_port": {
        "title": "Elm327 Port",
@@ -29194,6 +29464,18 @@
      "msg": "Field required",
      "type": "missing"
     },
+    {
+     "loc": [
+      "zz_typo"
+     ],
+     "msg": "Extra inputs are not permitted",
+     "type": "extra_forbidden"
+    }
+   ]
+  },
+  "class:CanReceiverConfig": {
+   "error": "ValidationError",
+   "errors": [
     {
      "loc": [
       "zz_typo"

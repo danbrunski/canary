@@ -109,8 +109,15 @@ class VehiclePower:
 
     def note_bus_frame(self, *, at: float | None = None) -> None:
         """A frame from another module was heard (the broadcast sniffer, per
-        frame: a plain store, no lock)."""
-        self._bus_at = time.monotonic() if at is None else at
+        frame: a plain store, no lock).
+
+        ``at`` is when, for a frame handled late (``can_receiver``'s backlog).
+        It never takes the last one heard back: a frame from ten seconds ago is
+        no evidence that the bus has been silent since."""
+        if at is None:
+            self._bus_at = time.monotonic()
+        elif self._bus_at is None or at > self._bus_at:
+            self._bus_at = at
 
     def heard_since(self, moment: float) -> bool:
         """Whether a module was heard after ``moment`` (``time.monotonic()``)."""

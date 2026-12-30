@@ -96,6 +96,10 @@ if [[ -z "${CANARY_HOME:-}" && -r "${ENV_FILE}" ]]; then
   CANARY_HOME="$(sed -n 's/^CANARY_HOME=//p' "${ENV_FILE}" | tail -n 1)"
 fi
 CANARY_HOME="${CANARY_HOME:-/opt/canary}"
+if [[ -z "${CANARY_CONFIG:-}" && -r "${ENV_FILE}" ]]; then
+  CANARY_CONFIG="$(sed -n 's/^CANARY_CONFIG=//p' "${ENV_FILE}" | tail -n 1)"
+fi
+CONFIG_FILE="${CANARY_CONFIG:-/etc/canary/canary.yaml}"
 STATUS_URL="${CANARY_STATUS_URL:-http://localhost:8000/status}"
 CANARY_USER="${CANARY_USER:-canary}"
 VENV_PYTHON="${CANARY_HOME}/.venv/bin/python"
@@ -126,6 +130,13 @@ if [[ ! -r "${DASHBOARD_LIB}" ]]; then
 fi
 # shellcheck source=lib/dashboard_build.sh
 source "${DASHBOARD_LIB}"
+# The Rust acquisition programs. Absent on a checkout older than H10.6, which a
+# rollback can land on: then there is nothing to build or run.
+ACQUISITION_LIB="${CANARY_HOME}/scripts/lib/acquisition.sh"
+if [[ -r "${ACQUISITION_LIB}" ]]; then
+  # shellcheck source=lib/acquisition.sh
+  source "${ACQUISITION_LIB}"
+fi
 
 # The `=== <step> ===` lines and the summary block below are also the progress
 # feed of an update started from the dashboard: src/control/update_runner.py
@@ -294,7 +305,7 @@ else
   self_changed=""
   if [[ "${before}" != "${after}" ]]; then
     self_changed="$(git -C "${CANARY_HOME}" diff --name-only "${before}" "${after}" \
-      | grep -xE 'scripts/update_canary\.sh|scripts/lib/(dashboard_build|install_gps_time|install_hat|install_network)\.sh' | head -n 1 || true)"
+      | grep -xE 'scripts/update_canary\.sh|scripts/lib/(acquisition|dashboard_build|install_gps_time|install_hat|install_network)\.sh' | head -n 1 || true)"
   fi
   if [[ -n "${self_changed}" ]]; then
     echo "${self_changed} changed in ${before} -> ${after}; re-executing the new copy"
@@ -371,6 +382,31 @@ run_pip_install() {
   runuser -u "${CANARY_USER}" -- "${VENV_PYTHON}" -m pip install -e "${CANARY_HOME}"
 }
 
+# decide_acquisition: sets ACQUISITION_WANTED (the programs the config uses) and
+# ACQUISITION_DECISION. An unreadable config is the daemon's to report.
+ACQUISITION_WANTED=""
+ACQUISITION_DECISION=""
+ACQUISITION_REBUILT=0
+decide_acquisition() {
+  local stale
+  ACQUISITION_WANTED=""
+  if [[ ! -r "${ACQUISITION_LIB}" ]]; then
+    ACQUISITION_DECISION="skipped (this version has none)"
+  elif ! ACQUISITION_WANTED="$(acquisition_wanted "${CANARY_HOME}" "${CANARY_USER}" "${CONFIG_FILE}")"; then
+    ACQUISITION_WANTED=""
+    ACQUISITION_DECISION="skipped (could not read ${CONFIG_FILE})"
+  elif [[ -z "${ACQUISITION_WANTED}" ]]; then
+    ACQUISITION_DECISION="skipped (the config uses none)"
+  elif stale="$(acquisition_stale_reason "${CANARY_HOME}" "${CANARY_USER}" "${ACQUISITION_WANTED}")" \
+      && [[ -n "${stale}" ]]; then
+    ACQUISITION_DECISION="ran (${stale})"
+  elif [[ "${FULL}" -eq 1 ]]; then
+    ACQUISITION_DECISION="ran (--full)"
+  else
+    ACQUISITION_DECISION="skipped (built from the current source)"
+  fi
+}
+
 run_install_pi() {
   CANARY_HOME="${CANARY_HOME}" bash "${CANARY_HOME}/scripts/install_pi.sh"
 }
@@ -418,6 +454,18 @@ apply_steps() {
   if [[ "${install}" == ran* ]]; then
     run_install_pi || return $?
   fi
+
+  # Last: it reads the config with the code and packages the steps above put in
+  # place.
+  step "Acquisition programs (${label})"
+  decide_acquisition
+  echo "acquisition programs: ${ACQUISITION_DECISION}"
+  SUMMARY_STEPS+=("${label}acquisition programs: ${ACQUISITION_DECISION}")
+  ACQUISITION_REBUILT=0
+  if [[ "${ACQUISITION_DECISION}" == ran* ]]; then
+    acquisition_build "${CANARY_HOME}" "${CANARY_USER}" "${ACQUISITION_WANTED}" || return $?
+    ACQUISITION_REBUILT=1
+  fi
 }
 
 restart_services() {
@@ -428,6 +476,10 @@ restart_services() {
     args+=(--force)
   fi
   "${CANARY_HOME}/scripts/restart_canary.sh" "${args[@]+"${args[@]}"}" || return $?
+  # After the daemon, so that a refusal above leaves the receiver alone too.
+  if [[ -r "${ACQUISITION_LIB}" && "${ACQUISITION_DECISION}" != *"could not read"* ]]; then
+    acquisition_run "${ACQUISITION_WANTED}" "${ACQUISITION_REBUILT}" || return $?
+  fi
   systemctl restart canary-mcp.service || return $?
   # canary-provision runs this checkout's src/provisioning too (WiFi over
   # Bluetooth, and the socket the dashboard's WiFi page asks). Left running,

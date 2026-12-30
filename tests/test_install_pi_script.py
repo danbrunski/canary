@@ -105,6 +105,7 @@ _INSTALLED_UNIT_FILES = (
     "canary-update.path",
     "canary-update.service",
     "canary-firstboot.service",
+    "canary-can-rx.service",
     "canary-pwr-shutdown.py",
 )
 
@@ -1050,6 +1051,7 @@ def test_phone_setup_update_and_first_boot_units_are_installed(installer: Instal
         "canary-update.path",
         "canary-update.service",
         "canary-firstboot.service",
+        "canary-can-rx.service",
     ):
         assert (units / name).read_text() == (REPO_ROOT / "systemd" / name).read_text()
     enabled = installer.calls("systemctl enable")
@@ -1058,6 +1060,8 @@ def test_phone_setup_update_and_first_boot_units_are_installed(installer: Instal
     # Live now, not at the next boot: an update request from the dashboard
     # must be served on the Pi that was just installed.
     assert "systemctl enable --now canary-update.path" in enabled
+    # Installed, never enabled here: canary-update does, when the config asks.
+    assert not any("canary-can-rx" in line for line in enabled)
     # The oneshot is started only by its path unit.
     assert not [c for c in enabled if c.endswith("canary-update.service")]
 

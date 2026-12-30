@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 from src.collection import tuning_profile
 from src.collection.can_collector import ReceiveStatsCallback, collect_can_from_config
 from src.collection.can_obd_collector import collect_can_obd_from_config
+from src.collection.can_receiver import collect_can_from_receiver
 from src.collection.capture_profiles import CaptureProfileStore
 from src.collection.gps_collector import GpsSpec, collect_gps_from_config
 from src.collection.gps_gpsd import GpsdSpec, collect_gpsd_from_config
@@ -72,6 +73,7 @@ def default_collectors(
     freeze_frame_trigger: FreezeFrameTrigger | None = None,
     force_poll_trigger: ForcePollTrigger | None = None,
     can_receive_stats_callback: ReceiveStatsCallback | None = None,
+    can_receiver_state_callback: Callable[[dict[str, Any]], None] | None = None,
     obd_handoff_stats_callback: Callable[[CollectorHandoffStats], None] | None = None,
     imu_health: ImuHealth | None = None,
     capture_store: CaptureProfileStore | None = None,
@@ -82,6 +84,9 @@ def default_collectors(
     path's cumulative counters — used by the two branches that run the
     standalone sniffer (OBD ``disabled``, and legacy ELM327 beside passive
     CAN); the ``canable`` branch's combined collector has its own loop.
+    With ``hardware.can_receiver.mode: process`` every branch takes the bus from
+    ``canary-can-rx`` instead (H10.6): the same counters then come from it, and
+    ``can_receiver_state_callback`` gets the state of the connection.
     ``imu_health`` (H02.5) is the record the IMU collector keeps its counters
     in, so ``/status`` can read them. ``capture_store`` is the store the daemon's
     capture routes edit (R29.16): the catalog is read from it, so the collectors
@@ -117,6 +122,18 @@ def default_collectors(
         *_usb_adc_collectors(config, reconnect_policy),
         *_kline_collectors(config),
     ]
+
+    from_receiver = config.hardware.can_receiver.mode == "process"
+
+    async def can_receiver(queue: asyncio.Queue[TelemetryRecord], stop: asyncio.Event) -> None:
+        await collect_can_from_receiver(
+            config.hardware.can_receiver,
+            queue,
+            stop,
+            reconnect_policy=reconnect_policy,
+            on_receive_stats=can_receive_stats_callback,
+            on_state=can_receiver_state_callback,
+        )
 
     if config.collection.obd_source == "canable":
         # The operational registry (a flash recorded through the daemon, W06.5)
@@ -155,11 +172,12 @@ def default_collectors(
                 on_scheduler_metrics=obd_scheduler_metrics_callback,
                 on_handoff_stats=obd_handoff_stats_callback,
                 sleeps_with_bus=config.collection.obd_sleeps_with_bus,
+                records_broadcast=not from_receiver,
             )
 
-        return [canable_obd, *aux_collectors]
+        return [canable_obd, *([can_receiver] if from_receiver else []), *aux_collectors]
 
-    async def can(queue: asyncio.Queue[TelemetryRecord], stop: asyncio.Event) -> None:
+    async def daemon_can(queue: asyncio.Queue[TelemetryRecord], stop: asyncio.Event) -> None:
         await collect_can_from_config(
             config.hardware.can,
             queue,
@@ -168,6 +186,7 @@ def default_collectors(
             on_receive_stats=can_receive_stats_callback,
         )
 
+    can = can_receiver if from_receiver else daemon_can
     if config.collection.obd_source == "disabled":
         return [can, *aux_collectors]
 

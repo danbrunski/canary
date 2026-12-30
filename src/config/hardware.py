@@ -28,6 +28,28 @@ class CanBusConfig(StrictModel):
     bitrate: int
 
 
+class CanReceiverConfig(StrictModel):
+    """Who takes the vehicle's broadcast frames off the bus (H10.6).
+
+    ``daemon``: the daemon itself, on its own socket. Frames that arrive while
+    it is stalled wait in the kernel for about four seconds, and those that
+    arrive while it restarts are not recorded.
+
+    ``process``: ``canary-can-rx`` (``rust/canary_acq``), a service of its own
+    that keeps the last five minutes and hands them over. The daemon still
+    sends and receives its own OBD requests. If the service is not running no
+    broadcast frame is recorded, ``/status`` (``health.can_receiver``) says
+    so, and the daemon keeps trying: it never changes back by itself.
+    """
+
+    mode: Literal["daemon", "process"] = "daemon"
+    socket: Path = Path("/run/canary/can-rx.sock")
+    #: How old a frame a daemon that has just started still records: what was on
+    #: the bus while it was starting. Far below ``session_gap_seconds``, so the
+    #: backlog and the live frames are one session.
+    backlog_seconds: float = Field(default=60.0, ge=0.0, le=240.0)
+
+
 class GpsConfig(StrictModel):
     """Serial NMEA GPS receiver for operating-mode detection.
 
@@ -291,6 +313,7 @@ class HardwareConfig(StrictModel):
     hat_revision: HatRevisionSetting = "auto"
     power_board: PowerBoardSetting = "none"
     can: CanBusConfig
+    can_receiver: CanReceiverConfig = CanReceiverConfig()
     gps: GpsConfig = GpsConfig()
     imu: ImuConfig = ImuConfig()
     sensor_can: SensorCanConfig = SensorCanConfig()
@@ -298,3 +321,12 @@ class HardwareConfig(StrictModel):
     hat_adc: HatAdcConfig = HatAdcConfig()
     usb_adc: UsbAdcConfig = UsbAdcConfig()
     kline: KlineConfig = KlineConfig()
+
+    @model_validator(mode="after")
+    def _receiver_needs_socketcan(self) -> Self:
+        if self.can_receiver.mode == "process" and self.can.interface != "socketcan":
+            raise ValueError(
+                "hardware.can_receiver.mode: process receives a SocketCAN interface; "
+                f"hardware.can.interface is {self.can.interface!r}"
+            )
+        return self

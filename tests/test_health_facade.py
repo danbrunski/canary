@@ -298,7 +298,8 @@ def _block_names() -> tuple[str, ...]:
 
 def test_the_block_registry_and_the_type_name_the_same_blocks() -> None:
     assert set(_block_names()) == set(health_mod.DETECTOR_BLOCKS)
-    assert len(_block_names()) == 7  # the seven mailboxes this replaced
+    # The seven mailboxes this replaced, and `can_receiver` (H10.6).
+    assert len(_block_names()) == 8
 
 
 def test_an_unknown_block_is_refused_not_stored_under_a_typo() -> None:
@@ -321,6 +322,7 @@ def test_only_the_per_manager_block_takes_a_key() -> None:
         ("sequence_cadence_refusal", "another cadence", "sequence_cadence_refusal"),
         ("detector_roles", {"isolation_forest": {"effective": "shadow"}}, "detector_roles"),
         ("obd_scheduler", {"active_requests": 3}, "obd_scheduler"),
+        ("can_receiver", {"connected": True}, "can_receiver"),
     ],
 )
 def test_a_block_appears_in_the_snapshot_until_it_is_cleared(

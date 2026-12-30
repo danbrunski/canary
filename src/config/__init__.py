@@ -62,6 +62,7 @@ from src.config.daemon import DAEMON_TRACKED_PATHS as DAEMON_TRACKED_PATHS
 from src.config.daemon import DaemonConfig as DaemonConfig
 from src.config.daemon import DashboardConfig as DashboardConfig
 from src.config.hardware import CanBusConfig as CanBusConfig
+from src.config.hardware import CanReceiverConfig as CanReceiverConfig
 from src.config.hardware import GpsConfig as GpsConfig
 from src.config.hardware import HardwareConfig as HardwareConfig
 from src.config.hardware import HatAdcConfig as HatAdcConfig

@@ -637,6 +637,9 @@ async def run_daemon(
             freeze_frame_trigger=components.freeze_frame_trigger,
             force_poll_trigger=components.force_poll_trigger,
             can_receive_stats_callback=can_receive_stats_observer(components.health_monitor),
+            can_receiver_state_callback=functools.partial(
+                components.health_monitor.set_detector_block, "can_receiver"
+            ),
             obd_handoff_stats_callback=obd_handoff_stats_observer(components.health_monitor),
             imu_health=components.imu_health,
         )

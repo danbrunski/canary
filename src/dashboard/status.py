@@ -553,6 +553,7 @@ def _compact_health(health: dict[str, Any]) -> dict[str, Any]:
             name: _pick(state, _COMPACT_SINK_FIELDS) for name, state in sinks.items()
         },
         "can0": health.get("can0"),
+        "can_receiver": health.get("can_receiver"),
         "obd_scheduler": None if scheduler is None else _compact_scheduler(scheduler),
     }
 

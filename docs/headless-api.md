@@ -122,6 +122,23 @@ the holes in a recorded drive, save the full `/status` and run
 `python -m tools.daemon_stalls <session> --status status.json`.
 
 
+### `/status.health.can_receiver` — the CAN receiver process (H10.6)
+
+Only with `hardware.can_receiver.mode: process`; both views carry it.
+
+```json
+"can_receiver": {"connected": true, "link_up": true, "pending": 0, "expired_total": 0, "connections": 1, "error": null}
+```
+
+- `connected: false` means **no broadcast frame is being recorded**; `error` says why.
+- `link_up` is whether the receiver can read `can0`.
+- `pending` is how many frames wait for this daemon. It rises during a stall and
+  falls back to a few dozen.
+- `expired_total` counts frames a starting daemon skipped as older than
+  `backlog_seconds`. That is not a loss from a recording.
+
+Losses are in `telemetry_sinks.can_receive`.
+
 ## Control API
 
 The Pi installer writes a token to `/etc/canary/control.token` and exports it

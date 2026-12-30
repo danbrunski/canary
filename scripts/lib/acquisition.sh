@@ -1,0 +1,75 @@
+# shellcheck shell=bash
+# The Rust acquisition programs (rust/canary_acq, H10) on a Pi: which ones the
+# config uses, building them, and running exactly those. Sourced by
+# scripts/update_canary.sh. A Pi whose config uses none needs no Rust.
+
+ACQUISITION_BIN_DIR="${CANARY_ACQUISITION_BIN_DIR:-/usr/local/lib/canary}"
+ACQUISITION_PROGRAMS=(canary-can-rx)
+#: What the installed programs were built from.
+ACQUISITION_STAMP="${ACQUISITION_BIN_DIR}/acquisition.rev"
+
+# acquisition_wanted <home> <user> <config>: one program per line.
+acquisition_wanted() {
+  (cd "$1" && runuser -u "$2" -- "$1/.venv/bin/python" -m src.collection.acquisition_programs "$3")
+}
+
+# acquisition_source_rev <home> <user>: the last commit that changed them.
+acquisition_source_rev() {
+  runuser -u "$2" -- git -C "$1" log -1 --format=%H -- \
+    rust/canary_acq rust/Cargo.toml rust/Cargo.lock
+}
+
+# acquisition_stale_reason <home> <user> <wanted>: why they must be built, or
+# nothing when what is installed is current.
+acquisition_stale_reason() {
+  local program
+  for program in $3; do
+    if [[ ! -x "${ACQUISITION_BIN_DIR}/${program}" ]]; then
+      echo "${program} is not installed"
+      return 0
+    fi
+  done
+  if [[ "$(cat "${ACQUISITION_STAMP}" 2>/dev/null)" != "$(acquisition_source_rev "$1" "$2")" ]]; then
+    echo "rust/canary_acq changed"
+  fi
+}
+
+# acquisition_build <home> <user> <wanted>: build as the checkout's owner, then
+# install as root, so nothing the daemon's user can write is run by systemd.
+acquisition_build() {
+  local home="$1" user="$2" program cargo
+  cargo="$(runuser -u "${user}" -- bash -lc 'PATH="$HOME/.cargo/bin:$PATH" command -v cargo' || true)"
+  if [[ -z "${cargo}" ]]; then
+    echo "The config uses $(tr '\n' ' ' <<<"$3")but there is no Rust toolchain to build it with." >&2
+    echo "Install one as ${user} (https://rustup.rs), or set hardware.can_receiver.mode: daemon." >&2
+    return 1
+  fi
+  runuser -u "${user}" -- "${cargo}" build --release --locked -p canary_acq \
+    --manifest-path "${home}/rust/Cargo.toml" || return $?
+  install -d -m 0755 "${ACQUISITION_BIN_DIR}"
+  for program in $3; do
+    # Not over the running file: `install` unlinks it first.
+    install -m 0755 "${home}/rust/target/release/${program}" \
+      "${ACQUISITION_BIN_DIR}/${program}" || return $?
+  done
+  acquisition_source_rev "${home}" "${user}" >"${ACQUISITION_STAMP}"
+}
+
+# acquisition_run <wanted> <rebuilt 0|1>: run the wanted ones, stop the others.
+# A program that was not rebuilt is not restarted: it is holding the frames the
+# restarting daemon is about to ask for.
+acquisition_run() {
+  local program
+  for program in "${ACQUISITION_PROGRAMS[@]}"; do
+    if grep -qx "${program}" <<<"$1"; then
+      systemctl enable "${program}.service" || return $?
+      if [[ "$2" -eq 1 ]]; then
+        systemctl restart "${program}.service" || return $?
+      else
+        systemctl start "${program}.service" || return $?
+      fi
+    elif systemctl is-enabled --quiet "${program}.service" 2>/dev/null; then
+      systemctl disable --now "${program}.service" || return $?
+    fi
+  done
+}

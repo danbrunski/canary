@@ -31,6 +31,7 @@ from src.paths import REPO_ROOT
 UPDATE_SCRIPT = REPO_ROOT / "scripts" / "update_canary.sh"
 RESTART_SCRIPT = REPO_ROOT / "scripts" / "restart_canary.sh"
 DASHBOARD_LIB = REPO_ROOT / "scripts" / "lib" / "dashboard_build.sh"
+ACQUISITION_LIB = REPO_ROOT / "scripts" / "lib" / "acquisition.sh"
 
 # Exit codes documented in update_canary.sh usage() and docs/pi-setup.md.
 EXIT_CAPTURE = 3
@@ -144,7 +145,22 @@ _VENV_PYTHON_SHIM = (
 if [[ "$*" == *"pip check"* ]]; then
   exit "${SHIM_PIP_CHECK_EXIT:-0}"
 fi
+if [[ "$*" == *"acquisition_programs"* ]]; then
+  printf '%s' "${SHIM_ACQUISITION:-}"
+fi
 exit 0
+"""
+)
+
+# cargo: "builds" the program into the checkout's rust/target.
+_CARGO_SHIM = (
+    "#!/usr/bin/env bash\n"
+    + _LOG_PRELUDE
+    + """
+[[ "${SHIM_CARGO_EXIT:-0}" -eq 0 ]] || exit "${SHIM_CARGO_EXIT}"
+target="$(dirname "${@: -1}")/target/release"
+mkdir -p "${target}"
+echo "built $(date +%N)" >"${target}/canary-can-rx"
 """
 )
 
@@ -220,6 +236,7 @@ def harness(tmp_path: Path) -> Harness:
     shutil.copy(RESTART_SCRIPT, upstream / "scripts" / "restart_canary.sh")
     (upstream / "scripts" / "lib").mkdir()
     shutil.copy(DASHBOARD_LIB, upstream / "scripts" / "lib" / "dashboard_build.sh")
+    shutil.copy(ACQUISITION_LIB, upstream / "scripts" / "lib" / "acquisition.sh")
     _write_exec(upstream / "scripts" / "install_pi.sh", _INSTALL_PI_SHIM)
     (upstream / "src" / "dashboard" / "static").mkdir(parents=True)
     (upstream / "src" / "dashboard" / "static" / "index.html").write_text("<html/>\n")
@@ -266,6 +283,7 @@ def harness(tmp_path: Path) -> Harness:
         "CANARY_ENV": str(tmp_path / "no-such-canary.env"),
         "CANARY_USER": "tester",
         "CANARY_CGROUP_DIR": str(cgroup_dir),
+        "CANARY_ACQUISITION_BIN_DIR": str(tmp_path / "acquisition"),
         "CANARY_HEALTH_WAIT_SECONDS": "3",
         "CANARY_HEALTH_POLL_SECONDS": "0.05",
         "CANARY_STATUS_URL": "http://shim/status",
@@ -841,12 +859,93 @@ def test_summary_block_names_every_outcome(harness: Harness) -> None:
     assert lines[1].startswith("dashboard build: ")
     assert lines[2].startswith("pip install: ")
     assert lines[3].startswith("install_pi.sh: ")
-    assert lines[4] == "restart: ok"
-    assert lines[5].startswith("health: ok after ") and lines[5].endswith(" s")
-    assert lines[6].startswith("memory limits: enforced (memory.max max")
-    assert lines[7] == "rollback: none"
-    assert lines[8] == "result: updated (exit 0)"
-    assert lines[9].startswith("total: ") and lines[9].endswith(" s")
+    assert lines[4] == "acquisition programs: skipped (the config uses none)"
+    assert lines[5] == "restart: ok"
+    assert lines[6].startswith("health: ok after ") and lines[6].endswith(" s")
+    assert lines[7].startswith("memory limits: enforced (memory.max max")
+    assert lines[8] == "rollback: none"
+    assert lines[9] == "result: updated (exit 0)"
+    assert lines[10].startswith("total: ") and lines[10].endswith(" s")
+
+
+# ---------------------------------------------------------------------------
+# The Rust acquisition programs (H10.6)
+# ---------------------------------------------------------------------------
+USES_CAN_RX = {"SHIM_ACQUISITION": "canary-can-rx\n"}
+
+
+def _with_cargo(harness: Harness) -> None:
+    # Where rustup puts it: on no PATH that root or a service has.
+    _write_exec(harness.tmp / ".cargo" / "bin" / "cargo", _CARGO_SHIM)
+
+
+def test_a_pi_that_uses_no_rust_program_builds_none(harness: Harness) -> None:
+    result = harness.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (harness.tmp / "acquisition").exists()
+    assert not harness.calls("systemctl restart canary-can-rx")
+
+
+def test_the_receiver_is_built_once_and_then_left_running(harness: Harness) -> None:
+    _with_cargo(harness)
+    installed = harness.tmp / "acquisition" / "canary-can-rx"
+
+    first = harness.run(**USES_CAN_RX)
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert "acquisition programs: ran (canary-can-rx is not installed)" in first.stdout
+    built = installed.read_text()
+    lines = harness.log_lines()
+    assert lines.index("systemctl restart canary.service") < lines.index(
+        "systemctl restart canary-can-rx.service"
+    ), "a refused daemon restart must leave the receiver alone"
+
+    # Restarting it would throw away the frames the new daemon asks it for.
+    harness.commit_upstream("docs", **{"docs/readme.md": "new docs\n"})
+    second = harness.run(**USES_CAN_RX)
+    assert "acquisition programs: skipped (built from the current source)" in second.stdout
+    assert harness.calls("systemctl start canary-can-rx.service")
+    assert not harness.calls("systemctl restart canary-can-rx.service")
+    assert installed.read_text() == built
+
+    harness.commit_upstream("rx", **{"rust/canary_acq/src/lib.rs": "// new\n"})
+    third = harness.run(**USES_CAN_RX)
+    assert "acquisition programs: ran (rust/canary_acq changed)" in third.stdout
+    assert harness.calls("systemctl restart canary-can-rx.service")
+    assert installed.read_text() != built
+
+
+def test_a_receiver_the_config_dropped_is_stopped(harness: Harness) -> None:
+    result = harness.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert harness.calls("systemctl disable --now canary-can-rx.service")
+
+
+def test_without_a_rust_toolchain_the_update_stops_before_the_restart(harness: Harness) -> None:
+    before = harness.head()
+    harness.commit_upstream("docs", **{"docs/readme.md": "new docs\n"})
+    result = harness.run("--no-rollback", PATH=f"{harness.bin_dir}:/usr/bin:/bin", **USES_CAN_RX)
+    assert result.returncode == EXIT_LEFT_BROKEN, result.stdout + result.stderr
+    assert "no Rust toolchain" in result.stderr
+    assert harness.canary_restarts() == 0
+    assert harness.head() != before
+
+
+def test_a_failed_build_installs_nothing(harness: Harness) -> None:
+    _with_cargo(harness)
+    result = harness.run("--no-rollback", SHIM_CARGO_EXIT="101", **USES_CAN_RX)
+    assert result.returncode == EXIT_LEFT_BROKEN, result.stdout + result.stderr
+    assert not (harness.tmp / "acquisition" / "canary-can-rx").exists()
+
+
+def test_the_helper_and_the_config_name_the_same_programs() -> None:
+    from src.collection.acquisition_programs import PROGRAMS
+
+    text = ACQUISITION_LIB.read_text()
+    assert f"ACQUISITION_PROGRAMS=({' '.join(PROGRAMS)})" in text
+    for program in PROGRAMS:
+        unit = (REPO_ROOT / "systemd" / f"{program}.service").read_text()
+        assert f"ExecStart=/usr/local/lib/canary/{program} " in unit
+        assert (REPO_ROOT / "rust" / "canary_acq" / "src" / "bin" / f"{program}.rs").is_file()
 
 
 def test_usage_documents_the_exit_codes(harness: Harness) -> None:

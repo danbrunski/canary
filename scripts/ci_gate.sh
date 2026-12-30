@@ -32,6 +32,9 @@
 #   pytest's are (T01.10). Full lint, vitest and playwright e2e (ci.yml
 #   `frontend`) are run by hand while CI is off (AGENTS.md).
 #
+# - Rust, only when <base>..<commit> touches rust/: rustfmt, clippy and the tests
+#   of canary_acq, the programs a Pi runs (H10). Seconds, since target/ is kept.
+#
 # Why not inside the pre-push hook: git opens the connection to GitHub before
 # the hook runs, and GitHub closed it during the ~7 min gate on 2026-09-23
 # ("Connection to github.com closed by remote host"), so a green gate still
@@ -162,6 +165,15 @@ start=$(date +%s)
         "$venv/pytest" -q -rf -p no:cacheprovider -m ml_training 2>&1 | tail -6
         [[ ${PIPESTATUS[0]} -ne 0 ]] && { echo "✗ ml_training tier failed" >&2; exit 1; }
       fi
+    fi
+
+    if [[ "$range" != *..* ]] \
+        || ! git -C "$wt" diff --quiet "${range%%..*}" "$sha" -- rust tests/fixtures/acq_wire; then
+      echo "==> rust/canary_acq: rustfmt, clippy, tests"
+      export CARGO_TARGET_DIR="$stamp_dir/rust-target"
+      ( cd rust && cargo fmt -p canary_acq --check \
+        && cargo clippy -q --locked -p canary_acq --all-targets -- -D warnings \
+        && cargo test -q --locked -p canary_acq 2>&1 | tail -30 ) || exit 1
     fi
 
     mapfile -t frontend < <(git -C "$wt" diff --name-only "${range%%..*}" "$sha" 2>/dev/null \

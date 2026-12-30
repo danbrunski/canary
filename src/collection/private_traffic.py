@@ -138,8 +138,13 @@ def exclude(message: can.Message, *, now: float | None = None) -> bool:
     arbitration_id = int(message.arbitration_id)
     if not any(arbitration_id in w.ids for w in windows):
         return False
-    at = _acquired_at(message, time.time() if now is None else now)
-    for window in windows:
+    return exclude_frame(arbitration_id, _acquired_at(message, time.time() if now is None else now))
+
+
+def exclude_frame(arbitration_id: int, at: float) -> bool:
+    """:func:`exclude` for a frame whose acquisition time ``at`` is known
+    (``can_receiver``, which gets the kernel's stamp however old it is)."""
+    for window in _windows:
         if window.covers(arbitration_id, at):
             with _lock:
                 _dropped[window.owner] = _dropped.get(window.owner, 0) + 1
@@ -170,6 +175,7 @@ __all__ = [
     "RETAIN_SECONDS",
     "dropped",
     "exclude",
+    "exclude_frame",
     "hold",
     "is_private",
     "release",

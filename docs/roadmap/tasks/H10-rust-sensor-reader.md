@@ -4,8 +4,8 @@ Part of [H00](H00-hat-integration-README.md). Opened 2026-12-29 from the operato
 question: could CANary on the Pi send the TMAP's pressure to the ECM quickly enough
 to be useful?
 
-**Status: Part A's first four items are built (2026-12-29) and need one drive on the Pi to
-confirm. Nothing else here is built.** The ECM patch that would use the reading is
+**Status 2026-12-29: Part A's stalls are fixed and confirmed on a drive. The Rust CAN receiver
+(H10.6) is built and tested at the desk, off by default, and has not run on a Pi.** The ECM patch that would use the reading is
 separate and stays in [adaptive ECU control](../../skunkworks/adaptive-ecu-control.md).
 
 ## The short version
@@ -162,7 +162,7 @@ proven on the Pi.** H10.1 does that.
 
 | Part of the daemon | Share of the load | Verdict |
 |---|---|---|
-| **CAN receive and store** | about 1,150 of 1,560 rows/s (73 %) | **Best candidate.** Most of the garbage comes from here |
+| **CAN receive** | about 1,150 of 1,560 rows/s (73 %) | **Yes, H10.6.** Storing stays in Python |
 | **ADC reader** | 330 rows/s with the other sensors | **Yes, Part C.** It is small and time-critical |
 | OBD poller | about 70 rows/s | No. Large, still changing, and mostly waiting on the ECM |
 | Parquet writer | 29 ms per 10,000 rows (laptop) | Not alone. The file writing is already C++; it would move with CAN |
@@ -173,12 +173,36 @@ proven on the Pi.** H10.1 does that.
 **Rust would not fix the stalls by itself.** A Rust library inside the daemon still waits when
 it hands data to Python. What helps is a separate process, or not creating the Python objects.
 
-- [ ] **H10.6 Decide on a Rust CAN recorder, after a drive with Part A in place.** It would be
-  its own process: read `can0`, apply the change-only rule, write the session's CAN chunks, and
-  pass the daemon only the frames it decodes live. Raw CAN would then survive a daemon restart.
-  **Do it if** stalls over 30 ms remain, or the daemon needs the CPU time. **The cost:** the
-  change-only rule, capture modes, the arming gate and session rotation all have to behave
-  exactly as they do now, proven on stored sessions.
+- [~] **H10.6 A Rust process that receives and buffers CAN** (operator, 2026-12-29). *Built and
+  tested at the desk; it has not run on a Pi yet.* It is a receiver, not the recorder first
+  sketched here: it writes no files, so the change-only rule, the arming gate, capture modes and
+  session rotation stay in Python exactly as they are.
+  - **`canary-can-rx`** (`rust/canary_acq`) opens `can0` itself, never transmits, and keeps the
+    last 524,288 frames: five minutes, 17 MB. Each frame has a number.
+  - **It hands them over at the daemon's pace**, on a Unix socket, in batches of up to 512. The
+    daemon acknowledges a batch once it is in the ingest queue. Until then the frames are still
+    owed, so a stall makes the daemon late and a restart makes it later; neither loses any.
+  - **Every loss is counted, and only where it happens:** `socket_dropped` (the kernel's buffer
+    filled before Rust read it) and `buffer_dropped` (the daemon was away for more than five
+    minutes), both in `telemetry_sinks.can_receive`.
+  - **A daemon that has just started takes up to 60 s of backlog** (`backlog_seconds`). One that
+    only lost the connection takes everything it is owed.
+  - **The OBD loop's own socket** then receives diagnostic frames only (`0x700`-`0x7FF`), about
+    1,700 fewer frames a second through Python. While the vehicle sleeps it listens to
+    everything again, so waking does not depend on the receiver.
+  - **Off by default:** `hardware.can_receiver.mode: daemon | process`. In `process` mode a
+    missing receiver is named in `/status` (`health.can_receiver`) and retried. The daemon never
+    goes back to reading the bus by itself.
+  - **One known difference:** requests sent from a *second* socket in the daemon (the ad-hoc OBD
+    route, for example) are recorded today and are not in `process` mode. The replies still are.
+
+  | Checked at the desk | Result |
+  |---|---|
+  | 40 s of the 12-29 drive, daemon stalled for 3 s and 6 s, then stopped for 8 s and started again | 45,449 frames sent, 45,449 stored, identical and in order |
+  | 2,000 random frames by both paths (extended, remote, error and private ones included) | the same records |
+
+  **Owed on a Pi:** the cold-start test on `vcan0` that lost 2,618 frames (H10.5), expecting none;
+  then one drive, comparing `can0.rx_packets` with `can_receive.records_processed`.
 
 ## Part C — The experiment: a Rust ADC reader
 

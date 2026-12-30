@@ -190,6 +190,24 @@ candump can0
 
 Stop with `Ctrl-C`. More details are in `docs/can-setup.md`.
 
+### CAN receiver (optional)
+
+By default the daemon receives the bus itself: frames that arrive while it
+restarts are not recorded, and a stall of more than about four seconds loses
+some. `canary-can-rx` is a small Rust program that receives the bus in a process
+of its own and keeps the last five minutes for the daemon.
+
+1. Install a Rust toolchain for the `canary` user (<https://rustup.rs>). The first
+   build also needs the network, for one library.
+2. In `/etc/canary/canary.yaml`, under `hardware:`, set
+   `can_receiver: {mode: process}`.
+3. Run `sudo canary-update`. It builds the program into `/usr/local/lib/canary/`
+   and starts `canary-can-rx.service`.
+
+`/status` then has `health.can_receiver`; `connected: true` is the check. The log
+is `journalctl -u canary-can-rx`. To go back, set `mode: daemon` and run
+`sudo canary-update` again: it stops the service.
+
 ## 5. Build The Dashboard
 
 `install_pi.sh` builds the browser dashboard (`pnpm install --frozen-lockfile

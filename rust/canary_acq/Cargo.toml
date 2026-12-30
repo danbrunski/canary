@@ -1,0 +1,12 @@
+[package]
+name = "canary_acq"
+description = "Acquisition processes that keep reading while the Python daemon stalls (H10): the CAN receiver"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The only one: SocketCAN, spidev and Unix sockets are plain system calls, and
+# the Pi builds this itself.
+libc = "0.2"

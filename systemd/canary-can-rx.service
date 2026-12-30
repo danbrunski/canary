@@ -1,0 +1,36 @@
+[Unit]
+Description=CANary CAN receiver: keeps the bus while the daemon stalls or restarts
+# Used with `hardware.can_receiver.mode: process` (H10.6). scripts/update_canary.sh
+# builds the program, and enables or disables this unit to match the config.
+# No dependency on canary.service in either direction: outliving the daemon is
+# the point. An interface that is down is retried by the program itself.
+After=can0.service systemd-tmpfiles-setup.service
+ConditionPathExists=/usr/local/lib/canary/canary-can-rx
+
+[Service]
+Type=simple
+User=canary
+Group=canary
+ExecStart=/usr/local/lib/canary/canary-can-rx --interface can0 --socket /run/canary/can-rx.sock
+Restart=always
+RestartSec=1
+# It needs a few milliseconds of CPU a second and must not wait behind the
+# daemon for them, nor be the one the kernel kills when the daemon runs away.
+Nice=-10
+OOMScoreAdjust=-900
+MemoryMax=64M
+MemorySwapMax=0
+
+# Raw CAN sockets as a non-root user.
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectSystem=strict
+ReadWritePaths=/run/canary
+
+[Install]
+WantedBy=multi-user.target

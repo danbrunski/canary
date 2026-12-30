@@ -89,6 +89,7 @@ DetectorBlock = Literal[
     "sequence_cadence_refusal",
     "detector_roles",
     "obd_scheduler",
+    "can_receiver",
     "capture_profile_gate",
     "segmenter_fallback",
 ]
@@ -189,6 +190,9 @@ DETECTOR_BLOCKS: dict[str, _BlockSpec] = {
     "detector_roles": _BlockSpec(_copy_mapping, snapshot_key="detector_roles"),
     #: The latest adaptive OBD scheduler snapshot.
     "obd_scheduler": _BlockSpec(_scheduler_metrics, snapshot_key="obd_scheduler", tail=True),
+    #: H10.6 — whether ``canary-can-rx`` is connected and how far behind this
+    #: daemon is; absent when the daemon receives the bus itself.
+    "can_receiver": _BlockSpec(_copy_mapping, snapshot_key="can_receiver", tail=True),
     #: R03.12 — the latest tick's capture-profile gate verdict
     #: (``{scoring_allowed, profile, source, …}``), ``None`` before the first
     #: scorable row. ``/status`` detectors surface it so a withheld IF/sequence

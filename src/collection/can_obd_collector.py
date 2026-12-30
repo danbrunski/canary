@@ -33,6 +33,7 @@ import can
 
 from src.collection.can_bus import add_drops, broadcast_tap, bus_factory, socket_drops
 from src.collection.can_obd_loop import run_can_obd_loop
+from src.collection.can_receiver import DIAGNOSTIC_FILTERS, wake_tap
 from src.collection.obd_reading import (
     JsonlReadingWriter,
     ObdReading,
@@ -185,6 +186,7 @@ async def collect_can_obd_from_config(
     on_handoff_stats: Callable[[CollectorHandoffStats], None] | None = None,
     power: VehiclePower = VEHICLE_POWER,
     sleeps_with_bus: bool = False,
+    records_broadcast: bool = True,
 ) -> None:
     """Daemon producer for the Canable-native path.
 
@@ -197,6 +199,12 @@ async def collect_can_obd_from_config(
     request only filled the transmit queue until ``ENOBUFS`` and a reconnect
     warning, once a minute (2026-10-05). It waits, says so once, and starts
     when a battery appears. Without a 12 V reading it runs as it always did.
+
+    Without ``records_broadcast`` another collector records the bus
+    (``can_receiver``, H10.6). This one's socket then takes only diagnostic
+    frames while it polls. While the vehicle sleeps it listens to everything
+    again, storing nothing: hearing the engine start must not depend on the
+    receiver being up.
 
     ``on_handoff_stats`` (C03.6) receives the collector's cumulative
     thread-handoff and ingest-queue drop counters each time scheduler metrics
@@ -280,7 +288,9 @@ async def collect_can_obd_from_config(
         # workers have returned so a late callback can never touch the queue.
         enqueue = threadsafe_enqueue(loop, queue, on_drop=drop_counter, name="canable-obd")
 
-        on_frame = broadcast_tap(power, enqueue)
+        on_frame = broadcast_tap(power, enqueue) if records_broadcast else wake_tap(power)
+        if not records_broadcast:
+            bus.set_filters(None)
 
         def on_reading(reading: ObdReading) -> None:
             enqueue(reading_to_record(reading))
@@ -310,6 +320,8 @@ async def collect_can_obd_from_config(
             if sleeps_with_bus and power.connection() == "vehicle":
                 if not await listen_until_awake(bus, on_frame, thread_stop, power, slept_at):
                     return None
+            if not records_broadcast:
+                bus.set_filters(DIAGNOSTIC_FILTERS)
             if sleeps_with_bus:
                 watcher = asyncio.create_task(_watch_for_sleep())
             try:

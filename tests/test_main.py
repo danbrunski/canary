@@ -117,6 +117,7 @@ async def test_default_collectors_use_canable_obd_by_default(
         on_scheduler_metrics=None,
         on_handoff_stats=None,
         sleeps_with_bus=False,
+        records_broadcast=True,
     ):
         captured["spec"] = spec
         captured["queue"] = queue
@@ -183,6 +184,7 @@ async def test_default_collectors_loads_custom_pids_when_present(
         on_scheduler_metrics=None,
         on_handoff_stats=None,
         sleeps_with_bus=False,
+        records_broadcast=True,
     ):
         captured["spec"] = spec
         stop_event.set()
