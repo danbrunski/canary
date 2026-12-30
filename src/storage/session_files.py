@@ -165,27 +165,31 @@ def chunk_time_range(chunk: Path) -> tuple[pd.Timestamp, pd.Timestamp] | None:
 
         if stat.st_size > 0:
             meta = pq.ParquetFile(chunk).metadata  # type: ignore[no-untyped-call, unused-ignore]
-            names = list(meta.schema.names)
-            if "timestamp" in names and meta.num_row_groups:
-                column = names.index("timestamp")
-                lows: list[pd.Timestamp] = []
-                highs: list[pd.Timestamp] = []
-                complete = True
-                for group in range(meta.num_row_groups):
-                    stats = meta.row_group(group).column(column).statistics
-                    low = None if stats is None or not stats.has_min_max else footer_utc(stats.min)
-                    high = None if stats is None or not stats.has_min_max else footer_utc(stats.max)
-                    if low is None or high is None:
-                        complete = False
-                        break
-                    lows.append(low)
-                    highs.append(high)
-                if complete:
-                    found = (min(lows), max(highs))
+            found = footer_time_range(meta)
     except Exception:  # noqa: BLE001 - unknown range: the reader keeps the chunk
         found = None
     _CHUNK_RANGES[key] = found
     return found
+
+
+def footer_time_range(meta: Any) -> tuple[pd.Timestamp, pd.Timestamp] | None:
+    """The ``timestamp`` range of a chunk's Parquet metadata; ``None`` when a row group
+    does not say."""
+    names = list(meta.schema.names)
+    if "timestamp" not in names or not meta.num_row_groups:
+        return None
+    column = names.index("timestamp")
+    lows: list[pd.Timestamp] = []
+    highs: list[pd.Timestamp] = []
+    for group in range(meta.num_row_groups):
+        stats = meta.row_group(group).column(column).statistics
+        low = None if stats is None or not stats.has_min_max else footer_utc(stats.min)
+        high = None if stats is None or not stats.has_min_max else footer_utc(stats.max)
+        if low is None or high is None:
+            return None
+        lows.append(low)
+        highs.append(high)
+    return min(lows), max(highs)
 
 
 def chunks_overlapping(chunks: list[Path], lo: pd.Timestamp, hi: pd.Timestamp) -> list[Path]:

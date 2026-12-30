@@ -100,7 +100,8 @@ class AirChargeCalibration:
     """Every value the steady-state chain reads, from one image and slot."""
 
     image_sha256: str
-    slot: int
+    #: ``None`` in a program without map slots.
+    slot: int | None
     #: Slot ``+0x762`` (RAM ``0xFFFFB7A2``).
     k: int
     #: Cal ``0x89D2``.
@@ -119,7 +120,13 @@ class AirChargeCalibration:
 
     @classmethod
     def from_image(
-        cls, image: bytes, *, model: ApplicationModel, rom_map: RomMap, slot: int, image_sha256: str
+        cls,
+        image: bytes,
+        *,
+        model: ApplicationModel,
+        rom_map: RomMap,
+        slot: int | None,
+        image_sha256: str,
     ) -> AirChargeCalibration:
         """Read the calibration after the model's program and calibration
         checks (``wrong_program``, ``patch_missing``, ``unmodelled_logic``)

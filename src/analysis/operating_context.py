@@ -442,7 +442,8 @@ class ResolvedContext:
     image_sha256: str
     revision: str | None
     program_id: str
-    slot: int
+    #: ``None`` in a program without map slots.
+    slot: int | None
     fuel_comp: ResolvedLookup
     trim_a: ResolvedLookup
     trim_b: ResolvedLookup
@@ -491,7 +492,7 @@ def _lookup(
     model: ApplicationModel,
     *,
     kind: str,
-    slot: int,
+    slot: int | None,
     rows: AxisDecl,
     columns: AxisDecl,
     node_id: str,
@@ -568,9 +569,10 @@ def resolve_context(
     *,
     application_model: tuple[ApplicationModel, str],
     expected_sha256: str,
-    slot: int,
+    slot: int | None,
 ) -> ResolvedContext:
-    """The context's tables for one slot of a W08 library image. Refuses by
+    """The context's tables for one slot of a W08 library image (``None``: its program
+    has no map slots), read with the model and map of that image's program. Refuses by
     name: ``image_hash_mismatch``, ``wrong_program`` / ``patch_missing`` /
     ``unmodelled_logic`` (the application model's identity, the calibration
     ID, the program literals), ``table_missing``, ``table_unverified``,
@@ -665,12 +667,12 @@ def image_tables(
     *,
     application_model: tuple[ApplicationModel, str],
     expected_sha256: str,
-) -> Callable[[int], ResolvedContext]:
+) -> Callable[[int | None], ResolvedContext]:
     """``slot -> ResolvedContext`` for one library image, cached per slot
     (refusals included: one slot's refusal is not retried every sample)."""
-    cache: dict[int, ResolvedContext | ContextRefusalError] = {}
+    cache: dict[int | None, ResolvedContext | ContextRefusalError] = {}
 
-    def for_slot(slot: int) -> ResolvedContext:
+    def for_slot(slot: int | None) -> ResolvedContext:
         if slot not in cache:
             try:
                 cache[slot] = resolve_context(
@@ -781,7 +783,7 @@ def contract(
     observed = {d.ram for d in definition.inputs.values()} | {
         a for d in definition.inputs.values() for a in d.feeds
     }
-    identity = twin.map_identity
+    identity = twin.map_identity if rom_map.map_slots is not None else None
     fuel, trim = definition.fuel_comp, definition.timing_trim
     trim_output = applicability(model, model_sha, trim.application_output)
     body: dict[str, Any] = {
@@ -797,7 +799,9 @@ def contract(
             name: _input_contract(decl, stored_decode(decl.channel, catalog))
             for name, decl in definition.inputs.items()
         },
-        "map_identity": {
+        "map_identity": None
+        if identity is None
+        else {
             "from": definition.map_identity_from,
             "channels": identity.channels(),
             "max_age_s": identity.max_age_s,
@@ -899,7 +903,11 @@ def _hit(hit: AxisHit, axis_raw: Sequence[int], decode: Decode | None) -> dict[s
 class ContextProvider:
     """One vehicle's context: the definition, the shared rules it reads (twin
     map identity, application model, catalog, W08 map) and the tables of the
-    image the data ran under (``tables``: slot -> :class:`ResolvedContext`)."""
+    image the data ran under (``tables``: slot -> :class:`ResolvedContext`).
+
+    The model and map are those of the image's program
+    (:func:`~src.analysis.ecu_program.program_view`). One without map slots has one set
+    of tables, ``tables(None)``, and no map-identity channels."""
 
     definition: ContextDefinition
     definition_sha256: str
@@ -907,14 +915,14 @@ class ContextProvider:
     application_model: tuple[ApplicationModel, str]
     rom_map: RomMap
     catalog: DidMap
-    tables: Callable[[int], ResolvedContext]
+    tables: Callable[[int | None], ResolvedContext]
     _decodes: dict[str, StoredDecode] = field(default_factory=dict, init=False)
 
     def __post_init__(self) -> None:
         check_catalog(self.definition, self.catalog)
         for decl in self.definition.inputs.values():
             self._decodes[decl.channel] = stored_decode(decl.channel, self.catalog)
-        for spec in self.twin.map_identity.channels():
+        for spec in self._identity_channels():
             self._decodes[spec] = stored_decode(spec, self.catalog)
 
     @classmethod
@@ -924,7 +932,7 @@ class ContextProvider:
         *,
         rom_map: RomMap,
         application_model: tuple[ApplicationModel, str],
-        tables: Callable[[int], ResolvedContext],
+        tables: Callable[[int | None], ResolvedContext],
         dids_path: Path = DIDS_YAML,
     ) -> ContextProvider:
         definition, sha = load_context_definition(profile_dir)
@@ -950,10 +958,13 @@ class ContextProvider:
             role=role,
         )
 
+    def _identity_channels(self) -> list[str]:
+        return [] if self.rom_map.map_slots is None else self.twin.map_identity.channels()
+
     def channels(self) -> list[str]:
         """Every channel the context reads, inputs then map identity."""
         specs = [d.channel for d in self.definition.inputs.values()]
-        return specs + [s for s in self.twin.map_identity.channels() if s not in specs]
+        return specs + [s for s in self._identity_channels() if s not in specs]
 
     def coverage(self, captured: Iterable[str]) -> dict[str, list[str]]:
         """Which inputs a session or capture profile carries. Historical and
@@ -1092,7 +1103,15 @@ class ContextStream:
 
     # -- identity ------------------------------------------------------------
 
+    def _tables(self, slot: int | None) -> ResolvedContext | Refusal:
+        try:
+            return self.provider.tables(slot)
+        except ContextRefusalError as exc:
+            return _refused(exc.reason, detail=exc.message)
+
     def _identity(self, t: float) -> ResolvedContext | Refusal:
+        if self.provider.rom_map.map_slots is None:
+            return self._tables(None)
         rules: MapIdentity = self.provider.twin.map_identity
         got: dict[str, int] = {}
         for name, spec, bits in (
@@ -1112,10 +1131,7 @@ class ContextStream:
         )
         if slot.slot is None:
             return _refused(f"slot_unresolved:{slot.reason}", detail=slot.detail)
-        try:
-            return self.provider.tables(slot.slot)
-        except ContextRefusalError as exc:
-            return _refused(exc.reason, detail=exc.message)
+        return self._tables(slot.slot)
 
     # -- items ---------------------------------------------------------------
 

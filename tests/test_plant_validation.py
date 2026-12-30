@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import shutil
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -53,6 +54,7 @@ from src.analysis.plant_validation import (
 )
 from src.vehicle.tune_revisions import TuneRevision, TuneRevisionRegistry, load_tune_revisions
 from src.yaml_load import load_yaml
+from tests.ram_table_record_builders import write_ram_record
 
 PROFILE = Path("data/nissan-xterra-2008")
 FIXTURE = Path("tests/fixtures/fuel_plant/_capture-tuning-2026-09-23T142926")
@@ -213,6 +215,17 @@ def test_the_inventory_reports_acquisition_clocks_and_the_revision(
     assert row["groups"]["load_input"]["present"] == []
     assert row["groups"]["fuel_pressure"]["present"] == []
     assert row["plant_replay_ready"]
+
+
+def test_the_inventory_names_the_tune_a_session_ran_not_the_flashed_one(
+    real: tuple[FuelPlantProfile, B06Rules, InterventionCase, Boundary], tmp_path: Path
+) -> None:
+    registry = load_tune_revisions(PROFILE / "tune_revisions.yaml")
+    session = tmp_path / FIXTURE.name
+    shutil.copytree(FIXTURE, session)
+    write_ram_record(session, ("running", datetime(2026, 9, 23, tzinfo=UTC), "02"))
+    row = inventory_session(session, real[0], registry=registry)
+    assert row["revision"] == "ZS44A-20260920+ram-02"
 
 
 # -- a labelled synthetic plant that qualifies ------------------------------------------

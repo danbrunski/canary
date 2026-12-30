@@ -88,7 +88,7 @@ export interface PlotMarker {
   kind: "tag" | "flash";
 }
 
-/** Operator tags, then calibration flashes, that fall inside the axis (both
+/** Operator tags, then calibration changes, that fall inside the axis (both
  *  ends included). */
 export function stripMarkers(
   frame: Pick<FrameResponse, "tags" | "revision_boundaries">,
@@ -98,7 +98,7 @@ export function stripMarkers(
     ...frame.tags.map((tag) => ({ t: Date.parse(tag.t), label: tag.label, kind: "tag" as const })),
     ...frame.revision_boundaries.map((b) => ({
       t: Date.parse(b.flashed_at),
-      label: `flash ${b.revision}`,
+      label: `${b.in_ram ? "RAM tables" : "flash"} ${b.revision}`,
       kind: "flash" as const,
     })),
   ].filter((m) => m.t >= axis.t0 && m.t <= axis.t1);

@@ -39,6 +39,7 @@ from typing import Any
 
 import pandas as pd
 
+from src.analysis.canary_program import programs_under
 from src.analysis.fuel_comp_inputs import (
     known_answer,
     load_fuel_comp_declaration,
@@ -126,6 +127,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         registry,
         load_rom_map(profile),
         declaration.rom,
+        programs=programs_under(profile.parent),
         rom_dirs=rom_dirs,
         image_files=args.image,
         slot=declaration.program.map_slot,
@@ -137,7 +139,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         first = pd.read_parquet(
             sorted(session.glob("telemetry-*.parquet"))[0], columns=["timestamp"]
         )
-        revision = registry.revisions_at(first["timestamp"].head(1)).iloc[0]
+        revision = registry.revisions_at(first["timestamp"].head(1), session=session).iloc[0]
         calibration = resolver.resolve(str(revision))
         decoded = known_answer(session, calibration, declaration)
         # The uncorrected-DID control adds a closed position: the warm-idle

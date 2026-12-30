@@ -368,13 +368,17 @@ def read_session_samples(
     """The residual's gated samples from one stored session."""
     session = Path(session)
     span = session_footer_span(session)
-    calibration, _source, _conflict = resolve_session_revision(session, registry)
+    calibration, source, _conflict = resolve_session_revision(session, registry)
+    exclusion = default_profile_exclusion(session)
+    if exclusion is None and source == "ram_tables_unknown":
+        # No calibration, which another session without one must not match.
+        exclusion = "ram_tables_unknown: which tables its ECM ran is not known"
     out = SessionSamples(
         session=session.name,
         first=_aware(span.first),
         last=_aware(span.last),
         calibration=calibration,
-        exclusion=default_profile_exclusion(session),
+        exclusion=exclusion,
         unevaluable=None,
     )
     if out.exclusion is not None:

@@ -31,6 +31,7 @@ import pandas as pd
 import pytest
 from pydantic import ValidationError
 
+from src.analysis.canary_program import programs_under
 from src.analysis.ecu_application import load_application_model
 from src.analysis.fuel_plant import FuelPlantRefusalError, load_b06, load_fuel_plant
 from src.analysis.plant_validation import (
@@ -1091,6 +1092,7 @@ def _private_inputs() -> tuple[InterventionCase, Boundary, Any, Any]:
         load_rom_map(PROFILE),
         decl.rom,
         rom_dirs=[images[0].parent],
+        programs=programs_under(PROFILE.parent),
         slot=decl.program.map_slot,
     )
     return case, resolve_boundary(case, registry), registry, resolver

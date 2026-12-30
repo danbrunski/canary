@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from src.analysis.canary_program import programs_under
 from src.analysis.fuel_comp_inputs import load_fuel_comp_declaration
 from src.analysis.fuel_comp_rom import (
     ROM_DIRS_ENV,
@@ -65,6 +66,7 @@ def _resolver(registry: TuneRevisionRegistry, **kwargs: object) -> RevisionImage
         registry,
         load_rom_map(PROFILE),
         declaration.rom,
+        programs=programs_under(PROFILE.parent),
         slot=declaration.program.map_slot,
         **kwargs,  # type: ignore[arg-type]
     )
@@ -193,6 +195,7 @@ def test_a_table_the_map_does_not_place_is_refused(tmp_path: Path, field: str, v
         load_rom_map(PROFILE),
         declaration.rom.model_copy(update={field: value}),
         rom_dirs=[tmp_path],
+        programs=programs_under(PROFILE.parent),
         slot=declaration.program.map_slot,
     )
     with pytest.raises(FuelCompRomRefusalError) as caught:
@@ -216,6 +219,7 @@ def test_a_table_the_map_does_not_verify_is_refused(tmp_path: Path, table_id: st
         rom_map.model_copy(update={"tables": tables}),
         declaration.rom,
         rom_dirs=[tmp_path],
+        programs=programs_under(PROFILE.parent),
         slot=declaration.program.map_slot,
     )
     with pytest.raises(FuelCompRomRefusalError) as caught:

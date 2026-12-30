@@ -131,6 +131,8 @@ def _loop_request_verdict(
     selection and pause and the forced one-shot lift for ``trigger_poll``.
     Without a controller the phase is ``none``. The window check lives in
     ``DidWindowController.request_verdict`` only (R02.2)."""
+    if tuning_profile.of_another_program(request):
+        return Eligibility("ineligible", "other_program")  # not for a trigger_poll either
     selection = tuning_profile.selection_exclusion(request) if profile_gated else None
     paused = tuning_profile.is_paused() if profile_gated else False
     is_forced = index in forced

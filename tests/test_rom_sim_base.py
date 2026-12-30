@@ -7,46 +7,23 @@ candidate numbers the recorded base gives with both edits.
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import re
-import shutil
-import struct
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 
 from src.analysis import rom_editor, rom_sim_base
-from src.analysis.canary_program import (
-    BOOT,
-    CANARY_PROGRAM_FILE,
-    PROGRAM,
-    CanaryProgram,
-    build_image,
-    load_canary_program,
-    with_receiver,
-)
-from src.analysis.ecm_receiver import EMPTY_ENTRY, load_receiver_code
-from src.analysis.ecu_application import program_sha256
-from src.analysis.paired_scenarios import SimKit, load_kit
-from src.analysis.ram_tables import load_ram_tables
 from src.analysis.rom_effects import classify, coverage_spans
-from src.analysis.rom_image import read_calibration_id, revision_match, sha256_hex
-from src.analysis.rom_map import RomMap
+from src.analysis.rom_image import revision_match, sha256_hex
 from src.analysis.sim_contract import SimulationRefusalError
 from src.analysis.sim_montecarlo import MonteCarloResult, run_monte_carlo
-from src.paths import DATA_DIR, REPO_ROOT
 from src.vehicle.tune_revisions import TuneRevision, TuneRevisionRegistry
-from tests.rom_fixtures import PROFILE, bench_conversion_tune, bench_ecu_image
-from tests.sim_builders import FC_EDIT, K_EDIT, build_kit_and_image, request
+from tests.canary_pair_builders import RECIPE, UNFLASHED, Pair, made_up_pair, real_pair
+from tests.sim_builders import FC_EDIT, K_EDIT
 
-PLATFORM = DATA_DIR / "platforms" / "nissan-xterra-n50"
-RECIPE = load_canary_program(PLATFORM / CANARY_PROGRAM_FILE)
-CODE = load_receiver_code(REPO_ROOT / "firmware" / "ecm-ram-tables")
-UNFLASHED = {"status": "unrecognised", "revision": None, "reference": None}
 #: The outputs a base and a candidate each have a number for without the plant.
 ECU_OUTPUTS = ("base_fuel_schedule", "target_phi")
 
@@ -62,118 +39,18 @@ TRIM_EDIT: dict[str, Any] = {
     "cells": [[r, c] for r in range(8, 14) for c in range(4, 12)],
     "add_raw": 1,
 }
-#: Rows the Fuel Comp edit reaches, and one above where enrichment starts.
-RPM_EDGES = [1800.0, 2600.0, 4000.0, 4800.0]
 #: A table that sits at the same address in both images.
 CAP_EDIT: dict[str, Any] = {"table": "first_gear_torque_cap", "all": True, "set_raw": 900}
 
 
-@dataclasses.dataclass(frozen=True)
-class Pair:
-    """A tune in the UpRev format and the CANary ROM built from it."""
-
-    kit: SimKit
-    profile: Path
-    tuned: bytes
-    canary: bytes
-
-    @property
-    def rom_map(self) -> RomMap:
-        return self.kit.rom_map
-
-    def simulate(
-        self,
-        image: bytes,
-        edits: list[dict[str, Any]],
-        match: dict[str, Any] | None = None,
-        registry: TuneRevisionRegistry | None = None,
-        **over: Any,
-    ) -> dict[str, Any]:
-        """The same edits on either image: in CANary's ROM a table has one address."""
-        if image is not self.tuned and read_calibration_id(image, self.rom_map) != (
-            RECIPE.calibration.calibration_id.was
-        ):
-            edits = [{k: v for k, v in e.items() if k != "slot"} for e in edits]
-        over = {"edits": edits, "draws": 4, "rpm_edges": RPM_EDGES, **over}
-        body = rom_editor.SimRequest.model_validate(request(**over))
-        return rom_editor.simulate_edits(
-            image, match or UNFLASHED, body, self.profile, kit=self.kit, registry=registry
-        )
-
-
-def _built(factory: bytes, tuned: bytes, recipe: CanaryProgram, rom_map: RomMap) -> bytes:
-    limits = load_ram_tables(PLATFORM / "ram_tables.yaml", rom_map)
-    base = build_image(factory, tuned, recipe, rom_map.checksums).image
-    return with_receiver(base, recipe, rom_map.checksums, limits=limits, rom_map=rom_map, code=CODE)
-
-
 @pytest.fixture(scope="module")
 def pair(tmp_path_factory: pytest.TempPathFactory) -> Pair:
-    """A made-up program in both forms, and a vehicle whose recipe names its hashes."""
-    kit, noise = build_kit_and_image()
-    checksums, receiver = kit.rom_map.checksums, RECIPE.receiver
-    homes = {t.id: t for t in RECIPE.tables}
-    factory, tuned = bytearray(noise), bytearray(noise)
-    for table in receiver.tables:
-        for k, at in enumerate(table.pointers):
-            moved = homes.get(table.id)
-            if moved is None:  # the other tuner's program reads it from flash too
-                struct.pack_into(">I", factory, at, RECIPE.homes[table.id][0])
-                struct.pack_into(">I", tuned, at, RECIPE.homes[table.id][0])
-                continue
-            struct.pack_into(">I", factory, at, moved.factory[k % len(moved.factory)])
-            struct.pack_into(">I", tuned, at, RECIPE.slot_ram + moved.slot_offset)
-    for image in (factory, tuned):
-        struct.pack_into(">I", image, receiver.start_up_hook.address, receiver.start_up_hook.was)
-        image[receiver.service.map_byte] = 0xFF
-        image[receiver.service.entry : receiver.service.entry + 24] = EMPTY_ENTRY
-        image[receiver.config : PROGRAM.stop] = b"\xff" * (PROGRAM.stop - receiver.config)
-    for byte in RECIPE.calibration.required_bytes:
-        tuned[byte.address] = byte.value
-    for edit in RECIPE.calibration.edits:
-        tuned[edit.address] = edit.was
-    for trim in RECIPE.tables:  # a plausible trim: 127 has no room for an edit
-        if trim.id.startswith("timing_trim"):
-            at = RECIPE.slot + trim.slot_offset
-            tuned[at : at + trim.size] = bytes(55 + k % 8 for k in range(trim.size))
-    cal_id = RECIPE.calibration.calibration_id
-    for at in cal_id.addresses:
-        tuned[at : at + len(cal_id.was)] = cal_id.was.encode()
-    factory[RECIPE.slot :] = b"\xff" * (len(factory) - RECIPE.slot)
-
-    data = tmp_path_factory.mktemp("data")
-    profile = data / PROFILE.name
-    shutil.copytree(PROFILE, profile, ignore=shutil.ignore_patterns("_candidates", "_prior"))
-    platform = data / "platforms" / PLATFORM.name
-    platform.mkdir(parents=True)
-    text = (PLATFORM / CANARY_PROGRAM_FILE).read_text()
-    for name, span in (("boot", BOOT), ("program", PROGRAM)):
-        sha = sha256_hex(bytes(factory[span.start : span.stop]))
-        text = re.sub(rf"{name}_sha256: \w+", f"{name}_sha256: {sha}", text)
-    (platform / CANARY_PROGRAM_FILE).write_text(text)
-    recipe = load_canary_program(platform / CANARY_PROGRAM_FILE)
-
-    whole = checksums.write(bytes(tuned)).rom
-    program = kit.model.program
-    identity = program.identity.model_copy(update={"sha256": program_sha256(whole, kit.model)})
-    model = kit.model.model_copy(
-        update={"program": program.model_copy(update={"identity": identity})}
-    )
-    return Pair(
-        dataclasses.replace(kit, model=model),
-        profile,
-        whole,
-        _built(bytes(factory), whole, recipe, kit.rom_map),
-    )
+    return made_up_pair(tmp_path_factory.mktemp("data"))
 
 
 @pytest.fixture(scope="module")
 def real() -> Pair:
-    bench, truck = bench_ecu_image(), bench_conversion_tune()
-    if bench is None or truck is None:
-        pytest.skip("the operator's ROM images are not on this machine")
-    kit = load_kit(PROFILE)
-    return Pair(kit, PROFILE, truck, _built(bench, truck, RECIPE, kit.rom_map))
+    return real_pair()
 
 
 @pytest.fixture(params=["pair", pytest.param("real", marks=pytest.mark.slow)])

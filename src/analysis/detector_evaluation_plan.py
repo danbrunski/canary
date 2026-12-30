@@ -20,7 +20,7 @@ and the hardware-boundary labels, never from a session sidecar. Extracted from
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +33,7 @@ from src.analysis.detector_evaluation_inputs import (
     PreparedInputs,
 )
 from src.models.evaluation import Drive, drives_of_sessions, era_resolver, session_span
+from src.models.evaluation_corpus import UNKNOWN_TUNE, tunes_resolver
 from src.models.evaluation_heldout import in_sample_detectors
 from src.models.evaluation_loading import EVALUATION_SESSION_KINDS, load_resampled_sessions
 from src.session import session_sort_key
@@ -62,7 +63,8 @@ class DrivePlan:
     #: The labelled events, with a flash per tune revision.
     registry: LabelledEventRegistry
     #: The tune/hardware eras the scored artifacts trained in. A drive recorded
-    #: in none of them is reported but kept out of every summary (cross-era).
+    #: in none of them is reported but kept out of every summary (cross-era), and so is
+    #: every drive when they trained on a tune nobody knows (``UNKNOWN_TUNE``) alone.
     training_eras: frozenset[Any]
     #: Drives scored, in time order.
     evaluation: tuple[Drive, ...]
@@ -107,17 +109,24 @@ def plan_drives(request: EvaluationRequest, prepared: PreparedInputs) -> DrivePl
         e.start for e in registry.events if e.corpus_boundary and e.start not in flash_times
     ]
     resolve_era = era_resolver(tune_registry, hardware)
-    training_eras = {
-        resolve_era(started)
-        for name, roles in seen.items()
-        if "training" in roles.values() and (started := session_started_at(name)) is not None
-    }
+    tunes_of = tunes_resolver(tune_registry)
+    training_eras = set()
+    for name, roles in seen.items():
+        started = session_started_at(name)
+        if "training" not in roles.values() or started is None:
+            continue
+        era = resolve_era(started)
+        here = [by_name[name]] if name in by_name else []
+        ran = tunes_of(started, here) if era.tune_revision is not None else set()
+        training_eras |= {replace(era, tune_revision=r or UNKNOWN_TUNE) for r in ran} or {era}
 
     no_span = [path.name for path in session_dirs if session_span(path) is None]
     # Physical drives: vehicle activity, sibling recordings (captures) bridging,
     # and a pause inside one recording splitting it (src.preprocessing.drives).
     drives = drives_of_sessions(
-        [path for path in session_dirs if path.name not in set(no_span)], era_of=resolve_era
+        [path for path in session_dirs if path.name not in set(no_span)],
+        era_of=resolve_era,
+        tunes_of=tunes_of,
     )
 
     skipped: list[dict[str, Any]] = [

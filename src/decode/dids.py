@@ -416,6 +416,11 @@ class MemoryChannel(ByteSlice, LinearScale, PlausibleRange, StrictModel):
     #: is a statement the catalog makes and the loader checks, not a
     #: coincidence of layout that a later edit could silently break.
     window: str | None = None
+    #: The ids of the only programs that have this quantity at this address, for one a
+    #: patch added; ``None``: every program this catalog serves. An ECM that reports
+    #: another id is not asked for it (:func:`channels_of_other_programs`): the read
+    #: would answer, with whatever that program keeps there.
+    calibration_ids: list[str] | None = Field(default=None, min_length=1)
     aliases: list[str] = Field(default_factory=list)
     evidence: list[Evidence] = Field(default_factory=list)
     evidence_against: list[Evidence] = Field(default_factory=list)
@@ -680,6 +685,11 @@ class DidMap(StrictModel):
                     f"window {read.name!r} mixes calibrations {sorted(revisions)}; "
                     "one reply cannot be valid under two ROM builds"
                 )
+            if len({tuple(c.calibration_ids or ()) for c in members}) > 1:
+                raise ValueError(
+                    f"window {read.name!r} mixes channels of different programs "
+                    "(calibration_ids); one read is polled or left out whole"
+                )
 
 
 def load_did_map(path: Path) -> DidMap:
@@ -825,6 +835,18 @@ def memory_channels() -> tuple[MemoryChannel, ...]:
     """
     did_map = load_repo_did_map()
     return () if did_map is None else tuple(did_map.memory)
+
+
+def channels_of_other_programs(calibration_id: str | None) -> frozenset[str]:
+    """The memory channels the program reporting ``calibration_id`` does not have,
+    upper-cased. Empty for an id not read yet: nothing says what the ECM runs."""
+    if calibration_id is None:
+        return frozenset()
+    return frozenset(
+        channel.name.upper()
+        for channel in memory_channels()
+        if channel.calibration_ids is not None and calibration_id not in channel.calibration_ids
+    )
 
 
 def select_memory_channels(names: Iterable[str]) -> tuple[MemoryChannel, ...]:

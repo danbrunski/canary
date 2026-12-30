@@ -134,6 +134,10 @@ _REFUSAL_REASONS: dict[str, UnevaluableReason] = {
     "mapping_unverified": "unvalidated",
     "mapping_mismatch": "unvalidated",
     "unmodelled_logic": "unvalidated",
+    "ram_tables_changed": "unknown_context",
+    "ram_tables_unknown": "unknown_context",
+    "ram_tables_unrecorded": "unknown_context",
+    "flashed_tables_differ": "unknown_context",
 }
 
 
@@ -155,6 +159,8 @@ class TwinSessionIdentity:
     #: The plain image the flash history records for ``calibration`` (named on
     #: a refusal, which has no resolved table to name it).
     image_sha256: str | None = None
+    #: False for a program without map slots (CANary's own ROM).
+    map_slots: bool = True
 
 
 def _specs(definition: TwinDefinition) -> tuple[str, ...]:
@@ -213,7 +219,7 @@ def _missing_inputs(result: dict[str, Any]) -> list[str]:
     )
 
 
-def summarise_evaluation(result: dict[str, Any], *, slot: int) -> dict[str, Any]:
+def summarise_evaluation(result: dict[str, Any], *, slot: int | None) -> dict[str, Any]:
     """The evaluation without its per-record detail: what the dashboard and MCP show."""
     trace, omitted = _trace(result)
     return {
@@ -350,10 +356,15 @@ def _joined(items: tuple[str, ...] | list[str] | None) -> str:
     return ",".join(items) or "none"
 
 
+def _slot_name(slot: int | None) -> str:
+    """``none``: the program has no map slots, so there was none to tell."""
+    return "none" if slot is None else str(slot)
+
+
 def _command_labels(
     *,
     image_sha256: str | None,
-    slot: int,
+    slot: int | None,
     blockers: tuple[str, ...] | list[str] | None,
     omitted: tuple[str, ...] | None,
     uncovered: tuple[str, ...] | None,
@@ -366,7 +377,7 @@ def _command_labels(
         "evidence_class": ECU_COMMAND,
         "engine_health": ENGINE_HEALTH_NOT_ASSESSED,
         "image_sha256": image_sha256 or "unknown",
-        "slot": str(slot),
+        "slot": _slot_name(slot),
         "blockers": _joined(blockers),
         "omitted_logic": _joined(omitted),
         "uncovered_logic": _joined(uncovered),
@@ -388,12 +399,14 @@ def _provenance() -> Provenance:
     )
 
 
-def _subject(session: Path, slot: int, tolerance_words: int, segment: str | None = None) -> str:
+def _subject(
+    session: Path, slot: int | None, tolerance_words: int, segment: str | None = None
+) -> str:
     """One subject per session, slot and tolerance; a session that spans a
     flash adds its identity segment (its calibration), so each segment's
     evaluation is its own record."""
     suffix = "" if segment is None else f":seg-{segment}"
-    return f"{TWIN_TOOL}:{session.name}:slot{slot}:tol{tolerance_words}{suffix}"
+    return f"{TWIN_TOOL}:{session.name}:slot{_slot_name(slot)}:tol{tolerance_words}{suffix}"
 
 
 def _envelope(
@@ -402,7 +415,7 @@ def _envelope(
     *,
     vehicle: VehicleIdentity,
     definition: TwinDefinition,
-    slot: int,
+    slot: int | None,
     tolerance_words: int,
     segment: str | None,
     window: tuple[datetime, datetime],
@@ -439,7 +452,7 @@ def _mint_refusal(
     vehicle: VehicleIdentity,
     definition: TwinDefinition,
     definition_sha256: str,
-    slot: int,
+    slot: int | None,
     tolerance_words: int,
     refusal: TwinRefusalError,
     inputs: dict[str, str],
@@ -522,6 +535,7 @@ def _mint(
             "table": table.table_id,
             "table_source": table.source,
             "revision": table.revision or "unknown",
+            **({} if table.ram_table_id is None else {"ram_tables": table.ram_table_id}),
             "qualification": "blocked" if result["qualification_blockers"] else "qualified",
             "capture_requirement": (result["capture_requirement"] or {}).get("reason", "none"),
             "residual_sign": residual_sign(_qualified(result), tolerance_phi(result, definition)),
@@ -552,7 +566,7 @@ def evaluate_and_mint(
     definition_sha256: str,
     identity: TwinSessionIdentity,
     program_id: str | None,
-    table_for_slot: Callable[[int], ResolvedTable],
+    table_for_slot: Callable[[int | None], ResolvedTable],
     dids_path: Path = DIDS_YAML,
     tolerance_words: int = 1,
     window: tuple[float | None, float | None] | None = None,
@@ -567,9 +581,10 @@ def evaluate_and_mint(
     ``table_for_slot`` resolves the table the ECM reads in a slot (from the W08
     library image or the transcribed calibration) and raises
     :class:`TwinRefusalError` by name. The profile's default slot is evaluated
-    first; every other slot the session's identity reads resolve to is then
-    evaluated against its own table, so a sample is only ever predicted from
-    the slot it was read under. Returns ``{"evidence": [...], "evaluations":
+    first (``None``, the only one, for a program without map slots); every other
+    slot the session's identity reads resolve to is then evaluated against its
+    own table, so a sample is only ever predicted from the slot it was read
+    under. Returns ``{"evidence": [...], "evaluations":
     [...], "refusals": [...]}``.
     """
     session = Path(session)
@@ -587,8 +602,9 @@ def evaluate_and_mint(
     evidence: list[str] = []
     evaluations: list[dict[str, Any]] = []
     refusals: list[dict[str, Any]] = []
-    pending = [definition.map_identity.default_slot.slot]
-    done: set[int] = set()
+    default = definition.map_identity.default_slot.slot if identity.map_slots else None
+    pending: list[int | None] = [default]
+    done: set[int | None] = set()
     while pending:
         slot = pending.pop(0)
         if slot in done:
@@ -647,5 +663,5 @@ def evaluate_and_mint(
             summary["segment"] = segment
         summary["evidence_id"] = evidence[-1]
         evaluations.append(summary)
-        pending.extend(sorted(_slots_seen(result) - done))
+        pending.extend(s for s in sorted(_slots_seen(result)) if s not in done)
     return {"evidence": evidence, "evaluations": evaluations, "refusals": refusals}

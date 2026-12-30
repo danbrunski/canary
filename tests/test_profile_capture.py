@@ -23,7 +23,11 @@ import pyarrow.parquet as pq
 import pytest
 
 from src.collection import bus_budget, tuning_profile
-from src.collection.capture_profiles import CaptureProfileSources, CaptureProfileStore
+from src.collection.capture_profiles import (
+    CaptureProfile,
+    CaptureProfileSources,
+    CaptureProfileStore,
+)
 from src.config import CanaryConfig
 from src.control import child_pool
 from src.control.capture import CaptureController
@@ -143,6 +147,64 @@ async def test_a_capture_ended_by_shutdown_reports_its_loss_epoch_start(
     # As before: shutdown leaves the writer on the capture (the trip-end
     # fallback digests it) rather than rotating into an empty live session.
     assert writer.paths.root == capture_dir
+
+
+_MAP_STATE = ("ECM_UPREV_MAP_SELECTOR", "ECM_UPREV_MAGIC", "ECM_ACTIVE_MAP")
+
+
+@pytest.fixture
+def _no_ecu_id() -> Iterator[None]:
+    tuning_profile.reset_ecu_calibration()
+    yield
+    tuning_profile.reset_ecu_calibration()
+
+
+async def test_a_stopped_capture_does_not_say_it_asked_for_another_programs_channels(
+    tmp_path: Path, _no_ecu_id: None
+) -> None:
+    """Armed before the ECM named its program, it asked for all of them (W12.E4)."""
+    session, writer = _session(tmp_path)
+    session.profile_store.save(
+        CaptureProfile(
+            name="map-state",
+            memory=(*_MAP_STATE, "ECM_TARGET_EQUIV_RATIO"),
+            storage_prefix="_capture-map-state",
+        )
+    )
+    await session.start(ProfileCaptureStart(profile="map-state"))
+    capture_dir = writer.paths.root
+    armed = read_capture_manifest(capture_dir)
+    assert armed is not None and set(_MAP_STATE) < set(armed.profile_snapshot["memory"])
+
+    tuning_profile.record_ecu_calibration_id("1ZS44ACAN01")
+    await session.stop("operator_stop")
+
+    ended = read_capture_manifest(capture_dir)
+    assert ended is not None and ended.end_reason == "operator_stop"
+    assert ended.profile_snapshot["memory"] == ["ECM_TARGET_EQUIV_RATIO"]
+    assert ended.profile_snapshot["memory_left_out"] == list(_MAP_STATE)
+
+
+async def test_a_failed_start_puts_back_the_whole_profile_not_the_one_the_ecm_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _no_ecu_id: None
+) -> None:
+    session, _writer = _session(tmp_path)
+    tuning_profile.configure_default(
+        tuning_profile.selected_profile().model_copy(update={"memory": _MAP_STATE})
+    )
+    tuning_profile.record_ecu_calibration_id("1ZS44ACAN01")
+    assert tuning_profile.active_profile().memory == ()
+
+    def refuse(*_a: Any, **_k: Any) -> None:
+        raise RuntimeError("no window")
+
+    monkeypatch.setattr(session.capture_controller, "start_capture", refuse)
+    with pytest.raises(ProfileCaptureError):
+        await session.start(ProfileCaptureStart(profile="fuel-map"))
+
+    # The way back to UpRev's program asks for them again.
+    tuning_profile.record_ecu_calibration_id("1ZS44A00000")
+    assert tuning_profile.active_profile().memory == _MAP_STATE
 
 
 async def test_refusals_carry_the_routes_status_codes(tmp_path: Path) -> None:

@@ -28,7 +28,7 @@ from src.analysis.canary_program import (
     map_of_image,
     programs_under,
 )
-from src.analysis.ecu_application import ApplicationModel, program_sha256
+from src.analysis.ecu_program import running_identity
 from src.analysis.paired_scenarios import SimKit
 from src.analysis.rom_edit_spec import BaseImage, BaseRef, EditSpec
 from src.analysis.rom_map import RomMap
@@ -103,7 +103,7 @@ def modeled_base(base: BaseImage, kit: SimKit, profile_dir: Path, *, slot: int) 
     image = _in_the_slot(base.image, program, kit.rom_map, slot)
     return ModeledBase(
         BaseImage(image, {**base.identity, "source": "file", "revision": None}),
-        replace(kit, model=_running(image, kit.model)),
+        replace(kit, model=running_identity(image, kit.model)),
         own,
         slot,
         SIMULATED_LAYOUT,
@@ -122,24 +122,6 @@ def _in_the_slot(image: bytes, program: CanaryProgram, rom_map: RomMap, slot: in
     for at in cal_id.addresses:
         out[at : at + len(cal_id.was)] = cal_id.was.encode("ascii")
     return bytes(out)
-
-
-def _running(image: bytes, model: ApplicationModel) -> ApplicationModel:
-    """The application model, identified by the program ``image`` holds. For an image
-    whose program :func:`factory_program` has just checked: the model was decoded from
-    the tuned ROM, whose program differs from it only in that tuner's patch."""
-    program = model.program
-    markers = [
-        m.model_copy(
-            update={"bytes": image[m.offset : m.offset + len(bytes.fromhex(m.bytes))].hex()}
-        )
-        for m in program.patch.markers
-    ]
-    identity = program.identity.model_copy(update={"sha256": program_sha256(image, model)})
-    patch = program.patch.model_copy(update={"markers": markers})
-    return model.model_copy(
-        update={"program": program.model_copy(update={"identity": identity, "patch": patch})}
-    )
 
 
 def on_its_engine(

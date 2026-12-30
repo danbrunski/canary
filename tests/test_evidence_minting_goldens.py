@@ -359,7 +359,7 @@ def case_twin(root: Path) -> Built:
     for name, table, refuse, session in runs:
 
         def table_for_slot(
-            slot: int, table: ResolvedTable = table, refuse: str | None = refuse
+            slot: int | None, table: ResolvedTable = table, refuse: str | None = refuse
         ) -> ResolvedTable:
             if refuse is not None:
                 raise TwinRefusalError(refuse, "golden refusal")

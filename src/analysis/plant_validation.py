@@ -199,7 +199,7 @@ def inventory_session(
     started = session_started_at(session.name)
     revision: TuneRevision | None = None
     if registry is not None and math.isfinite(first):
-        revision = registry.at(datetime.fromtimestamp(first, tz=UTC))
+        revision = registry.at(datetime.fromtimestamp(first, tz=UTC), session=session)
     return {
         "session": session.name,
         "started_at": None if started is None else started.isoformat(),

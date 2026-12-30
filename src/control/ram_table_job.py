@@ -259,6 +259,10 @@ class SeenTables:
     read_at: str
 
 
+#: What every row of the record has (:meth:`RamTableJob._note`).
+_ROW_KEYS = frozenset({"at", "event", "table_id", "flashed_table_id", "image_sha256", "table_hex"})
+
+
 @dataclass(frozen=True)
 class ApprovedTables:
     """The change the operator last sent, and the flashed table it was approved on."""
@@ -273,12 +277,27 @@ class ApprovedTables:
         return table_id(self.table)
 
 
+def _ledger_rows(ledger: Path) -> Iterator[dict[str, Any]]:
+    """The vehicle's rows, oldest first. A power cut can damage a line, and the daemon has to
+    start anyway: whatever that line said, nothing before it is certain after it. So it
+    counts as a change of the operator's that broke off."""
+    broken = {"event": "unreadable", "by": "operator", "table_id": None, "flashed_table_id": None}
+    for line in TailIndex().read_new(ledger).lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            row = None
+        whole = isinstance(row, dict) and _ROW_KEYS <= row.keys()
+        if not whole:
+            logger.warning("a damaged line in %s: what the ECM ran then is not known", ledger)
+        yield row if whole else broken
+
+
 def approved_tables(ledger: Path) -> ApprovedTables | None:
     """What the operator last sent and the ECM took. ``None`` when that was going back to
     the flashed table, when a later change of theirs did not land, or when they said stop."""
     found: ApprovedTables | None = None
-    for line in TailIndex().read_new(ledger).lines:
-        row = json.loads(line)
+    for row in _ledger_rows(ledger):
         if row.get("by", "operator") != "operator" or row["event"] in ("read", "running"):
             continue
         found = None
@@ -290,6 +309,15 @@ def approved_tables(ledger: Path) -> ApprovedTables | None:
                 approved_at=row["at"],
             )
     return found
+
+
+def _last_said(ledger: Path) -> dict[str, Any] | None:
+    """The vehicle's newest row that says what the ECM ran; ``None`` when there is none."""
+    said: dict[str, Any] | None = None
+    for row in _ledger_rows(ledger):
+        if row["event"] != "forgotten":
+            said = row
+    return said
 
 
 class RamTableJob:
@@ -326,6 +354,8 @@ class RamTableJob:
         #: The ECM answered, with a receiver this CANary does not describe.
         self._other_receiver = False
         self._approved = approved_tables(ledger)
+        #: The ledger's last word on what the ECM runs, for when nothing has been read.
+        self._said = _last_said(ledger)
         self._noted_in: Path | None = None
 
     # -- what is known -------------------------------------------------------
@@ -439,13 +469,17 @@ class RamTableJob:
 
     def read_unasked(self, since: str | None) -> SeenTables:
         """Ask the ECM what it runs without having been told to. Writes nothing."""
-        vehicle = self._vehicle()
-        if not vehicle.unasked:
-            raise RamTableRefusalError(
-                "not_unasked", "reading this ECM's tables stops polling for about 15 s"
-            )
-        with self._claim("read"):
-            return self._read_tables(vehicle, by="canary", since=since)
+        try:
+            vehicle = self._vehicle()
+            if not vehicle.unasked:
+                raise RamTableRefusalError(
+                    "not_unasked", "reading this ECM's tables stops polling for about 15 s"
+                )
+            with self._claim("read"):
+                return self._read_tables(vehicle, by="canary", since=since)
+        except Exception:
+            self.note_session()  # it may be long before the next try succeeds, if one does
+            raise
 
     def reload(self) -> dict[str, Any]:
         """Send the approved change again to an ECM that restarted, byte for byte.
@@ -487,12 +521,26 @@ class RamTableJob:
         return self.state()
 
     def note_session(self) -> None:
-        """Start each session's record with the table the ECM was running when it began."""
-        session, seen = self._session_dir(), self.seen
-        if session is None or seen is None or session == self._noted_in:
+        """Start each session's record with the table the ECM was running when it began, or
+        with not knowing it. Only a session with no doubt about the flashed table has no
+        record. Sends nothing."""
+        session = self._session_dir()
+        if session is None or session == self._noted_in:
             return
-        image = self._image_sent_as(table_id(seen.live))
-        self._note("running", seen.live, seen.flashed, image, by="canary", ledger=False)
+        with self._lock:
+            seen, said, running = self._seen, self._said, self._running
+        if seen is not None:
+            image = self._image_sent_as(table_id(seen.live))
+            self._note("running", seen.live, seen.flashed, image, by="canary", ledger=False)
+        elif running is not None or said is None:
+            return  # about to be known, or never a change
+        elif said["event"] == "stopped":  # what that means depends on the ROM: the reader's
+            self._note("stopped", None, None, None, by="canary", at=said["at"], ledger=False)
+        elif said["table_id"] is None:
+            self._note("running", None, None, None, by="canary", ledger=False)
+        elif said["table_id"] != said["flashed_table_id"]:
+            # A change from before this daemon started. The ECM may have restarted since.
+            self._note("running", None, None, None, by="canary")
 
     # -- changing ------------------------------------------------------------
 
@@ -673,7 +721,8 @@ class RamTableJob:
         at: str | None = None,
         ledger: bool = True,
     ) -> None:
-        """Record that the ECM runs ``live`` from ``at`` on; ``None`` is not known.
+        """Record that the ECM runs ``live`` from ``at`` on; ``None`` is not known. A row for
+        the vehicle's ledger too is its last word from then on.
 
         In a session's record the newest row at or before a moment says what ran then.
         """
@@ -688,6 +737,9 @@ class RamTableJob:
             "image_sha256": image_sha256,
             "table_hex": None if live is None else live.hex(),
         }
+        if ledger and event != "forgotten":
+            with self._lock:
+                self._said = row
         session = self._session_dir()
         if session is not None:
             self._noted_in = session

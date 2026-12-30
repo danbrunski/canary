@@ -139,7 +139,11 @@ export function ConditionsBlock({
       </dd>
       {boundaries.length > 0 && (
         <>
-          <dt>Flash inside</dt>
+          <dt>
+            {boundaries.some(([, crossed]) => crossed.some((b) => b.in_ram))
+              ? "Tune changed inside"
+              : "Flash inside"}
+          </dt>
           <dd className="m-0 text-warn">
             {boundaries
               .map(

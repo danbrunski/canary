@@ -153,6 +153,7 @@ describe("stripMarkers", () => {
         ],
         revision_boundaries: [
           { revision: "B", flashed_at: at(0) },
+          { revision: "B+ram-1", flashed_at: at(3), in_ram: true },
           { revision: "C", flashed_at: at(12) },
         ],
       }),
@@ -162,6 +163,7 @@ describe("stripMarkers", () => {
       "tag:end",
       "tag:mid",
       "flash:flash B",
+      "flash:RAM tables B+ram-1",
     ]);
   });
 

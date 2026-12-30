@@ -576,6 +576,7 @@ def _target_map_summary(
     *,
     revision: str | None,
     role_capabilities: dict[str, Any],
+    source: str = "registry",
 ) -> dict[str, Any]:
     """Identify the target artifact and say explicitly whether its load is observable."""
     if revision is None:
@@ -585,7 +586,10 @@ def _target_map_summary(
             "available": False,
             "revision": None,
             "reason": (
-                "revision_unknown: no tune revision resolves for this session (capture "
+                "revision_unknown: which tables the ECM ran is not known (ram_tables.jsonl), "
+                "so its target map is unknown"
+                if source == "ram_tables_unknown"
+                else "revision_unknown: no tune revision resolves for this session (capture "
                 "manifest or flash history), so its target map is unknown"
             ),
         }
@@ -1600,7 +1604,10 @@ def _tuning_digest(session_dir: Path, context: TuningContext, profile: str | Non
         else calibration.target_map(inputs.revision)
     )
     target_map = _target_map_summary(
-        target, revision=inputs.revision, role_capabilities=inputs.roles
+        target,
+        revision=inputs.revision,
+        source=inputs.revision_source,
+        role_capabilities=inputs.roles,
     )
     pull_inventory = (
         _did_pull_inventory(

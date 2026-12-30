@@ -21,7 +21,9 @@ export function FrameNotes({
       </p>
       {frame.revision_boundaries.length > 0 && (
         <p role="alert" className="m-0 text-warn">
-          A flash falls inside this log (
+          {frame.revision_boundaries.some((b) => b.in_ram)
+            ? "The tune changed inside this log ("
+            : "A flash falls inside this log ("}
           {frame.revision_boundaries
             .map((b) => `${b.revision} at ${formatDateTime(b.flashed_at)}`)
             .join(", ")}

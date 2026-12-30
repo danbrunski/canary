@@ -66,6 +66,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from pydantic import Field, model_validator
 
+from src.analysis.canary_program import programs_under
 from src.analysis.channels import ChannelSpecError, read_channels
 from src.analysis.fuel_comp_inputs import (
     ClosedPositionEstimate,
@@ -569,14 +570,13 @@ def _session_check(
         raise SimDesignRefusalError(
             "session_undated", f"{path.name}: neither its data nor its name gives a start time"
         )
-    at_start = registry.at(dated)
-    start_name = at_start.revision if at_start is not None else "before_first_recorded_flash"
+    at_start = registry.at(dated, session=path)
+    # No revision at all: before the first flash, or tables nobody knows.
+    none = "ram_tables_unknown" if registry.at(dated) else "before_first_recorded_flash"
+    start_name = at_start.revision if at_start is not None else none
     stamps = pd.Series(pd.to_datetime(frame["t"].to_numpy(dtype=float), unit="s", utc=True))
     in_reads = sorted(
-        {
-            str(r) if r is not None else "before_first_recorded_flash"
-            for r in registry.revisions_at(stamps)
-        }
+        {str(r) if r is not None else none for r in registry.revisions_at(stamps, session=path)}
     )
     wrong = sorted({start_name, *in_reads} - {base_revision})
     if wrong:
@@ -752,6 +752,7 @@ def build_drive_design(
             reg,
             load_rom_map(profile_dir),
             declaration.rom,
+            programs=programs_under(profile_dir.parent),
             rom_dirs=list(rom_dirs) or rom_dirs_from_env(),
             slot=declaration.program.map_slot,
         )

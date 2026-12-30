@@ -48,6 +48,7 @@ from src.analysis.sim_design import (
 from src.decode.fuel_comp_load import LoadInputCurves
 from src.paths import REPO_ROOT
 from src.vehicle.tune_revisions import TuneRevisionRegistry, load_tune_revisions
+from tests.ram_table_record_builders import write_ram_record
 from tests.rom_fixtures import OPERATOR_ROMS, PROFILE
 from tests.sim_builders import BASE, GRID_ENV, design_grid
 
@@ -329,6 +330,20 @@ def test_a_drive_straddling_the_successor_flash_is_refused(tmp_path: Path) -> No
         _drive([session])
     assert caught.value.reason == "drive_not_on_base_revision"
     assert "ZS44A-20261004" in str(caught.value)
+
+
+def test_a_drive_whose_tables_were_changed_in_ram_is_refused(tmp_path: Path) -> None:
+    """By its own name, and by each read's."""
+    session = _augmented(tmp_path, pid="none", battery=False)
+    frame = pd.read_parquet(session / "telemetry-00000.parquet")
+    middle = frame["timestamp"].min() + (frame["timestamp"].max() - frame["timestamp"].min()) / 2
+    write_ram_record(
+        session, ("running", frame["timestamp"].min(), "01"), ("applied", middle, "02")
+    )
+    with pytest.raises(SimDesignRefusalError) as caught:
+        _drive([session])
+    assert caught.value.reason == "drive_not_on_base_revision"
+    assert f"'{BASE}+ram-02'" in str(caught.value) and f"'{BASE}+ram-mixed-" in str(caught.value)
 
 
 def test_drive_inputs_are_refused_by_name(tmp_path: Path) -> None:

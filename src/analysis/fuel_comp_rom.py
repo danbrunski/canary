@@ -38,6 +38,8 @@ from typing import Any
 
 from pydantic import Field
 
+from src.analysis.canary_program import CanaryProgram
+from src.analysis.ecu_program import map_in
 from src.analysis.rom_image import (
     ImageFormatError,
     load_image,
@@ -99,7 +101,8 @@ class FuelCompCalibration:
     #: Where the image was read, for the record.
     source_path: Path
     image_format: str
-    slot: int
+    #: ``None`` in a program without map slots.
+    slot: int | None
     #: 16 x 16 raw cells, rows = rpm, columns = load (128 = 1.0).
     fuel_comp: tuple[tuple[int, ...], ...]
     rpm_axis_raw: tuple[int, ...]
@@ -140,7 +143,9 @@ class RevisionImageResolver:
     ``rom_dirs`` are searched for each revision's registry ``rom_file`` (as a
     relative path, then by its file name); ``image_files`` are hashed and
     matched by plain-image sha256 whatever their name (an ECU read saved
-    under its own name). Both come from the caller.
+    under its own name). Both come from the caller. ``rom_map`` and ``slot`` are the
+    profile's; an image of a CANary ROM (``programs``) is read through its own map,
+    where no table is in a slot.
     """
 
     def __init__(
@@ -149,10 +154,12 @@ class RevisionImageResolver:
         rom_map: RomMap,
         tables: FuelCompRomTables,
         *,
+        programs: Sequence[CanaryProgram],
         rom_dirs: Sequence[Path] = (),
         image_files: Sequence[Path] = (),
         slot: int,
     ) -> None:
+        self._programs = tuple(programs)
         self._registry = registry
         self._rom_map = rom_map
         self._tables = tables
@@ -260,7 +267,8 @@ class RevisionImageResolver:
     def _resolve(self, name: str) -> FuelCompCalibration:
         expected, rom_file = self._expected(name)
         path, image, fmt = self._find(name, expected, rom_file)
-        rom_map = self._rom_map
+        rom_map = map_in(image, self._rom_map, self._programs)
+        in_slot = None if rom_map.map_slots is None else self._slot
         reason = map_applies(read_calibration_id(image, rom_map), rom_map)
         if reason is not None:
             raise FuelCompRomRefusalError("wrong_program", f"{name}: {reason}")
@@ -293,15 +301,15 @@ class RevisionImageResolver:
         fuel_comp_tables = [
             t
             for (table_id, slot), t in values.items()
-            if t["kind"] == spec.fuel_comp_kind and slot == self._slot
+            if t["kind"] == spec.fuel_comp_kind and slot == in_slot
         ]
         if len(fuel_comp_tables) != 1:
             raise FuelCompRomRefusalError(
                 "table_missing",
-                f"expected one {spec.fuel_comp_kind!r} table in slot {self._slot}, "
+                f"expected one {spec.fuel_comp_kind!r} table in slot {in_slot}, "
                 f"found {len(fuel_comp_tables)}",
             )
-        fuel_comp = entry(fuel_comp_tables[0]["id"], self._slot)
+        fuel_comp = entry(fuel_comp_tables[0]["id"], in_slot)
         axes: dict[str, tuple[int, ...]] = {}
         axis_ids: dict[str, str] = {}
         for role, key in (("rows", "rpm"), ("cols", "load")):
@@ -355,12 +363,12 @@ class RevisionImageResolver:
             image_sha256=expected,
             source_path=path,
             image_format=fmt,
-            slot=self._slot,
+            slot=in_slot,
             fuel_comp=tuple(tuple(int(v) for v in row) for row in fuel_comp["raw"]),
             rpm_axis_raw=axes["rpm"],
             load_axis_raw=axes["load"],
             rpm_breakpoints=tuple(v * spec.rpm_axis_compare_multiplier for v in axes["rpm"]),
-            k=flat(spec.k_table, self._slot)[0],
+            k=flat(spec.k_table, in_slot)[0],
             purge_gain=flat(spec.purge_gain)[0],
             curves=curves,
             table_ids={

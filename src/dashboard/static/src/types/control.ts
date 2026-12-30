@@ -330,6 +330,8 @@ export interface CaptureProfileState {
   requires_tune_revision: boolean;
   paused: boolean;
   running_tune_revision?: string | null;
+  /** Selected RAM channels the ECU's program does not have, so they are not polled. */
+  memory_left_out?: string[];
   /** Rows accepted into the current session; absent if the writer is unwired. */
   rows_written?: number;
   corpus_eligible: boolean;

@@ -41,7 +41,9 @@ from typing import Any
 import pandas as pd
 import pyarrow.parquet as pq
 
+from src.analysis.canary_program import programs_under
 from src.analysis.ecu_application import load_application_model
+from src.analysis.ecu_program import profile_program_view
 from src.analysis.fuel_comp_droop import pressure_sessions
 from src.analysis.fuel_comp_inputs import (
     assign_drives,
@@ -208,7 +210,7 @@ def _known_answer(
     if not session.is_dir():
         return {"summary": f"not run: never_captured ({session} is not on this machine)"}
     first = pd.read_parquet(sorted(session.glob("telemetry-*.parquet"))[0], columns=["timestamp"])
-    revision = str(registry.revisions_at(first["timestamp"].head(1)).iloc[0])
+    revision = str(registry.revisions_at(first["timestamp"].head(1), session=session).iloc[0])
     try:
         calibration = resolver.resolve(revision)
     except FuelCompRomRefusalError as exc:
@@ -239,6 +241,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         registry,
         rom_map,
         declaration.rom,
+        programs=programs_under(profile.parent),
         rom_dirs=args.rom_dir if args.rom_dir else rom_dirs_from_env(),
         image_files=args.image,
         slot=declaration.program.map_slot,
@@ -317,16 +320,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         twin, _ = load_twin_definition(profile)
         image = resolver.image(target.name)
+        model, model_sha = load_application_model(profile)
+        view = profile_program_view(image, profile, rom_map, model)
         target_afr = resolve_table(
             image,
-            rom_map,
+            view.rom_map,
             twin,
             viewer=load_viewer_definition(profile),
-            application_model=load_application_model(profile),
+            application_model=(view.model, model_sha),
             expected_sha256=target.image_sha256,
-            slot=declaration.program.map_slot,
+            slot=target.slot,
         )
-        tables = knock_on_tables(image, rom_map, target, target_afr, twin, declaration)
+        tables = knock_on_tables(image, view.rom_map, target, target_afr, twin, declaration)
     except (TwinRefusalError, KnockOnRefusalError, FuelCompRomRefusalError) as exc:
         refusal = str(exc)
     result = build_result(

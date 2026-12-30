@@ -322,18 +322,35 @@ the truck is the first real test of the whole program.
   image, so the truck's program is flashed once.
 - [ ] **E3.** Key on, engine off: tables, identity, trouble codes. Then idle, then a short
   drive without boost, then a normal one, against the last drives on `20261228-2`.
-- [~] **E4.** What is lost: UpRev's own software, its map switching, and its K-line data
-  service. **Checked 2026-12-30, by reading the code and data.** No capture uses the K-line service.
-  Every other RAM channel is a variable of Nissan's program, which ours leaves where it was. Two
-  things still assume UpRev's program:
-  - [ ] **The `tuning` capture reads two of its bytes**, `ECM_UPREV_MAGIC` and `ECM_ACTIVE_MAP`
-    (`0xFFFFB004`, `0xFFFFB008`). In our ROM those addresses are inside the staged copy, so they
-    would record table bytes under those names. Reading them is harmless; the values are not true.
-  - [ ] **The fuel-target prediction refuses our ROM.** `target_phi_twin.yaml` names one program,
-    `1ZS44A00000`, and proves which table is live from those same bytes, so on our ROM it answers
-    `wrong_program`. The measured target and mixture are not affected. Go through the other analysis
-    that names that id too (`fuel_comp_inputs`, `fuel_comp_rom`, `operating_context`), by running it
-    on a stored drive as if it had run our image: the numbers must equal the UpRev image's.
+- [x] **E4.** What is lost: UpRev's own software, its map switching, and its K-line data
+  service. No capture uses the K-line service. Every other RAM channel is a variable of Nissan's
+  program, which ours leaves where it was. Two things assumed UpRev's program; both are fixed
+  (2026-12-30).
+  - [x] **UpRev's map-switch bytes are not polled from our ROM.** A memory channel can name the
+    programs that have it (`calibration_ids` in `dids.yaml`), and a capture leaves it out on another
+    known one (`memory_left_out`, a forced poll is refused `other_program`). The `twin` profile was
+    the one that asked for them, not `tuning`. `tests/test_memory_channel_programs.py`,
+    `tests/test_profile_capture.py`.
+  - [x] **The analysis reads each image as its own program** (`src/analysis/ecu_program.py`): the
+    fuel-target twin, operating context, Fuel Comp, simulator and tools. An unknown program is
+    still refused. Known answer: our ROM built from the UpRev tune, run on the same four stored
+    drives, gives the same numbers. **Not proven on a real drive: the fuel-target prediction.** No
+    stored drive had the reads for one, so that rests on a grid of 6,880 lookups and an altered
+    log. UpRev sessions come out byte-identical to before.
+  - [x] **A drive is named for the tables its engine ran on**
+    (`src/storage/ram_table_record.py`), from the session's `ram_tables.jsonl`: the flashed tune,
+    `<tune>+<table id>`, or a name of its own when several ran. Tables that ran under 30 s do not
+    count, such as the flashed ones before CANary loads the tune again. If nobody knows, it has no
+    tune, and nothing pools it. Two checks by a second agent found this wrong several times first;
+    each has a test that fails without its fix.
+  - [x] **A damaged line in the vehicle's record no longer stops the daemon from starting.** A power
+    cut can leave one. It now reads as not known, and nothing is loaded again by itself
+    (`test_a_ledger_a_power_cut_damaged_does_not_stop_the_daemon`).
+  - Open: "now" is still named by the flash alone (`/control/calibration`, the ROM Editor's
+    overlay); a laptop without the vehicle's record computes `derived:TARGET_AFR` from the flashed
+    map.
+  - [ ] After the first drive on our ROM, check that its session has a `ram_tables.jsonl` and
+    names the right tune, and compare the fuel-target prediction with the commanded value.
 - [x] **E5. The UpRev license does not hold up E2** (operator, 2026-12-30: "If it messes it up,
   then so be it. I intend to replace it with canary anyway"). UpRev says flashing its Back To
   Stock file clears the license; whether our program does the same, and whether flashing the

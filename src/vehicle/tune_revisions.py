@@ -12,11 +12,19 @@ first recorded flash resolve to ``None`` rather than being forced into a
 revision that did not exist yet.
 
 See ``docs/roadmap/archive/tuning-analysis-toolkit.md`` Phase 4.3.
+
+A tune can also be changed in the ECM's RAM, which no flash records. The session's own
+``ram_tables.jsonl`` says so, and then the session's tune is ``<revision>+<table id>``
+(:func:`src.storage.ram_table_record.session_tune`): a name of its own, with no image, K
+or target map on record, so what is known of the flashed tune is not taken to describe it.
+A session that ran several is no one tune, and its name is no other session's. One nobody
+knows the tables of has no revision at all.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+import math
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -24,8 +32,15 @@ import numpy as np
 import pandas as pd
 from pydantic import Field, model_validator
 
+from src.storage.ram_table_record import (
+    RestartRule,
+    TablesOverTime,
+    ran_tables,
+    session_tune,
+)
 from src.strict_model import StrictModel
 from src.timefmt import assume_utc
+from src.vehicle.platforms import canary_calibration_ids
 from src.yaml_load import load_yaml_model
 
 
@@ -126,8 +141,10 @@ class TuneRevisionRegistry(StrictModel):
         """The newest revision whose image carries ``fingerprint``."""
         return next((r for r in reversed(self.revisions) if r.fingerprint == fingerprint), None)
 
-    def at(self, when: datetime) -> TuneRevision | None:
-        """The revision in force at ``when``, or ``None`` before the first flash."""
+    def at(self, when: datetime, *, session: Path | None = None) -> TuneRevision | None:
+        """The revision in force at ``when``, or ``None`` before the first flash. With
+        ``session`` (its directory), as that session ran it (:func:`ran_in`): ``None``
+        also when nobody knows what it ran."""
         moment = assume_utc(when)
         found: TuneRevision | None = None
         for revision in self.revisions:
@@ -136,9 +153,11 @@ class TuneRevisionRegistry(StrictModel):
                 found = revision
             else:
                 break
-        return found
+        if found is None or session is None:
+            return found
+        return ran_in(session, found, restart_loads_flash=self.restart_loads_flash)
 
-    def revisions_at(self, timestamps: pd.Series) -> pd.Series:
+    def revisions_at(self, timestamps: pd.Series, *, session: Path | None = None) -> pd.Series:
         """:meth:`at` for every timestamp: the revision name in force at each.
 
         ``None`` before the first flash and for a missing timestamp. Naive
@@ -146,7 +165,9 @@ class TuneRevisionRegistry(StrictModel):
         (flashed at or before the instant), vectorised: this is how
         ``derived:TARGET_AFR`` picks each row's map, on the live path (rows
         stamped "now", so the revision currently flashed) and offline alike
-        (P02.16), satisfying :class:`src.signals.afr.FlashHistory`.
+        (P02.16), satisfying :class:`src.signals.afr.FlashHistory`. With ``session``
+        (the directory the rows come from), a row that ran RAM tables names them and one
+        nobody knows the tables of is ``None``.
         """
         stamps = pd.to_datetime(timestamps, utc=True, errors="coerce")
         values = np.full(len(stamps), None, dtype=object)
@@ -158,7 +179,20 @@ class TuneRevisionRegistry(StrictModel):
         position = flashed.searchsorted(instants, side="right") - 1
         names = np.array([None, *(r.revision for r in self.revisions)], dtype=object)
         values[present] = names[position + 1]
-        return pd.Series(values, index=timestamps.index, dtype=object)
+        found = pd.Series(values, index=timestamps.index, dtype=object)
+        if session is None:
+            return found
+        ran = ran_tables(session, restart_loads_flash=self.restart_loads_flash)
+        return TablesOverTime.of(ran).rename(found, stamps) if ran else found
+
+    def restart_loads_flash(self, at: float, *, revision: str | None = None) -> bool:
+        """Whether an ECM stop at ``at`` (seconds) says by itself that the flashed tables
+        ran from then on (:mod:`src.storage.ram_table_record`). Not on CANary's own ROM,
+        which is read after every stop. ``revision``: the one known to have been flashed."""
+        running = next((r for r in self.revisions if r.revision == revision), None)
+        if running is None:
+            running = self.at(datetime.fromtimestamp(at, UTC)) if math.isfinite(at) else None
+        return running is None or running.calibration_id not in canary_calibration_ids()
 
     def for_session(self, session: str | Path) -> TuneRevision | None:
         """The revision in force when a session started (:func:`session_dated_at`).
@@ -166,29 +200,62 @@ class TuneRevisionRegistry(StrictModel):
         Pass the session *directory*: its first stored sample dates it. A bare
         name (a ``str``, or a path with no telemetry) can only be dated by the
         name, which is wrong whenever the clock stepped after the directory was
-        created.
+        created. A tune changed in RAM is named as one (:func:`ran_in`).
         """
         started = session_dated_at(session)
-        return None if started is None else self.at(started)
+        if started is None:
+            return None
+        return self.at(started, session=session if isinstance(session, Path) else None)
+
+
+def ran_in(
+    session: Path, revision: TuneRevision, *, restart_loads_flash: RestartRule
+) -> TuneRevision | None:
+    """``revision`` as ``session`` ran it: itself; when its tables were changed in RAM, a
+    tune of another name whose image, file and K are not on record; ``None`` when nobody
+    knows what the session ran."""
+    name = session_tune(revision.revision, session, restart_loads_flash=restart_loads_flash)
+    if name is None or name == revision.revision:
+        return None if name is None else revision
+    return TuneRevision(
+        revision=name,
+        calibration_id=revision.calibration_id,
+        flashed_at=revision.flashed_at,
+        flashed_at_precision=revision.flashed_at_precision,
+        notes=f"{revision.revision} with tables changed in RAM (the session's ram_tables.jsonl)",
+    )
+
+
+#: Where a session's revision came from. ``ram_tables_unknown``: a revision was flashed, but
+#: which tables the ECM ran is not known (``ram_tables.jsonl``), so there is no revision.
+RevisionSource = Literal["capture_manifest", "registry", "ram_tables_unknown", "unknown"]
 
 
 def resolve_session_revision(
     session: Path, registry: TuneRevisionRegistry | None
-) -> tuple[str | None, Literal["capture_manifest", "registry", "unknown"], bool]:
-    """Resolve identity with explicit capture metadata taking precedence."""
+) -> tuple[str | None, RevisionSource, bool]:
+    """Resolve identity with explicit capture metadata taking precedence. A tune changed
+    in RAM gets a name of its own whichever says what was flashed, and a session nobody
+    knows the tables of has no revision."""
     from src.storage.capture_manifest import read_capture_manifest
 
     manifest = read_capture_manifest(session)
     explicit = None if manifest is None else manifest.tune_revision
-    inferred = None
-    if registry is not None:
-        found = registry.for_session(session)
-        inferred = None if found is None else found.revision
-    if explicit is not None:
-        return explicit, "capture_manifest", inferred is not None and inferred != explicit
-    if inferred is not None:
-        return inferred, "registry", False
-    return None, "unknown", False
+    dated = None if registry is None else session_dated_at(session)
+    found = None if registry is None or dated is None else registry.at(dated)
+    inferred = None if found is None else found.revision
+    flashed = inferred if explicit is None else explicit
+    if flashed is None:
+        return None, "unknown", False
+    conflict = explicit is not None and inferred is not None and inferred != explicit
+
+    def restart_loads_flash(at: float) -> bool:
+        return registry is not None and registry.restart_loads_flash(at, revision=explicit)
+
+    name = session_tune(flashed, session, restart_loads_flash=restart_loads_flash)
+    if name is None:
+        return None, "ram_tables_unknown", conflict
+    return name, "registry" if explicit is None else "capture_manifest", conflict
 
 
 def session_dated_at(session: str | Path) -> datetime | None:

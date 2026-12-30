@@ -48,7 +48,11 @@ from src.control.status_error import StatusError
 from src.control.updater import update_waiting
 from src.session import issue_isolated_id
 from src.storage.async_writer import AsyncParquetTelemetryWriter
-from src.storage.capture_manifest import read_capture_manifest, stamp_capture_end
+from src.storage.capture_manifest import (
+    read_capture_manifest,
+    restate_capture_profile,
+    stamp_capture_end,
+)
 from src.vehicle_state import ReplayStatusSource, derive_from_live_source
 
 log = logging.getLogger(__name__)
@@ -201,7 +205,7 @@ class ProfileCaptureSession:
             if requested_budget is None:
                 requested_budget = profile.bus_budget_override
             previous_budget = bus_budget.snapshot()
-            previous_profile = tuning_profile.active_profile()
+            previous_profile = tuning_profile.selected_profile()
             previous_writer_dir = storage_writer.paths.root
             entered = False
             failed_step = "capture_window"
@@ -217,7 +221,7 @@ class ProfileCaptureSession:
                     self._superseded_window = open_window
                 failed_step = "storage_rotation"
                 await storage_writer.enter_capture_mode(
-                    profile,
+                    tuning_profile.on_this_program(profile),
                     capture_id,
                     request.tune_revision,
                     self.profile_store.resolved_plan(profile),
@@ -333,6 +337,7 @@ class ProfileCaptureSession:
             # after exit_capture_mode `paths.root` no longer names the session
             # this data belongs to, and after activate(default) the ledger is
             # gone.
+            self._restate_program(Path(ended_capture_dir))
             quality = await finalize_capture(
                 Path(ended_capture_dir),
                 health=self.health_monitor,
@@ -388,6 +393,19 @@ class ProfileCaptureSession:
         tuning_profile.set_paused(paused)
         return {"capture_profile": tuning_profile.snapshot()}
 
+    def _restate_program(self, session_dir: Path) -> None:
+        """A capture armed before the ECM's id was read asked for its profile whole; the
+        judge must not call a channel of another program missing."""
+        left_out = tuning_profile.memory_left_out()
+        if not left_out:
+            return
+        try:
+            profile = tuning_profile.active_profile()
+            plan = self.profile_store.resolved_plan(profile)
+            restate_capture_profile(session_dir, left_out, profile.model_dump(mode="json"), plan)
+        except (OSError, ValueError):
+            log.exception("could not correct the capture manifest of %s", session_dir)
+
     async def live_quality(self) -> Any:
         """The active capture scored on what has been persisted so far.
 
@@ -398,6 +416,7 @@ class ProfileCaptureSession:
             raise ProfileCaptureError(503, "capture quality is not available")
         if not tuning_profile.is_active():
             raise ProfileCaptureError(409, "no capture is active")
+        self._restate_program(Path(self.storage_writer.paths.root))
         return await live_capture_quality(
             Path(self.storage_writer.paths.root),
             health=self.health_monitor,

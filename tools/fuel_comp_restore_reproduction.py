@@ -35,6 +35,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from src.analysis.canary_program import programs_under
 from src.analysis.channels import read_channels
 from src.analysis.fuel_comp_inputs import load_fuel_comp_declaration
 from src.analysis.fuel_comp_restore import (
@@ -115,6 +116,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         registry,
         load_rom_map(profile),
         declaration.rom,
+        programs=programs_under(profile.parent),
         rom_dirs=args.rom_dir if args.rom_dir else rom_dirs_from_env(),
         image_files=args.image,
         slot=declaration.program.map_slot,

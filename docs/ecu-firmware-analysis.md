@@ -45,6 +45,12 @@ observation. **Inferred** means strong evidence, not yet confirmed.
 | Target AFR is read from the RAM copy, `0xFFFFB260` = `0xFFFFB040 + 0x220`. The calibration's own table at `0x00A169` is not referenced in an UpRev tune, so editing it changes nothing. | literal `0x055EC4` | Verified | The table-pointer literal. |
 | The loaded map number is RAM byte `0xFFFFB008` (`mem:ECM_ACTIVE_MAP`) | — | Verified | See "Which map is loaded". |
 
+CANary's own ROM (`1ZS44ACAN01`) has no map slots and no map switch. Each table is
+at its factory flash address and runs from CANary's own RAM window. `0xFFFFB003`,
+`0xFFFFB004` and `0xFFFFB008` are inside its staged table copy, so
+`data/dids.yaml` ties those three channels to UpRev's program
+(`calibration_ids`) and no capture on a known different program reads them.
+
 ### 1-D curves
 
 | What | Where | Confidence | Evidence |

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -162,6 +162,30 @@ def stamp_capture_end(
     return updated
 
 
+def restate_capture_profile(
+    session_dir: Path, left_out: Sequence[str], profile: dict[str, Any], plan: dict[str, Any]
+) -> bool:
+    """Correct what a capture armed before the ECM named its program says it asked for;
+    whether anything was wrong. ``left_out``: the memory channels that program does not
+    have, so their absence is not a missing input. The rows are not touched."""
+    manifest = read_capture_manifest(session_dir)
+    if manifest is None:
+        return False
+    stated = {str(name) for name in manifest.profile_snapshot.get("memory") or ()}
+    if stated.isdisjoint(left_out):
+        return False
+    updated = manifest.model_copy(
+        update={
+            "profile_snapshot": {**profile, "memory_left_out": list(left_out)},
+            "resolved_polling_plan": plan,
+        }
+    )
+    atomic_write_text(
+        Path(session_dir) / CAPTURE_MANIFEST_FILENAME, updated.model_dump_json(indent=2) + "\n"
+    )
+    return True
+
+
 def recover_interrupted_capture(
     storage_root: Path, *, detected_at: datetime | None = None
 ) -> tuple[Path, CaptureManifest] | None:
@@ -284,6 +308,7 @@ __all__ = [
     "normalize_quality_payload",
     "read_capture_epoch",
     "read_capture_manifest",
+    "restate_capture_profile",
     "read_capture_quality",
     "recover_interrupted_capture",
     "latest_capture_summary",

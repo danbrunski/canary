@@ -217,6 +217,19 @@ def read_rolling_circumference(session_dir: Path) -> dict[str, Any] | None:
 
 
 # --------------------------------------------------------------------------- #
+# When the engine ran (storage.engine_running)
+# --------------------------------------------------------------------------- #
+
+#: Kept because the answer takes seconds to read from a long session's chunks.
+ENGINE_RUNNING_FILENAME = "engine_running.json"
+
+
+def read_engine_running(session_dir: Path) -> dict[str, Any] | None:
+    """Load the sidecar dict, or ``None`` if absent / unreadable."""
+    return read_json_object(session_dir / ENGINE_RUNNING_FILENAME)
+
+
+# --------------------------------------------------------------------------- #
 # Fingerprint (analysis.fingerprint)
 # --------------------------------------------------------------------------- #
 
@@ -395,6 +408,7 @@ __all__ = [
     "DERIVED_TAGS_FILENAME",
     "DIGEST_FILENAME",
     "DIGEST_SKIPPED_FILENAME",
+    "ENGINE_RUNNING_FILENAME",
     "FINGERPRINT_FILENAME",
     "FINGERPRINT_SCHEMA_VERSION",
     "ROLLING_CIRCUMFERENCE_FILENAME",
@@ -408,6 +422,7 @@ __all__ = [
     "read_classification",
     "read_digest",
     "read_digest_skipped",
+    "read_engine_running",
     "read_fingerprint",
     "read_rolling_circumference",
     "read_trip_digest",

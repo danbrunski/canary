@@ -11,14 +11,17 @@ lazily (:func:`src.vehicle.profiles.__getattr__`) so importing the package does 
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, cast
 
+import pandas as pd
 import yaml
 
 from src.config import CanaryConfig
 from src.signals.afr import FlashHistory, NoFlashHistory
+from src.storage.ram_table_record import RAM_TABLE_RECORD, TablesOverTime, vehicle_tables
 from src.vehicle.profiles.legacy import operational_file
 from src.vehicle.profiles.scope import source_registry_path
 from src.vehicle.tune_revisions import (
@@ -86,6 +89,20 @@ def active_registry(config: CanaryConfig) -> TuneRevisionRegistry | None:
 _flash_history_cache: dict[tuple[tuple[str, str], ...], Any] = {}
 
 
+@dataclass(frozen=True)
+class _WithRamTunes:
+    """``base``, with each instant that ran tables changed in RAM named for them, and none
+    for one nobody knows the tables of. No target map carries such a name, so the flashed
+    tune's is not used in its place."""
+
+    base: FlashHistory
+    ran: TablesOverTime
+
+    def revisions_at(self, timestamps: pd.Series) -> pd.Series:
+        stamps = pd.to_datetime(timestamps, utc=True, errors="coerce")
+        return self.ran.rename(self.base.revisions_at(timestamps), stamps)
+
+
 def active_flash_history(config: CanaryConfig) -> FlashHistory:
     """The flash history ``derived:TARGET_AFR`` resolves each row's revision
     from (P02.16): :func:`active_registry`, or a :class:`NoFlashHistory`
@@ -95,11 +112,17 @@ def active_flash_history(config: CanaryConfig) -> FlashHistory:
     ``feature_transform.append_derived_channels``. The live rows are stamped
     "now", so they resolve to the revision currently flashed, by the same rule
     (``TuneRevisionRegistry.at``) ``/control/calibration`` reports as
-    ``running_revision``. Re-read when either registry file changes.
+    ``running_revision``. Re-read when either registry file changes, or the vehicle's
+    record of its RAM tables (:mod:`src.storage.ram_table_record`), which names the
+    instants another table than the flashed one ran.
     """
     sources = active_registry_sources(config)
+    ram_tables = config.daemon.flash_jobs_dir / RAM_TABLE_RECORD
     try:
         key = tuple((str(path), sha256(path.read_bytes()).hexdigest()) for path in sources)
+        if ram_tables.exists():  # only ever appended to, and it grows with every change
+            stat = ram_tables.stat()
+            key += ((str(ram_tables), f"{stat.st_size}:{stat.st_mtime_ns}"),)
     except OSError:
         key = ()
     cached = _flash_history_cache.get(key) if key else None
@@ -117,6 +140,10 @@ def active_flash_history(config: CanaryConfig) -> FlashHistory:
             if registry is None
             else registry
         )
+        if registry is not None:
+            ran = vehicle_tables(ram_tables, restart_loads_flash=registry.restart_loads_flash)
+            if not ran.always_flashed:
+                history = _WithRamTunes(registry, ran)
     if key:
         _flash_history_cache.clear()
         _flash_history_cache[key] = history

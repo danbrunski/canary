@@ -42,6 +42,7 @@ import pandas as pd
 from src.analysis.behavior_validation_schema import load_validation_document
 from src.analysis.channels import read_channels
 from src.analysis.ecu_application import load_application_model
+from src.analysis.ecu_program import RanTablesError, profile_program_view, session_image
 from src.analysis.operating_context import (
     ContextProvider,
     ContextRefusalError,
@@ -64,7 +65,7 @@ from src.analysis.timing_lookup import (
 )
 from src.behavior.behavior_models import BehaviorModel2D, load_behavior_models
 from src.signals.pairing import PairingPolicy
-from src.vehicle.tune_revisions import load_tune_revisions
+from src.vehicle.tune_revisions import load_tune_revisions, session_dated_at
 
 try:
     from _cli import add_profile_dir_args, profile_data_or_exit  # type: ignore[import-not-found]
@@ -143,20 +144,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     all_coordinates = []
     for directory in sessions:
         revision = registry.for_session(directory) if registry is not None else None
-        sha = None if revision is None else revision.image_sha256
+        # The image is the flashed one; session_image puts in it any tables that replaced its.
+        dated = session_dated_at(directory)
+        flashed = registry.at(dated) if registry is not None and dated is not None else None
+        sha = None if flashed is None else flashed.image_sha256
         image = None if sha is None else images.get(sha)
+        not_read = f"image_not_supplied:{sha}"
         tables_image = image if image is not None else next(iter(images.values()), None)
         if tables_image is None:
             raise SystemExit("pass at least one --image (the provider needs an image's tables)")
+        view = profile_program_view(tables_image, profile, rom_map, application_model[0])
+        if image is not None:
+            try:
+                image = tables_image = session_image(image, view, directory)
+            except RanTablesError as exc:
+                image, not_read = None, exc.reason
+        seen_model = (view.model, application_model[1])
         provider = ContextProvider.from_profile(
             profile,
-            rom_map=rom_map,
-            application_model=application_model,
+            rom_map=view.rom_map,
+            application_model=seen_model,
             tables=image_tables(
                 tables_image,
-                rom_map,
+                view.rom_map,
                 definition,
-                application_model=application_model,
+                application_model=seen_model,
                 expected_sha256=sha256_hex(tables_image),
             ),
         )
@@ -177,7 +189,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         scored = score_identical_samples(provider, model, samples, sessions=sessions)
         summary = summarize(samples, scored)
         identities = [r for r in provider.evaluate_frame(long, [c.t for c in coordinates])]
-        slots = sorted({r["identity"]["slot"] for r in identities if "slot" in r["identity"]})
+        slots = sorted({r["identity"]["slot"] for r in identities if r["identity"].get("slot")})
         entry: dict[str, Any] = {
             "revision": None if revision is None else revision.revision,
             "coverage": provider.coverage(long["spec"]),
@@ -217,18 +229,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             ],
         }
         if image is None:
-            entry["trim_cells"] = {"refused": f"image_not_supplied:{sha}"}
+            entry["trim_cells"] = {"refused": not_read}
         else:
-            slot = slots[0] if len(slots) == 1 else 1
+            slot = view.slot(slots[0] if len(slots) == 1 else 1)
             assumptions = ["pedal column override not applied", "cold rule not applied"]
-            if not slots:
+            if slot is not None and not slots:
                 assumptions.append("slot unobserved on this session; slot 1 assumed")
             try:
                 resolved = image_tables(
                     image,
-                    rom_map,
+                    view.rom_map,
                     definition,
-                    application_model=application_model,
+                    application_model=seen_model,
                     expected_sha256=sha256_hex(image),
                 )(slot)
             except ContextRefusalError as exc:

@@ -29,6 +29,7 @@ from typing import Any
 import pytest
 import yaml
 
+from src.analysis.canary_program import programs_under
 from src.analysis.ecu_application import ApplicationModel, load_application_model, program_sha256
 from src.analysis.fuel_comp_inputs import load_fuel_comp_declaration
 from src.analysis.fuel_comp_rom import RevisionImageResolver
@@ -713,7 +714,12 @@ def test_a_revision_base_resolves_through_the_registry_by_plain_sha256(tmp_path:
     declaration = load_fuel_comp_declaration(PROFILE)
     rom_map = xterra_map()
     resolver = RevisionImageResolver(
-        registry, rom_map, declaration.rom, rom_dirs=[tmp_path], slot=declaration.program.map_slot
+        registry,
+        rom_map,
+        declaration.rom,
+        rom_dirs=[tmp_path],
+        programs=programs_under(PROFILE.parent),
+        slot=declaration.program.map_slot,
     )
 
     def base(revision: str) -> dict[str, Any]:

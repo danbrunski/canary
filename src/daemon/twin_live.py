@@ -83,6 +83,7 @@ from src.daemon.live_observer import ObserverTick, TickCost, guarded_record_obse
 from src.decode.dids import DidMap, load_did_map
 from src.paths import DIDS_YAML
 from src.signals.pairing import to_seconds
+from src.storage.ram_table_record import RAM_TABLE_RECORD
 from src.telemetry import REPLAY_SOURCE_ACQUIRED_KEY, REPLAY_SOURCE_AT_KEY, TelemetryRecord
 
 if TYPE_CHECKING:
@@ -125,7 +126,7 @@ class Resolver(Protocol):
         self, session: Path | None, *, first_read: float | None
     ) -> list[IdentitySegment]: ...
 
-    def table(self, identity: TwinIdentity, slot: int) -> ResolvedTable: ...
+    def table(self, identity: TwinIdentity, slot: int | None) -> ResolvedTable: ...
 
 
 ResolverFactory = Callable[[], Resolver]
@@ -229,8 +230,8 @@ def _by_spec(reads: list[Read]) -> dict[str, tuple[np.ndarray, np.ndarray, list[
 @dataclass
 class _Segment:
     segment: IdentitySegment
-    streams: dict[int, TwinStream] = field(default_factory=dict)
-    refusals: dict[int, dict[str, Any]] = field(default_factory=dict)
+    streams: dict[int | None, TwinStream] = field(default_factory=dict)
+    refusals: dict[int | None, dict[str, Any]] = field(default_factory=dict)
     finished: bool = False
     started: str | None = None
 
@@ -243,6 +244,19 @@ class _Session:
     clock_s: float = -math.inf
     identity_checked_at: float = -math.inf
     late_closed_segment: int = 0
+    #: The RAM table record's stamp when the identity was last resolved.
+    tables_noted: tuple[int, int] | None = None
+
+
+def _tables_noted(session: Path | None) -> tuple[int, int] | None:
+    """A stamp of the session's RAM table record; ``None`` when it has none."""
+    if session is None:
+        return None
+    try:
+        stat = (session / RAM_TABLE_RECORD).stat()
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
 
 
 class _InlineExecutor(Executor):
@@ -257,7 +271,7 @@ class _InlineExecutor(Executor):
         return future
 
 
-RecordsSink = Callable[[int, int, list[dict[str, Any]]], None]
+RecordsSink = Callable[[int, int | None, list[dict[str, Any]]], None]
 
 
 class LiveTwin:
@@ -460,9 +474,14 @@ class LiveTwin:
             current = self._session
             first = min(float(np.min(t)) for t, _v, _b in grouped.values())
             clock = max(float(np.max(t)) for t, _v, _b in grouped.values())
-            if not current.segments or clock - current.identity_checked_at >= self._recheck_s:
+            noted = _tables_noted(current.directory)
+            changed = noted != current.tables_noted
+            due = clock - current.identity_checked_at >= self._recheck_s
+            if not current.segments or due or changed:
                 began = time.perf_counter()
-                self._resolve(current, first if not current.segments else clock)
+                current.tables_noted = noted
+                # A RAM table change bounds the reads handed over with it.
+                self._resolve(current, first if changed or not current.segments else clock)
                 identity_seconds += time.perf_counter() - began
             current.clock_s = max(current.clock_s, clock)
             self._route(current, grouped)
@@ -609,7 +628,7 @@ class LiveTwin:
         assert self._resolver is not None
         resolver = self._resolver
         segment.started = datetime.now(UTC).isoformat()
-        for slot in candidate_slots(resolver.definition):
+        for slot in candidate_slots(resolver.definition, segment.segment.identity):
             try:
                 table = resolver.table(segment.segment.identity, slot)
             except TwinRefusalError as exc:
@@ -622,7 +641,7 @@ class LiveTwin:
                 catalog=self._catalog_map(),
             )
 
-    def _emit(self, index: int, slot: int, records: list[dict[str, Any]]) -> None:
+    def _emit(self, index: int, slot: int | None, records: list[dict[str, Any]]) -> None:
         if records and self._on_records is not None:
             self._on_records(index, slot, records)
 
@@ -696,11 +715,15 @@ class LiveTwin:
             (s for s in reversed(current.segments) if s.started is not None),
             None,
         )
-        default = None if resolver is None else resolver.definition.map_identity.default_slot.slot
-        stream = None if segment is None or default is None else segment.streams.get(default)
+        default = (
+            None
+            if resolver is None or segment is None
+            else candidate_slots(resolver.definition, segment.segment.identity)[0]
+        )
+        stream = None if segment is None else segment.streams.get(default)
         if resolver is None or segment is None or stream is None:
             refusal = None
-            if segment is not None and default is not None:
+            if segment is not None:
                 refusal = segment.refusals.get(default)
             if self._not_declared is not None:
                 result, reason, detail = "not_declared", "not_declared", self._not_declared

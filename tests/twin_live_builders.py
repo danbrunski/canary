@@ -58,7 +58,7 @@ class FakeResolver:
         self.asked.append(first_read)
         return list(self._segments(first_read))
 
-    def table(self, identity: TwinIdentity, slot: int) -> ResolvedTable:
+    def table(self, identity: TwinIdentity, slot: int | None) -> ResolvedTable:
         if slot != self.definition.map_identity.default_slot.slot:
             raise TwinRefusalError("table_unverified", f"slot {slot} is inferred")
         return self._table_for(identity)
@@ -80,7 +80,7 @@ def live_twin(
     chosen = resolver or FakeResolver(table)
     out: list[dict[str, Any]] = []
 
-    def sink(segment: int, slot: int, records: list[dict[str, Any]]) -> None:
+    def sink(segment: int, slot: int | None, records: list[dict[str, Any]]) -> None:
         if slot == chosen.definition.map_identity.default_slot.slot:
             out.extend(records)
             if by_segment is not None:

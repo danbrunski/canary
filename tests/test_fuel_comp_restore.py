@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from src.analysis.canary_program import programs_under
 from src.analysis.channels import read_channels
 from src.analysis.fuel_comp_inputs import FuelCompDeclaration, load_fuel_comp_declaration
 from src.analysis.fuel_comp_restore import (
@@ -131,6 +132,7 @@ def _synthetic(
         load_rom_map(PROFILE),
         declaration.rom,
         image_files=paths,
+        programs=programs_under(PROFILE.parent),
         slot=declaration.program.map_slot,
     )
     return (

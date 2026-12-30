@@ -34,6 +34,8 @@ export interface LogsResponse {
 export interface RevisionBoundary {
   revision: string;
   flashed_at: string;
+  /** The tables were changed in the ECM's RAM then, not flashed. */
+  in_ram?: true;
 }
 
 export type Regime = "all" | "closed_loop" | "enrichment" | "fuel_cut" | "idle";

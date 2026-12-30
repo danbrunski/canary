@@ -80,6 +80,7 @@ COVERED_GLOBALS: frozenset[tuple[str, str]] = frozenset(
         ("queueing.py", "_UNATTRIBUTED_QUEUE_DROPS"),
         ("tuning_profile.py", "_did_channels"),
         ("tuning_profile.py", "_profile"),
+        ("tuning_profile.py", "_selected"),
         ("tx_gate.py", "_claims"),
         ("vehicle_power.py", "VEHICLE_POWER"),
     }

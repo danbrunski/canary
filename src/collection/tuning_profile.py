@@ -19,8 +19,10 @@ from src.collection.profile_view import (
     ProfileView,
     classify_profile,
     request_channel_names,
+    without_channels,
 )
 from src.collection.request_eligibility import Eligibility, ProfileClass
+from src.decode.dids import channels_of_other_programs
 from src.vehicle.tune_revisions import calibration_matches
 
 if TYPE_CHECKING:
@@ -65,7 +67,13 @@ def _startup_profile() -> CaptureProfile:
 
 
 _lock = threading.Lock()
+#: The profile as it was activated.
+_selected = _startup_profile()
+#: What is polled, and what every reader below sees: ``_selected`` less the memory channels
+#: of a program the ECM does not run (``_foreign``). Only :func:`_settle` sets it.
 _profile = _startup_profile()
+#: ``channels_of_other_programs`` for the id the ECM last reported.
+_foreign: frozenset[str] = frozenset()
 _started_at: str | None = None
 _started_monotonic: float | None = None
 _session_dir: str | None = None
@@ -93,14 +101,26 @@ _paused = False
 _view: ProfileView | None = None
 
 
+def _settle(
+    *, selected: CaptureProfile | None = None, foreign: frozenset[str] | None = None
+) -> bool:
+    """Set what is polled from what was activated and what the ECM runs, with ``_lock``
+    held; whether it changed."""
+    global _selected, _foreign, _profile
+    _selected = _selected if selected is None else selected
+    _foreign = _foreign if foreign is None else foreign
+    previous, _profile = _profile, without_channels(_selected, _foreign)
+    return previous != _profile
+
+
 def configure_default(profile: CaptureProfile) -> None:
     """Initialize process state; always called as a non-persistent reset."""
     if profile.name != "default":
         raise ValueError("configure_default requires the default capture profile")
     profile = profile.model_copy(deep=True)  # private: see view()
-    global _configured, _profile, _started_at, _started_monotonic, _session_dir, _source, _paused
+    global _configured, _started_at, _started_monotonic, _session_dir, _source, _paused
     with _lock:
-        _profile = profile
+        _settle(selected=profile)
         _started_at = None
         _started_monotonic = None
         _session_dir = None
@@ -121,14 +141,14 @@ def _reset_for_tests() -> None:
     Only :func:`src.collection.process_state.reset_process_state_for_tests`
     calls this; the daemon resets through :func:`configure_default`.
     """
-    global _profile, _started_at, _started_monotonic, _session_dir, _source, _did_channels
+    global _started_at, _started_monotonic, _session_dir, _source, _did_channels
     global _configured, _running_tune_revision, _ecu_calibration_id, _ecu_calibration_read_at
     global _ecu_calibration_changed, _registry_calibration_id, _ecu_calibration_mismatch_logged
     global _paused, _view, _ecu_fingerprint
     with _lock:
         _view = None
         _ecu_fingerprint = None
-        _profile = _startup_profile()
+        _settle(selected=_startup_profile(), foreign=frozenset())
         _started_at = None
         _started_monotonic = None
         _session_dir = None
@@ -164,7 +184,9 @@ def record_ecu_calibration_id(calibration_id: str | None) -> None:
     global _ecu_calibration_mismatch_logged
     if not calibration_id:
         return
+    foreign = channels_of_other_programs(calibration_id)
     with _lock:
+        narrowed = _settle(foreign=foreign)
         if _ecu_calibration_id is not None and _ecu_calibration_id != calibration_id:
             _ecu_calibration_changed = True
             log.warning(
@@ -191,6 +213,19 @@ def record_ecu_calibration_id(calibration_id: str | None) -> None:
                 )
         else:
             _ecu_calibration_mismatch_logged = None
+    if narrowed:
+        _program_changed(calibration_id)
+
+
+def _program_changed(calibration_id: str | None) -> None:
+    """The ECM's program changed what the active profile polls: a new generation, so the
+    loop re-plans its reads."""
+    left_out = memory_left_out()
+    capture_generation.bump("ecu-program")
+    log.info(
+        "memory channels of another program are not polled" if left_out else "all selected polled",
+        extra={"ecu_calibration_id": calibration_id, "memory_left_out": left_out},
+    )
 
 
 def record_ecu_fingerprint(fingerprint: str) -> None:
@@ -223,6 +258,9 @@ def forget_ecu_calibration_id() -> None:
         _ecu_calibration_id = None
         _ecu_calibration_read_at = None
         _ecu_fingerprint = None
+        widened = _settle(foreign=frozenset())
+    if widened:
+        _program_changed(None)
 
 
 def ecu_calibration_known() -> bool:
@@ -252,6 +290,7 @@ def reset_ecu_calibration() -> None:
         _ecu_calibration_read_at = None
         _ecu_calibration_changed = False
         _ecu_calibration_mismatch_logged = None
+        _settle(foreign=frozenset())
 
 
 def configure_did_aliases(aliases: dict[str, str]) -> None:
@@ -261,8 +300,43 @@ def configure_did_aliases(aliases: dict[str, str]) -> None:
 
 
 def active_profile() -> CaptureProfile:
+    """The active profile, as polled (:data:`_profile`)."""
     with _lock:
         return _profile.model_copy(deep=True)
+
+
+def selected_profile() -> CaptureProfile:
+    """The active profile as it was activated: what to give :func:`activate` to restore it."""
+    with _lock:
+        return _selected.model_copy(deep=True)
+
+
+def on_this_program(profile: CaptureProfile) -> CaptureProfile:
+    """``profile`` as it would be polled from the program the ECM runs."""
+    with _lock:
+        return without_channels(profile, _foreign)
+
+
+def of_another_program(request: PollRequest) -> bool:
+    """Whether ``request`` reads memory only another program than the ECM's gives a meaning.
+    One window is one program's (``DidMap``), so this is all of a read or none of it."""
+    foreign = _foreign
+    return (
+        bool(foreign)
+        and request.memory_read is not None
+        and any(c.name.upper() in foreign for c in request.memory_read.channels)
+    )
+
+
+def memory_left_out() -> list[str]:
+    """The memory channels the active profile selects and the ECM's program does not have."""
+    with _lock:
+        return _left_out()
+
+
+def _left_out() -> list[str]:
+    kept = {name.upper() for name in _profile.memory}
+    return [name for name in _selected.memory if name.upper() not in kept]
 
 
 def analog_full_rate() -> bool:
@@ -284,13 +358,13 @@ def activate(
     session_dir: str | None = None,
     source: str = "control",
 ) -> CaptureProfile:
-    global _profile, _started_at, _started_monotonic, _session_dir, _source, _paused
+    global _started_at, _started_monotonic, _session_dir, _source, _paused
     # A private copy, so no caller still holding ``profile`` can change the
     # active one in place under the view built from it.
     profile = profile.model_copy(deep=True)
     with _lock:
-        previous = _profile
-        _profile = profile
+        previous = _selected
+        _settle(selected=profile)
         _paused = False
         _started_at = None if profile.name == "default" else datetime.now(UTC).isoformat()
         _started_monotonic = None if profile.name == "default" else time.monotonic()
@@ -590,6 +664,8 @@ def snapshot(achieved_hz: dict[str, float] | None = None) -> dict[str, Any]:
     with _lock:
         payload: dict[str, Any] = {
             **_profile.model_dump(mode="json"),
+            # Selected, but the ECM's program does not have them: not polled, not missing.
+            "memory_left_out": _left_out(),
             "active": _profile.name != "default",
             "started_at": _started_at,
             "session_dir": _session_dir,
@@ -629,7 +705,10 @@ __all__ = [
     "is_active",
     "is_configured",
     "is_paused",
+    "memory_left_out",
     "mode22",
+    "of_another_program",
+    "on_this_program",
     "owns_session",
     "mode01_batch_compatible",
     "absolute_rate_hz",
@@ -640,6 +719,7 @@ __all__ = [
     "request_channel_names",
     "request_eligible",
     "request_verdict",
+    "selected_profile",
     "selection_exclusion",
     "required_tuple",
     "set_session_dir",

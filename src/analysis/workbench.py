@@ -21,7 +21,8 @@ BFS and moves when fuelling does (:data:`src.analysis.tuning.FORBIDDEN_AXES`).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -62,6 +63,7 @@ from src.paths import BINDINGS_YAML, DIDS_YAML
 from src.session import TAGS_FILENAME, load_tags
 from src.signals.bins import cell_codes
 from src.storage.capture_manifest import read_capture_manifest
+from src.storage.ram_table_record import is_mixed_tune, ran_tables
 from src.storage.session_files import session_footer_span
 from src.vehicle.tune_revisions import (
     TuneRevisionRegistry,
@@ -170,7 +172,9 @@ def revision_boundaries(
     session: Path,
     end: datetime | None,
 ) -> list[dict[str, Any]]:
-    """Flashes that fall strictly inside ``(start, end]`` of ``session``.
+    """Flashes that fall strictly inside ``(start, end]`` of ``session``, in time order,
+    and changes of the ECM's tables in RAM when they leave the session with no one tune. The
+    seconds on the flashed tables before CANary loads the tune again do not.
 
     The registry assigns a revision by session *start*, so a log spanning a
     flash carries one label and two calibrations. Every figure computed across
@@ -192,7 +196,19 @@ def revision_boundaries(
         flashed = flashed.tz_localize("UTC") if flashed.tzinfo is None else flashed
         if pd.Timestamp(start) < flashed <= pd.Timestamp(end):
             out.append({"revision": revision.revision, "flashed_at": flashed.isoformat()})
-    return out
+    tune, source, _conflict = resolve_session_revision(session, registry)
+    if source == "ram_tables_unknown" or (tune is not None and is_mixed_tune(tune)):
+        ran = ran_tables(session, restart_loads_flash=registry.restart_loads_flash)
+        for before, each in pairwise(ran):
+            assert each.start is not None
+            if each.state == before.state:
+                continue
+            changed = pd.Timestamp(datetime.fromtimestamp(each.start, UTC))
+            if pd.Timestamp(start) < changed <= pd.Timestamp(end):
+                name = registry.revisions_at(pd.Series([changed]), session=session).iloc[0]
+                at = changed.isoformat()
+                out.append({"revision": name or "unknown", "flashed_at": at, "in_ram": True})
+    return sorted(out, key=lambda b: pd.Timestamp(b["flashed_at"]))
 
 
 def session_span(session_dir: Path) -> tuple[datetime | None, datetime | None, int | None]:
@@ -583,9 +599,11 @@ def conditions_block(
     """
     revisions: dict[str, list[str]] = {}
     boundaries: dict[str, list[dict[str, Any]]] = {}
+    nobody_knows = False
     for session in sessions:
         identity = session_revision(session, inputs.registry)
         key = identity["revision"] or "unknown"
+        nobody_knows |= identity["source"] == "ram_tables_unknown"
         revisions.setdefault(key, []).append(session.name)
         _first, last, _rows = session_span(session)
         crossed = revision_boundaries(inputs.registry, session, last)
@@ -595,7 +613,10 @@ def conditions_block(
         "sessions": [session.name for session in sessions],
         "n_sessions": len(sessions),
         "revisions": revisions,
-        "mixed_revisions": len(revisions) > 1 or bool(boundaries),
+        # Sessions whose tables nobody knows are not one tune because they share a word.
+        "mixed_revisions": len(revisions) > 1
+        or bool(boundaries)
+        or (nobody_knows and len(sessions) > 1),
         "revision_boundaries": boundaries,
         "baro": _baro_range(sessions, inputs, baro_reads),
         "gates": gates,

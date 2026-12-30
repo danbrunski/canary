@@ -167,7 +167,9 @@ class ResolvedTable:
     column_axis_raw: tuple[int, ...]
     image_sha256: str
     revision: str | None
-    slot: int
+    #: The map slot these bytes sit in; ``None`` in a program without map slots, whose
+    #: one table needs no reads saying which it is.
+    slot: int | None
     table_id: str
     row_axis_id: str
     column_axis_id: str
@@ -181,9 +183,15 @@ class ResolvedTable:
     #: The application model's standing for the twin's output: its blockers
     #: decide qualification (E05.1).
     application: Applicability
+    #: The program the table was resolved for (its calibration id).
+    calibration_id: str
+    #: The tables changed in RAM these cells come from, when they are not the image's.
+    ram_table_id: str | None = None
 
     def provenance(self) -> dict[str, Any]:
+        ram = {} if self.ram_table_id is None else {"ram_tables": self.ram_table_id}
         return {
+            **ram,
             "image_sha256": self.image_sha256,
             "revision": self.revision,
             "slot": self.slot,
@@ -215,12 +223,16 @@ def _check_final_command_constants(image: bytes, definition: TwinDefinition) -> 
 
 
 def bind_application(
-    application_model: tuple[ApplicationModel, str], definition: TwinDefinition
+    application_model: tuple[ApplicationModel, str],
+    definition: TwinDefinition,
+    *,
+    map_slots: bool = True,
 ) -> Applicability:
     """The application model's standing for this twin, after checking the two
     describe the same thing: the output names this twin's file, the node it
     predicts is implemented, and the observed inputs on that node's path are
-    exactly the channels the twin reads. Refuses ``application_model_mismatch``
+    exactly the channels the twin reads (the map identity among them only when
+    the program has ``map_slots``). Refuses ``application_model_mismatch``
     (or ``output_undeclared``)."""
     model, sha = application_model
     try:
@@ -239,7 +251,9 @@ def bind_application(
             f"the model says {predicts.id} is {predicts.twin}; the twin computes it",
         )
     needed = set(observed_specs(model, predicts.id))
-    reads = {*definition.inputs.channels().values(), *definition.map_identity.channels()}
+    reads = {*definition.inputs.channels().values()}
+    if map_slots:
+        reads |= {*definition.map_identity.channels()}
     if needed != reads:
         raise TwinRefusalError(
             "application_model_mismatch",
@@ -291,9 +305,11 @@ def resolve_table(
     viewer: ViewerDefinition,
     application_model: tuple[ApplicationModel, str],
     expected_sha256: str,
-    slot: int,
+    slot: int | None,
 ) -> ResolvedTable:
-    """The table the ECM reads, from a W08 library image. Refuses by name:
+    """The table the ECM reads, from a W08 library image, with the model and map that
+    describe that image's program (:func:`~src.analysis.ecu_program.program_view`);
+    ``slot`` is ``None`` for a program without map slots. Refuses by name:
     ``mapping_unverified``/``mapping_mismatch`` (W05's trace mapping),
     ``application_model_mismatch``, ``image_hash_mismatch``, ``wrong_program``
     (the application model's program hash, then the calibration ID),
@@ -301,7 +317,8 @@ def resolve_table(
     ``axis_unverified``, ``unmodelled_logic`` (the twin's constants or the
     model's calibration conditions)."""
     check_trace_mapping(viewer, definition)
-    applied = bind_application(application_model, definition)
+    has_slots = rom_map.map_slots is not None
+    applied = bind_application(application_model, definition, map_slots=has_slots)
     sha = sha256_hex(image)
     if sha != expected_sha256:
         raise TwinRefusalError(
@@ -313,11 +330,17 @@ def resolve_table(
     except ApplicationModelRefusalError as exc:
         raise TwinRefusalError(exc.reason, exc.message) from exc
     calibration_id = read_calibration_id(image, rom_map)
-    if calibration_id != definition.program.calibration_id:
+    # The definition names the program it was decoded on. Another one is described by
+    # the application model whose program check_image has just matched to these bytes.
+    decoded = (
+        definition.program.calibration_id
+        if has_slots
+        else application_model[0].program.calibration_id
+    )
+    if calibration_id != decoded:
         raise TwinRefusalError(
             "wrong_program",
-            f"image calibration ID {calibration_id!r} is not the decoded program "
-            f"{definition.program.calibration_id!r}",
+            f"image calibration ID {calibration_id!r} is not the decoded program {decoded!r}",
         )
     ref = definition.table
     entries = [t for t in table_values(image, rom_map) if t["kind"] == ref.rom_map_kind]
@@ -325,12 +348,13 @@ def resolve_table(
     if entry is None:
         raise TwinRefusalError(
             "table_missing",
-            f"rom_map.yaml places no {ref.rom_map_kind!r} table in slot {slot}",
+            f"rom_map.yaml places no {ref.rom_map_kind!r} table "
+            + ("outside a map slot" if slot is None else f"in slot {slot}"),
         )
     if entry["confidence"] != "verified":
         raise TwinRefusalError(
             "table_unverified",
-            f"{entry['id']} in slot {slot} is {entry['confidence']}, not verified",
+            f"{entry['id']} (slot {slot}) is {entry['confidence']}, not verified",
         )
     axes: dict[str, dict[str, Any]] = {}
     for name, axis_ref, payload in (
@@ -375,6 +399,7 @@ def resolve_table(
         load_point_scaler=None if scaler is None else int(scaler),
         final_command_constants_checked=True,
         application=applied,
+        calibration_id=decoded,
     )
 
 
@@ -386,7 +411,7 @@ def table_from_calibration(
     application_model: tuple[ApplicationModel, str],
     revision: str,
     image_sha256: str,
-    slot: int,
+    slot: int | None,
 ) -> ResolvedTable:
     """The table transcribed for ``revision`` in ``afr_calibration.yaml``.
 
@@ -432,6 +457,7 @@ def table_from_calibration(
         load_point_scaler=None,
         final_command_constants_checked=False,
         application=applied,
+        calibration_id=definition.program.calibration_id,
     )
 
 
@@ -875,12 +901,17 @@ def _input_refs(
 def _identity(
     candidate: _Candidate,
     definition: TwinDefinition,
+    table: ResolvedTable,
     series: dict[str, Series],
     raw: dict[str, np.ndarray],
     *,
     session_end: float,
     session_complete: bool,
 ) -> tuple[SlotResolution | None, tuple[State, str] | None, dict[str, Any]]:
+    if table.slot is None:
+        # One table, at one address: there is nothing to identify, and whatever a
+        # capture holds under the map-identity names is not that.
+        return SlotResolution(None, None, "the program has no map slots"), None, {}
     rules = definition.map_identity
     magic, active, selector = (
         series[rules.magic.channel],
@@ -962,6 +993,7 @@ def assess(
     slot, identity_reason, identity_detail = _identity(
         candidate,
         definition,
+        table,
         series,
         raw,
         session_end=session_end,
@@ -1281,7 +1313,7 @@ class Qualification:
             blockers.append("final_command_constants_unchecked")
         provenance = {
             **table.provenance(),
-            "program": definition.program.calibration_id,
+            "program": table.calibration_id,
             "decoder": {"profile_file": TWIN_FILE, "sha256": definition_sha256},
             "application_model": table.application.provenance(),
             "evaluator_version": EVALUATOR_VERSION,

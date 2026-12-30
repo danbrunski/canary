@@ -714,6 +714,8 @@ class _Session:
     cut_source_captured: bool
     registry: TuneRevisionRegistry
     resolve: Callable[[str], FuelCompCalibration]
+    #: The session directory; ``None`` for a frame.
+    directory: Path | None = None
     calibrations: dict[str, FuelCompCalibration] = field(default_factory=dict)
     refusals: dict[str, str] = field(default_factory=dict)
     revisions_seen: set[str] = field(default_factory=set)
@@ -1046,7 +1048,7 @@ def _route_frame(
     policy = ctx.policies[route]
     n = len(times)
     stamps = pd.Series(pd.to_datetime(times, unit="s", utc=True))
-    revisions = ctx.registry.revisions_at(stamps).to_numpy(dtype=object)
+    revisions = ctx.registry.revisions_at(stamps, session=ctx.directory).to_numpy(dtype=object)
     for revision in {r for r in revisions if r is not None}:
         ctx.calibration(revision)
     throttle = ctx.throttle
@@ -1088,11 +1090,11 @@ def _route_frame(
     if throttle.missing_reason == "closed_position":
         detail = throttle.closed_position.reason if throttle.closed_position else ""
         states.assign(np.ones(n, dtype=bool), "input_missing", f"closed_position: {detail}")
-    states.assign(
-        np.array([r is None for r in revisions], dtype=bool),
-        "input_missing",
-        "rom_image:before_first_recorded_flash",
-    )
+    none = np.array([r is None for r in revisions], dtype=bool)
+    if none.any():
+        flashed = ctx.registry.revisions_at(stamps).notna().to_numpy()
+        states.assign(none & flashed, "input_missing", "rom_image:ram_tables_unknown")
+        states.assign(none & ~flashed, "input_missing", "rom_image:before_first_recorded_flash")
     for revision, why in ctx.refusals.items():
         states.assign(revisions == revision, "input_missing", f"rom_image:{why}")
     anchor_spec = (
@@ -1330,6 +1332,7 @@ def session_samples(
     cuts, cut_captured = _fuel_cuts(long, declaration, delivery, afr_calibration)
     ctx = _Session(
         name=name,
+        directory=session if isinstance(session, Path) else None,
         declaration=declaration,
         delivery=delivery,
         long=long,

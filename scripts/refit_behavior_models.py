@@ -95,6 +95,7 @@ from src.log import configure_logging
 from src.models.evaluation_corpus import refuse_corpus_across_boundary
 from src.session import format_session_timestamp, session_sort_key
 from src.storage.capture_manifest import read_capture_manifest
+from src.storage.ram_table_record import is_mixed_tune
 from src.storage.session_files import has_telemetry
 from src.storage.session_products import read_classification
 from src.storage.sessions import session_started_at
@@ -328,6 +329,12 @@ def _consistent_tune_revision(
             )
         order = [r.revision for r in registry.revisions if r.revision in resolved]
         return "+".join(order)
+    mixed = [names[0] for revision, names in resolved.items() if is_mixed_tune(revision)]
+    if mixed:
+        raise ValueError(
+            "these sessions ran more than one set of tuning tables, changed in the ECM's RAM, "
+            "so each is not one tune: " + ", ".join(sorted(mixed))
+        )
     if len(resolved) != 1:
         details = "; ".join(
             f"{revision}={','.join(names)}" for revision, names in sorted(resolved.items())

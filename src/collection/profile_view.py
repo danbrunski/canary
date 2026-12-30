@@ -19,6 +19,7 @@ scheduler functions with it.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING
@@ -44,6 +45,22 @@ def classify_profile(profile: CaptureProfile) -> ProfileClass:
     if (profile.mode22 or profile.memory) and profile.mode22_enabled:
         return "mode22_owning"
     return "focused_mode01"
+
+
+def without_channels(profile: CaptureProfile, left_out: AbstractSet[str]) -> CaptureProfile:
+    """``profile`` less the memory channels in ``left_out`` (upper-cased names), and their
+    K-line reads; ``profile`` itself when it selects none of them."""
+    selected = (*profile.memory, *profile.kline)
+    if not any(name.strip().upper() in left_out for name in selected):
+        return profile
+    kept = {
+        field_name: tuple(n for n in names if n.strip().upper() not in left_out)
+        for field_name, names in (("memory", profile.memory), ("kline", profile.kline))
+    }
+    weights = {
+        n: w for n, w in profile.memory_rate_weights.items() if n.strip().upper() not in left_out
+    }
+    return profile.model_copy(update={**kept, "memory_rate_weights": weights})
 
 
 def request_channel_names(request: PollRequest) -> tuple[str, ...]:
@@ -309,4 +326,4 @@ class ProfileView:
         return self.profile.did_window_period(session)
 
 
-__all__ = ["ProfileView", "classify_profile", "request_channel_names"]
+__all__ = ["ProfileView", "classify_profile", "request_channel_names", "without_channels"]

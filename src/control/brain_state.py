@@ -39,13 +39,14 @@ import json
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from src.analysis.ecu_application import (
     ApplicationModel,
     load_application_model,
     program_sha256,
 )
+from src.analysis.ecu_program import profile_program_view
 from src.analysis.rom_image import sha256_hex
 from src.atomic_write import atomic_write_text
 from src.config import CanaryConfig
@@ -131,19 +132,29 @@ def _model(config: CanaryConfig) -> tuple[ApplicationModel, str] | None:
         return None
 
 
-def image_program(
-    config: CanaryConfig, model: ApplicationModel, image_sha256: str
-) -> tuple[ProgramStatus, str | None]:
-    """The program an image runs: ``(status, program_sha256)``.
+class ImageProgram(NamedTuple):
+    """What :func:`image_program` found: the id only for a known program."""
+
+    status: ProgramStatus
+    sha256: str | None = None
+    program_id: str | None = None
+    #: False for a program without map slots (CANary's own ROM).
+    map_slots: bool = True
+
+
+def image_program(config: CanaryConfig, model: ApplicationModel, image_sha256: str) -> ImageProgram:
+    """The program an image runs.
 
     Listed in the model: ``known``. Otherwise the image's bytes from the W08
     library are hashed over the model's program spans
     (:func:`~src.analysis.ecu_application.program_sha256`): equal is ``known``
-    (a new calibration of the same program), different is ``other_program``.
+    (a new calibration of the same program), different is ``other_program``. A ROM of
+    CANary's own is ``known`` too, under its own id and hash: its decode is the model's
+    (:func:`~src.analysis.ecu_program.program_view`).
     Without the bytes it is ``unverified`` — never assumed either way."""
     program = model.program
     if program.image(image_sha256) is not None:
-        return "known", program.identity.sha256
+        return ImageProgram("known", program.identity.sha256, program.id)
     library = RomLibrary(
         config.daemon.rom_library_dir,
         profile_dir=profile_dir(config),
@@ -152,11 +163,19 @@ def image_program(
     try:
         image = library.image(image_sha256)
     except RomNotFoundError:
-        return "unverified", None
+        return ImageProgram("unverified")
     if sha256_hex(image) != image_sha256:
-        return "unverified", None  # the library file is not the bytes it is named for
+        return ImageProgram("unverified")  # the library file is not the bytes it is named for
     actual = program_sha256(image, model)
-    return ("known" if actual == program.identity.sha256 else "other_program"), actual
+    if actual == program.identity.sha256:
+        return ImageProgram("known", actual, program.id)
+    rom_map = library.rom_map_or_none()
+    if rom_map is not None:
+        view = profile_program_view(image, profile_dir(config), rom_map, model)
+        if view.canary is not None:
+            slots = view.rom_map.map_slots is not None
+            return ImageProgram("known", actual, view.model.program.id, slots)
+    return ImageProgram("other_program", actual)
 
 
 def current_identity(config: CanaryConfig, *, now: datetime) -> EcuIdentity:
@@ -170,14 +189,12 @@ def current_identity(config: CanaryConfig, *, now: datetime) -> EcuIdentity:
     if model is None:
         return EcuIdentity(None, None, "no_model", calibration, image, None)
     application, sha = model
-    program = application.program
     if revision is None:
         return EcuIdentity(None, None, "no_revision", None, None, sha)
     if image is None:
         return EcuIdentity(None, None, "no_image", calibration, None, sha)
-    status, actual = image_program(config, application, image)
-    program_id = program.id if status == "known" else None
-    return EcuIdentity(program_id, actual, status, calibration, image, sha)
+    ran = image_program(config, application, image)
+    return EcuIdentity(ran.program_id, ran.sha256, ran.status, calibration, image, sha)
 
 
 def classify_change(previous: dict[str, Any] | None, current: EcuIdentity) -> IdentityChange:

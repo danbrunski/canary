@@ -483,7 +483,12 @@ def _run_conditions(
     request: DynoRequest,
 ) -> RunConditions | DynoRefusal:
     """The run's required conditions, or a refusal naming each one missing."""
-    revision, _source, _conflict = resolve_session_revision(session, inputs.registry)
+    revision, source, _conflict = resolve_session_revision(session, inputs.registry)
+    why_unknown = (
+        "which tables its ECM ran is not known"
+        if source == "ram_tables_unknown"
+        else "no flash recorded covers this session"
+    )
     baro = _median_in(reads, BARO_SPEC, windows)
     intake = _median_in(reads, INTAKE_TEMP_SPEC, windows)
     ambient = request.ambient_temp_c
@@ -493,7 +498,7 @@ def _run_conditions(
     missing = [
         label
         for label, value in (
-            ("tune revision (no flash recorded covers this session)", revision),
+            (f"tune revision ({why_unknown})", revision),
             (f"barometric pressure ({BARO_SPEC} not recorded during the pulls)", baro),
             (f"intake temperature ({INTAKE_TEMP_SPEC} not recorded during the pulls)", intake),
             (

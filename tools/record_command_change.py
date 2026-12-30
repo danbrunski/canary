@@ -47,6 +47,7 @@ except ImportError:  # loaded as `tools.record_command_change`: repo root on pat
 
 
 if TYPE_CHECKING:
+    from src.analysis.rom_map import RomMap
     from src.analysis.target_phi import ResolvedTable
     from src.analysis.twin_command_change import Region
     from src.config import CanaryConfig
@@ -95,9 +96,13 @@ def parse_region(text: str, columns: int) -> Region:
     return Region((int(r0), int(r1)), (int(c0), int(c1)), "ordinary")
 
 
-def _resolve(config: CanaryConfig, which: str, slot: int) -> tuple[ResolvedTable, bytes | None]:
-    """A calibration by revision name, library sha256 or image file path."""
+def _resolve(
+    config: CanaryConfig, which: str, slot: int
+) -> tuple[ResolvedTable, bytes | None, RomMap]:
+    """A calibration by revision name, library sha256 or image file path, its bytes when
+    held, and the map that reads them. ``slot`` is for a program that has map slots."""
     from src.analysis.ecu_application import load_application_model
+    from src.analysis.ecu_program import profile_program_view
     from src.analysis.rom_trace import load_viewer_definition
     from src.analysis.target_phi import load_twin_definition, resolve_table, table_from_calibration
     from src.control.rom_library import RomLibrary, RomNotFoundError
@@ -132,16 +137,17 @@ def _resolve(config: CanaryConfig, which: str, slot: int) -> tuple[ResolvedTable
         except RomNotFoundError:
             image = None
     if image is not None:
+        view = profile_program_view(image, pdir, library.rom_map(), model[0])
         table = resolve_table(
             image,
-            library.rom_map(),
+            view.rom_map,
             definition,
             viewer=viewer,
-            application_model=model,
+            application_model=(view.model, model[1]),
             expected_sha256=sha,
-            slot=slot,
+            slot=view.slot(slot),
         )
-        return table, image
+        return table, image, view.rom_map
     if revision is None and registry is not None:
         revision, _reference = registry.match_image(sha)
     if revision is None:
@@ -155,7 +161,7 @@ def _resolve(config: CanaryConfig, which: str, slot: int) -> tuple[ResolvedTable
         image_sha256=sha,
         slot=slot,
     )
-    return table, None
+    return table, None, library.rom_map()
 
 
 def record(
@@ -177,7 +183,6 @@ def record(
         change_from_images,
         record_command_change,
     )
-    from src.control.rom_library import RomLibrary
     from src.evidence import VehicleIdentity, memory_ledger_for, record_to_dict
     from src.vehicle.profiles import active_registry, profile_dir
 
@@ -186,20 +191,15 @@ def record(
     assert config.scoped_profile is not None, "scope the config to a vehicle profile"
     definition, _sha = load_twin_definition(profile_dir(config))
     chosen = slot if slot is not None else definition.map_identity.default_slot.slot
-    base_table, base_image = _resolve(config, base, chosen)
+    base_table, base_image, rom_map = _resolve(config, base, chosen)
     if target is not None:
-        target_table, target_image = _resolve(config, target, chosen)
-        library = RomLibrary(
-            config.daemon.rom_library_dir,
-            profile_dir=profile_dir(config),
-            registry=lambda: active_registry(config),
-        )
+        target_table, target_image, _map = _resolve(config, target, chosen)
         change = change_from_images(
             base_table,
             target_table,
             base_image=base_image,
             target_image=target_image,
-            rom_map=library.rom_map(),
+            rom_map=rom_map,
         )
     else:
         assert patch is not None

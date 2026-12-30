@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +20,7 @@ from src.analysis.refit import refit_all
 from src.vehicle.tune_revisions import TuneRevision, TuneRevisionRegistry
 from src.yaml_load import load_yaml
 from tests.configs import EXAMPLE_YAML
+from tests.ram_table_record_builders import write_ram_record
 
 
 def _frame(session_name: str = "2026-05-13T120000", seed: int = 0) -> pd.DataFrame:
@@ -205,6 +206,33 @@ def test_tune_revision_gate_accepts_one_revision_and_refuses_mixed(tmp_path: Pat
     assert refit_cli._consistent_tune_revision([old], registry) == "rom-a"
     with pytest.raises(ValueError, match="mixed tune revisions"):
         refit_cli._consistent_tune_revision([old, new], registry)
+
+
+@pytest.mark.parametrize(
+    ("change_at", "tune"), [(None, "rom-a"), (0, "rom-a+ram-02"), (60, "more than one set")]
+)
+def test_a_session_on_changed_ram_tables_is_not_the_flashed_tune(
+    tmp_path: Path, change_at: int | None, tune: str
+) -> None:
+    session = tmp_path / "2026-08-06T000000"
+    session.mkdir()
+    began = datetime(2026, 8, 6, tzinfo=UTC)
+    pd.DataFrame(
+        {
+            "timestamp": [began + timedelta(seconds=s) for s in range(120)],
+            "source": "obd",
+            "channel": "RPM",
+            "value_number": 2000.0,
+        }
+    ).to_parquet(session / "telemetry-00000.parquet")
+    changes = [] if change_at is None else [("applied", began + timedelta(seconds=change_at), "02")]
+    write_ram_record(session, ("running", began, "01"), *changes)
+    registry = TuneRevisionRegistry(revisions=[TuneRevision(revision="rom-a", flashed_at=began)])
+    if change_at == 60:
+        with pytest.raises(ValueError, match=tune):
+            refit_cli._consistent_tune_revision([session], registry)
+    else:
+        assert refit_cli._consistent_tune_revision([session], registry) == tune
 
 
 def _three_revision_corpus(tmp_path: Path) -> tuple[list[Path], TuneRevisionRegistry]:

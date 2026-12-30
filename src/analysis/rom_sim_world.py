@@ -80,7 +80,12 @@ class SimWorld:
                 "no_tune_registry", f"{profile} has no tune_revisions.yaml"
             )
         resolver = RevisionImageResolver(
-            registry, loaded.kit.rom_map, declaration.rom, rom_dirs=rom_dirs, slot=slot
+            registry,
+            loaded.kit.rom_map,
+            declaration.rom,
+            programs=loaded.kit.programs,
+            rom_dirs=rom_dirs,
+            slot=slot,
         )
         return cls(
             profile=profile,

@@ -126,7 +126,7 @@ def _slot_group(rom_map: RomMap, table: Table) -> list[tuple[Table, int]]:
     ]
 
 
-def _limit_spans(override: Override, rom_map: RomMap, slot: int) -> list[Span]:
+def _limit_spans(override: Override, rom_map: RomMap, slot: int | None) -> list[Span]:
     """The tables of an override the run checks at every point
     (``Override.checked_by``): on the active slot ``regime_limit``, never unknown."""
     by_id = {t.id: t for t in rom_map.tables}
@@ -143,7 +143,7 @@ def _limit_spans(override: Override, rom_map: RomMap, slot: int) -> list[Span]:
     return spans
 
 
-def _node_spans(node: Node, rom_map: RomMap, slot: int) -> list[Span]:
+def _node_spans(node: Node, rom_map: RomMap, slot: int | None) -> list[Span]:
     by_id = {t.id: t for t in rom_map.tables}
     spans: list[Span] = []
     for ref in node.rom:
@@ -183,7 +183,7 @@ def _node_spans(node: Node, rom_map: RomMap, slot: int) -> list[Span]:
     return spans
 
 
-def coverage_spans(model: ApplicationModel, rom_map: RomMap, slot: int) -> list[Span]:
+def coverage_spans(model: ApplicationModel, rom_map: RomMap, slot: int | None) -> list[Span]:
     """Every byte range the model's nodes read on ``slot`` (and the other
     slots' copies, inactive), the checksum words, and the mapped tables no
     node reads. Bytes in none of these are unknown."""
@@ -241,7 +241,8 @@ class LoadedRom:
     program_id: str
     model_sha256: str
     model_version: int
-    slot: int
+    #: ``None``: the program has no map slots.
+    slot: int | None
     slot_source: str
     #: ``(node, what, slot)`` -> raw bytes as hex, for every modelled table,
     #: axis, constant and condition read.
@@ -294,7 +295,9 @@ def load_rom(
     slot_source: str,
 ) -> LoadedRom:
     """Identify ``image`` and resolve every table, constant and condition the
-    model's nodes read on the active ``slot``.
+    model's nodes read on the active ``slot`` (``None`` for a program without map
+    slots). ``rom_map`` and ``model`` are those of the image's program
+    (:func:`~src.analysis.ecu_program.program_view`).
 
     Refuses by name: ``image_size_mismatch``, ``map_does_not_apply`` (the
     calibration ID is not one the map describes), ``wrong_program`` /
@@ -314,13 +317,13 @@ def load_rom(
     except ApplicationModelRefusalError as refused:
         if refused.reason != "unmodelled_logic":
             raise RomEffectRefusalError(refused.reason, refused.message) from refused
-    if slot is None:
+    slots = rom_map.map_slots
+    if slot is None and slots is not None:
         raise RomEffectRefusalError(
             "active_slot_unresolved",
             "the active map slot is not known, so which table copies the ECU reads is not known",
         )
-    slots = rom_map.map_slots
-    if slots is None or not 1 <= slot <= slots.count:
+    if slot is not None and (slots is None or not 1 <= slot <= slots.count):
         raise RomEffectRefusalError("slot_out_of_range", f"slot {slot} is not a map slot here")
     spans = coverage_spans(model, rom_map, slot)
     reads = {

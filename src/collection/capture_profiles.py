@@ -121,12 +121,16 @@ class CaptureProfileStore:
         candidate in place of the active profile). The copy this replaced
         disagreed with live on DID-window precedence, capped DID rates live
         does not, and ignored ``round_timestamps`` (R02.3). The import is local
-        because the scheduler already depends on this profile module.
+        because the scheduler already depends on this profile module. As live, it
+        leaves out the memory channels of a program the ECM does not run.
         """
+        from src.collection import tuning_profile
         from src.collection.obd_scheduler import preview_polling_plan
 
         return preview_polling_plan(
-            self.collection, profile, custom_pids_path=self.custom_pids_path
+            self.collection,
+            tuning_profile.on_this_program(profile),
+            custom_pids_path=self.custom_pids_path,
         )
 
     def save(

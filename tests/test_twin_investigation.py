@@ -63,7 +63,7 @@ def _mint(
     definition, sha = phi_definition()
     chosen = table or phi_table(definition)
 
-    def table_for_slot(slot: int) -> ResolvedTable:
+    def table_for_slot(slot: int | None) -> ResolvedTable:
         if refuse is not None:
             raise TwinRefusalError(refuse, "synthetic refusal")
         assert slot == chosen.slot

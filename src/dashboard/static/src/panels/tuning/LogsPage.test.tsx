@@ -113,6 +113,18 @@ describe("LogsPage viewer (direct route with a persisted log)", () => {
     expect(container.querySelectorAll('[data-marker="flash"]').length).toBe(2);
   });
 
+  it("says a table change in RAM is not a flash", async () => {
+    route(
+      frame({
+        revision_boundaries: [
+          { revision: "B+ram-1", flashed_at: "2026-09-20T12:00:01+00:00", in_ram: true },
+        ],
+      }),
+    );
+    render(<LogsPage token="t" context={selected} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The tune changed inside this log");
+  });
+
   it("states a capped page and names channels the capture never polled", async () => {
     route(
       frame({

@@ -50,7 +50,7 @@ import argparse
 import json
 import logging
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -472,14 +472,23 @@ def _corrected(
 
 
 def _revision_of(
-    registry: TuneRevisionRegistry, piece: str, starts: dict[str, datetime]
+    registry: TuneRevisionRegistry,
+    piece: str,
+    starts: dict[str, datetime],
+    directories: Mapping[str, Path],
 ) -> str | None:
     """The revision in force when ``piece``'s session started, dated by the
     session's first row in the frame (its data), the name only as a fallback:
-    a name can predate a clock step by hours (2026-08-03T163440, E01.6)."""
+    a name can predate a clock step by hours (2026-08-03T163440, E01.6). As that session
+    ran it, where its directory is among ``directories``."""
     parent = parent_session(piece)
     started = starts.get(parent)
-    found = registry.at(started) if started is not None else registry.for_session(parent)
+    directory = directories.get(parent)
+    found = (
+        registry.at(started, session=directory)
+        if started is not None
+        else registry.for_session(directory or parent)
+    )
     return None if found is None else found.revision
 
 
@@ -564,13 +573,16 @@ def evaluate(
     join_gap = document.drive_join_gap_seconds if document is not None else 600.0
     ranges = piece_time_ranges(frame)
     starts = _session_starts(ranges)
+    directories = {Path(s).name: Path(s) for s in sessions}
     drives = group_drives(ranges, join_gap_seconds=join_gap)
     drive_of_piece = {piece: d.drive_id for d in drives for piece in d.pieces}
     regimes = regime_labels(
         frame,
         document.report_regimes if document is not None else None,
         revision_of_piece=(
-            None if revisions is None else lambda piece: _revision_of(revisions, piece, starts)
+            None
+            if revisions is None
+            else lambda piece: _revision_of(revisions, piece, starts, directories)
         ),
     )
     results: dict[str, Any] = {}
@@ -613,7 +625,7 @@ def evaluate(
                     revision_of_piece=(
                         None
                         if revisions is None
-                        else lambda piece: _revision_of(revisions, piece, starts)
+                        else lambda piece: _revision_of(revisions, piece, starts, directories)
                     ),
                 )
             entry["corrected"] = _corrected(

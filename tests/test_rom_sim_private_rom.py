@@ -48,6 +48,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from src.analysis.canary_program import programs_under
 from src.analysis.fuel_comp_inputs import load_fuel_comp_declaration, rpm_word
 from src.analysis.fuel_comp_restore import InputPoint, check_comparable, multiplier_change
 from src.analysis.fuel_comp_rom import (
@@ -93,6 +94,7 @@ def images() -> tuple[FuelCompCalibration, FuelCompCalibration]:
         load_rom_map(PROFILE),
         declaration.rom,
         rom_dirs=[ROM_DIR],
+        programs=programs_under(PROFILE.parent),
         slot=declaration.program.map_slot,
     )
     try:

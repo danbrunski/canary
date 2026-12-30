@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 
+from src.analysis.canary_program import programs_under
 from src.analysis.channels import read_channels
 from src.analysis.fuel_comp_inputs import load_fuel_comp_declaration
 from src.analysis.fuel_comp_restore import check_comparable, observed_points, reproduce
@@ -46,6 +47,7 @@ def test_the_real_images_contradict_the_written_low_load_rows() -> None:
         load_rom_map(PROFILE),
         declaration.rom,
         rom_dirs=sorted({OPERATOR_ROMS[k].parent for k in ("r20260920", "r20261004")}),
+        programs=programs_under(PROFILE.parent),
         slot=declaration.program.map_slot,
     )
     try:

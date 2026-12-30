@@ -41,7 +41,7 @@ from src.config import CanaryConfig
 from src.control.brain_jobs_store import BrainJob, BrainJobRefusedError, BrainJobStore, _now
 from src.control.brain_state import brain_dir
 from src.control.trip_end import limit_address_space
-from src.control.twin_identity import TwinResolver, session_last_read
+from src.control.twin_identity import TwinResolver, segment_names, session_last_read
 from src.evidence.ledger import memory_ledger_for
 from src.evidence.records import VehicleIdentity, recurrence_key
 from src.models.candidate_store import CANDIDATES_DIRNAME, CandidateStore, CandidateStoreError
@@ -292,9 +292,8 @@ def _run_twin(config: CanaryConfig, params: dict[str, Any], job_id: str) -> dict
     ledger = memory_ledger_for(config)
     assert config.scoped_profile is not None  # brain_dir refused an unscoped config
     out: dict[str, list[Any]] = {"evidence": [], "evaluations": [], "refusals": []}
-    for segment in segments:
+    for segment, name in zip(segments, segment_names(segments), strict=True):
         identity = segment.identity
-        name = None if len(segments) == 1 else (identity.calibration or "unknown")
         minted = evaluate_and_mint(
             ledger,
             session,
@@ -303,10 +302,11 @@ def _run_twin(config: CanaryConfig, params: dict[str, Any], job_id: str) -> dict
             identity=TwinSessionIdentity(
                 profile=config.scoped_profile,
                 vin=config.vehicle.vin or None,
-                calibration=identity.calibration,
+                calibration=identity.tune,
                 calibration_source=identity.source,
                 calibration_conflict=identity.conflict,
                 image_sha256=identity.image_sha256,
+                map_slots=identity.map_slots,
             ),
             program_id=identity.program_id,
             table_for_slot=functools.partial(resolver.table, identity),
@@ -326,7 +326,7 @@ def _run_twin(config: CanaryConfig, params: dict[str, Any], job_id: str) -> dict
         "job_id": job_id,
         "kind": "twin_session_evaluation",
         "session": session.name,
-        "calibration": first.calibration,
+        "calibration": first.tune,
         "calibration_source": first.source,
         "calibration_conflict": first.conflict,
         "image_sha256": first.image_sha256,

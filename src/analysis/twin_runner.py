@@ -96,12 +96,21 @@ from src.analysis.air_charge_twin import (
     pair_bfs_inputs,
     score_bfs_read,
 )
+from src.analysis.canary_program import CanaryProgram, programs_under
 from src.analysis.channels import read_channels
 from src.analysis.ecu_application import (
     ApplicationModel,
     ApplicationModelRefusalError,
     load_application_model,
     observed_specs,
+)
+from src.analysis.ecu_program import (
+    RAM_TABLES_CHANGED,
+    RAM_TABLES_UNKNOWN,
+    RAM_TABLES_UNRECORDED,
+    ProgramView,
+    flashed_window,
+    program_view,
 )
 from src.analysis.fuel_plant import (
     MAP_ABOVE_AMBIENT,
@@ -141,6 +150,7 @@ from src.analysis.injector_pulse import (
     vb_counts_from_volts,
 )
 from src.analysis.paired_steady import SteadyBfs, steady_bfs
+from src.analysis.ram_tables import table_id
 from src.analysis.rom_effects import LoadedRom
 from src.analysis.rom_map import RomMap, load_rom_map
 from src.analysis.rom_trace import ViewerDefinition, load_viewer_definition
@@ -162,6 +172,7 @@ from src.paths import DIDS_YAML
 from src.preprocessing.loader import read_session
 from src.refusal import ReasonedRefusal
 from src.signals.pairing import PairingPolicy, match_ordered
+from src.storage.ram_table_record import ran_with_the_engine
 
 #: Bumped when a stage, the order, a state or the record shape changes
 #: (2: the plant stages, E09.2b).
@@ -228,6 +239,9 @@ class TwinKit:
     viewer: ViewerDefinition
     plant: FuelPlantProfile
     delay: B06Rules
+    #: The ROMs of CANary's own the profile's platforms carry: an image that is one of
+    #: them is read through its own map (:func:`resolve_image`).
+    programs: tuple[CanaryProgram, ...]
 
 
 def _require_plant_version(plant_version: str | None) -> str:
@@ -255,6 +269,7 @@ def twin_kit_for_plant(profile_dir: Path, plant: FuelPlantProfile) -> TwinKit:
         viewer=load_viewer_definition(profile_dir),
         plant=plant,
         delay=load_b06(profile_dir, plant.delay),
+        programs=tuple(programs_under(profile_dir.parent)),
     )
 
 
@@ -282,6 +297,10 @@ class ResolvedEcu:
     refusals: Mapping[str, str] = field(default_factory=dict)
     image_sha256: str | None = None
     slot: int | None = None
+    #: How the image's program is decoded, and the tables a start loads from it, when it
+    #: is CANary's own ROM.
+    view: ProgramView | None = None
+    flashed_table_id: str | None = None
 
     def missing(self, calibration: str) -> str:
         reason = self.refusals.get(calibration, "calibration_not_given")
@@ -306,7 +325,7 @@ CALIBRATIONS: tuple[str, ...] = ("target_table", "air_charge", "pulse_chain")
 
 
 def resolve_image(
-    kit: TwinKit, image: bytes, *, image_sha256: str, slot: int, rom_levers: bool = False
+    kit: TwinKit, image: bytes, *, image_sha256: str, slot: int | None, rom_levers: bool = False
 ) -> ResolvedEcu:
     """:func:`resolve_ecu` on an image's bytes, its sha256 and its slot: the
     one ECU constructor of the replay run and the paired comparison
@@ -316,7 +335,12 @@ def resolve_image(
     ``rom_levers`` (the paired comparison, E09.9, and a replayed drive): the
     pulse chain's injector and short-pulse words are read through the rom map
     as the image holds them. Otherwise a word off the plant's declared value
-    refuses (``calibration_mismatch``)."""
+    refuses (``calibration_mismatch``).
+
+    The kit describes the profile's own program. An image of CANary's ROM is read through
+    its own map, where no table is in a ``slot``."""
+    view = program_view(image, kit.rom_map, kit.model, kit.programs)
+    slot = view.slot(slot)
     refusals: dict[str, str] = {}
     table: ResolvedTable | None = None
     air: AirChargeCalibration | None = None
@@ -324,10 +348,10 @@ def resolve_image(
     try:
         table = resolve_table(
             image,
-            kit.rom_map,
+            view.rom_map,
             kit.twin,
             viewer=kit.viewer,
-            application_model=(kit.model, kit.model_sha256),
+            application_model=(view.model, kit.model_sha256),
             expected_sha256=image_sha256,
             slot=slot,
         )
@@ -336,8 +360,8 @@ def resolve_image(
     try:
         air = AirChargeCalibration.from_image(
             image,
-            model=kit.model,
-            rom_map=kit.rom_map,
+            model=view.model,
+            rom_map=view.rom_map,
             slot=slot,
             image_sha256=image_sha256,
         )
@@ -345,11 +369,12 @@ def resolve_image(
         refusals["air_charge"] = exc.reason
     try:
         pulse = calibration_from_image(
-            image, kit.plant.pulse_chain, kit.rom_map if rom_levers else None
+            image, kit.plant.pulse_chain, view.rom_map if rom_levers else None
         )
     except FuelPlantRefusalError as exc:
         refusals["pulse_chain"] = exc.reason
-    return ResolvedEcu(table, air, pulse, refusals, image_sha256, slot)
+    flashed = None if view.canary is None else table_id(flashed_window(image, view))
+    return ResolvedEcu(table, air, pulse, refusals, image_sha256, slot, view, flashed)
 
 
 # -- stages and their order -----------------------------------------------------------------
@@ -868,7 +893,7 @@ def _run_phi(
         session_complete=session_complete,
     )
     inputs = list(definition.inputs.channels().values())
-    identity = definition.map_identity.channels()
+    identity = [] if ecu.table.slot is None else definition.map_identity.channels()
     long = read_channels(session, [*inputs, *identity], acquired_time=True)
     counts = long["spec"].value_counts()
     first = long.groupby("spec")["timestamp"].min()
@@ -1243,10 +1268,44 @@ def _declares_other_injectors(kit: TwinKit, ecu: ResolvedEcu) -> bool:
     )
 
 
+def _check_ran(session: Path, ecu: ResolvedEcu) -> None:
+    """Refuse a session that ran other tables than ``ecu`` was resolved from: a change
+    made in RAM leaves the flashed image, and the flash history, as they were."""
+    flash_is_all = ecu.flashed_table_id is None  # only CANary's ROM is read after a stop
+    ran = ran_with_the_engine(session, restart_loads_flash=lambda _at: flash_is_all)
+    if any(not r.known for r in ran):
+        raise TwinRunnerRefusalError(
+            RAM_TABLES_UNKNOWN, f"for part of {session.name} what the ECM ran is not known"
+        )
+    if flash_is_all:
+        changed = next((r for r in ran if r.changed), None)
+        if changed is not None:
+            raise TwinRunnerRefusalError(
+                RAM_TABLES_CHANGED,
+                f"{session.name} ran {changed.table_id}, changed in RAM; the image holds "
+                f"the flashed {changed.flashed_table_id}",
+            )
+        return
+    if not ran:
+        raise TwinRunnerRefusalError(
+            RAM_TABLES_UNRECORDED, f"{session.name} does not say which tables this ECM ran"
+        )
+    other = next((r for r in ran if r.table_id != ecu.flashed_table_id), None)
+    if other is not None:
+        raise TwinRunnerRefusalError(
+            RAM_TABLES_CHANGED,
+            f"{session.name} ran {other.table_id}; the image holds {ecu.flashed_table_id} "
+            "(ecu_program.session_image gives the image with the tables that ran)",
+        )
+
+
 def _kit_on_image(kit: TwinKit, ecu: ResolvedEcu) -> TwinKit:
-    """``kit`` with its dead-time words set to the image's, so every use of the
-    ECM's dead time in the run (a fuel-cut read, a fuelled one, the metered
-    part of a pulse) is the one the ECM ran, not the plant's."""
+    """``kit`` with the model and map of the image's program, and its dead-time
+    words set to the image's, so every use of the ECM's dead time in the run (a
+    fuel-cut read, a fuelled one, the metered part of a pulse) is the one the ECM
+    ran, not the plant's."""
+    if ecu.view is not None:
+        kit = replace(kit, model=ecu.view.model, rom_map=ecu.view.rom_map)
     if ecu.pulse is None:
         return kit
     chain = kit.plant.pulse_chain
@@ -1688,10 +1747,12 @@ def run_twin(
             "plant_version_mismatch",
             f"the run names plant {version}, the kit carries {kit.plant.plant_version}",
         )
-    stages = stage_order(kit.model)
-    label = _session_name(session, name)
+    if isinstance(session, Path):
+        _check_ran(session, ecu)
     other_injectors = _declares_other_injectors(kit, ecu)
     kit = _kit_on_image(kit, ecu)
+    stages = stage_order(kit.model)
+    label = _session_name(session, name)
     samples = _pulse_samples(session, kit, label)
     results: dict[str, _StageResult] = {}
     for stage in stages:

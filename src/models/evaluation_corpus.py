@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -89,6 +89,11 @@ def session_span(path: Path) -> SessionSpan | None:
     )
 
 
+#: The ``tune_revision`` of the era of a model trained on a session nobody knows the tune
+#: of. No drive has it (one like that has no era), so every drive is cross-era to the model.
+UNKNOWN_TUNE = "unknown RAM tables"
+
+
 @dataclass(frozen=True)
 class Era:
     """The calibration and hardware state a drive was recorded in."""
@@ -103,6 +108,9 @@ class Era:
 
 
 EraResolver = Callable[[datetime], Era]
+
+#: The tunes given sessions ran when a drive started then; ``None`` for one nobody knows.
+TunesResolver = Callable[[datetime, Sequence[Path]], set[str | None]]
 
 
 def era_resolver(
@@ -124,6 +132,19 @@ def era_resolver(
             tune_revision=None if revision is None else revision.revision,
             boundary_index=sum(1 for boundary in ordered if boundary <= when),
         )
+
+    return resolve
+
+
+def tunes_resolver(tune_revisions: TuneRevisionRegistry | None) -> TunesResolver:
+    """What sessions ran, tables changed in the ECM's RAM included (``ram_tables.jsonl``),
+    which the flash an :class:`Era` is dated by does not say."""
+
+    def resolve(moment: datetime, sessions: Sequence[Path]) -> set[str | None]:
+        if tune_revisions is None:
+            return set()
+        found = [tune_revisions.at(as_utc(moment), session=session) for session in sessions]
+        return {None if revision is None else revision.revision for revision in found}
 
     return resolve
 
@@ -167,6 +188,7 @@ def _drive(
     members: tuple[SessionSpan, ...],
     *,
     era_of: EraResolver | None,
+    tunes_of: TunesResolver | None = None,
     start: datetime | None = None,
     end: datetime | None = None,
 ) -> Drive:
@@ -180,6 +202,15 @@ def _drive(
             era = first
         else:
             straddles = f"spans era {first.label} -> {last.label}"
+    if era is not None and era.tune_revision is not None and tunes_of is not None:
+        # The tune in the name of the era is the one that ran, or there is no era.
+        ran = tunes_of(start, [span.path for span in members if span.path is not None])
+        if None in ran:
+            era, straddles = None, "which tables its ECM ran is not known"
+        elif len(ran) > 1:
+            era, straddles = None, f"ran several tunes: {', '.join(sorted(map(str, ran)))}"
+        elif ran:
+            era = replace(era, tune_revision=ran.pop())
     return Drive(
         drive_id=drive_id_for(start),
         sessions=members,
@@ -245,7 +276,10 @@ class HoldoutSplit:
 
 
 def drives_of_sessions(
-    sessions: Sequence[Path], *, era_of: EraResolver | None = None
+    sessions: Sequence[Path],
+    *,
+    era_of: EraResolver | None = None,
+    tunes_of: TunesResolver | None = None,
 ) -> list[Drive]:
     """Physical drives among session directories, as units a holdout can take
     whole (:func:`src.preprocessing.drives.physical_drives`, oldest first).
@@ -283,6 +317,7 @@ def drives_of_sessions(
             _drive(
                 members,
                 era_of=era_of,
+                tunes_of=tunes_of,
                 start=min(unit_extent[n][0] for n in unit),
                 end=max(unit_extent[n][1] for n in unit),
             )
@@ -293,7 +328,11 @@ def drives_of_sessions(
         named = span_from_name(path.name)
         if named is not None:
             out.append(
-                _drive((SessionSpan(named.name, named.start, named.end, path),), era_of=era_of)
+                _drive(
+                    (SessionSpan(named.name, named.start, named.end, path),),
+                    era_of=era_of,
+                    tunes_of=tunes_of,
+                )
             )
     return sorted(out, key=lambda d: (d.start, d.drive_id))
 

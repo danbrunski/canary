@@ -261,7 +261,7 @@ def points_from_samples(frame: pd.DataFrame) -> list[InputPoint]:
 
 def check_comparable(old: FuelCompCalibration, new: FuelCompCalibration) -> None:
     """Refuse two images on which the same logged input is not the same point."""
-    if old.slot != new.slot:
+    if None not in (old.slot, new.slot) and old.slot != new.slot:
         raise RestoreReproductionRefusalError(
             "slot_mismatch", f"{old.name} slot {old.slot}, {new.name} slot {new.slot}"
         )

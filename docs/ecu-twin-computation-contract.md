@@ -55,6 +55,44 @@ is not yet an operation: `byte_curve16`, `pedal_flag_next`, `trim_lookup`
   (`uprev_power_on`). A gap in per-cycle inputs returns it to unknown; nothing
   bridges one. Snapshots carry `snapshot_version`.
 
+## Which image a stored drive ran
+
+`src.analysis.ecu_program` answers this for every Python caller. The arithmetic
+above belongs to Nissan's program, which UpRev's ROM (`1ZS44A00000`) and
+CANary's own (`1ZS44ACAN01`) both run, so one definition serves both.
+
+- **Program.** `program_view` reads the calibration id from the image and gives
+  the map and application model that fit it. An unknown program is refused
+  (`wrong_program`).
+- **Slot.** UpRev's program needs the captured map-slot evidence. CANary's has
+  no map slots: the table's `slot` is `None`, and no slot evidence is asked for.
+- **RAM table changes.** The live tables can differ from the flashed ones. The
+  session's `ram_tables.jsonl` holds the tables that ran, starting with what CANary
+  knew when the session began, and on CANary's ROM
+  `session_image` puts them in the image. It refuses when that record is missing
+  (`ram_tables_unrecorded`), when nobody knows what ran for part of the drive
+  (`ram_tables_unknown`), or when the tables changed during it
+  (`ram_tables_changed`). On UpRev's program a missing record means the flashed
+  tables, and any recorded change is refused. A stretch in which the engine never
+  ran is ignored; every other stretch counts, however short.
+- **ECM stops.** Only CANary's ROM is read again after a stop, so there a stop
+  says nothing by itself until that read. On any other program a stop means the
+  flashed tables, because a restart loads them.
+
+`src.storage.ram_table_record` names the drive's tune from what its engine ran on,
+over the time it has data for. Tables that ran for under 30 s with the engine
+running (the seconds before CANary loads the tune again) do not count:
+
+- the flashed tables: the flashed revision;
+- one other set of tables: `<revision>+<table id>`;
+- several sets: `<revision>+ram-mixed-<hash>`, which no other drive has;
+- not known for some of the time: no revision (`ram_tables_unknown`).
+
+A drive with one tune by this rule has no RAM change among its revision
+boundaries; a mixed or unknown one has each change. Single samples are named by
+the tables that ran at that moment, with no such allowance. Twin evidence carries
+the name of the tune that ran as its calibration.
+
 ## The executable reference and the vectors
 
 The Python kernels are the reference. `ecm_lookup`, `target_phi_command` and

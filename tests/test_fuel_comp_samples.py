@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from src.analysis.canary_program import programs_under
 from src.analysis.fuel_comp_inputs import FuelCompDeclaration, load_fuel_comp_declaration
 from src.analysis.fuel_comp_rom import (
     FuelCompCalibration,
@@ -43,6 +44,7 @@ from src.preprocessing.loader import read_session
 from src.signals.afr import AfrCalibration, load_afr_calibration
 from src.signals.derived import SHARED_ANOMALY_SIGNALS
 from src.vehicle.tune_revisions import TuneRevision, TuneRevisionRegistry
+from tests.ram_table_record_builders import write_ram_record
 from tests.rom_fixtures import PROFILE, load_byte_image
 from tests.twin_builders import fuel_comp_calibration
 
@@ -326,6 +328,41 @@ def test_a_session_straddling_a_flash_splits_by_sample(
     assert (closed[closed["timestamp"] < flash]["state"] == ELIGIBLE).any()
 
 
+def test_a_sample_is_judged_by_the_tables_the_ecm_ran_then(
+    declaration: FuelCompDeclaration,
+    delivery: LambdaDeliveryDeclaration,
+    afr: AfrCalibration,
+    tmp_path: Path,
+) -> None:
+    """The session's own record: tables changed in RAM at 60 s, a change broken off at 90."""
+    session = tmp_path / "_capture-tuning-2026-08-05T000000"
+    session.mkdir()
+    _session().to_parquet(session / "telemetry-00000.parquet")
+    write_ram_record(
+        session,
+        ("running", T0, "01"),
+        ("applied", T0 + timedelta(seconds=60), "02"),
+        ("unknown", T0 + timedelta(seconds=90), None),
+    )
+    result = _run(
+        session,  # type: ignore[arg-type]
+        declaration,
+        delivery,
+        afr,
+        resolver=_resolver({"synthetic+ram-02": "no_surviving_image"}),
+    )
+    _accounted(result)
+    assert result.revisions == ["synthetic", "synthetic+ram-02"]
+    closed = _closed(result)
+    seconds = (closed["timestamp"] - pd.Timestamp(T0)).dt.total_seconds()
+    reasons = [
+        set(closed["reason"][(seconds >= low) & (seconds < high)])
+        for low, high in ((60, 90), (90, 120))
+    ]
+    assert reasons == [{"rom_image:no_surviving_image"}, {"rom_image:ram_tables_unknown"}]
+    assert (closed["state"][seconds < 60] == ELIGIBLE).any()
+
+
 # -- the open-loop route: B06's rows through this path ------------------------------
 
 
@@ -453,6 +490,7 @@ def test_a_refused_image_marks_its_samples_instead_of_aborting(
         load_rom_map(PROFILE),
         declaration.rom,
         image_files=[path],
+        programs=programs_under(PROFILE.parent),
         slot=declaration.program.map_slot,
     )
     result = _run(_session(), declaration, delivery, afr, registry=registry, resolver=resolver)

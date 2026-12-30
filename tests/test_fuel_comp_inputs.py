@@ -12,13 +12,17 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+from datetime import UTC, datetime
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 from pydantic import ValidationError
 
+from src.analysis.canary_program import programs_under
 from src.analysis.fuel_comp_inputs import (
     FUEL_COMP_FILE,
     FuelCompDeclaration,
@@ -34,13 +38,15 @@ from src.analysis.fuel_comp_inputs import (
     throttle_counts_did,
     throttle_counts_pid,
 )
-from src.analysis.fuel_comp_rom import RevisionImageResolver
+from src.analysis.fuel_comp_rom import FuelCompRomRefusalError, RevisionImageResolver
 from src.analysis.rom_map import load_rom_map
 from src.decode.dids import load_did_map
 from src.decode.fuel_comp_load import Interval
 from src.vehicle.tune_revisions import load_tune_revisions
 from src.yaml_load import load_yaml
+from tests.ram_table_record_builders import write_ram_record
 from tests.rom_fixtures import OPERATOR_ROMS, PROFILE
+from tools import fuel_comp_fit, fuel_comp_samples
 
 SLICE = Path("tests/fixtures/fuel_comp/_capture-ram-study-2026-10-04T204557")
 
@@ -188,6 +194,7 @@ def calibration_20260920(declaration: FuelCompDeclaration):  # type: ignore[no-u
         load_rom_map(PROFILE),
         declaration.rom,
         rom_dirs=[path.parent],
+        programs=programs_under(PROFILE.parent),
         slot=declaration.program.map_slot,
     )
     return resolver.resolve("ZS44A-20260920")
@@ -247,3 +254,39 @@ def test_every_negative_control_fails_the_known_answer(
     assert result.subsets["off_idle"]["median_ratio"] == pytest.approx(
         expected_off_idle[variant.name], abs=1e-3
     )
+
+
+@pytest.mark.parametrize("tool", [fuel_comp_fit, fuel_comp_samples], ids=["fit", "samples"])
+def test_the_tools_ask_for_the_image_of_the_tune_the_session_ran(
+    tool: ModuleType,
+    declaration: FuelCompDeclaration,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The known answer on a session whose tables were changed in RAM is not the flashed
+    image's to give: that name is refused."""
+    session = tmp_path / declaration.known_answer.session
+    registry = load_tune_revisions(PROFILE / "tune_revisions.yaml")
+    assert registry is not None
+    began = datetime(2026, 9, 23, tzinfo=UTC)
+    write_ram_record(session, ("running", began, "02"))
+    pd.DataFrame({"timestamp": [began]}).to_parquet(session / "telemetry-00000.parquet")
+    asked: list[str] = []
+
+    class Resolver:
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None: ...
+
+        def resolve(self, revision: str) -> None:
+            asked.append(revision)
+            raise FuelCompRomRefusalError("no_surviving_image", revision)
+
+    if tool is fuel_comp_fit:
+        args = SimpleNamespace(sessions_root=tmp_path, dids=None)
+        said = fuel_comp_fit._known_answer(args, declaration, registry, Resolver())  # type: ignore[arg-type]
+        assert "not run" in said["summary"]
+    else:
+        monkeypatch.setattr(fuel_comp_samples, "RevisionImageResolver", Resolver)
+        places = ["--profile", PROFILE.name, "--sessions-root", str(tmp_path)]
+        with pytest.raises(FuelCompRomRefusalError):
+            fuel_comp_samples.main([*places, "--known-answer", "--out", str(tmp_path / "out")])
+    assert asked == ["ZS44A-20260920+ram-02"]

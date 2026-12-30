@@ -20,6 +20,7 @@ it for the vehicle a config is scoped to. This module imports nothing from
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
@@ -32,6 +33,8 @@ from src.yaml_load import load_yaml
 
 #: The definition file in each platform directory.
 PLATFORM_FILE = "platform.yaml"
+#: The recipe of CANary's own ROM (:mod:`src.analysis.canary_program`), where there is one.
+CANARY_PROGRAM_FILE = "canary_program.yaml"
 
 
 class PlatformVehicles(StrictModel):
@@ -89,6 +92,16 @@ class VehicleDataFile:
 def _shown(path: Path) -> str:
     """``path`` relative to the checkout when it is inside it."""
     return str(path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path)
+
+
+@lru_cache(maxsize=1)
+def canary_calibration_ids() -> frozenset[str]:
+    """The calibration ids CANary's own ROMs report, over every platform's recipe."""
+    recipes = PLATFORMS_DIR.glob(f"*/{CANARY_PROGRAM_FILE}")
+    return frozenset(
+        str(load_yaml(path.read_text())["calibration"]["calibration_id"]["value"])
+        for path in recipes
+    )
 
 
 def load_platforms(platforms_dir: Path = PLATFORMS_DIR) -> list[ResolvedPlatform]:

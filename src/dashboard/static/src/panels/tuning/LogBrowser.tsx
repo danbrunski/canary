@@ -109,8 +109,8 @@ function LogRow({
         {log.revision.revision ?? "unknown"}
         <span className="text-fg-faint"> · {log.revision.source.replace(/_/g, " ")}</span>
         {log.revision_boundaries.length > 0 && (
-          <span className="ml-1 text-warn" title="A flash falls inside this log">
-            ⚑ flash inside
+          <span className="ml-1 text-warn" title="The tune changed inside this log">
+            ⚑ {log.revision_boundaries.some((b) => b.in_ram) ? "RAM change" : "flash"} inside
           </span>
         )}
       </td>

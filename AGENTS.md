@@ -437,6 +437,10 @@ ratio lives at a RAM address, which is why 138 answering DIDs never found it.
   calibration the address was *checked* on. A different *program* (another
   ECU, or an OS/software-number change) is a different memory map. Re-verify
   before trusting the channels there.
+- **A channel that exists in one program only says so.** `calibration_ids` on a
+  memory channel lists the calibration ids it is true on (UpRev's map-switch
+  bytes). A capture on another known program leaves it out
+  (`memory_left_out` in `/status`); with the id unknown it is polled.
 - **Verify against known answers, not by stamp.** `python -m
   tools.verify_memory_channels` re-reads each address and checks it against
   its declared `known_answer` relation (`clamped_high_byte`, `equals_did`,
