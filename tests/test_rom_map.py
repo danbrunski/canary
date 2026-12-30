@@ -255,6 +255,7 @@ def test_slot_tables_pack_the_slot_as_the_firmware_reads_it() -> None:
         "timing_trim_b": (0x120, 0x21F),  # RAM 0xFFFFB160
         "fuel_targets": (0x220, 0x25F),  # RAM 0xFFFFB260, 8 x 8
         "engine_torque_map": (0x260, 0x45F),  # RAM 0xFFFFB2A0, 16 x 16 BE16
+        "measured_torque_map": (0x460, 0x65F),  # RAM 0xFFFFB4A0, 16 x 16 BE16 (W12.F5)
         "fuel_compensation": (0x660, 0x75F),  # RAM 0xFFFFB6A0, 16 x 16
         "load_point_scaler_slot_copy": (0x760, 0x761),
         "k_constant": (0x762, 0x763),  # RAM 0xFFFFB7A2, BE16

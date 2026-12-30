@@ -447,8 +447,9 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
     off from 53,760. The X byte itself runs out only at twice the scale.
   - **Recommended, for the operator to agree: 53,000**, with the barometer torque map holding the
     air below that at low altitude. It clears the highest load logged by 7.5 % and a -10 °C day at
-    home, and gives the trims two columns inside today's loads. 60,000 is still short of the new
-    sea-level estimate and makes every column a third wider.
+    home, and gives the trims a column inside today's loads (46,375) and one just above them
+    (49,688). 60,000 is still short of the new sea-level estimate and makes every column a third
+    wider.
   - **It changes less than hoped at full pedal.** Of 373 logged reads above 44,019, 231 were below the
     throttle where the switch clears and could use the new columns. At full pedal the switch still
     picks the last column, so timing and cam there still cannot follow load unless the switch's

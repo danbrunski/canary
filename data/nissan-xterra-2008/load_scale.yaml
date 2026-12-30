@@ -1,0 +1,187 @@
+# What reads the ECM's load scale (`load_point_scaler`, 0x9416) and the load point
+# X made from it, and what each reader needs when the scale changes (W12.F5).
+# Read by src/analysis/load_scale.py and tools/load_scale.py. Offline: nothing here
+# writes to an ECU, and nothing here chooses a scale.
+#
+# X = min(255, base fuel schedule x 128 / scale). A higher scale makes X smaller at the
+# same air, so every table and limit below would be read at a lighter load than it was
+# tuned for unless it is changed with the scale.
+schema_version: 1
+
+scale:
+  table: load_point_scaler
+  # The scale this vehicle's tables are spaced for. An image that holds another value is
+  # refused: its tables were spaced for something this file does not know.
+  value: 44019
+  # Equal copies no code reads, kept equal.
+  copies: [load_point_scaler_slot_copy]
+  evidence: >-
+    0x9416 on every listed image and every tune to date; X = BFS x 128 / 44019 held on
+    1,564 of 1,564 same-read rows (P02.14).
+
+# value = min(limit, base fuel schedule x numerator / scale), then doubled where it says so.
+inputs:
+  - id: load_x
+    numerator: 128
+    limit: 255
+    evidence: >-
+      0x03CBE4-0x03CC22 writes the byte 0xFFFF104E, copied each cycle to 0xFFFF103E.
+  - id: load_x_doubled
+    numerator: 128
+    limit: 255
+    doubled: true
+    evidence: >-
+      0x052DBE, 0x053400 and 0x055386 pass twice X, and 255 from X = 128.
+  - id: torque_column
+    numerator: 40960
+    limit: 65535
+    signed_dividend: true
+    evidence: >-
+      0x065F4C, divided by the signed 0x021C48: from base fuel schedule 52,429 the dividend
+      is negative and the result is the limit, whatever the scale. Run in the interpreter
+      on the factory program and on a tune, 2026-12-29.
+
+readers:
+  - table: fuel_targets
+    input: load_x
+    treatment: respace
+    full_pedal_column: true
+    drives: Target mixture (0x055DB2).
+  - table: timing_trim_a
+    input: load_x
+    treatment: respace
+    full_pedal_column: true
+    drives: >-
+      Ignition timing with HI DET clear (0x04E6D8). Bit 7 of a cell allows knock control to
+      retard there (0x04A36C). Knock control also reads both trims at X itself, with no
+      full-pedal column (0x04A4E0).
+  - table: timing_trim_b
+    input: load_x
+    treatment: respace
+    full_pedal_column: true
+    drives: Ignition timing with HI DET set (0x04E6D8).
+  - table: intake_cam_target
+    input: load_x
+    treatment: respace
+    full_pedal_column: true
+    drives: Intake cam advance, warm (0x0C5684).
+  - table: intake_cam_target_cold
+    input: load_x
+    treatment: respace
+    full_pedal_column: true
+    drives: Intake cam advance, cold (0x0C5684).
+  - table: intake_cam_high_det_retard
+    input: load_x
+    treatment: respace
+    full_pedal_column: true
+    drives: Taken off the warm cam target while HI DET is set (0x0C5684).
+  - table: base_timing_rate_map
+    input: load_x
+    treatment: respace
+    drives: Base ignition timing, the burn-rate factor 0xFFFF15DB (0x04BA6C).
+  - table: base_timing_charge_map
+    input: load_x
+    treatment: respace
+    drives: Base ignition timing, the charge factor 0xFFFF10EB (0x03D110).
+  - table: base_timing_load_curve
+    input: load_x
+    treatment: follows
+    drives: >-
+      Base ignition timing. This curve is X itself, and divides 0xFFFF17C6, which is
+      proportional to X, so the scale cancels up to X = 224. Re-spacing it would break that.
+  - table: enrichment_retard_cap_curve
+    treatment: with_scale
+    drives: >-
+      The cap on the retard that goes with enrichment, 174E x X / 128 (0x04C9D8). Raised with
+      the scale the cap is as today up to the old scale. Above it the cap keeps rising to the
+      new cell instead of holding, which can only add retard.
+  - table: enrichment_retard_cap_curve_high_det
+    treatment: with_scale
+    drives: The same cap with HI DET set.
+  - table: wall_film_load_curve
+    input: load_x_doubled
+    treatment: respace
+    breakpoints: {first: 0, step: 32}
+    drives: Wall-film fuel as the load changes (0x052DBE).
+  - table: transient_enrich_load_map
+    input: load_x_doubled
+    treatment: respace
+    drives: Transient enrichment (0x053400) and a timing term from it (0x04C832).
+  - table: start_enrich_load_curve
+    input: load_x_doubled
+    treatment: respace
+    drives: Enrichment word 0xFFFF26E8 (0x055386), also read by the timing code (0x04B98A).
+  - table: start_enrich_load_map
+    input: load_x_doubled
+    treatment: respace
+    drives: The second term of 0xFFFF26E8 (0x055386).
+  - table: hot_enrich_load_limits
+    input: load_x
+    treatment: thresholds
+    drives: Which load band of the hot-coolant enrichment applies (0x0556EC).
+  - table: expected_load_rpm_curve
+    treatment: against_scale
+    drives: >-
+      The load the airflow-meter check expects (0x0839A2). Left alone, a higher scale makes
+      the measured load look low against it and moves the check toward an airflow-meter fault.
+  - table: measured_torque_map
+    input: torque_column
+    treatment: respace
+    breakpoints: {first: 0, step: 4096}
+    drives: >-
+      Torque estimated from load, 0xFFFF1AF2 (0x065F4C): the net torque on CAN 0x23D and a
+      learned torque factor that nothing found reads. It does not reach the throttle.
+  - table: loss_torque_load_slope
+    treatment: with_scale
+    drives: >-
+      Loss torque by load, 0xFFFF1AE8 (0x0661EC). It is added to and then taken off the
+      full-load torque limit (0x07BC58), so it does not move the throttle while the torque
+      map by barometer (0xB374) is 1.0 everywhere, as it is on every tune to date.
+  - table: loss_torque_load_zero
+    treatment: against_scale
+    drives: The load where that loss torque term ends (0x0661EC).
+
+# Load axes that nothing but the readers above compares with the load, so their breakpoints
+# could move with the scale instead of the cells. Found by searching the program for every
+# word and every base-register offset that reaches the address. The timing trims' axis is not
+# here: 0x04C9D8 also takes its last breakpoint as the load where a retard cap ends.
+movable_axes:
+  fuel_targets_bfs_axis: Read by 0x055DB2 only.
+  base_timing_rate_load_axis: Read by 0x03D110 and 0x04BA6C only.
+  intake_cam_load_axis: Read by 0x0C5684 only, from the register base 0xDA67.
+  intake_cam_cold_load_axis: Read by 0x0C5684 only.
+  start_enrich_load_axis: Read by 0x053400 and 0x055386 only.
+  start_enrich_curve_axis: Read by 0x055386 only.
+
+# Mapped tables on a load axis that the running program does not read.
+unread:
+  - fuel_targets_maps_2_5
+  - fuel_targets_calibration
+  - timing_trim_a_maps_2_5
+  - timing_trim_a_calibration
+  - timing_trim_b_maps_2_5
+  - timing_trim_b_calibration
+
+# Where a drive logs the two things a lookup needs.
+logged: {schedule: 'did:0x1208', rpm: 'obd:RPM'}
+
+# What moves with the scale and has no table of its own to change.
+uncompensated:
+  - what: Fuel limit while a throttle sensor fault is set
+    where: 0x075466, 0x075472, 0x04EE34
+    effect: >-
+      In that failsafe the base fuel schedule is held to a limit proportional to the scale
+      (0xFFFF3CA0), so the limit rises with it. Its curves (0xEDCA, 0xEEDA) are the throttle
+      model's own and cannot be changed for this. The flag is 0xFFFF28BB bit 6.
+  - what: Absolute load on a scan tool (Mode 01 PID 0x43), and the load in stored fault data
+    where: 0x0D3CB4, 0x083252, 0x07F9B8
+    effect: >-
+      Both are twice X, so they read lower in proportion at the same air. Mode 01 PID 0x04
+      does not come from X.
+  - what: Readings of X itself
+    where: '0xFFFF103E'
+    effect: >-
+      Compare sessions across the change by base fuel schedule (DID 0x1208), never by X.
+  - what: A second copy of the scale the program computes and nothing found reads
+    where: '0x075588'
+    effect: None found (0xFFFF3D8E, 0xFFFF1FD2).

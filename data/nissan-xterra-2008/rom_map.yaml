@@ -278,7 +278,8 @@ map_slots:
       evidence: >-
         512 bytes between the 16-bit map and Fuel Compensation, none of them
         0xFF in the 2026-10-04 image. One literal reference reaches its RAM
-        copy (0xFFFFB4A0, at 0x065FB4). Shape and meaning are not decoded.
+        copy (0xFFFFB4A0, at 0x065FB4). Decoded 2026-12-29: the whole region is
+        the measured_torque_map table.
 # Which calibration the running ECM actually reads. UpRev's map switching is a
 # firmware patch, so this one word decides it, and a flash follows it rather
 # than assuming (src.control.ecu_flash.resolve_flash_plan).
@@ -2312,6 +2313,194 @@ tables:
     confidence: verified
     evidence: >-
       r6 of the High Det lookup in 0xC5684, compared with the X byte 0xFFFF103E.
+  # W12.F5: the other readers of the load point X (and of the scale itself) that a new
+  # Load Point Scaler moves. load_scale.yaml says what each one needs.
+  - id: wall_film_load_curve
+    name: Wall-film factor by load
+    group: fuel
+    offset: 0xCEF3
+    rows: 1
+    cols: 8
+    dtype: u8
+    confidence: verified
+    evidence: >-
+      0x052DBE reads it at 2X (255 from X = 128) through the 8-entry curve
+      0x026BA4 (implicit axis 0, 32 ... 224) and halves it into 0xFFFF1610, a
+      factor of the wall-film term 0xFFFF26DC (0x052DF8); 0x40 replaces it while
+      0xFFFF1D0E is not negative.
+  - id: transient_enrich_load_map
+    name: Transient enrichment by rpm and load (0xFFFF1A16)
+    group: fuel
+    short_name: Transient enrichment base
+    offset: 0xA329
+    rows: 4
+    cols: 4
+    dtype: u8
+    axes: {rows: start_enrich_rpm_axis, cols: start_enrich_load_axis}
+    confidence: verified
+    evidence: >-
+      0x053400 reads it through the 4 x 4 wrapper 0x0268B8 at the rpm / 50 byte
+      0xFFFF11CA and 2X (255 from X = 128). 0xFFFF1760 = 1A16 x a coolant curve
+      x 4, which feeds the enrichment word 0xFFFF175C and the timing term at
+      0x04C832. What the enrichment is for is inferred from its inputs.
+  - id: start_enrich_load_map
+    name: Enrichment by rpm and load (0xFFFF26E8, second term)
+    group: fuel
+    short_name: Enrichment by load, second term
+    offset: 0xA0D9
+    rows: 4
+    cols: 4
+    dtype: u8
+    axes: {rows: start_enrich_rpm_axis, cols: start_enrich_load_axis}
+    confidence: verified
+    evidence: >-
+      0x055386 reads it through 0x0268B8 with the same axes and 2X, only while
+      one of the flags in 0xFFFF26B9, 0xFFFF2867 and 0xFFFF1796 asks for it, and
+      adds the product to 0xFFFF26E8.
+  - id: start_enrich_rpm_axis
+    name: Enrichment maps' rpm axis
+    offset: 0xCADD
+    rows: 4
+    cols: 1
+    dtype: u8
+    decode:
+      kind: linear
+      quantity: rpm
+      unit: rpm
+      scale: 50
+      confidence: verified
+      evidence: Compared by 0x027114 with the rpm / 50 byte 0xFFFF11CA.
+    confidence: verified
+    evidence: r5 to 0x0268B8 from 0x053400 and 0x055386.
+  - id: start_enrich_load_axis
+    name: Enrichment maps' load axis (2X counts)
+    offset: 0xC92C
+    rows: 1
+    cols: 4
+    dtype: u8
+    confidence: verified
+    evidence: >-
+      r6 to 0x0268B8 from 0x053400 and 0x055386, compared with twice the X byte
+      0xFFFF103E, 255 from X = 128. Raw 33 66 FE FF.
+  - id: start_enrich_load_curve
+    name: Enrichment by load (0xFFFF26E8, first term)
+    group: fuel
+    short_name: Enrichment by load, first term
+    offset: 0xD26F
+    rows: 1
+    cols: 8
+    dtype: u8
+    axes: {cols: start_enrich_curve_axis}
+    confidence: verified
+    evidence: >-
+      0x055386 reads it at 2X through 0x026CA8 (r4 = 0xD26F, r5 = 0xC91C, r6 =
+      twice 0xFFFF103E, 255 from X = 128; 0x0553BA-0x0553E0) as a factor of
+      0xFFFF26E8.
+  - id: start_enrich_curve_axis
+    name: Enrichment load curve axis (2X counts)
+    offset: 0xC91C
+    rows: 1
+    cols: 8
+    dtype: u8
+    confidence: verified
+    evidence: >-
+      r5 to 0x026CA8 from 0x0553DC, its only reader. Raw 00 10 20 ... 70.
+  - id: hot_enrich_load_limits
+    name: Hot-coolant enrichment load band limits (X counts)
+    group: fuel
+    short_name: Hot enrichment load limits
+    offset: 0xC8E9
+    rows: 1
+    cols: 3
+    dtype: u8
+    confidence: verified
+    evidence: >-
+      0x0556EC takes the first band whose limit X does not exceed (cmp/gt at
+      0x05582C, limits 1 to 3 of 0xC8E8; the first byte there is never read, and
+      above the last the fourth band applies). The band and an rpm band pick a
+      cell at 0x9724 + 4 x rpm band + load band into 0xFFFF1738, a hot-coolant
+      enrichment. Raw 30 40 80.
+  - id: expected_load_rpm_curve
+    name: Expected load by rpm (airflow meter check)
+    group: airflow
+    short_name: Expected load by rpm
+    offset: 0xD0C7
+    rows: 16
+    cols: 1
+    dtype: u8
+    confidence: verified
+    evidence: >-
+      0x0839A2 (0x083B4A) reads it at the rpm / 25 byte less 16 through 0x026BBC,
+      multiplies by two corrections and a throttle-model fill into the X it
+      expects, 0xFFFF1709, and compares X with limits made from it: 0xFFFF135D
+      (0.70 of it) and 0xFFFF135C. The cells are therefore X counts.
+  - id: enrichment_retard_cap_curve
+    name: Enrichment retard cap by rpm (0xFFFF174E)
+    group: ignition
+    short_name: Enrichment retard cap
+    offset: 0xD19F
+    rows: 16
+    cols: 1
+    dtype: u8
+    confidence: verified
+    evidence: >-
+      0x04C9D8 with HI DET clear: the 16-entry curve 0x026BBC at the rpm / 25
+      byte 0xFFFF11CF into 0xFFFF174E. The cap on the enrichment retard is
+      0xFFFF174C = 174E x (X - 174D) / (last trim load breakpoint - 174D), held
+      to 0..174E; 174D (0xD177) is 0 at every rpm on every listed image, so the
+      cap rises in proportion to X up to X = 128.
+  - id: enrichment_retard_cap_curve_high_det
+    name: Enrichment retard cap by rpm, HI DET set (0xFFFF174E)
+    group: ignition
+    short_name: Enrichment retard cap, HI DET
+    offset: 0xD1AF
+    rows: 16
+    cols: 1
+    dtype: u8
+    confidence: verified
+    evidence: 0x04C9D8 with HI DET set, as enrichment_retard_cap_curve (174D from 0xD187, also 0).
+  - id: loss_torque_load_slope
+    name: Loss torque by load, slope (cal 0x91EC)
+    group: airflow
+    short_name: Loss torque, load slope
+    offset: 0x91EC
+    rows: 1
+    cols: 1
+    dtype: be16
+    confidence: verified
+    evidence: >-
+      0x0661EC, its only reader: 0xFFFF1B04 = (scaler x cal 0x87BB / 32 - BFS) x
+      cal 0x91EC / scaler, 0 when BFS is above the first term. 0xFFFF1AE8 = a
+      curve of rpm (0xED2A) - 1B04, a loss torque in the torque map's unit. 294.
+  - id: loss_torque_load_zero
+    name: Loss torque by load, load where it ends (cal 0x87BB)
+    group: airflow
+    short_name: Loss torque, end load
+    offset: 0x87BB
+    rows: 1
+    cols: 1
+    dtype: u8
+    confidence: verified
+    evidence: >-
+      0x0661EC, its only reader (see loss_torque_load_slope): the share of the
+      scaler, in 1/32, above which 0xFFFF1B04 is 0. 32, so exactly the scaler.
+  - id: measured_torque_map
+    name: Torque estimated from load
+    group: airflow
+    slot_offset: 0x460
+    rows: 16
+    cols: 16
+    dtype: be16
+    confidence: verified
+    evidence: >-
+      0x065F4C reads the RAM copy 0xFFFFB4A0 through the 16 x 16 word wrapper
+      0x026870, both axes in steps of 0x1000 and the last entry from 0xF000 up
+      (0x027294). Column: min(65,535, BFS x 40,960 / scaler) (0xFFFF171E); row:
+      32 x the rpm word 0xFFFF11D2 - 0x1000. Words biased by 0x8000, the result
+      less the bias in 0xFFFF1AF2. The divide is signed, so from BFS 52,429 the
+      product turns negative and the column is 65,535 whatever the scaler
+      (checked in the interpreter). The factory program reads the same map at
+      0xC474.
 # Literals in the program, not calibration (N02.1): a flash of this program
 # never changes them, another program may hold anything there. `value` is the
 # literal the decode was made on; a reader refuses an image that differs
