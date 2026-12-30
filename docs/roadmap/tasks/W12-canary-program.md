@@ -215,8 +215,13 @@ Addresses and what each word must hold before it is changed: `receiver:` in
   - going back to the flashed tables ends it, and so does
     `POST /control/ecu/ram-tables/stop-reloading`.
 
-  A reload that breaks off is not tried again until the next restart. **Owed:** the bench
-  ECM, by its key.
+  A reload that breaks off is not tried again until the next restart.
+
+  On the bench ECM (2026-12-29, `37a81345`), restarted by a flash rehearsal, which writes
+  nothing: CANary found the flashed tables, and the approved cell was loaded again 1.4 s
+  after its first question. The session file says not known from the moment the ECM went
+  silent. After going back to the flashed tables, the same restart reloaded nothing.
+  **Owed:** the same by the key, and with the truck's engine starting.
 - [ ] **C3.** Retire `A1 02` once the truck runs this ROM. Until then nothing new is
   built on it.
 
