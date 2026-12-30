@@ -314,6 +314,7 @@ def rig_factory(tmp_path: Path) -> Iterator[Callable[..., Rig]]:
         registry: Callable[[], Any] | None = None,
         obd_source: str = "canable",
         resume_timeout: float = 0.5,
+        id_wait: float = 0.0,
         broadcast: tuple[int, ...] = (),
         **profile_kwargs: Any,
     ) -> Rig:
@@ -349,6 +350,7 @@ def rig_factory(tmp_path: Path) -> Iterator[Callable[..., Rig]]:
             obd_source=obd_source,
             publish=lambda action, result, payload: events.append((action, result, payload)),
             when_done=lambda: rig.kept.append(job.state()["sha256"]),
+            id_wait_seconds=id_wait,
             resume_timeout_seconds=resume_timeout,
             pre_read_listen_seconds=0.05,
             recheck_seconds=0.0,  # every block: the small read lasts ~0.1 s
@@ -1096,6 +1098,60 @@ def test_an_unreported_ecm_calibration_id_is_done_but_unverified(
     entry = rig.library.entry(state["sha256"])
     assert entry["read_meta"]["verified"] is False
     assert entry["checksum"]["ok"] is True
+
+
+def _until(condition: Callable[[], bool], timeout: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "never happened"
+        time.sleep(0.005)
+
+
+def test_a_read_started_before_the_id_is_known_waits_for_it(
+    rig_factory: Callable[..., Rig],
+) -> None:
+    """Started 20 s after the daemon, a good ten-minute read came out unverified: it had
+    stopped the polling that asks the ECM for its ID (bench ECM, 2026-12-30)."""
+    rig = rig_factory(id_wait=10.0)
+    known, rig.truck.ecu_id = rig.truck.ecu_id, None
+    rig.job.start()
+    _until(lambda: "calibration ID" in (rig.job.state()["phase"] or ""))
+    assert not tx_gate.is_passive(), "polling must go on, or the ID never comes"
+    rig.truck.ecu_id = known
+    assert rig.job.wait(20)
+    state = rig.job.state()
+    assert (state["state"], state["verified"], state["reason"]) == ("done", True, None)
+
+
+def test_a_cancel_while_waiting_for_the_id_reads_nothing(rig_factory: Callable[..., Rig]) -> None:
+    rig = rig_factory(id_wait=30.0)
+    rig.truck.ecu_id = None
+    rig.job.start()
+    _until(lambda: "calibration ID" in (rig.job.state()["phase"] or ""))
+    rig.job.cancel()
+    assert rig.job.wait(10)
+    assert (rig.job.state()["state"], rig.job.state()["requests"]) == ("cancelled", 0)
+    _assert_released()
+
+
+def test_an_id_the_library_cannot_place_stops_the_read_before_it_starts(
+    rig_factory: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = rig_factory(id_wait=10.0)
+    known, rig.truck.ecu_id = rig.truck.ecu_id, None
+
+    def place(reported: str | None) -> None:
+        if reported is not None:
+            raise ValueError("two profiles' maps name it")
+
+    monkeypatch.setattr(rig.library, "map_for_calibration", place)
+    rig.job.start()
+    _until(lambda: "calibration ID" in (rig.job.state()["phase"] or ""))
+    rig.truck.ecu_id = known
+    assert rig.job.wait(20)
+    state = rig.job.state()
+    assert (state["state"], state["reason"]) == ("failed", "two profiles' maps name it")
+    assert state["requests"] == 0
 
 
 # -- no ROM map yet ------------------------------------------------------------

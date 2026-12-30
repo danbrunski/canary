@@ -118,6 +118,10 @@ log = logging.getLogger(__name__)
 RECHECK_SECONDS = 0.5
 #: After claiming, listen this long for another tester on CAN before sending.
 PRE_READ_LISTEN_SECONDS = 0.5
+#: How long a read waits for the daemon to learn the ECM's calibration ID. The read
+#: stops the polling that asks for it, so one started right after the daemon would
+#: finish with nothing to check the image against (bench ECM, 2026-12-30).
+CALIBRATION_ID_WAIT_SECONDS = 60.0
 #: How long to wait for polling to resume after the read.
 POLLING_RESUME_TIMEOUT_SECONDS = 60.0
 #: On daemon shutdown, how long to wait for a cancelled read to send its exit
@@ -191,6 +195,7 @@ class RomBackupJob:
         obd_source: str = "canable",
         publish: Callable[[str, str, dict[str, Any]], None] | None = None,
         when_done: Callable[[], None] = lambda: None,
+        id_wait_seconds: float = CALIBRATION_ID_WAIT_SECONDS,
         resume_timeout_seconds: float = POLLING_RESUME_TIMEOUT_SECONDS,
         pre_read_listen_seconds: float = PRE_READ_LISTEN_SECONDS,
         recheck_seconds: float = RECHECK_SECONDS,
@@ -210,6 +215,7 @@ class RomBackupJob:
         )
         self._publish = publish
         self._when_done = when_done
+        self._id_wait = id_wait_seconds
         self._resume_timeout = resume_timeout_seconds
         self._listen_seconds = pre_read_listen_seconds
         self._recheck_seconds = recheck_seconds
@@ -269,12 +275,14 @@ class RomBackupJob:
         """
         source = self._recipe_file()
         rom_map = self.library.rom_map_or_none()
-        try:
-            reported = self._ecu_calibration_id()
-        except Exception:  # noqa: BLE001 - the integrity check reports it, with the image kept
-            reported = None
-        self.library.map_for_calibration(reported)
+        self.library.map_for_calibration(self._reported_id())
         return load_backup_recipe(source.path, rom_map), source, rom_map
+
+    def _reported_id(self) -> str | None:
+        try:
+            return self._ecu_calibration_id()
+        except Exception:  # noqa: BLE001 - the integrity check reports it, with the image kept
+            return None
 
     def preconditions(self) -> list[dict[str, Any]]:
         """Every start precondition, each ``{id, ok, detail}``; all are evaluated."""
@@ -502,7 +510,26 @@ class RomBackupJob:
             else "cancelled by the operator"
         )
 
+    def _await_calibration_id(self) -> str | None:
+        """Wait, with polling still running, for the ID the image is checked against.
+
+        An ECM that never reports one is read all the same. Returns why the read must
+        not start: the ID that arrived is one the library cannot place, which
+        :meth:`_definitions` could not know when the job started.
+        """
+        deadline = time.monotonic() + self._id_wait
+        while not (reported := self._reported_id()) and time.monotonic() < deadline:
+            self._update(phase="waiting for the ECM's calibration ID")
+            if self._cancel.wait(0.5):
+                return None  # the read itself ends as cancelled
+        try:
+            self.library.map_for_calibration(reported)
+        except ValueError as exc:
+            return str(exc)
+        return None
+
     def _run(self, recipe: BackupRecipe, started_wall: float) -> None:
+        refused = self._await_calibration_id()
         reader = self._new_reader(recipe, self._update)
         started = self._started_mono
         image: bytearray | None = None
@@ -510,6 +537,8 @@ class RomBackupJob:
         reason: str | None = None
         reread_mismatches: list[str] | None = None
         try:
+            if refused:
+                raise ReadAbortedError(refused)
             with self._session(reader, self._update) as client:
                 self._update(phase="reading")
                 image = reader.read_all(client, started)
