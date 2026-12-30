@@ -15,6 +15,7 @@ export async function getEcuFlash(token: string, signal?: AbortSignal): Promise<
     rehearsal: body.rehearsal ?? false,
     preconditions: body.preconditions ?? [],
     repair_owed: body.repair_owed ?? null,
+    eeprom_copy: body.eeprom_copy ?? null,
   };
 }
 

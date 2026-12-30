@@ -39,6 +39,7 @@ import type { StatusResponse } from "../../types";
 import type { RomLibraryEntry } from "../../types/romLibrary";
 import { downloadBlob } from "../../util/browser";
 import { EcuBackupCard } from "./EcuBackupCard";
+import { EepromPanel } from "./EepromPanel";
 import { RomBlockGrid, RomRegionTable } from "./RomMemoryMap";
 import { RomCompare } from "./RomCompare";
 import { RomTablesView } from "./RomTablesView";
@@ -53,7 +54,7 @@ import { TokenRequired } from "../../components/TokenRequired";
 import { formatDateTime } from "../../util/time";
 
 /** Engine Tuning ▸ ROM Library (W08.6, W08.8): stored ROM images, the memory
- *  map of the selected one, its tables, compare, and the ECU backup.
+ *  map of the selected one, its tables, compare, the ECU backup and the EEPROM.
  *  Read-only throughout; it stands alone and assumes no other page ran. */
 export function RomLibraryPage({
   token,
@@ -280,6 +281,8 @@ export function RomLibraryPage({
           onLibraryChanged={refresh}
         />
       </div>
+
+      <EepromPanel token={token} status={status} />
 
       {selected && <RomImageView key={selected.sha256} token={token} entry={selected} />}
 

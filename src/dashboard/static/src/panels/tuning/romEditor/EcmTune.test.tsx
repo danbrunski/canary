@@ -402,6 +402,15 @@ describe("Try on the ECM (W13.A2)", () => {
     expect(await group("Flash")).toHaveTextContent("Replace the ECM's program");
   });
 
+  it("says before a flash when the ECM's EEPROM has no copy, and holds nothing back", async () => {
+    const other = { ram: ramState({ tables: null, canary_rom: false }), runs: OTHER_PROGRAM };
+    open({ ram: other.ram, flash: flashState({ eeprom_copy: false }) }, TRIED_TUNE, other);
+    expect(await group("Flash")).toHaveTextContent(/no copy of this ECM's EEPROM.*does not stop/);
+    cleanup();
+    open({ ram: other.ram, flash: flashState() }, TRIED_TUNE, other);
+    expect(await group("Flash")).not.toHaveTextContent("EEPROM");
+  });
+
   it("puts CANary's ROM on an ECM with another program by a whole flash, asked for as one", async () => {
     open({ ram: ramState({ tables: null, canary_rom: false }), flash: flashState() }, TRIED_TUNE, {
       runs: OTHER_PROGRAM,

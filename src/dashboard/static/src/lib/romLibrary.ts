@@ -318,7 +318,8 @@ export interface BackupPrecondition {
   fix: string | null;
 }
 
-const VEHICLE_FIX: Record<string, string> = {
+/** What to do about each vehicle state that stops a read of the ECM. */
+export const VEHICLE_FIX: Record<string, string> = {
   engine_running: "The engine is running. Switch it off and leave the key on.",
   engine_off: "The ECM is not answering. Turn the key to on, engine off.",
   parked: "The vehicle is asleep. Turn the key to on, engine off.",

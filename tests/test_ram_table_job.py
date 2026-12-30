@@ -26,6 +26,7 @@ from src.collection.reconnect import ReconnectPolicy
 from src.config import KlineConfig
 from src.control import ram_table_job as rj
 from src.control.audit import ControlAuditLogger
+from src.control.flashed_images import flashed_images
 from src.control.ram_table_writer import KlineTableLink
 from src.control.rom_library import RomLibrary, RomNotFoundError
 from src.dashboard.api import create_app
@@ -241,7 +242,7 @@ def test_canarys_own_flash_is_a_recorded_one(tmp_path: Path) -> None:
             return LIBRARY[sha256]
 
     def names(library: Library) -> list[str]:
-        found = ram_table_routes.flashed_images(cast(RomLibrary, library), tmp_path)
+        found = flashed_images(cast(RomLibrary, library), tmp_path)
         return [name.split()[0] for name, _ in found]
 
     assert names(Library()) == ["2" * 12, "1" * 12]

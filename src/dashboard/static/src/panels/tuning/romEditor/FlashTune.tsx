@@ -66,6 +66,12 @@ export function FlashTune({
           ROM from the ECM first.
         </p>
       )}
+      {flash?.eeprom_copy === false && (
+        <p className="text-warn">
+          There is no copy of this ECM&apos;s EEPROM, which a ROM does not hold. If you may want
+          one, read it first in the ROM Library. This does not stop the flash.
+        </p>
+      )}
       {refused.length > 0 && (
         <ul aria-label="Not ready to flash" className="list-inside list-disc text-warn">
           {refused.map((check) => (

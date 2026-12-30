@@ -1,7 +1,7 @@
 # W14 — Read the ECM's EEPROM from CANary and the dashboard
 
 Opened 2026-12-29 at the operator's request: "add a roadmap item to add eeprom reading to
-canary and the dashboard". A, C1 and C2 are implemented and tested against a simulated ECM
+canary and the dashboard". A, B, C1 and C2 are implemented and tested against a simulated ECM
 (2026-12-29). CANary itself has not read a real one yet (D).
 
 **Why.** The ECM's serial EEPROM holds what the flash backup does not: the VIN, the learned
@@ -59,15 +59,31 @@ does it. Restoring a copy would be a plan of its own.
 
 ## B. On the dashboard
 
-- [ ] **B1. In the ROM Library, with "Back up ECU"; no page of its own.** "Read the EEPROM"
-  takes about 3 s, and the ROM backup saves a copy with it.
-- [ ] **B2. The copy in plain words**: ignition cycles, distance, monitor counters, learned
+- [x] **B1. In the ROM Library, with "Back up ECU"; no page of its own.** "Read the EEPROM"
+  takes about 7 s (two reads), and the ROM backup saves a copy with it.
+  An "ECM EEPROM" panel under "Back up ECU" (`EepromPanel.tsx`). The backup's start reads the
+  EEPROM first, waits for it and for the daemon to allow the backup, and backs up even when the
+  copy fails, saying so (`saveCopyBeforeBackup` in `lib/eeprom.ts`). The page does this, not the
+  daemon: a backup started over HTTP or MCP saves no copy, and closing the dashboard in those few
+  seconds starts no backup. `EcuBackupCard.test.tsx` ("the EEPROM copy a backup saves first"),
+  `EepromPanel.test.tsx`; a real ECM is D1.
+- [x] **B2. The copy in plain words**: ignition cycles, distance, monitor counters, learned
   throttle, pedal and idle values, the fault recording. Each says whether it is confirmed or
   inferred; unknown records are shown as raw values, not left out.
-- [ ] **B3. Compare two copies**, listing only the records that differ. This is the check after a
+  `EepromCopyView.tsx`. A counter is named only when the copy's check found the ECM's Mode 09
+  number for it; the VIN and immobilizer records are only said to be there.
+  `EepromPanel.test.tsx` ("shows a copy in words", "does not guess which counter is which");
+  `e2e/phone.spec.ts` ("an open EEPROM copy fits the phone").
+- [x] **B3. Compare two copies**, listing only the records that differ. This is the check after a
   ROM swap.
-- [ ] **B4. A flash warns when there is no copy** of this ECM's EEPROM, beside the warning about
+  `EepromCompare.tsx`, the two newest unless others are chosen; `EepromPanel.test.tsx`
+  ("compares the two newest copies", "says when two copies are the same").
+- [x] **B4. A flash warns when there is no copy** of this ECM's EEPROM, beside the warning about
   a missing ROM backup. It never refuses (operator's rule for backups).
+  The daemon decides (`EepromJob.has_copy`): a copy with another vehicle's VIN does not count, and
+  a vehicle whose EEPROM CANary can't read gets no warning. `GET /control/ecu/flash` has it as
+  `eeprom_copy` and among `warnings`, a flash's record keeps it, and the page shows it above the
+  confirmation (`tests/test_ecu_flash_routes.py`, `EcmTune.test.tsx`).
 
 ## C. Known answers
 

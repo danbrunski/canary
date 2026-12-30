@@ -9,6 +9,7 @@ import {
   routeControl,
   type RouteTable,
 } from "../../test/controlRoutes";
+import { eepromOverview } from "../../test/eepromFixtures";
 import {
   DESCRIPTION,
   ENTRY_K106,
@@ -45,6 +46,7 @@ function route(overrides: RouteTable = {}) {
   routeControl({
     "GET /control/rom/library": { entries: [] },
     "GET /control/rom/backup": backupState(),
+    "GET /control/ecu/eeprom": eepromOverview(),
     ...overrides,
   });
 }

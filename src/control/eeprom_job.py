@@ -140,6 +140,14 @@ class EepromJob:
             problem = f"the EEPROM recipe or its platform is invalid: {exc}"
         return [precondition("recipe", problem, fine), *self._guard.preconditions()]
 
+    def has_copy(self) -> bool | None:
+        """Whether a copy that may be this ECM's is kept; ``None`` where none can be read."""
+        try:
+            self.recipe()
+        except (FileNotFoundError, ValueError, yaml.YAMLError):
+            return None
+        return any(copy["this_vehicle"] is not False for copy in self.store.entries())
+
     # -- a read --------------------------------------------------------------
 
     def start(self) -> dict[str, Any]:

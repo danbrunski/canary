@@ -442,12 +442,12 @@ def test_the_status_warns_when_the_library_holds_no_backup(
     rather than among them: it refuses nothing."""
     app, _config = _app(tmp_path, **_enterable(tmp_path, monkeypatch, []))
     job = app.state.ecu_flash_job
-    assert job._backup_for == app.state.rom_library.backup_for
     assert job._forget_calibration is tuning_profile.forget_ecu_calibration_id
     job._ecu_calibration_id = lambda: "1ZS44A00000"
     status = TestClient(app).get("/control/ecu/flash", headers=auth_headers()).json()
-    (warning,) = status["warnings"]
-    assert "no intact backup of an ECU reporting 1ZS44A00000" in warning
+    backup, eeprom = status["warnings"]
+    assert "no intact backup of an ECU reporting 1ZS44A00000" in backup
+    assert "no copy of this ECM's EEPROM" in eeprom and status["eeprom_copy"] is False
     assert status["backup"]["sha256"] is None
     assert not any("backup" in check["detail"] for check in status["preconditions"])
 

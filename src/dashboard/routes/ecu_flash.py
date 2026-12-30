@@ -45,6 +45,7 @@ from src.control.ecu_flash_job import (
     flash_attempts,
 )
 from src.control.flash_wear import FlashWearLedger, FlashWearUnreadableError
+from src.control.flashed_images import flashed_shas
 from src.control.nonvolatile_write import (
     SUPPLY_VOLTAGE_SOURCES,
     NonvolatileWriteSignals,
@@ -371,7 +372,12 @@ def build_flash_job(app: FastAPI, ctx: AppContext) -> EcuFlashJob | None:
         kline_profile=lambda: load_kline_profile(config.daemon.kline_profile),
         map_for_image=rom_map_for_image,
         image_for=library.image,
-        backup_for=library.backup_for,
+        backup_for=lambda ecu, writing: library.backup_for(
+            ecu,
+            writing,
+            held=[sha for _, sha in flashed_shas(library, config.daemon.flash_jobs_dir)],
+        ),
+        eeprom_copy=lambda: app.state.eeprom_job.has_copy(),
         store_image=lambda data: str(
             library.add_image(data, source="ecu_read", label="pre-flash return image")[0]["sha256"]
         ),
@@ -450,7 +456,8 @@ def register_ecu_flash_routes(app: FastAPI, ctx: AppContext) -> None:
             # What a flash started now would warn about; the warnings a past run
             # started with are in its history entry.
             "backup": backup,
-            "warnings": backup["warnings"],
+            "eeprom_copy": await run_in_threadpool(job.eeprom_copy),
+            "warnings": await run_in_threadpool(job.warnings, backup),
             "transport": config.ecu_flash.transport,
             "repair_owed": await run_in_threadpool(job.repair_owed),
         }
@@ -460,7 +467,7 @@ def register_ecu_flash_routes(app: FastAPI, ctx: AppContext) -> None:
         """Start one flash. 409 names every precondition that refused it.
 
         ``warnings`` in the reply did not refuse it: no backup of this ECU in the
-        ROM library is the one there is.
+        ROM library, or no copy of its EEPROM.
         """
         if job is None:
             raise HTTPException(409, _unavailable()["detail"])

@@ -548,22 +548,25 @@ class RomLibrary:
             if record.get("source") == "ecu_read"
         ]
 
-    def backup_for(self, calibration_id: str, excluding: str | None) -> dict[str, Any] | None:
+    def backup_for(
+        self, calibration_id: str, excluding: str | None, held: Sequence[str] = ()
+    ) -> dict[str, Any] | None:
         """The image to go back to on an ECU reporting ``calibration_id``.
 
-        One read out of an ECU before an uploaded file, then the newest, never
-        ``excluding``. Only an intact one: bytes that are still their own
-        sha256, a full image by the map that describes it, and checksum words
-        that hold. ``None`` when the library has none.
+        The newest of ``held``, the images the ECU is known to have held, newest first
+        (:mod:`src.control.flashed_images`). Then one read out of an ECU before an
+        uploaded file, then the newest. Never ``excluding``. Only an intact one: bytes
+        that are still their own sha256, a full image by the map that describes it, and
+        checksum words that hold. ``None`` when the library has none.
 
-        By calibration id, which is all the ECU reports: every tune of one
-        program shares it, so this is *a* way back, and not proof of what the
-        module holds this minute.
+        The ECU reports its calibration id alone, which every tune of one program
+        shares, so this is *a* way back, and not proof of what the module holds this
+        minute.
         """
         if not self.root.exists():
             return None
         maps = self.profile_maps()
-        found: list[tuple[bool, str, dict[str, Any]]] = []
+        found: list[tuple[int, bool, str, dict[str, Any]]] = []
         for meta_path in self.root.glob("*.json"):
             sha = meta_path.stem
             if sha == excluding or not valid_sha(sha) or not self._bin(sha).exists():
@@ -590,8 +593,9 @@ class RomLibrary:
                 "read_from_ecu": read,
                 "added_at": added_at,
             }
-            found.append((read, added_at, backup))
-        return max(found, key=lambda item: item[:2])[2] if found else None
+            recency = len(held) - held.index(sha) if sha in held else 0
+            found.append((recency, read, added_at, backup))
+        return max(found, key=lambda item: item[:3])[3] if found else None
 
     def describe(self, sha: str) -> dict[str, Any]:
         """The full W08.2 description, plus this entry's library metadata."""

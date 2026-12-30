@@ -7,6 +7,7 @@ import {
   TABLES,
   backupState,
 } from "../src/test/romLibraryFixtures";
+import { COPY_NEW, COPY_OLD, DECODED, eepromOverview } from "../src/test/eepromFixtures";
 import type { DtcReportResponse, PowerStatusResponse } from "../src/types";
 import { mockDaemon } from "./fixtures/mockDaemon";
 import { overflowReport } from "./fixtures/overflow";
@@ -116,6 +117,26 @@ test.beforeEach(async ({ page }) => {
     route.fulfill({ json: backupState() }),
   );
   await page.route(/\/control\/power(\?|$)/, (route) => route.fulfill({ json: POWER }));
+  await page.route(/\/control\/ecu\/eeprom(\?|$)/, (route) =>
+    route.fulfill({ json: eepromOverview({}, [COPY_NEW, COPY_OLD]) }),
+  );
+  await page.route(/\/control\/ecu\/eeprom\/\d+T\d+Z$/, (route) =>
+    route.fulfill({ json: DECODED }),
+  );
+});
+
+test("an open EEPROM copy fits the phone", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("canary.controlToken", "ui-test"));
+  await page.goto("/#wb/tuning-rom-library");
+  await page
+    .getByRole("button", { name: /^Show the copy from/ })
+    .first()
+    .tap();
+  await expect(page.getByRole("group", { name: "Distance" })).toBeVisible();
+  await page.getByText("Show the recording").tap();
+  const report = await overflowReport(page);
+  expect(report.documentWidth).toBeLessThanOrEqual(report.viewport);
+  expect(report.offenders).toEqual([]);
 });
 
 for (const { tab, hash } of BOTTOM_BAR_PAGES) {

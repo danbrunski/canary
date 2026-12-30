@@ -55,6 +55,20 @@ def test_the_newest_upload_serves_when_nothing_was_read(library: RomLibrary) -> 
     assert found is not None and found["sha256"] == newest and found["read_from_ecu"] is False
 
 
+def test_what_the_ecu_last_held_comes_before_anything_newer(library: RomLibrary) -> None:
+    """Every CANary ROM reports one id: a tune made after the flash is not the way back."""
+    first, last = _add(library, _image(1)), _add(library, _image(2))
+    _add(library, _image(3), read=True)
+    _add(library, _image(4))
+    for held, writing, expected in (
+        ([last, first], None, last),
+        ([last, first], last, first),
+        (["f" * 64, first], None, first),
+    ):
+        found = library.backup_for(ECU, writing, held=held)
+        assert found is not None and found["sha256"] == expected
+
+
 def test_the_image_about_to_be_written_is_not_the_way_back_from_itself(library: RomLibrary) -> None:
     only = _add(library, _image(1), read=True)
     assert library.backup_for(ECU, only) is None

@@ -269,6 +269,7 @@ class EcuFlashJob:
         forget_calibration: Callable[[], None],
         sidecar_dir: Path,
         backup_for: Callable[[str, str | None], Mapping[str, Any] | None] | None = None,
+        eeprom_copy: Callable[[], bool | None] = lambda: None,
         store_image: Callable[[bytes], str] | None = None,
         wear: FlashWearLedger | None = None,
         record_revision: Callable[[TuneRevision], None] | None = None,
@@ -300,6 +301,9 @@ class EcuFlashJob:
         #: The library's backup for a calibration id, leaving out one image (the
         #: one about to be written). Only ever warns: see :meth:`backup`.
         self._backup_for = backup_for
+        #: Whether a copy of this ECM's EEPROM is kept, which no ROM image holds; ``None``
+        #: where one can't be read. Only ever warns, like the above.
+        self._eeprom_copy = eeprom_copy
         #: Keeps the module's flash and returns its sha256. Used by one repair
         #: (:meth:`_repair_plan`): the one whose record of the failed write is
         #: unreadable.
@@ -366,6 +370,24 @@ class EcuFlashJob:
         if found is None:
             return without(f"the ROM library has no intact backup of an ECU reporting {ecu}")
         return {**found, "warnings": []}
+
+    def eeprom_copy(self) -> bool | None:
+        try:
+            return self._eeprom_copy()
+        except Exception:  # noqa: BLE001 - it could only have warned
+            log.exception("could not check for a copy of the ECM's EEPROM")
+            return None
+
+    def warnings(self, backup: Mapping[str, Any]) -> list[str]:
+        """What the operator reads before a flash. None of it refuses one."""
+        found = list(backup["warnings"])
+        if self.eeprom_copy() is False:
+            found.append(
+                "there is no copy of this ECM's EEPROM, which a ROM backup does not hold. If "
+                "you may want one, read it first (POST /control/ecu/eeprom/read). This does "
+                "not stop the flash."
+            )
+        return found
 
     def running(self) -> bool:
         thread = self._thread
@@ -620,9 +642,11 @@ class EcuFlashJob:
         if refusals:
             raise FlashRefusedError("; ".join(f"{c['id']}: {c['detail']}" for c in refusals))
         # A repair finishes a write that already replaced what a backup holds.
-        backup = (
-            {"sha256": None, "warnings": []} if operation == "repair" else self.backup(image_sha256)
-        )
+        backup: dict[str, Any] = {"sha256": None}
+        warnings: list[str] = []
+        if operation != "repair":
+            backup = self.backup(image_sha256)
+            warnings = self.warnings(backup)
         with self._lock:
             if self._state.get("status") == "running":
                 raise FlashRefusedError("a flash is already running")
@@ -636,7 +660,7 @@ class EcuFlashJob:
                 "phase": "bringup",
                 "rehearsal": rehearsal,
                 "backup_sha256": backup["sha256"],
-                "warnings": backup["warnings"],
+                "warnings": warnings,
             }
         thread = threading.Thread(
             target=self._run,

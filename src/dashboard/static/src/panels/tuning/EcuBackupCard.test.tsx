@@ -9,6 +9,7 @@ import {
   sequence,
   type RouteTable,
 } from "../../test/controlRoutes";
+import { COPY_NEW, NO_RECIPE, eepromOverview, eepromRead } from "../../test/eepromFixtures";
 import { ENTRY_TUNED, SHA_TUNED, backupState, readyStatus } from "../../test/romLibraryFixtures";
 import type { StatusResponse } from "../../types";
 import type { RefreshOutcome } from "../../hooks/usePolling";
@@ -21,9 +22,14 @@ vi.mock("../../api/core", async (importOriginal) => ({
 }));
 const control = vi.mocked(controlJson);
 
-/** GET /control/rom/backup answers `polled` unless overridden. */
+/** GET /control/rom/backup answers `polled` unless overridden. The vehicle has no EEPROM
+ *  recipe unless a test gives it one, so a start goes straight to the backup. */
 function route(polled: RomBackupState, overrides: RouteTable = {}) {
-  routeControl({ "GET /control/rom/backup": polled, ...overrides });
+  routeControl({
+    "GET /control/rom/backup": polled,
+    "GET /control/ecu/eeprom": NO_RECIPE,
+    ...overrides,
+  });
 }
 
 function renderCard({
@@ -497,5 +503,82 @@ describe("ECU backup card (W08.8)", () => {
       screen.getAllByText("Locked — needs the control token to back up the ECU.").length,
     ).toBeGreaterThan(0);
     expect(control).not.toHaveBeenCalled();
+  });
+});
+
+/** Which of the two reads were started, in the order they were. */
+const started = () => callsTo(() => true, "POST").map((call) => call.path);
+
+async function confirmBackup() {
+  fireEvent.click(await screen.findByRole("button", { name: "Back up ECU…" }));
+  fireEvent.click(screen.getByRole("button", { name: "Start backup" }));
+}
+
+describe("the EEPROM copy a backup saves first (W14.B1)", () => {
+  const running = backupState({ state: "running", blocks_total: 16645 });
+  const bothStarted = () =>
+    waitFor(() => expect(started()).toEqual(["/control/ecu/eeprom/read", "/control/rom/backup"]), {
+      timeout: 3000,
+    });
+
+  it("reads the EEPROM, waits for the copy, then starts the backup", async () => {
+    route(backupState(), {
+      "GET /control/ecu/eeprom": sequence(
+        eepromOverview(),
+        eepromOverview({ state: "done", copy_id: COPY_NEW.id }, [COPY_NEW]),
+      ),
+      "POST /control/ecu/eeprom/read": eepromRead({ state: "running" }),
+      "POST /control/rom/backup": running,
+    });
+    renderCard();
+    await confirmBackup();
+    expect(await screen.findByText(/Saving a copy of the EEPROM first/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Not now" })).toBeDisabled();
+    await bothStarted();
+    expect(await screen.findByText("A copy of the EEPROM was saved first.")).toBeInTheDocument();
+  });
+
+  it("backs up anyway when the copy fails, and says so", async () => {
+    route(backupState(), {
+      "GET /control/ecu/eeprom": sequence(
+        eepromOverview(),
+        eepromOverview({ state: "failed", reason: "the two reads differ" }),
+      ),
+      "POST /control/ecu/eeprom/read": eepromRead({ state: "running" }),
+      "POST /control/rom/backup": running,
+    });
+    renderCard();
+    await confirmBackup();
+    await bothStarted();
+    expect(
+      await screen.findByText("No copy of the EEPROM was saved. The two reads differ."),
+    ).toBeInTheDocument();
+  });
+
+  it("waits until the daemon can see the key and engine again", async () => {
+    const polled = [false, false, true].map((can_start) => backupState({ can_start }));
+    route(backupState(), {
+      "GET /control/ecu/eeprom": sequence(eepromOverview(), eepromOverview({ state: "done" })),
+      "POST /control/ecu/eeprom/read": eepromRead({ state: "running" }),
+      // The card's own first poll, then the wait's.
+      "GET /control/rom/backup": sequence(backupState(), ...polled),
+      "POST /control/rom/backup": running,
+    });
+    renderCard();
+    await confirmBackup();
+    await bothStarted();
+    expect(callsTo("/control/rom/backup", "GET").length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("skips a vehicle whose EEPROM can't be read", async () => {
+    route(backupState(), { "POST /control/rom/backup": running });
+    renderCard();
+    await confirmBackup();
+    expect(
+      await screen.findByText(
+        "No copy of the EEPROM was saved. CANary does not know how to read this vehicle's EEPROM.",
+      ),
+    ).toBeInTheDocument();
+    expect(started()).toEqual(["/control/rom/backup"]);
   });
 });

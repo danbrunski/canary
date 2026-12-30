@@ -44,6 +44,7 @@ export function flashState(overrides: Partial<EcuFlashState> = {}): EcuFlashStat
       { id: "vehicle_state", ok: true, detail: "ignition_only (key on, engine off)" },
     ],
     repair_owed: null,
+    eeprom_copy: true,
     ...overrides,
   };
 }
