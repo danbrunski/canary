@@ -10,6 +10,9 @@ RAM only (see "Rules"), and asked for it to be built. That part is now roadmap w
 [`W11-ram-table-tuning.md`](../roadmap/tasks/W11-ram-table-tuning.md). The rest of this
 note is still an idea.
 
+The control model, starting trim sizes and the shadow-mode plan (2026-12-30) are in
+[`adaptive-control-plan.md`](adaptive-control-plan.md).
+
 ## The idea
 
 The second brain sees things the ECM can't: charge temperature, boost, rail
