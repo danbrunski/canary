@@ -180,7 +180,20 @@ profiles:
     sum, so a leaner target could add advance through it. A live read that day (KOEO,
     then three full-pedal stabs in neutral) had it at 0 on every read, the lookup byte
     reproducing the last Fuel Targets column and the cap at 0-3 counts. No loaded
-    full-pedal read exists yet: that is what these channels are in the profile for.'
+    full-pedal read exists yet: that is what these channels are in the profile for.
+
+
+    2026-12-30: adds knock margin, the knock_detect and knock_intensity windows
+    (operator, 2026-12-29: docs/skunkworks/adaptive-control-plan.md, S0). Polled:
+    the firing-window index, the six per-index thresholds and the six per-index
+    intensities, each window every cycle (weight 0.5). Intensity against threshold
+    is how close each firing window came to a knock verdict, on every read, where
+    the retard word shows only an event, for a quarter of a second. A live read on
+    2026-12-30 (39 and 44 reads, driving at 2,140-3,050 rpm) promoted them:
+    thresholds 1,175-3,167, intensities -72 to 486, no knock. The two windows are
+    two requests, so an intensity and a threshold are never from the same firing
+    window. The event count and the knocked bits read 0 throughout and stay out:
+    zero with no knock is no evidence. Reads only.'
   experimental: false
   mode01:
     RPM: 1.0
@@ -240,6 +253,19 @@ profiles:
   - ECM_TIMING_ENRICH_RETARD
   - ECM_TARGET_LOOKUP_GATED
   - ECM_TIMING_ENRICH_RETARD_CAP
+  - ECM_KNOCK_WINDOW_INDEX
+  - ECM_KNOCK_THRESHOLD_IDX1
+  - ECM_KNOCK_THRESHOLD_IDX2
+  - ECM_KNOCK_THRESHOLD_IDX3
+  - ECM_KNOCK_THRESHOLD_IDX4
+  - ECM_KNOCK_THRESHOLD_IDX5
+  - ECM_KNOCK_THRESHOLD_IDX6
+  - ECM_KNOCK_INTENSITY_IDX1
+  - ECM_KNOCK_INTENSITY_IDX2
+  - ECM_KNOCK_INTENSITY_IDX3
+  - ECM_KNOCK_INTENSITY_IDX4
+  - ECM_KNOCK_INTENSITY_IDX5
+  - ECM_KNOCK_INTENSITY_IDX6
   memory_rate_weights:
     ECM_HIGH_DET_FLAGS: 0.5
     ECM_KNOCK_RETARD: 0.5
@@ -253,6 +279,19 @@ profiles:
     ECM_KS_FAULT_FLAGS: 0.125
     ECM_KS1_LEVEL: 0.125
     ECM_KS2_LEVEL: 0.125
+    ECM_KNOCK_WINDOW_INDEX: 0.5
+    ECM_KNOCK_THRESHOLD_IDX1: 0.5
+    ECM_KNOCK_THRESHOLD_IDX2: 0.5
+    ECM_KNOCK_THRESHOLD_IDX3: 0.5
+    ECM_KNOCK_THRESHOLD_IDX4: 0.5
+    ECM_KNOCK_THRESHOLD_IDX5: 0.5
+    ECM_KNOCK_THRESHOLD_IDX6: 0.5
+    ECM_KNOCK_INTENSITY_IDX1: 0.5
+    ECM_KNOCK_INTENSITY_IDX2: 0.5
+    ECM_KNOCK_INTENSITY_IDX3: 0.5
+    ECM_KNOCK_INTENSITY_IDX4: 0.5
+    ECM_KNOCK_INTENSITY_IDX5: 0.5
+    ECM_KNOCK_INTENSITY_IDX6: 0.5
   mode01_enabled: true
   mode22_enabled: true
   did_interval_seconds: null
@@ -262,7 +301,7 @@ profiles:
   did_continuous: false
   bus_budget_override: 90.0
   priority_channels: null
-  expected_total_demand_hz: 62.0
+  expected_total_demand_hz: 66.0
   capacity_evidence: 'Demand (preview_polling_plan, 2026-10-16): 8 Mode 01 PIDs planned
     at 4 Hz, fuel status and four trims at 2 Hz, 4 context PIDs at 1 Hz, 9 DIDs and
     the memory windows at 2 Hz: 75.5 channel reads/s, 79.5 req/s unbatched (44.5
@@ -284,7 +323,12 @@ profiles:
     the timing_trim window (3 bytes) joins every cycle, one more in-window request:
     77.5 channel reads/s, 81.5 req/s unbatched (46.5 batched) by preview_polling_plan.
     No capture with it yet; expect the 4 Hz batch a request slot (1/90 s) slower per
-    cycle, and read the achieved rates off the first one.'
+    cycle, and read the achieved rates off the first one. 2026-12-30: the
+    knock_detect and knock_intensity windows join every cycle, two more in-window
+    requests: 81.5 channel reads/s, 85.5 req/s unbatched (50.5 batched) against
+    the 90 req/s budget by preview_polling_plan, which still reports the plan
+    feasible. No capture with them yet; expect the 4 Hz batch two more request
+    slots slower per cycle.'
   required_tuple: []
   min_achieved_rate_hz: null
   max_tuple_skew_s: null
@@ -542,6 +586,19 @@ profiles:
   - ECM_TIMING_ENRICH_RETARD
   - ECM_TARGET_LOOKUP_GATED
   - ECM_TIMING_ENRICH_RETARD_CAP
+  - ECM_KNOCK_WINDOW_INDEX
+  - ECM_KNOCK_THRESHOLD_IDX1
+  - ECM_KNOCK_THRESHOLD_IDX2
+  - ECM_KNOCK_THRESHOLD_IDX3
+  - ECM_KNOCK_THRESHOLD_IDX4
+  - ECM_KNOCK_THRESHOLD_IDX5
+  - ECM_KNOCK_THRESHOLD_IDX6
+  - ECM_KNOCK_INTENSITY_IDX1
+  - ECM_KNOCK_INTENSITY_IDX2
+  - ECM_KNOCK_INTENSITY_IDX3
+  - ECM_KNOCK_INTENSITY_IDX4
+  - ECM_KNOCK_INTENSITY_IDX5
+  - ECM_KNOCK_INTENSITY_IDX6
   - ECM_LTFT_LEARN_COND_1518
   - ECM_LTFT_LEARN_STABLE_151A
   - ECM_LTFT_GATE_COND_179C
@@ -591,6 +648,19 @@ profiles:
     ECM_KS_FAULT_FLAGS: 0.125
     ECM_KS1_LEVEL: 0.125
     ECM_KS2_LEVEL: 0.125
+    ECM_KNOCK_WINDOW_INDEX: 0.5
+    ECM_KNOCK_THRESHOLD_IDX1: 0.5
+    ECM_KNOCK_THRESHOLD_IDX2: 0.5
+    ECM_KNOCK_THRESHOLD_IDX3: 0.5
+    ECM_KNOCK_THRESHOLD_IDX4: 0.5
+    ECM_KNOCK_THRESHOLD_IDX5: 0.5
+    ECM_KNOCK_THRESHOLD_IDX6: 0.5
+    ECM_KNOCK_INTENSITY_IDX1: 0.5
+    ECM_KNOCK_INTENSITY_IDX2: 0.5
+    ECM_KNOCK_INTENSITY_IDX3: 0.5
+    ECM_KNOCK_INTENSITY_IDX4: 0.5
+    ECM_KNOCK_INTENSITY_IDX5: 0.5
+    ECM_KNOCK_INTENSITY_IDX6: 0.5
     ECM_LTFT_LEARN_COND_1518: 0.5
     ECM_LTFT_LEARN_STABLE_151A: 0.5
     ECM_LTFT_GATE_COND_179C: 0.5
@@ -636,7 +706,7 @@ profiles:
   did_continuous: false
   bus_budget_override: 90.0
   priority_channels: null
-  expected_total_demand_hz: 72.0
+  expected_total_demand_hz: 76.0
   capacity_evidence: No capture of this profile yet. Parent `tuning` (10-15 revision) delivered
     about 58-72 reads/s with zero drops on 2026-10-26/27. This adds about 20 windows at 0.125-0.5
     weight (about 10.5 reads/s at the 0.5 s DID cycle), so expect the 4 Hz batch to slow slightly.

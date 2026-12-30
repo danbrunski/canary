@@ -3724,11 +3724,18 @@ memory:
         finding: >
           u8: knock events since the retard task last ran; incremented per
           detection window and cleared every 10.24 ms.
+      - session: live-read-2026-12-30 (CAN 0x7E0, service 0x23 through /control/obd_request inside the tuning capture's 0xC0 window; engine running, driving, tune ZS44A-20261228-2)
+        method: live_read
+        transport: can
+        finding: >
+          39 reads over 55 s (20:09:19-20:10:14Z, 2,140-3,050 rpm): 0 on every
+          one, beside a window index that cycled 1-6. Zero with no knock
+          proves nothing, so this stays hypothesized.
   - name: ECM_KNOCK_WINDOW_INDEX
     address: 0xFFFF249B
     length: 1
     byte_length: 1
-    confidence: hypothesized
+    confidence: medium  # live read 2026-12-30; was hypothesized
     plausible_min: 1
     plausible_max: 6
     verified_tune_revision: ZS44A-20260920
@@ -3751,6 +3758,15 @@ memory:
         finding: >
           u8: the 1-6 firing index of the knock window just processed (0 =
           no sync). Odd -> knock sensor 1 / bank 1, even -> sensor 2 / bank 2.
+      - session: live-read-2026-12-30 (CAN 0x7E0, service 0x23 through /control/obd_request inside the tuning capture's 0xC0 window; engine running, driving, tune ZS44A-20261228-2)
+        method: live_read
+        transport: can
+        finding: >
+          39 reads of the 15-byte window over 55 s (20:09:19-20:10:14Z,
+          2,140-3,050 rpm): this byte read 1-6 on every one, and all six
+          values were seen (11, 2, 7, 6, 4, 9 reads). The same position in the
+          next 15 bytes (0xFFFF24AA) read 0 on 41 of 41 and the byte after it
+          (0xFFFF24AB) read above 6 on 35 of 41, so the range can fail.
     notes: >
       Known answer: raw in 0..6 on every read (0 is the sentinel, 1..6 the
       plausible range); anything else means the address moved. Declared as
@@ -3759,7 +3775,7 @@ memory:
     address: 0xFFFF249C
     length: 2
     byte_length: 2
-    confidence: hypothesized
+    confidence: medium  # live read 2026-12-30; was hypothesized
     verified_tune_revision: ZS44A-20260920
     window: knock_detect
     evidence:
@@ -3769,11 +3785,21 @@ memory:
           u16, unitless: the detection threshold in force for firing index
           1 (0xFFFF249C + 2(c-1)), in the units of
           mem:ECM_KNOCK_INTENSITY_IDX1.
+      - session: live-read-2026-12-30 (CAN 0x7E0, service 0x23 through /control/obd_request inside the tuning capture's 0xC0 window; engine running, driving, tune ZS44A-20261228-2)
+        method: live_read
+        transport: can
+        finding: >
+          39 reads of the 15-byte window over 55 s (20:09:19-20:10:14Z,
+          2,140-3,050 rpm): 1,225-2,118 counts, never 0, rising and falling
+          with engine speed together with the other five (index 4 over index 5
+          stayed 1.56-1.66). No independent known answer: plausible as a
+          tracked noise level, and above every intensity read in the same
+          minute.
   - name: ECM_KNOCK_THRESHOLD_IDX2
     address: 0xFFFF249E
     length: 2
     byte_length: 2
-    confidence: hypothesized
+    confidence: medium  # live read 2026-12-30; was hypothesized
     verified_tune_revision: ZS44A-20260920
     window: knock_detect
     evidence:
@@ -3783,11 +3809,21 @@ memory:
           u16, unitless: the detection threshold in force for firing index
           2 (0xFFFF249C + 2(c-1)), in the units of
           mem:ECM_KNOCK_INTENSITY_IDX2.
+      - session: live-read-2026-12-30 (CAN 0x7E0, service 0x23 through /control/obd_request inside the tuning capture's 0xC0 window; engine running, driving, tune ZS44A-20261228-2)
+        method: live_read
+        transport: can
+        finding: >
+          39 reads of the 15-byte window over 55 s (20:09:19-20:10:14Z,
+          2,140-3,050 rpm): 1,231-2,108 counts, never 0, rising and falling
+          with engine speed together with the other five (index 4 over index 5
+          stayed 1.56-1.66). No independent known answer: plausible as a
+          tracked noise level, and above every intensity read in the same
+          minute.
   - name: ECM_KNOCK_THRESHOLD_IDX3
     address: 0xFFFF24A0
     length: 2
     byte_length: 2
-    confidence: hypothesized
+    confidence: medium  # live read 2026-12-30; was hypothesized
     verified_tune_revision: ZS44A-20260920
     window: knock_detect
     evidence:
@@ -3797,11 +3833,21 @@ memory:
           u16, unitless: the detection threshold in force for firing index
           3 (0xFFFF249C + 2(c-1)), in the units of
           mem:ECM_KNOCK_INTENSITY_IDX3.
+      - session: live-read-2026-12-30 (CAN 0x7E0, service 0x23 through /control/obd_request inside the tuning capture's 0xC0 window; engine running, driving, tune ZS44A-20261228-2)
+        method: live_read
+        transport: can
+        finding: >
+          39 reads of the 15-byte window over 55 s (20:09:19-20:10:14Z,
+          2,140-3,050 rpm): 1,524-2,534 counts, never 0, rising and falling
+          with engine speed together with the other five (index 4 over index 5
+          stayed 1.56-1.66). No independent known answer: plausible as a
+          tracked noise level, and above every intensity read in the same
+          minute.
   - name: ECM_KNOCK_THRESHOLD_IDX4
     address: 0xFFFF24A2
     length: 2
     byte_length: 2
-    confidence: hypothesized
+    confidence: medium  # live read 2026-12-30; was hypothesized
     verified_tune_revision: ZS44A-20260920
     window: knock_detect
     evidence:
@@ -3811,11 +3857,21 @@ memory:
           u16, unitless: the detection threshold in force for firing index
           4 (0xFFFF249C + 2(c-1)), in the units of
           mem:ECM_KNOCK_INTENSITY_IDX4.
+      - session: live-read-2026-12-30 (CAN 0x7E0, service 0x23 through /control/obd_request inside the tuning capture's 0xC0 window; engine running, driving, tune ZS44A-20261228-2)
+        method: live_read
+        transport: can
+        finding: >
+          39 reads of the 15-byte window over 55 s (20:09:19-20:10:14Z,
+          2,140-3,050 rpm): 1,831-3,167 counts, never 0, rising and falling
+          with engine speed together with the other five (index 4 over index 5
+          stayed 1.56-1.66). No independent known answer: plausible as a
+          tracked noise level, and above every intensity read in the same
+          minute.
   - name: ECM_KNOCK_THRESHOLD_IDX5
     address: 0xFFFF24A4
     length: 2
     byte_length: 2
-    confidence: hypothesized
+    confidence: medium  # live read 2026-12-30; was hypothesized
     verified_tune_revision: ZS44A-20260920
     window: knock_detect
     evidence:
@@ -3825,11 +3881,21 @@ memory:
           u16, unitless: the detection threshold in force for firing index
           5 (0xFFFF249C + 2(c-1)), in the units of
           mem:ECM_KNOCK_INTENSITY_IDX5.
+      - session: live-read-2026-12-30 (CAN 0x7E0, service 0x23 through /control/obd_request inside the tuning capture's 0xC0 window; engine running, driving, tune ZS44A-20261228-2)
+        method: live_read
+        transport: can
+        finding: >
+          39 reads of the 15-byte window over 55 s (20:09:19-20:10:14Z,
+          2,140-3,050 rpm): 1,175-1,904 counts, never 0, rising and falling
+          with engine speed together with the other five (index 4 over index 5
+          stayed 1.56-1.66). No independent known answer: plausible as a
+          tracked noise level, and above every intensity read in the same
+          minute.
   - name: ECM_KNOCK_THRESHOLD_IDX6
     address: 0xFFFF24A6
     length: 2
     byte_length: 2
-    confidence: hypothesized
+    confidence: medium  # live read 2026-12-30; was hypothesized
     verified_tune_revision: ZS44A-20260920
     window: knock_detect
     evidence:
@@ -3839,6 +3905,16 @@ memory:
           u16, unitless: the detection threshold in force for firing index
           6 (0xFFFF249C + 2(c-1)), in the units of
           mem:ECM_KNOCK_INTENSITY_IDX6.
+      - session: live-read-2026-12-30 (CAN 0x7E0, service 0x23 through /control/obd_request inside the tuning capture's 0xC0 window; engine running, driving, tune ZS44A-20261228-2)
+        method: live_read
+        transport: can
+        finding: >
+          39 reads of the 15-byte window over 55 s (20:09:19-20:10:14Z,
+          2,140-3,050 rpm): 1,217-2,325 counts, never 0, rising and falling
+          with engine speed together with the other five (index 4 over index 5
+          stayed 1.56-1.66). No independent known answer: plausible as a
+          tracked noise level, and above every intensity read in the same
+          minute.
   - name: ECM_KNOCK_FLAGS_BY_INDEX
     address: 0xFFFF24A8
     length: 1
@@ -3862,6 +3938,14 @@ memory:
         finding: >
           u8: bit (c-1) set = firing index c knocked in its most recent
           window.
+      - session: live-read-2026-12-30 (CAN 0x7E0, service 0x23 through /control/obd_request inside the tuning capture's 0xC0 window; engine running, driving, tune ZS44A-20261228-2)
+        method: live_read
+        transport: can
+        finding: >
+          39 reads over 55 s (20:09:19-20:10:14Z, 2,140-3,050 rpm): 0 on every
+          one, with every intensity read in the same minute below its
+          threshold. Zero with no knock proves nothing, so this stays
+          hypothesized.
     notes: >
       Known answers: raw & 0xC0 == 0 on every read (the invariant above, and
       the plausible bounds). Bit (c-1) set if and only if
@@ -3877,7 +3961,7 @@ memory:
     length: 4
     byte_length: 4
     signed: true
-    confidence: hypothesized
+    confidence: medium  # live read 2026-12-30; was hypothesized
     verified_tune_revision: ZS44A-20260920
     window: knock_intensity
     evidence:
@@ -3887,12 +3971,23 @@ memory:
           s32, unitless: the knock intensity of firing index 1's most
           recent window (0xFFFF2550 + 4(c-1)); knock is declared when it
           exceeds mem:ECM_KNOCK_THRESHOLD_IDX1.
+      - session: live-read-2026-12-30 (CAN 0x7E0, service 0x23 through /control/obd_request inside the tuning capture's 0xC0 window; engine running, driving, tune ZS44A-20261228-2)
+        method: live_read
+        transport: can
+        finding: >
+          44 reads of the 24-byte window over 55 s (20:09:19-20:10:14Z,
+          2,140-3,050 rpm): -29 to 255, median 84, different on every read,
+          against thresholds of 1,175-3,167 read in the same minute with no
+          knocked bit set: consistent with knock only above threshold. Not
+          same-instant with the thresholds (two requests). The 24 bytes after
+          the window (0xFFFF2568) read as s32 give 0, 0, 32,768 and packed
+          bytes in the hundreds of millions, so the pattern can fail.
   - name: ECM_KNOCK_INTENSITY_IDX2
     address: 0xFFFF2554
     length: 4
     byte_length: 4
     signed: true
-    confidence: hypothesized
+    confidence: medium  # live read 2026-12-30; was hypothesized
     verified_tune_revision: ZS44A-20260920
     window: knock_intensity
     evidence:
@@ -3902,12 +3997,23 @@ memory:
           s32, unitless: the knock intensity of firing index 2's most
           recent window (0xFFFF2550 + 4(c-1)); knock is declared when it
           exceeds mem:ECM_KNOCK_THRESHOLD_IDX2.
+      - session: live-read-2026-12-30 (CAN 0x7E0, service 0x23 through /control/obd_request inside the tuning capture's 0xC0 window; engine running, driving, tune ZS44A-20261228-2)
+        method: live_read
+        transport: can
+        finding: >
+          44 reads of the 24-byte window over 55 s (20:09:19-20:10:14Z,
+          2,140-3,050 rpm): -2 to 311, median 103, different on every read,
+          against thresholds of 1,175-3,167 read in the same minute with no
+          knocked bit set: consistent with knock only above threshold. Not
+          same-instant with the thresholds (two requests). The 24 bytes after
+          the window (0xFFFF2568) read as s32 give 0, 0, 32,768 and packed
+          bytes in the hundreds of millions, so the pattern can fail.
   - name: ECM_KNOCK_INTENSITY_IDX3
     address: 0xFFFF2558
     length: 4
     byte_length: 4
     signed: true
-    confidence: hypothesized
+    confidence: medium  # live read 2026-12-30; was hypothesized
     verified_tune_revision: ZS44A-20260920
     window: knock_intensity
     evidence:
@@ -3917,12 +4023,23 @@ memory:
           s32, unitless: the knock intensity of firing index 3's most
           recent window (0xFFFF2550 + 4(c-1)); knock is declared when it
           exceeds mem:ECM_KNOCK_THRESHOLD_IDX3.
+      - session: live-read-2026-12-30 (CAN 0x7E0, service 0x23 through /control/obd_request inside the tuning capture's 0xC0 window; engine running, driving, tune ZS44A-20261228-2)
+        method: live_read
+        transport: can
+        finding: >
+          44 reads of the 24-byte window over 55 s (20:09:19-20:10:14Z,
+          2,140-3,050 rpm): 9 to 250, median 92, different on every read,
+          against thresholds of 1,175-3,167 read in the same minute with no
+          knocked bit set: consistent with knock only above threshold. Not
+          same-instant with the thresholds (two requests). The 24 bytes after
+          the window (0xFFFF2568) read as s32 give 0, 0, 32,768 and packed
+          bytes in the hundreds of millions, so the pattern can fail.
   - name: ECM_KNOCK_INTENSITY_IDX4
     address: 0xFFFF255C
     length: 4
     byte_length: 4
     signed: true
-    confidence: hypothesized
+    confidence: medium  # live read 2026-12-30; was hypothesized
     verified_tune_revision: ZS44A-20260920
     window: knock_intensity
     evidence:
@@ -3932,12 +4049,23 @@ memory:
           s32, unitless: the knock intensity of firing index 4's most
           recent window (0xFFFF2550 + 4(c-1)); knock is declared when it
           exceeds mem:ECM_KNOCK_THRESHOLD_IDX4.
+      - session: live-read-2026-12-30 (CAN 0x7E0, service 0x23 through /control/obd_request inside the tuning capture's 0xC0 window; engine running, driving, tune ZS44A-20261228-2)
+        method: live_read
+        transport: can
+        finding: >
+          44 reads of the 24-byte window over 55 s (20:09:19-20:10:14Z,
+          2,140-3,050 rpm): 12 to 282, median 112, different on every read,
+          against thresholds of 1,175-3,167 read in the same minute with no
+          knocked bit set: consistent with knock only above threshold. Not
+          same-instant with the thresholds (two requests). The 24 bytes after
+          the window (0xFFFF2568) read as s32 give 0, 0, 32,768 and packed
+          bytes in the hundreds of millions, so the pattern can fail.
   - name: ECM_KNOCK_INTENSITY_IDX5
     address: 0xFFFF2560
     length: 4
     byte_length: 4
     signed: true
-    confidence: hypothesized
+    confidence: medium  # live read 2026-12-30; was hypothesized
     verified_tune_revision: ZS44A-20260920
     window: knock_intensity
     evidence:
@@ -3947,12 +4075,23 @@ memory:
           s32, unitless: the knock intensity of firing index 5's most
           recent window (0xFFFF2550 + 4(c-1)); knock is declared when it
           exceeds mem:ECM_KNOCK_THRESHOLD_IDX5.
+      - session: live-read-2026-12-30 (CAN 0x7E0, service 0x23 through /control/obd_request inside the tuning capture's 0xC0 window; engine running, driving, tune ZS44A-20261228-2)
+        method: live_read
+        transport: can
+        finding: >
+          44 reads of the 24-byte window over 55 s (20:09:19-20:10:14Z,
+          2,140-3,050 rpm): 2 to 486, median 121, different on every read,
+          against thresholds of 1,175-3,167 read in the same minute with no
+          knocked bit set: consistent with knock only above threshold. Not
+          same-instant with the thresholds (two requests). The 24 bytes after
+          the window (0xFFFF2568) read as s32 give 0, 0, 32,768 and packed
+          bytes in the hundreds of millions, so the pattern can fail.
   - name: ECM_KNOCK_INTENSITY_IDX6
     address: 0xFFFF2564
     length: 4
     byte_length: 4
     signed: true
-    confidence: hypothesized
+    confidence: medium  # live read 2026-12-30; was hypothesized
     verified_tune_revision: ZS44A-20260920
     window: knock_intensity
     evidence:
@@ -3962,6 +4101,17 @@ memory:
           s32, unitless: the knock intensity of firing index 6's most
           recent window (0xFFFF2550 + 4(c-1)); knock is declared when it
           exceeds mem:ECM_KNOCK_THRESHOLD_IDX6.
+      - session: live-read-2026-12-30 (CAN 0x7E0, service 0x23 through /control/obd_request inside the tuning capture's 0xC0 window; engine running, driving, tune ZS44A-20261228-2)
+        method: live_read
+        transport: can
+        finding: >
+          44 reads of the 24-byte window over 55 s (20:09:19-20:10:14Z,
+          2,140-3,050 rpm): -72 to 447, median 114, different on every read,
+          against thresholds of 1,175-3,167 read in the same minute with no
+          knocked bit set: consistent with knock only above threshold. Not
+          same-instant with the thresholds (two requests). The 24 bytes after
+          the window (0xFFFF2568) read as s32 give 0, 0, 32,768 and packed
+          bytes in the hundreds of millions, so the pattern can fail.
   # knock_flags: one 5-byte read 0xFFFF28AA-28AE. (The proposed 63-byte span
   # from 0xFFFF2876 was sized to reach the HI DET byte, which sits 0x37 bytes
   # BELOW it; HI DET is in flags_2841 instead, so the span is the members'.)

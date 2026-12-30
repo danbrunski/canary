@@ -257,12 +257,18 @@ shows that.
 
 Each step states its pass condition before it runs. Stop at any step that fails.
 
-- [ ] **S0. Capture knock margin.** Add the intensity and threshold windows to the
+- [~] **S0. Capture knock margin.** Add the intensity and threshold windows to the
   `tuning` capture (two more reads per round). Pass: on one boosted drive, intensity
   moves with load and stays under threshold where no retard is read. A flat intensity
   means the channel or the sensors are not doing what the code says. Do this before
-  moving the latch threshold: a sensor that reads blower noise near threshold would
+  flashing the latch threshold: a sensor that reads blower noise near threshold would
   trip a low threshold falsely.
+  *2026-12-30:* a live read while driving (39 and 44 reads, 2,140–3,050 rpm, load not
+  recorded beside it) gave thresholds of 1,175–3,167 that rise with engine speed and
+  intensities of −72 to 486, different on every read, with no knock. So the channels
+  are alive and at that load the sensors sit well under threshold. The windows are in
+  `tuning` from this date (`data/nissan-xterra-2008/capture_profiles.yaml`). Owed: a
+  boosted drive after the truck's Pi takes the update.
 - [ ] **S1. Known answers first.** The controller, run over synthetic inputs: a charge
   ramp from 20 to 80 °C gives section 4's table; a frozen input gives the hot
   substitute; a burst of retard events in one cell trips the rate test, and the same

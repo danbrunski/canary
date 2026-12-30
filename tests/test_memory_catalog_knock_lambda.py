@@ -236,27 +236,54 @@ def test_a_profile_polls_only_live_read_channels(path: Path) -> None:
 
 
 def test_the_live_read_rule_refuses_an_unread_knock_channel() -> None:
-    """The rule can fail: an unread intensity word inserted into `tuning`
-    breaks it."""
+    """The rule can fail: an unread knock_chain word inserted into `tuning`
+    breaks it, and so does one that was read but showed nothing (the event
+    count read 0 on all 39 reads of 2026-12-30, so it stays hypothesized)."""
     path = REPO_ROOT / "data/nissan-xterra-2008/capture_profiles.yaml"
     tuning = next(p for p in load_yaml(path.read_text())["profiles"] if p["name"] == "tuning")
-    mutated = {**tuning, "memory": [*tuning["memory"], "ECM_KNOCK_INTENSITY_IDX1"]}
+    unread = ["ECM_IGNITION_TIMING_FINAL", "ECM_KNOCK_EVENT_COUNT"]
+    mutated = {**tuning, "memory": [*tuning["memory"], *unread]}
     assert _profiles_breaking_the_live_read_rule([tuning]) == []
-    assert _profiles_breaking_the_live_read_rule([mutated]) == [
-        ("tuning", "ECM_KNOCK_INTENSITY_IDX1")
-    ]
+    assert _profiles_breaking_the_live_read_rule([mutated]) == [("tuning", n) for n in unread]
 
 
-@pytest.mark.parametrize(
-    "name",
-    ["ECM_KNOCK_INTENSITY_IDX1", "ECM_KNOCK_THRESHOLD_IDX1", "ECM_IGNITION_TIMING_FINAL"],
-)
-def test_windows_no_read_covered_stay_hypothesized(name: str) -> None:
-    """knock_intensity, knock_detect and knock_chain were not read on
-    2026-10-08; nothing promoted them."""
-    channel = BY_NAME[name]
+def test_a_window_no_read_covered_stays_hypothesized() -> None:
+    """knock_chain has never been read live; nothing promoted it."""
+    channel = BY_NAME["ECM_IGNITION_TIMING_FINAL"]
     assert channel.confidence == "hypothesized"
     assert not any(e.method in LIVE_READ_METHODS for e in channel.evidence)
+
+
+#: Read live on 2026-12-30 (39 and 44 reads, driving): the window index, the
+#: six thresholds and the six intensities.
+READ_2026_12_30 = [
+    "ECM_KNOCK_WINDOW_INDEX",
+    *(f"ECM_KNOCK_THRESHOLD_IDX{c}" for c in range(1, 7)),
+    *(f"ECM_KNOCK_INTENSITY_IDX{c}" for c in range(1, 7)),
+]
+
+
+@pytest.mark.parametrize("name", READ_2026_12_30)
+def test_the_knock_margin_channels_were_promoted_by_a_live_read(name: str) -> None:
+    channel = BY_NAME[name]
+    assert channel.confidence == "medium"
+    assert any(e.method in LIVE_READ_METHODS for e in channel.evidence)
+
+
+@pytest.mark.parametrize("name", ["ECM_KNOCK_EVENT_COUNT", "ECM_KNOCK_FLAGS_BY_INDEX"])
+def test_a_read_of_zero_with_no_knock_promotes_nothing(name: str) -> None:
+    """Both read 0 on every read of 2026-12-30. Zero beside zero is no
+    evidence, so they stay hypothesized and out of every profile."""
+    channel = BY_NAME[name]
+    assert channel.confidence == "hypothesized"
+    assert any(e.method in LIVE_READ_METHODS for e in channel.evidence)
+
+
+def test_tuning_polls_the_knock_margin_channels() -> None:
+    path = REPO_ROOT / "data/nissan-xterra-2008/capture_profiles.yaml"
+    tuning = next(p for p in load_yaml(path.read_text())["profiles"] if p["name"] == "tuning")
+    assert set(READ_2026_12_30) <= set(tuning["memory"])
+    assert all(tuning["memory_rate_weights"][name] == 0.5 for name in READ_2026_12_30)
 
 
 @pytest.mark.parametrize(
