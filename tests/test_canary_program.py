@@ -21,7 +21,7 @@ from src.analysis.canary_program import (
 )
 from src.analysis.rom_map import load_rom_map
 from src.paths import DATA_DIR
-from tests.rom_fixtures import bench_conversion_tune, bench_ecu_image
+from tests.rom_fixtures import bench_conversion_tune, bench_ecu_image, operator_image
 from tests.sh2_interpreter import Sh2
 from tools import build_canary_program as build_tool
 
@@ -194,6 +194,28 @@ def test_every_moved_pointer_of_the_real_program_reads_what_the_truck_reads(
     for pointer in pointers:
         size, live = sizes[pointer.slot_offset], RECIPE.slot + pointer.slot_offset
         assert built[pointer.factory : pointer.factory + size] == truck[live : live + size]
+
+
+def test_every_calibration_byte_that_is_not_the_base_roms_is_a_named_edit(
+    real: tuple[bytes, bytes, bytes],
+) -> None:
+    """Against the ROM the operator's tuning started from: nothing unexplained came along."""
+    base, built = operator_image("base"), real[2]
+    if base is None:
+        pytest.skip("the operator's base ROM is not on this machine")
+    named = {edit.address for edit in RECIPE.calibration.edits}
+    spans = [(home, t.size) for t in RECIPE.tables for home in t.factory]
+    spans += [(word, 4) for word in (CHECKSUMS.sum_offset, CHECKSUMS.xor_offset)]
+    spans += [
+        (t.offset, t.size)
+        for t in load_rom_map(DATA_DIR / "nissan-xterra-2008").tables
+        if t.offset is not None
+    ]
+    for start, size in spans:
+        named |= set(range(start, start + size))
+    changed = {a for a in range(BOOT.stop, PROGRAM.start) if built[a] != base[a]}
+    assert changed
+    assert {hex(a) for a in changed - named} == set()
 
 
 def _speed_cut(image: bytes, km_h: int) -> bool:

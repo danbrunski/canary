@@ -68,7 +68,9 @@ settings, not code: one Nissan program serves both gearboxes.
   for byte. All 29 table reads return what the truck reads today. Outside the tables the
   calibration differs from the truck's in `0x8D4B` and the two checksums. The factory
   speed-cut routine, run in the interpreter, cuts at 180 km/h on the bench ROM (the known
-  answer), and never below 510 km/h on ours.
+  answer), and never below 510 km/h on ours. Against `ZS44A.OsirisROM`, the ROM the
+  tuning started from, every calibration byte that differs belongs to a named table, the
+  speed-cut edit or a checksum, so nothing unexplained came along (a test).
 - [ ] **A4. Our own calibration id.** The image still says `1ZS44A00000`, and CANary picks
   the ROM map and flash rules by that id. Its tables are in other places, so it needs an
   id and a ROM map of its own before CANary may edit or flash it. The id is also what a
@@ -138,3 +140,7 @@ the truck is the first real test of the whole program.
   drive without boost, then a normal one, against the last drives on `20261228-2`.
 - [ ] **E4.** What is lost: UpRev's own software, its map switching, and its K-line data
   service. Check that no CANary capture still needs any of them.
+- [ ] **E5. The UpRev license, before E2.** UpRev says flashing its Back To Stock file
+  clears the license. Whether replacing its program with ours does the same, and whether
+  flashing the stored image back (E1) restores a licensed ECM, is unknown. The operator
+  decides with that in view.
