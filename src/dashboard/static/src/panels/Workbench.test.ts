@@ -72,7 +72,7 @@ describe("Workbench navigation", () => {
       "aria-current",
       "page",
     );
-    for (const label of ["Logging", "Logs", "ROM Library", "ROM Editor"]) {
+    for (const label of ["Logging", "Logs", "ROM Library", "ROM Editor", "RAM Tables"]) {
       expect(sidebar().getByRole("button", { name: label })).toBeInTheDocument();
     }
     for (const label of ["Charts", "Anomalies", "System Info"]) {

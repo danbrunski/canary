@@ -91,6 +91,7 @@ const loadTuning = {
   analysis: () => import("./tuning/AnalysisPage"),
   romLibrary: () => import("./tuning/RomLibraryPage"),
   calibration: () => import("./tuning/CalibrationPage"),
+  ramTables: () => import("./tuning/RamTablesPage"),
 };
 const LoggingPage = lazyChunk(loadTuning.logging, "LoggingPage");
 const RomEditorPage = lazyChunk(loadTuning.romEditor, "RomEditorPage");
@@ -98,6 +99,7 @@ const LogsPage = lazyChunk(loadTuning.logs, "LogsPage", { memoised: true });
 const AnalysisPage = lazyChunk(loadTuning.analysis, "AnalysisPage", { memoised: true });
 const RomLibraryPage = lazyChunk(loadTuning.romLibrary, "RomLibraryPage", { memoised: true });
 const CalibrationPage = lazyChunk(loadTuning.calibration, "CalibrationPage", { memoised: true });
+const RamTablesPage = lazyChunk(loadTuning.ramTables, "RamTablesPage");
 
 /** Fetch every Engine Tuning chunk, one after another, so the service worker
  *  caches them and the pages open while the Pi is unreachable (operator,
@@ -384,6 +386,8 @@ function renderItem(
       return <RomLibraryPage token={d.token} status={d.status} />;
     case "tuning-calibration":
       return <CalibrationPage token={d.token} status={d.status} />;
+    case "tuning-ram-tables":
+      return <RamTablesPage token={d.token} status={d.status} onNavigate={onNavigate} />;
     case "tuning-rom-editor":
       return (
         <RomEditorPage

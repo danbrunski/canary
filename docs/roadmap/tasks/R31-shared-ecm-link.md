@@ -41,6 +41,21 @@ polling ignores a miss from before a claim. Each is a rule the next module would
 - [ ] **R31.5 Move the holders over**, RAM tables first. The flash job goes last and only with
   its own tests unchanged: its guards on engine off, battery and permission stay where they are.
 
+## Python, not a Rust service (asked 2026-12-29)
+
+- **The time goes on waiting for the ECM.** H10's Part B already judged the poller that way. A
+  faster language does not shorten an answer.
+- **The trouble was in the turn-taking rules**, and the callers that need the rules (limits,
+  parked checks, permission for a flash, the audit log) are all Python. A separate service would
+  put a protocol between them, and add "the service died holding the ECM" as a new failure.
+- **Rust fits what must happen on time whatever the daemon does**: receiving frames (H10.6,
+  built) and sending one every 10 ms (H10.12). The second is a plain broadcast, not a
+  diagnostic conversation, so it needs no turn.
+- **What would change this:** a measured need to ask faster than Python can. The daemon sustained
+  117 requests/s on a drive where the ECM alone can answer about 478/s. So R31.1 keeps its
+  interface to "ask for a turn, send a request, get the answer", which a Rust process could take
+  over later without the callers noticing.
+
 ## Not in scope
 
 - The K-line collector and another tester on the wire. CANary cannot queue a scan tool, so a

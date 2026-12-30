@@ -19,6 +19,7 @@ export type WorkbenchItem =
   | "tuning-rom-library"
   | "tuning-calibration"
   | "tuning-rom-editor"
+  | "tuning-ram-tables"
   | "tuning-flash"
   | "diag-anomalies"
   | "diag-dtc"

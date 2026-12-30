@@ -104,8 +104,13 @@ change.
   the operator also decided that the approved change is loaded again by itself. An ECM with
   UpRev's patch is not asked: reading it stops polling for about 15 s. There the state goes
   back to not known, and a change sent without a new read is refused (`table_moved`).
-- [ ] **C6. A Tuning page panel:** the cells that differ from flash, the preview, send,
-  and go back.
+- [~] **C6. A Tuning page panel.** Engine Tuning ▸ **RAM Tables** (`RamTablesPage.tsx`,
+  2026-12-29): the cells that differ from flash with their rpm and load, a preview of a ROM
+  Library image, load, go back to the flashed tables, and stop reloading after a restart. Only
+  images of the program the ECM reports are listed. What was previewed is what is sent
+  (`confirm_target_id`), and a preview is dropped once the ECM runs something else. Tested in
+  a browser at laptop and phone widths against the bench ECM's own answers.
+  **Owed:** used on the bench ECM through the page.
 
 ## D. The bench ECM
 
