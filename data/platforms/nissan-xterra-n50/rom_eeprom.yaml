@@ -103,23 +103,26 @@ records:
     kind: long
     group: distance
     name: Total distance
-    scale: 0.0625
+    scale: 0.000392465  # 1 / 2548
     unit: km
     confidence: inferred
     evidence: >-
-      The program adds road speed to it and never resets it. That one count is 1/16 km has
-      not been checked against a drive of known length (W14.C3).
+      The program adds the road-speed byte to it at every tick and never resets it (0x03B3B6).
+      The scale is the program's own: it divides another sum of the same byte, made at the same
+      ticks, by 2548 (0x03B36A), and shifts a third by 4096 (0x03B3D8). 4096 / 2548 is 1.6075,
+      the km in a mile, so 2548 counts are a km. Not checked against a drive of known length yet
+      (W14.C3).
   - first: 0xF8
     last: 0xF9
     kind: long
     group: distance
     name: Distance with the warning light on
-    scale: 0.0625
+    scale: 0.000392465  # 1 / 2548
     unit: km
     confidence: inferred
     evidence: >-
       Counted while one flag (0xFFFF6338) is set and restarted when that sets. That the flag is
-      the warning light is inferred, and so is the unit.
+      the warning light is inferred. The scale is the total distance's.
   - first: 0x57
     last: 0x69
     group: counters

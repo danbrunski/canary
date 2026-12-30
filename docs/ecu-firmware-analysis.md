@@ -1857,7 +1857,7 @@ EEPROM and sets `0xFFFF6958` bit 7.
   |---|---|---|
   | 0x57–0x69 | Emissions-monitor counters: ignition cycles, and how often each monitor ran | Verified: Mode 09 PID 08 returned the same numbers |
   | 0x06, 0x55, 0x56, 0x6A and others in the list at `0x024174` | More counters of the same kind | From the code |
-  | 0x53 / 0x54 | Total distance (`0xFFFF61C0` adds up road speed and is never reset) | From the code; km = value / 16 inferred |
+  | 0x53 / 0x54 | Total distance (`0xFFFF61C0` adds up road speed and is never reset) | From the code. km = count / 2,548: the program divides another sum of the same speed byte, made at the same ticks, by 2,548 (`0x03B36A`) and shifts a third by 4,096 (`0x03B3D8`), and 4,096 / 2,548 = 1.6075 is the km in a mile. The bench ECM reads 288,500 km; not checked against a drive yet |
   | 0xF8 / 0xF9 | Distance counted while `0xFFFF6338` is set, restarted when that sets | From the code; inferred to be the warning-light distance |
   | Seven 20-byte pages, 0x08–0x4D, and nine, 0x86–0xDF; headers at 0x6C and 0xEA. UpRev's marker, 0xD8, is inside the last page | A recorder: 20 samples each of 16 channels (rpm, road speed, both pedal and both throttle sensors, switches), saved when a trouble code sets | Channels and trigger from the code |
   | 0xF7, 0xFD–0xFF | Belong to the 0x342 / 0x512 exchange, inferred to be the immobilizer | Inferred |

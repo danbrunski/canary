@@ -90,13 +90,16 @@ does it. Restoring a copy would be a plan of its own.
 - [x] **C1.** Records 0x57-0x69 equal Mode 09 PID 08 read at the same visit (all 16 did on the
   bench), and the VIN equals Mode 09 PID 02.
   Asked after every read and kept with the copy as `pass`, `fail` or `not_asked`. The counters
-  are looked for by value, because which record holds which is not known;
+  are looked for by value, because which record holds which is not known. Two counters may share
+  a record: both catalysts' "could have run" is one, which the first read on hardware showed;
   `test_one_other_counter_fails_the_check`, `test_the_vin_check_says_which_way_it_went_and_no_vin`.
 - [x] **C2.** The pairs stored twice agree: records 0-4 with 0x78-0x7C, 0x71 with 0x72.
   `test_a_record_that_disagrees_with_its_second_copy_is_named`; the bench ECM's copy passes
   (`test_the_bench_ecms_chip_reads_as_described`, on a machine that has it).
-- [ ] **C3. The distance unit.** Records 0x53/0x54 are taken as km × 16, which nothing has
-  confirmed. Read the truck before and after a drive of known length.
+- [~] **C3. The distance unit.** 2,548 counts are a km. It was taken as 16 until CANary's first
+  read of the bench ECM showed 45,943,536 km (2026-12-29); it is 288,500 km by the scale the
+  program itself uses (`ecu-firmware-analysis.md`, "The EEPROM").
+  **Left:** read the truck before and after a drive of known length.
 
 ## D. On hardware
 

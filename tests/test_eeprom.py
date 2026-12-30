@@ -388,9 +388,12 @@ def test_one_other_counter_fails_the_check(k: int) -> None:
     assert check["detail"] == f"not in records 0x57-0x69: {ee.IN_USE_COUNTERS[k]}"
 
 
-def test_two_counters_need_two_records() -> None:
+def test_two_counters_may_be_one_record() -> None:
+    """The bench ECM keeps the catalysts' "could have run" once for both banks: its Mode 09
+    answers the same number twice, and one record holds it."""
     check = ee.check_monitor_counters(CHIP, RECIPE, answer([101, 101]), "")
-    assert check["status"] == "fail"
+    assert check["status"] == "pass"
+    assert check["found"]["OBDCOND"] == check["found"]["IGNCNTR"] == ["0x57"]
 
 
 @pytest.mark.parametrize(
@@ -450,7 +453,7 @@ def rows(decoded: dict[str, Any]) -> dict[str, dict[str, Any]]:
 def test_a_copy_in_words() -> None:
     found = rows(ee.decode(CHIP, RECIPE))
     assert found["0x00"]["value"] == 120 and found["0x00"]["confidence"] == "confirmed"
-    assert found["0x53-0x54"]["value"] == 131088 / 16
+    assert found["0x53-0x54"]["value"] == pytest.approx(131088 / 2548, rel=1e-5)
     assert (found["0x53-0x54"]["unit"], found["0x53-0x54"]["confidence"]) == ("km", "inferred")
     speed = found["0x12-0x1B"]["fields"][0]
     assert (speed["unit"], speed["values"][:2]) == ("km/h", [40, 120])

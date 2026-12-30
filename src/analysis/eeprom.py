@@ -352,8 +352,9 @@ def check_monitor_counters(
     """Every counter Mode 09 PID 08 answers must be among the chip's (C1).
 
     Which record holds which counter is not known, so the values are looked for. ``found``
-    lists the records with each counter's value: one record is that counter. Zeros are left
-    out, since they are found anywhere.
+    lists the records with each counter's value. Two counters may be one record: the bench ECM
+    keeps "could have run" once for both catalysts. Zeros are left out, since they are found
+    anywhere.
     """
     where = recipe.known_answers.monitor_counters
     if where is None:
@@ -376,10 +377,9 @@ def check_monitor_counters(
     words = _words(data, recipe)
     records = range(where[0], where[1] + 1)
     found = {name: [_hex(r) for r in records if words[r] == v] for name, v in asked.items()}
-    missing = Counter(asked.values()) - Counter(words[r] for r in records)
+    missing = [name for name, at in found.items() if not at]
     if missing:
-        names_missing = ", ".join(name for name, value in asked.items() if value in missing)
-        detail = f"not in records {_span(records)}: {names_missing}"
+        detail = f"not in records {_span(records)}: {', '.join(missing)}"
         return _check("monitor_counters", "fail", detail, found=found)
     detail = f"all {len(asked)} counters the ECM answers above 0 are in records {_span(records)}"
     return _check("monitor_counters", "pass", detail, found=found)
