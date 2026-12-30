@@ -692,6 +692,14 @@
     {
       "auth": "control",
       "body": false,
+      "method": "POST",
+      "path": "/control/ecu/ram-tables/stop-reloading",
+      "query": [],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": false,
       "method": "GET",
       "path": "/control/feedback",
       "query": [],
