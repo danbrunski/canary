@@ -120,6 +120,11 @@ torque map for now. Torque cap
 (`0x8EBC`, `0x9308`), injector constants, MAF curve and the hold limit (`0x8794`) still
 need a flash.
 
+**Replaced the same day:** the ECM side becomes our own code on Nissan's factory program,
+[W12](../roadmap/tasks/W12-canary-program.md), not UpRev's service. The paragraph below
+describes the first version. The bench ECM no longer gets the truck's UpRev image, and the
+hook and code addresses under "Where the patch could go" assumed UpRev's program.
+
 **How it is sent (2026-12-29).** The first version uses UpRev's `A1 02`, so the truck
 needs no new program and going back to the factory program would remove the only write
 path. The difference from the plan below is where the limits live: CANary enforces them
@@ -341,7 +346,8 @@ Stop at any step that doesn't pay for the next one.
 4. **Shadow mode.** CANary logs the map or trim it *would* have chosen, and why.
    Replay it over stored drives first. No writes. Drop any condition that would have
    changed nothing.
-5. **Patch on a bench ECU.** The receiver, clamps, timeout and fallback, tested with
+5. **Patch on a bench ECU** (now W12, on the factory program; the image conversion below is
+   dropped). The receiver, clamps, timeout and fallback, tested with
    the Pi unplugged mid-command, bad values, resets and a full bus. The bench unit
    must run the **same `ZS44A` program** as the truck for the patch's offsets
    (`0xFFFFB040`, the hook site, the `0x095F1` receive table) to carry over; any

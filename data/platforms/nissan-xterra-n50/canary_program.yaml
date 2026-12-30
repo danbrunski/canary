@@ -1,0 +1,58 @@
+schema_version: 1
+# W12: CANary's own ROM for this ECM. Nissan's factory program, the truck's own
+# calibration, and (later) CANary's RAM-table receiver. Loaded and checked by
+# src.analysis.canary_program. Hashes and addresses only: no ROM bytes here.
+#
+# Nothing in it comes from UpRev's program. The tuning values do come out of the
+# image the truck runs, and go back to the places Nissan's program reads them.
+
+factory_program:
+  # 0x000000-0x007FFF and 0x020000-0x0DFFFF of a read of an unpatched ECM.
+  boot_sha256: 42c3a43497d1c9649e0edbf8975a6444d70d270b729822ce767277c43650c197
+  program_sha256: 497a3403b06a6982120f1e8359ea669dad7f3dbb197485d1227d1c89ef2cefef
+  evidence: >-
+    Read from the bench ECM (1ZS02C00000) on 2026-12-28. Against a read of the truck
+    (2026-09-20) the boot blocks are identical, and of 0x020000-0x0DE153 all but 135
+    of 778,580 bytes: 29 table pointers, 3 hooks and 4 small edits, each accounted
+    for in docs/roadmap/tasks/W12-canary-program.md. So one Nissan program serves
+    both calibrations.
+
+# Taken whole from the image the truck runs. It is not enough to copy the tuning
+# tables: the bench calibration is an automatic's.
+calibration:
+  start: 0x008000
+  end: 0x01FFFF
+  required_bytes:
+    - address: 0x8ADE
+      value: 0x80
+      why: >-
+        Bit 7 set means a manual gearbox (inferred). The bench calibration has 0x1C,
+        which expects a transmission control unit on the bus, and a lost transmission
+        frame is then a torque cap in every gear.
+
+  # Nissan values changed on purpose, on top of the truck's calibration.
+  edits:
+    - address: 0x8D4B
+      was: 90
+      value: 255
+      why: >-
+        The fixed speed-limit fuel cut (0x04F6F2) starts when the speed byte, 2 km/h per
+        count, reaches this: 180 km/h. The truck does not have that cut today, and the
+        operator does not want it (2026-12-29). 255 is 510 km/h, so it never starts.
+
+# The tuned image keeps these in map slot 1, where Nissan's program never looks.
+# Each goes back to every address the factory program reads it from.
+slot: 0x0E0000
+# Where the tuned image's program expects that slot in RAM. Used only to find its moved
+# table pointers and prove that every one of them is covered below.
+slot_ram: 0xFFFFB040
+tables:
+  - {id: rev_limiter_block, slot_offset: 0x000, size: 16, factory: [0x9270]}
+  - {id: speed_limiter_block, slot_offset: 0x010, size: 16, factory: [0x9366]}
+  - {id: timing_trim_a, slot_offset: 0x020, size: 256, factory: [0x9739, 0x9839]}
+  - {id: timing_trim_b, slot_offset: 0x120, size: 256, factory: [0x9939]}
+  - {id: fuel_targets, slot_offset: 0x220, size: 64, factory: [0xA169]}
+  - {id: engine_torque_map, slot_offset: 0x260, size: 512, factory: [0xB8F4, 0xF91A]}
+  - {id: undecoded_460, slot_offset: 0x460, size: 512, factory: [0xC474]}
+  - {id: fuel_compensation, slot_offset: 0x660, size: 256, factory: [0x9ED9]}
+  - {id: k_constant, slot_offset: 0x762, size: 2, factory: [0x91CC]}

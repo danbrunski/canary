@@ -11,8 +11,12 @@ flashed tune again. The final flash is W10's operation, with its own explicit
 permission. **No unattended run may send anything to an ECM from this checklist.**
 
 **Status (2026-12-29).** The planner, limits, writer and daemon job are built, with HTTP
-routes and MCP tools (A, B, C1–C4). Nothing has been written to any ECM's RAM. Next is
-the bench (D), then the truck (E).
+routes and MCP tools (A, B, C1–C4). Nothing has been written to any ECM's RAM.
+
+**Changed the same day: the ECM side moves to our own code,
+[W12](W12-canary-program.md).** The operator wants the RAM write to be CANary's own
+feature, not built on UpRev's service, and UpRev's program off the bench ECM. Sections A
+to C carry over. D is replaced by W12's, and E and F follow W12 onto the truck.
 
 ## What makes it possible
 
@@ -20,10 +24,8 @@ The truck's UpRev program already contains a memory write on the K-line, service
 `A1 02`, and already runs these tables from a 2 KB RAM copy of map slot 1 at
 `0xFFFFB040`. So:
 
-- **The truck keeps its current program.** Going back to the factory program would
-  remove both: it reads its tables from flash and refuses `A1`.
-- **Our own program is not needed for this loop.** It would be needed for limits the
-  ECM enforces itself, changes while moving, or a path over CAN (section G).
+- The plain factory program has neither: it reads its tables from flash and refuses
+  `A1`. W12 adds both to it in code of our own.
 
 | Fact | Evidence |
 |---|---|
@@ -104,9 +106,8 @@ change.
 
 ## D. The bench ECM
 
-It runs the factory program, so it needs W10's `whole_image` flash to the truck's
-program first (six sectors, about 52 s on 2026-12-29). That flash needs the operator's
-explicit permission.
+**Superseded by W12 section D.** The bench ECM keeps the factory program until it gets
+ours. The list below is what W12.D3 runs.
 
 - [ ] **D1.** A write of the bytes already there answers `E1`, and the 2 KB is unchanged.
 - [ ] **D2.** A one-cell change reads back, and nothing else in the 2 KB moved.
@@ -130,8 +131,6 @@ explicit permission.
   RAM table that won, byte for byte. Confirm with one drive: a flash clears the learned
   trims.
 
-## G. Later: a receiver of our own
+## G. A receiver of our own
 
-Only if the loop shows a need for limits inside the ECM, a timeout, CAN instead of
-K-line, or changes while moving. The requirements and the place for the code are in the
-design note.
+Now [W12](W12-canary-program.md).

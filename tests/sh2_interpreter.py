@@ -94,6 +94,8 @@ class Sh2:
                 put(n, self.gbr)
             case 0x0 if d8 == 0x1A:
                 put(n, self.macl)
+            case 0x0 if d8 == 0x29:
+                put(n, self.t)
             case 0x1:
                 self.store(r[n] + 4 * low, 4, r[m])
             case 0x2 if low <= 2:
@@ -136,6 +138,8 @@ class Sh2:
                 put(n, r[m] & 0xFF)
             case 0x6 if low == 0xD:
                 put(n, r[m] & 0xFFFF)
+            case 0x6 if low in (0xE, 0xF):
+                put(n, _sign(r[m], 8 << (low - 0xE)))
             case 0x7:
                 put(n, r[n] + _sign(d8, 8))
             case 0x8 if n <= 1:
@@ -163,8 +167,13 @@ class Sh2:
                 self.t = int(r[0] & d8 == 0)
             case 0xC if n == 9:
                 put(0, r[0] & d8)
+            case 0xC if n == 0xA:
+                put(0, r[0] ^ d8)
             case 0xC if n == 0xB:
                 put(0, r[0] | d8)
+            case 0xC if n == 0xD:
+                at = self.gbr + r[0]
+                self.store(at, 1, self.load(at, 1) & d8)
             case 0xD:
                 put(n, self.load((pc & ~3) + 4 + 4 * d8, 4))
             case 0xE:

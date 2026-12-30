@@ -1,5 +1,11 @@
 # Implementation task index
 
+**Status 2026-12-29: W12, CANary's own ROM.**
+[`W12-canary-program.md`](W12-canary-program.md) builds a ROM from Nissan's factory
+program with the truck's calibration, adds CANary's own RAM-table receiver, proves it on
+the bench ECM, then replaces the UpRev ROM on the truck. The base image is built and
+checked offline; the receiver is next.
+
 **Status 2026-12-29: W11, tuning in the ECM's RAM, flashing once.**
 [`W11-ram-table-tuning.md`](W11-ram-table-tuning.md) builds the loop the operator asked
 for: change the fuel, Fuel Comp and timing tables in RAM while parked, drive, analyze,
