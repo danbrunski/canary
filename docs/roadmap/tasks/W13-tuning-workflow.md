@@ -89,13 +89,18 @@ tables", "PROM" or "live id".
   equal for six edit sets, on made-up images and on the truck's tune with the ROM built from it.
   The bytes that still differ are read by no modeled node (tested). A program that does not
   check is still `sim_other_program`.
-- [ ] **C3. The Simulate form for a temporary tune.** Its learned-trim choice offers "a fresh
-  flash resets the trims". Loading a tune into RAM is not a flash and keeps them.
+- [x] **C3. The Simulate form for a temporary tune.** Loading a tune into RAM keeps the learned
+  trims. The form's "Same learned state on both" is that case, and now says so.
 - [ ] **C4. Injector table edits are refused** with `reach_contradicted` (flow scaler and dead
   time, on the truck's tune): the pulse moves although the traced reach says it cannot. Seen
   2026-12-29 in `sim_cells._check_reach`; the cause was not looked for.
 
 ## D. On hardware
 
-- [ ] **D1.** Edit, try, change, try again and drop on the bench ECM, through the page.
+- [x] **D1.** Edit, try, change, try again and drop on the bench ECM, through the page
+  (2026-12-29, `039b414d`). Each change was on the page about 1 s after "Load it", and the ECM
+  ended on its flashed tables with nothing approved. Keep was opened, not pressed. Making a
+  CANary ROM from `ZS44A-20261228-2` took 1 s on the Pi and gave the same file as the laptop.
+  The bench profile has no simulator, so simulating that ROM was checked on the laptop with
+  the truck's profile: 5.7 s for 224 points.
 - [ ] **D2.** Keep, on the bench ECM. **A flash: needs the operator's explicit yes.**

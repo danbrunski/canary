@@ -227,7 +227,7 @@ export const CANDIDATE_EVENT_CHOICES: {
     id: "none",
     label: "Same learned state on both",
     meaning:
-      "Base and candidate start from the same learned state: the change alone, as if the trims carried over.",
+      "Base and candidate start from the same learned state: the change alone. A tune tried in RAM works this way, since nothing is flashed.",
   },
   {
     id: "ecu_reflash",

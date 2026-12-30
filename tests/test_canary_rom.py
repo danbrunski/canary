@@ -20,9 +20,9 @@ from src.control import canary_rom
 from src.control.canary_rom import make_canary_rom
 from src.control.rom_library import RomLibrary
 from src.paths import DATA_DIR
+from tests.canary_program_builders import CHECKSUMS, RECIPE, recipe_for, tuned_image
 from tests.receiver_builders import R, base_image, patched
 from tests.rom_fixtures import bench_conversion_tune, bench_ecu_image
-from tests.test_canary_program import CHECKSUMS, RECIPE, recipe_for, tuned_image
 
 XTERRA = DATA_DIR / "nissan-xterra-2008"
 RECIPE_PATH = DATA_DIR / "platforms" / "nissan-xterra-n50" / CANARY_PROGRAM_FILE
