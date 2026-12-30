@@ -3,8 +3,9 @@
 **Status 2026-12-29: W12, CANary's own ROM.**
 [`W12-canary-program.md`](W12-canary-program.md) builds a ROM from Nissan's factory
 program with the truck's calibration, adds CANary's own RAM-table receiver, proves it on
-the bench ECM, then replaces the UpRev ROM on the truck. The base image is built and
-checked offline; the receiver is next.
+the bench ECM, then replaces the UpRev ROM on the truck. The ROM is on the bench ECM, and
+changing tables in RAM works there through CANary, a reload after an ECM restart included.
+Not on the truck: that flash needs the operator's permission.
 
 **Status 2026-12-29: W11, tuning in the ECM's RAM, flashing once.**
 [`W11-ram-table-tuning.md`](W11-ram-table-tuning.md) builds the loop the operator asked
@@ -12,7 +13,13 @@ for: change the fuel, Fuel Comp and timing tables in RAM while parked, drive, an
 change them again with the engine running, and flash only the winner. The truck's UpRev
 program already has a RAM write on the K-line, so no new ECM program is needed. The
 planner, limits, writer and daemon job (HTTP and MCP) are built and tested against the
-real program in an interpreter. Nothing has been written to an ECM; the bench is next.
+real program in an interpreter. **Superseded for the ECM side by W12**; the Tuning page panel
+(C6) and the analysis per table (F1) are next.
+
+**Planned 2026-12-29: R31, one owner for the ECM link.**
+[`R31-shared-ecm-link.md`](R31-shared-ecm-link.md) replaces the claims that RAM tables, the ROM
+backup, flashing and verification each make on the ECM with one module that grants turns and
+says whose turn it is. After the Tuning page panel (W11.C6); nothing is built.
 
 **Status 2026-12-29: H10, a Rust sensor reader and the daemon's stalls.**
 [`H10-rust-sensor-reader.md`](H10-rust-sensor-reader.md) plans three things: stopping
