@@ -206,9 +206,10 @@ Addresses and what each word must hold before it is changed: `receiver:` in
   runs and sends the change again. The limits they agreed to, each with a test:
   - only the change they last approved, byte for byte, and only onto the flashed tables it
     was approved on. A newer change of theirs that did not land leaves nothing approved;
-  - only until the vehicle first moves after the restart, so not at a red light. If the
-    engine was already running when CANary started, nothing shows that it has not moved, so
-    nothing is sent. **A morning start is often that case**: the Pi takes a minute to boot;
+  - only until the vehicle first moves after the restart, so not at a red light. The
+    engine must be seen stopped once the ECM is back, or nothing is sent: CANary may have
+    started late, or lost frames in a stall that looks like a restart. **A morning start is
+    often the first case**: the Pi takes a minute to boot;
   - every restart, reload and miss is a control event and a notice on every dashboard page.
     A miss stays until dismissed;
   - going back to the flashed tables ends it, and so does

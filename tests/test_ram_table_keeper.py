@@ -77,6 +77,7 @@ class Truck:
         self.bus = ReceiverBus(Ecm(IMAGE))
         self.on, self.speed, self.rpm = True, 0.0, 650.0
         self.speed_age = 0.2
+        self.engine_starts = self.now
         self.replaying, self.unasked = False, True
         self.events: list[tuple[str, str, str]] = []
         self.session = "a"
@@ -109,9 +110,9 @@ class Truck:
         )
 
     def signals(self) -> NonvolatileWriteSignals:
-        state = "engine_running" if self.rpm else "ignition_only"
+        rpm = self.rpm if self.now >= self.engine_starts else 0.0
         return dataclasses.replace(
-            signals(state, self.rpm),
+            signals("engine_running" if rpm else "ignition_only", rpm),
             vehicle_speed_kph=self.speed,
             vehicle_speed_freshness_seconds=self.speed_age,
         )
@@ -130,11 +131,22 @@ class Truck:
                 self.keeper.tick()
 
     def key_off(self, seconds: float) -> None:
-        """Long enough for the ECM to stop; it starts again on its flashed tables."""
+        """Long enough for the ECM to stop. It starts again on its flashed tables, and the
+        engine a second after it."""
         self.on = False
         self.run(seconds)
         self.bus.ecm.start()
-        self.on = True
+        self.on, self.engine_starts = True, self.now + timedelta(seconds=1)
+
+    def start_up_without_speed(self) -> None:
+        """The engine starts before the first road speed is polled."""
+        self.speed_age = 60.0
+        self.run(2)
+        self.speed_age = 0.2
+
+    def lose_frames(self, seconds: float) -> None:
+        """A stall long enough to overflow the socket: the ECM never stopped."""
+        self.now += timedelta(seconds=seconds)
 
     def drive(self, seconds: float = 60.0) -> None:
         self.speed, self.rpm = 60.0, 2200.0
@@ -221,10 +233,7 @@ def test_a_short_key_off_is_not_a_restart(tuned: Truck) -> None:
 
 
 def test_the_shortest_stop_counts_though_no_tick_saw_it(tuned: Truck) -> None:
-    tuned.on = False
-    tuned.run(0.3)
-    tuned.bus.ecm.start()
-    tuned.on = True
+    tuned.key_off(0.3)
     tuned.run(3)
     assert (tuned.status, tuned.bus.ecm.live) == ("loaded", APPROVED)
     assert ("ram_tables.restarted", "flashed") in said(tuned)
@@ -258,8 +267,38 @@ def test_once_the_vehicle_moves_nothing_is_sent_until_the_next_restart(tuned: Tr
     assert tuned.status == "loaded"
 
 
+def test_lost_frames_are_not_a_restart(tuned: Truck) -> None:
+    """An 8 s freeze loses seconds of frames (seen on the bench Pi, 2026-12-29). The ECM is
+    asked, still runs the change, and is sent nothing."""
+    tuned.lose_frames(8)
+    tuned.run(5)
+    assert (tuned.status, tuned.events, tuned.bus.ecm.live) == ("loaded", [], APPROVED)
+    assert not any(request[:2] == bytes([0xBA, STAGE]) for request in tuned.bus.requests[-9:])
+    assert tuned.recorded_at(tuned.now) == rt.table_id(APPROVED)
+
+
+def test_lost_frames_at_a_light_do_not_make_it_parked(tuned: Truck) -> None:
+    tuned.key_off(10)
+    tuned.speed_age = 60.0
+    tuned.run(3)
+    tuned.speed_age = 0.2
+    tuned.drive(20)
+    assert tuned.status == "not_reloaded"
+    tuned.lose_frames(8)
+    tuned.run(30)
+    assert (tuned.status, tuned.bus.ecm.live) == ("not_reloaded", FLASHED)
+
+
+def test_it_does_not_wait_for_the_engine(tuned: Truck) -> None:
+    tuned.key_off(10)
+    tuned.run(0.5)
+    assert tuned.signals().vehicle_state.state == "ignition_only"
+    assert tuned.status == "loaded"
+
+
 def test_a_raised_idle_after_the_start_is_waited_out(tuned: Truck) -> None:
     tuned.key_off(10)
+    tuned.start_up_without_speed()
     tuned.rpm = 1600.0
     tuned.run(2)
     assert (tuned.status, tuned.bus.ecm.live) == ("waiting", FLASHED)
@@ -291,7 +330,7 @@ def test_canary_starting_before_the_ecm_saw_it_start(tuned: Truck) -> None:
     tuned.boot_canary()
     tuned.run(20)
     assert tuned.status == "ecm_off"
-    tuned.on = True
+    tuned.key_off(1)
     tuned.run(3)
     assert (tuned.status, tuned.bus.ecm.live) == ("loaded", APPROVED)
 
@@ -357,6 +396,7 @@ def test_it_never_goes_onto_other_flashed_tables(tuned: Truck) -> None:
 
 def test_the_operator_acting_first_is_left_to_it(tuned: Truck) -> None:
     tuned.key_off(10)
+    tuned.start_up_without_speed()
     tuned.rpm = 1600.0
     tuned.run(3)
     assert tuned.status == "waiting"

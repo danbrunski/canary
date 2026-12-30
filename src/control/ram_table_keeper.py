@@ -6,9 +6,10 @@ ECM stopped, the ECM is asked what it runs, and the change the operator last app
 sent again (operator, 2026-12-29), within the limits they agreed to:
 
 - only that change, byte for byte, and only onto the flashed tables it was approved on;
-- only until the vehicle first moves after the restart. A red light is not parked. When
-  CANary did not see the ECM start and the engine is already running, nothing shows that
-  the vehicle has not moved, so it is not sent;
+- only until the vehicle first moves after the restart. A red light is not parked. So the
+  engine has to be seen stopped since the ECM came back. Without that, CANary may have
+  started after the engine, or lost frames in a stall of its own that look like a restart,
+  and nothing shows that the vehicle has not moved;
 - every restart, reload and miss is announced;
 - never again once the operator goes back to the flashed tables or says stop.
 
@@ -29,6 +30,7 @@ from src.control.nonvolatile_write import NonvolatileWriteSignals
 from src.control.ram_table_job import RamTableJob
 from src.control.ram_table_writer import MAX_SPEED_AGE_SECONDS, parked_refusal
 from src.features.bus_freshness import EcmHeard
+from src.vehicle_state import RPM_RUNNING_THRESHOLD
 
 log = logging.getLogger(__name__)
 
@@ -72,9 +74,8 @@ class RamTableKeeper:
         #: Stops already dealt with; ``None`` before the ECM is first heard.
         self._stops: int | None = None
         self._awake = False
-        #: The ECM was heard to start, so any movement since would have been seen.
-        self._saw_start = False
-        self._moved = False
+        #: Since the ECM came back: the engine was seen stopped, and the vehicle moving.
+        self._engine_off = self._moved = False
         #: A reload broke off. What the ECM runs is still read, for the record.
         self._gave_up = False
         self._step: Literal["read", "reload"] | None = None
@@ -147,15 +148,15 @@ class RamTableKeeper:
         if heard.last_at is None or (self._now() - heard.last_at).total_seconds() > QUIET_S:
             self._awake = False
             if self._stops is None:
-                self._stops, self._saw_start = heard.stops, True
+                self._stops = heard.stops
                 self._ask(None)
             return
         self._awake = True
         if self._stops is None:
-            self._stops, self._saw_start = heard.stops, False
+            self._stops = heard.stops
             self._ask(None)
         elif heard.stops != self._stops:
-            self._stops, self._saw_start = heard.stops, True
+            self._stops = heard.stops
             self._ask(heard.stopped_at)
         if self._step is None:
             self._job.note_session()
@@ -168,7 +169,7 @@ class RamTableKeeper:
         if self._stopped_at is not None:
             self._job.ecm_stopped(self._stopped_at)
         self._step, self._not_before = "read", 0.0
-        self._moved = self._gave_up = False
+        self._engine_off = self._moved = self._gave_up = False
         self._tries = self._failures = 0
         self._detail = ""
 
@@ -184,6 +185,11 @@ class RamTableKeeper:
         speed, age = signals.vehicle_speed_kph, signals.vehicle_speed_freshness_seconds
         if speed and age is not None and age <= MAX_SPEED_AGE_SECONDS:
             self._moved = True
+        state = signals.vehicle_state
+        # The broadcast one first: it is 10 ms old, and a polled one can be from before.
+        rpm = state.rpm if state.broadcast_rpm is None else state.broadcast_rpm
+        if rpm is not None and rpm < RPM_RUNNING_THRESHOLD:
+            self._engine_off = True
         if self._monotonic() < self._not_before:
             return
         try:
@@ -224,10 +230,8 @@ class RamTableKeeper:
         if self._moved:
             self._end("the vehicle moved before they could be")
             return
-        if not self._saw_start and signals.vehicle_state.state != "ignition_only":
-            self._end(
-                "the engine was already running when CANary started, so the vehicle may have moved"
-            )
+        if not self._engine_off:
+            self._end("the engine was already running, so the vehicle may have moved")
             return
         if (reason := parked_refusal(signals)) is not None:
             self._wait(reason)
