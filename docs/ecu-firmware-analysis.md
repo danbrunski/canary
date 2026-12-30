@@ -1839,7 +1839,7 @@ Each restore is skipped, leaving the default shown, while diagnostic item
 | `0xFFFF5EA0` | 0x71 / 0x72, a complement pair (`0x05455C`) | The idle-air integrator: the result of Idle Air Volume Learning (F01.10) | 0 |
 | `0xFFFF52C8` | 0x75 / 0x4F, a complement pair (`0x04497C`) | Unidentified | — |
 | `0xFFFF6548` | 0x73 / 0x4E, a complement pair (`0x0544A4`) | Unidentified | 0 |
-| `0xFFFF6568`–`6578` | 0xE0–0xE8 (`0x035E96`) | 17 bytes, inferred to be the VIN | — |
+| `0xFFFF6568`–`6578` | 0xE0–0xE8 (`0x035E96`) | The VIN, 17 bytes (the bench ECM's own, read 2026-12-29) | — |
 
 A periodic task, `0x027724` (task table `0x0218C4`), also tests the seven
 RAM complement pairs. If one breaks, it reloads the first four rows from the
@@ -1849,6 +1849,19 @@ EEPROM and sets `0xFFFF6958` bit 7.
 
 - It is an SPI part on SCI2 in clocked-synchronous mode (`0xFFFFF013`–`F015`),
   chip select `0xFFFFF73E` bit 4.
+- **What else is in it** (read on the bench ECM over CAN, 2026-12-29; the
+  request is in `skunkworks/uprev-flash-procedure.md`). 4,096 bytes, of which
+  only the first 512 are used but for one byte.
+
+  | Records | What | Confidence |
+  |---|---|---|
+  | 0x57–0x69 | Emissions-monitor counters: ignition cycles, and how often each monitor ran | Verified: Mode 09 PID 08 returned the same numbers |
+  | 0x06, 0x55, 0x56, 0x6A and others in the list at `0x024174` | More counters of the same kind | From the code |
+  | 0x53 / 0x54 | Total distance (`0xFFFF61C0` adds up road speed and is never reset) | From the code; km = value / 16 inferred |
+  | 0xF8 / 0xF9 | Distance counted while `0xFFFF6338` is set, restarted when that sets | From the code; inferred to be the warning-light distance |
+  | Seven 20-byte pages, 0x08–0x4D, and nine, 0x86–0xDF; headers at 0x6C and 0xEA. UpRev's marker, 0xD8, is inside the last page | A recorder: 20 samples each of 16 channels (rpm, road speed, both pedal and both throttle sensors, switches), saved when a trouble code sets | Channels and trigger from the code |
+  | 0xF7, 0xFD–0xFF | Belong to the 0x342 / 0x512 exchange, inferred to be the immobilizer | Inferred |
+  | 0x74, 0x7E | Base timing adjustment (`0xFFFF2E0C`) and a neighbour | From the code |
 - `0x067DA0` reads one word per record: command 0x03 and a 16-bit address
   of record × 2. Record ids run to at least 0xF9.
 - **Writing.** The after-run save `0x0AD1BE` writes 29 records in turn from
