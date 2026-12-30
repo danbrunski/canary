@@ -23,6 +23,7 @@ from typing import Any
 
 import pytest
 
+from src.analysis.paired_scenarios import NOT_SIMULATED_PREFIX
 from src.analysis.rom_effects import CellEdit, make_candidate
 from src.analysis.sim_cells import STATUSES, CellTable, aggregate_cells, fuel_comp_axes
 from src.analysis.sim_contract import SimulationRefusalError
@@ -393,6 +394,16 @@ def _chart(page: str, key: str) -> str:
 
 
 # -- the page's order and labels ----------------------------------------------------------
+
+
+def test_an_edit_with_no_number_leads_the_caveats() -> None:
+    table = hand_table()
+    said = f"{NOT_SIMULATED_PREFIX}Intake cam target (intake_cam_target): no part reads it."
+    table["caveats"].insert(0, said)
+    head = render_report(table)
+    head = head[: head.index("<svg")]
+    assert head.count(_esc(said)) == 1
+    assert head.index(_esc(said)) < head.index("The plant is not qualified.")
 
 
 def test_every_status_has_its_label_and_the_caveats_come_before_the_first_svg() -> None:

@@ -1,5 +1,11 @@
 import { knownAnswersLine, pedalFlagBit0Clear, wotColumnCaveat } from "../../../lib/romSim";
-import { g, groupAssumptions, pct, weightUnit } from "../../../lib/romSimView";
+import {
+  g,
+  groupAssumptions,
+  NOT_SIMULATED_PREFIX,
+  pct,
+  weightUnit,
+} from "../../../lib/romSimView";
 import type { RomSimResult, SimRunContext } from "../../../types/romEditor";
 
 /** The prefix of the plant's qualification reason (`fuel_plant.plant_qualification`). */
@@ -45,7 +51,14 @@ export function SimCaveats({ result, run }: { result: RomSimResult; run: SimRunC
   // `caveats` repeats every assumption (E08.10): the assumption lists below show
   // them, so the caveat list does not, and a string never shows twice.
   const assumptions = groupAssumptions(result.assumptions);
-  const shown = new Set([STRUCTURAL, PARAMETER_ONLY, qualification, ...result.assumptions]);
+  const notSimulated = result.caveats.filter((item) => item.startsWith(NOT_SIMULATED_PREFIX));
+  const shown = new Set([
+    STRUCTURAL,
+    PARAMETER_ONLY,
+    qualification,
+    ...result.assumptions,
+    ...notSimulated,
+  ]);
   const others = [...new Set(result.caveats.filter((item) => !shown.has(item)))];
   const visited = table.cells.filter((cell) => cell.pairs > 0).length;
   const placed = table.cells.reduce((sum, cell) => sum + cell.weight, 0);
@@ -62,6 +75,15 @@ export function SimCaveats({ result, run }: { result: RomSimResult; run: SimRunC
       className="space-y-3 rounded-xl border border-warn/70 bg-warn/10 p-4"
     >
       <h3 className="text-base font-semibold">Read this first</h3>
+      {notSimulated.length > 0 && (
+        <ul aria-label="Edits not simulated" className="space-y-1.5 text-sm">
+          {notSimulated.map((item) => (
+            <li key={item}>
+              <strong>Not simulated:</strong> {item.slice(NOT_SIMULATED_PREFIX.length)}
+            </li>
+          ))}
+        </ul>
+      )}
       <ul className="space-y-1.5 text-sm">
         {qualification ? (
           <li>
@@ -134,10 +156,10 @@ export function SimCaveats({ result, run }: { result: RomSimResult; run: SimRunC
           <span className="font-semibold">{run.request.label}</span>:{" "}
           {result.candidate.cells.length} {result.candidate.cells.length === 1 ? "cell" : "cells"}{" "}
           changed in {result.candidate.effect.changed_bytes}{" "}
-          {result.candidate.effect.changed_bytes === 1 ? "byte" : "bytes"}, reaching{" "}
+          {result.candidate.effect.changed_bytes === 1 ? "byte" : "bytes"},{" "}
           {result.candidate.effect.changed_nodes.length > 0
-            ? result.candidate.effect.changed_nodes.join(", ")
-            : "no node"}
+            ? `reaching ${result.candidate.effect.changed_nodes.join(", ")}`
+            : "which no modeled node reads. That does not mean they change nothing"}
           .
         </p>
         <ol aria-label="Edit list" className="list-inside list-decimal space-y-0.5 text-sm">

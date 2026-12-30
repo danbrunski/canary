@@ -91,9 +91,17 @@ tables", "PROM" or "live id".
   check is still `sim_other_program`.
 - [x] **C3. The Simulate form for a temporary tune.** Loading a tune into RAM keeps the learned
   trims. The form's "Same learned state on both" is that case, and now says so.
-- [ ] **C4. Injector table edits are refused** with `reach_contradicted` (flow scaler and dead
-  time, on the truck's tune): the pulse moves although the traced reach says it cannot. Seen
-  2026-12-29 in `sim_cells._check_reach`; the cause was not looked for.
+- [x] **C4. Injector table edits are simulated.** They were refused with `reach_contradicted`. The
+  check was right and the reach was wrong: it was read from the application model's outputs, and
+  the pulse chain feeds none of them, so an edit there read as reaching nothing. The reach now
+  also follows the end of that chain (`paired_steady.PULSE_CHAIN_NODE`), in the result and in the
+  preview, which used to say "the edit reaches no output". The check is unchanged.
+  Done 2026-12-29, on the truck's tune: scaler 4,519 to 4,745 (x1.0500) gives pulses of 4.36,
+  5.25 and 6.12 ms as 4.53, 5.46 and 6.37, x1.048 to x1.050 before dead time (within a count or
+  two); in closed loop the pulse holds and the trim goes to -4.7 to -4.8 % (-4.76 % exactly). Dead
+  time +5 counts adds 0.05 ms to each. Base fuel schedule and target phi do not move. Six
+  other edit sets give byte-identical previews and results before and after. An altered run is
+  still refused (`tests/test_rom_sim_injector_and_air_edits.py`).
 
 ## D. On hardware
 

@@ -60,7 +60,7 @@ from typing import Any, Final, Literal
 
 from pydantic import Field, ValidationError
 
-from src.analysis.paired_scenarios import PLANT_ASSUMPTION_PREFIX
+from src.analysis.paired_scenarios import NOT_SIMULATED_PREFIX, PLANT_ASSUMPTION_PREFIX
 from src.analysis.sim_cells import (
     HEADLINE_BY_LOOP,
     NO_RELATIVE_DELTA,
@@ -113,7 +113,8 @@ MARK_LABELS: dict[str, str] = {
 MARK_MEANING: dict[str, str] = {
     "changed": "changed: coloured by the value",
     "unchanged": "unchanged: every supported pair exactly 0",
-    "unsupported": "unsupported: no supported pair (hatched; a computed value is text only)",
+    "unsupported": "unsupported: no number can be given, which is not 'no change' "
+    "(hatched; a computed value is text only)",
     "partly_supported": "partly supported: hatched, never coloured; label = supported value, share",
     "no_points": "no points: the design never visited the cell",
     "not_reached": "not reached: compare_roms says the change cannot reach this output",
@@ -1108,13 +1109,16 @@ def _caveat_block(table: CellTable) -> str:
     design_html = "".join(f"<li>{_e(c)}</li>" for c in designed) or (
         "<li>The run names no assumption of its design.</li>"
     )
-    shown = {*STANDING_CAVEATS, qualification, *held, *designed}
+    # An edit with no number leads: the maps below say nothing about it.
+    skipped = [c for c in table.caveats if c.startswith(NOT_SIMULATED_PREFIX)]
+    skipped_html = "".join(f"<li><strong>{_e(c)}</strong></li>" for c in skipped)
+    shown = {*STANDING_CAVEATS, qualification, *held, *designed, *skipped}
     others = [c for c in table.caveats if c not in shown]
     other_html = "".join(f"<li>{_code(c)}</li>" for c in others) or "<li>none</li>"
     unresolved = "".join(f"<li>{_code(u)}</li>" for u in table.unresolved) or "<li>none</li>"
     return (
         '<section class="caveats" id="caveats"><h2>Read this first</h2>'
-        f"<ul>{plant}{standing}</ul>"
+        f"<ul>{skipped_html}{plant}{standing}</ul>"
         f'<h3 id="working-assumptions">Plant working assumptions the numbers rest on '
         f"({len(held)})</h3><ul>{held_html}</ul>"
         f'<h3 id="design-assumptions">The design\'s own assumptions ({len(designed)})</h3>'

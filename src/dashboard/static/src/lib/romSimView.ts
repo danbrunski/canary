@@ -60,7 +60,8 @@ export const MARK_WORDS: Record<Mark, string> = {
 export const MARK_MEANING: Record<Mark | "edited" | "axis_moved", string> = {
   changed: "coloured by the value",
   unchanged: "every supported pair exactly 0",
-  unsupported: "no supported pair (hatched; a computed value is text only)",
+  unsupported:
+    'no number can be given, which is not "no change" (hatched; a computed value is text only)',
   partly_supported: "hatched, never coloured; label = supported value, then supported share",
   no_points: "the design never visited the cell",
   not_reached: "compare_roms says the change cannot reach this output",
@@ -519,6 +520,17 @@ export function quantileLines(oc: SimOutputCell, output: string): string[] {
   return lines;
 }
 
+/** `paired_scenarios.NOT_SIMULATED_PREFIX`: a caveat naming an edit the run gives
+ *  no number for, and the outputs it may move (W12.F4). */
+export const NOT_SIMULATED_PREFIX = "not simulated: ";
+
+/** What an output says when an edit the simulator does not follow withholds it. */
+export const NOT_SIMULATED_LINE =
+  'not simulated: one of the edited tables is not followed by the simulator and may move this output. That is not "no change".';
+
+const notFollowed = (reason: string) =>
+  reason === "rom:unknown_bytes_changed" || reason.startsWith("rom:unmodelled:");
+
 export function supportLines(oc: SimOutputCell): string[] {
   const lines: string[] = [];
   if (oc.supported_share !== null) {
@@ -528,6 +540,7 @@ export function supportLines(oc: SimOutputCell): string[] {
     lines.push(`changed share of supported weight ${pct(oc.changed_share)}`);
   }
   if (oc.supported_effect) lines.push(`supported pairs show: ${oc.supported_effect}`);
+  if (oc.support.some((entry) => entry.reasons.some(notFollowed))) lines.push(NOT_SIMULATED_LINE);
   for (const entry of oc.support) {
     if (entry.reasons.length > 0) {
       lines.push(

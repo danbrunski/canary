@@ -89,12 +89,13 @@ from src.analysis.paired_scenarios import ReasonScope, twin_gate
 from src.analysis.paired_steady import (
     ECU_RUNNER_OUTPUTS,
     FILL_BYTE,
+    PULSE_CHAIN_NODE,
     TRIM_AUTHORITY_UNDECODED,
     closed_loop_trim_pending,
     conditionable_quantities,
     steady_coverage,
 )
-from src.analysis.rom_effects import ChangedRange, EffectReport
+from src.analysis.rom_effects import ChangedRange, EffectReport, _ancestors
 from src.analysis.rom_map import RomMap, Table
 from src.analysis.sim_contract import Quantity, SimContract, SimulationRefusalError, Subsystem
 from src.strict_model import FrozenStrictModel
@@ -864,9 +865,15 @@ def classify_edit(
         by_name[effect.output] = row
 
     # The plant's outputs are downstream of the two ECU outputs the runner
-    # computes; they are reached when those are.
+    # computes and of the injector pulse chain, which feeds neither: they are
+    # reached when any of the three is.
     fuel_chain = [by_name[m] for m in ECU_RUNNER_OUTPUTS.values() if m in by_name]
-    fuel_reached = any(o.status in ("changed", "unevaluable") for o in fuel_chain)
+    pulse_reached = PULSE_CHAIN_NODE in report.reached_nodes
+    pulse_levers: tuple[str, ...] = ()
+    if pulse_reached:
+        pulse_path = sorted(set(report.changed_nodes) & _ancestors(model, PULSE_CHAIN_NODE))
+        pulse_levers = _levers_reaching(pulse_path, entries, False)
+    fuel_reached = pulse_reached or any(o.status in ("changed", "unevaluable") for o in fuel_chain)
     fuel_unknown = any(o.status == "unknown" for o in fuel_chain)
     # What the run withholds from the ECU outputs it withholds from everything
     # downstream (the gate reasons reach every output below the node they name).
@@ -895,7 +902,9 @@ def classify_edit(
                         + ", ".join(pending),
                     )
                 )
-        levers = tuple(dict.fromkeys(label for o in fuel_chain for label in o.levers))
+        levers = tuple(
+            dict.fromkeys([*(label for o in fuel_chain for label in o.levers), *pulse_levers])
+        )
         row = OutputBlockers(
             output=name,
             source="simulated",

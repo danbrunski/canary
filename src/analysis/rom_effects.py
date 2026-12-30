@@ -411,6 +411,10 @@ class EffectReport:
     changed_bytes: int = 0
     ranges: tuple[ChangedRange, ...] = ()
     changed_nodes: tuple[str, ...] = ()
+    #: ``changed_nodes`` and every node downstream of one, in model order. The
+    #: only trace of a node that feeds none of the model's outputs: the pulse
+    #: chain runs past the last of them (``paired_steady.PULSE_CHAIN_NODE``).
+    reached_nodes: tuple[str, ...] = ()
     outside_decode: tuple[str, ...] = ()
     #: Nodes reached by the change that look up tables: they are read at a
     #: moved operating point (e.g. Target AFR and timing trims after BFS moves).
@@ -636,6 +640,7 @@ def compare_roms(
         changed_bytes=len(diff),
         ranges=tuple(ranges),
         changed_nodes=tuple(changed_nodes),
+        reached_nodes=tuple(n.id for n in model.nodes if n.id in reach),
         outside_decode=candidate.outside_decode,
         moved_lookups=moved,
         outputs=tuple(outputs),

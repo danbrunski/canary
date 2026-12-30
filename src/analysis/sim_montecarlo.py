@@ -1158,7 +1158,8 @@ def run_monte_carlo(
     )
     assumptions.extend(_design_assumptions(design, ve_drawn=_VE_PARAMETER in varied))
     inert = _inert(kit, cache, points, uncertainty.declaration, varied)
-    caveats = [STRUCTURAL_ERROR_NOT_SAMPLED]
+    # An edit with no number comes first: without it, the rest reads as an answer.
+    caveats = [*first.not_simulated, STRUCTURAL_ERROR_NOT_SAMPLED]
     if not qualification.qualified:
         assert qualification.reason is not None
         caveats.append(qualification.reason)

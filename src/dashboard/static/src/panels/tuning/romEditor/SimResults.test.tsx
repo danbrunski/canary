@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { groupAssumptions, STATUSES } from "../../../lib/romSimView";
+import { groupAssumptions, NOT_SIMULATED_LINE, STATUSES } from "../../../lib/romSimView";
 import {
   buildCellTable,
   buildRunContext,
@@ -157,6 +157,38 @@ describe("the caveat block", () => {
     expect(screen.getByRole("region", { name: "Read this first" })).toHaveTextContent(
       /the run states no plant_not_qualified caveat/,
     );
+  });
+
+  it("leads with an edit the run gives no number for, and never reads it as no change", () => {
+    // What the daemon sends for a cam target edit (tests/test_rom_sim_injector_and_air_edits.py).
+    const said =
+      "Intake cam target, warm (intake_cam_target): no part of the simulator reads it. " +
+      "This edit may move each of these, and the run gives no number for them: " +
+      "base fuel schedule, ignition timing. That is not 'no change'.";
+    const result = buildSimResult();
+    result.caveats = [`not simulated: ${said}`, ...result.caveats];
+    result.candidate.effect.changed_nodes = [];
+    for (const cell of result.cells.cells) {
+      if (cell.pairs === 0) continue;
+      const withheld = output("unsupported", { reasons: ["rom:unknown_bytes_changed"] });
+      for (const name of Object.keys(cell.outputs)) cell.outputs[name] = withheld;
+      for (const block of cell.by_loop) block.cell = withheld;
+    }
+    show({ result });
+    const caveats = screen.getByRole("region", { name: "Read this first" });
+    const first = within(caveats).getAllByRole("listitem")[0];
+    expect(first).toHaveTextContent(`Not simulated: ${said}`);
+    expect(within(caveats).getAllByText(/Intake cam target, warm/)).toHaveLength(1);
+    expect(caveats).toHaveTextContent(
+      "which no modeled node reads. That does not mean they change nothing.",
+    );
+    expect(caveats).not.toHaveTextContent("reaching no node");
+    const map = lambdaMap();
+    expect(byStatus(map, "unchanged")).toHaveLength(0);
+    expect(byStatus(map, "changed")).toHaveLength(0);
+    fireEvent.click(byStatus(map, "unsupported")[0]);
+    const rows = within(screen.getByRole("table", { name: "Cell outputs" })).getAllByRole("row");
+    for (const row of rows.slice(1)) expect(row).toHaveTextContent(NOT_SIMULATED_LINE);
   });
 
   it("prints both image identities, the edit list, coverage, draws and seed", () => {

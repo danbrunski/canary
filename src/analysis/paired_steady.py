@@ -185,6 +185,12 @@ ECU_RUNNER_OUTPUTS: dict[str, str] = {
     "base_fuel_schedule": BFS_OUTPUT,
     "target_phi": TWIN_OUTPUT,
 }
+#: The application-model node at the end of the injector pulse chain. Every
+#: fuel-side output of the runner rests on it. It feeds none of the model's
+#: outputs, so their statuses say nothing about an edit to the chain (flow
+#: scaler, dead time, minimum pulse): look for this node in
+#: ``EffectReport.reached_nodes``.
+PULSE_CHAIN_NODE: Final = "injector_short_pulse"
 
 
 def ecu_output_gate(

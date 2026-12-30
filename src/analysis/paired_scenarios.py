@@ -106,6 +106,7 @@ from src.analysis.paired_steady import (
     COMPUTED_HERE,
     ECU_RUNNER_OUTPUTS,
     FILL_BYTE,
+    PULSE_CHAIN_NODE,
     REV_LIMITER_CUTS,
     SETPOINT_MOVED,
     TRIM_AUTHORITY_UNDECODED,
@@ -989,6 +990,8 @@ class PairedResult:
     provenance: dict[str, Any]
     #: Stated conditions the supported values rest on.
     assumptions: list[str] = field(default_factory=list)
+    #: The edits the run gives no number for (:func:`unsimulated_edits`).
+    not_simulated: list[str] = field(default_factory=list)
 
     @property
     def session(self) -> str:
@@ -1138,15 +1141,16 @@ def _output_sinks(model: ApplicationModel) -> dict[str, frozenset[str] | None]:
     """The application-model nodes each computed output is: BFS the BFS
     word's writer, target phi the final command word's (the twin computes the
     gated lookup upstream of it; the corrections between are what its gate
-    reasons name), and every fuel-side output both (the pulse chain takes the
-    BFS word and the phi word, ``predict_pulse(bfs=, phi_q14=)``). None where
+    reasons name), and every fuel-side output both and the end of the pulse
+    chain, which takes them (``predict_pulse(bfs=, phi_q14=)``). None where
     the model lacks one: every reason then reaches that output."""
     bfs = computed_node(model, _BFS_OUTPUT, written=True)
     phi = computed_node(model, _TWIN_OUTPUT, written=True)
+    pulse = PULSE_CHAIN_NODE if any(n.id == PULSE_CHAIN_NODE for n in model.nodes) else None
     own: dict[str, str | None] = {"base_fuel_schedule": bfs, "target_phi": phi}
     out: dict[str, frozenset[str] | None] = {}
     for name in OUTPUTS:
-        nodes = (own[name],) if name in own else (bfs, phi)
+        nodes = (own[name],) if name in own else (bfs, phi, pulse)
         out[name] = None if any(n is None for n in nodes) else frozenset(n for n in nodes if n)
     return out
 
@@ -1218,6 +1222,63 @@ class ReasonScope:
     def keep(self, output: str, reasons: Iterable[str]) -> list[str]:
         """``reasons`` that reach ``output``, in order."""
         return [r for r in reasons if self.reaches(r, output)]
+
+
+# -- edits the simulator does not carry (W12.F4) ------------------------------------------------
+
+#: Each edit the run gives no number for is named with this prefix, first
+#: among a result's caveats (:func:`unsimulated_edits`).
+NOT_SIMULATED_PREFIX = "not simulated: "
+#: The outputs in words, for a sentence.
+OUTPUT_WORDS: dict[str, str] = {
+    "base_fuel_schedule": "base fuel schedule",
+    "target_phi": "target phi",
+    "injector_pulse_ms": "injector pulse",
+    "fuel_trim_total_pct": "total fuel trim",
+    "delivered_lambda": "delivered lambda",
+    "fuel_per_event_g": "fuel per event",
+}
+#: The model output that no paired run computes but an edit can move.
+_TIMING_OUTPUT = "ignition_timing"
+
+
+def unsimulated_edits(
+    kit: SimKit, report: EffectReport, gated: Sequence[GateReason], scope: ReasonScope
+) -> list[str]:
+    """One sentence per edited table the simulator cannot follow, naming every
+    output that may move and gets no number because of it. Two kinds: bytes no
+    model node reads (the cam target), which could move anything, and a table
+    read by a node the run does not compute and the steady fixed point does not
+    absorb (the MAF curve), which could move what is downstream of that node.
+    Read from the run's own gate, so an edit is named exactly when it withholds
+    a number."""
+    gate = {r for r, _ in gated}
+    timing = next((o for o in report.outputs if o.output == _TIMING_OUTPUT), None)
+    names = {t.id: f"{t.name} ({t.id})" for t in kit.rom_map.tables}
+    said: dict[str, None] = {}
+    for r in report.ranges:
+        if r.byte_class in ("unknown", "mapped_unmodelled"):
+            reasons = {"rom:unknown_bytes_changed": "no part of the simulator reads it"}
+        else:
+            reasons = {
+                reason: f"the simulator does not compute {node}, which reads it"
+                for node in r.nodes
+                if (reason := f"rom:unmodelled:{node}") in gate
+            }
+        what = sorted({w.split(" (slot ", 1)[0] for w in r.what})
+        edited = [names.get(w, w) for w in what] or [f"unmapped bytes 0x{r.start:X}-0x{r.end:X}"]
+        for reason, why in reasons.items():
+            moved = [OUTPUT_WORDS[name] for name in OUTPUTS if scope.reaches(reason, name)]
+            node = reason.removeprefix("rom:unmodelled:")
+            if timing is not None and (r.byte_class != "consumed" or node in timing.path):
+                moved.append("ignition timing")
+            for table in edited:
+                said[
+                    f"{NOT_SIMULATED_PREFIX}{table}: {why}. This edit may move each of these, "
+                    f"and the run gives no number for them: {', '.join(moved)}. That is not "
+                    "'no change'. To see what other edits do, simulate them without this one."
+                ] = None
+    return list(said)
 
 
 # -- the plant working assumptions a result rests on (E08.10) --------------------------------
@@ -1722,6 +1783,7 @@ def run_paired(
         traced_outputs=traced,
         provenance=provenance,
         assumptions=assumptions,
+        not_simulated=unsimulated_edits(kit, report, gated, scope),
     )
 
 

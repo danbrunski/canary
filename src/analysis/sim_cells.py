@@ -94,6 +94,7 @@ from src.analysis.paired_scenarios import (
 )
 from src.analysis.paired_steady import (
     FILL_BYTE,
+    PULSE_CHAIN_NODE,
     SETPOINT_MOVED,
     TRIM_AUTHORITY_UNDECODED,
     X_NOT_COMPUTED,
@@ -167,7 +168,8 @@ HEADLINE_BY_LOOP: dict[str, str] = {
 #: not a quantity, so it has no relative delta.
 NO_RELATIVE_DELTA: frozenset[str] = frozenset({"fuel_trim_total_pct"})
 #: compare_roms outputs each simulated output is computed from. Target phi
-#: reads X, which BFS forms; the fuel side reads both words.
+#: reads X, which BFS forms; the fuel side reads both words, and the injector
+#: pulse chain, which no compare_roms output covers (:func:`_reach`).
 ROM_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "base_fuel_schedule": (_BFS_OUTPUT,),
     "target_phi": (_BFS_OUTPUT, _TWIN_OUTPUT),
@@ -499,7 +501,7 @@ class AxisInfo(FrozenStrictModel):
 
 class Reach(FrozenStrictModel):
     """Whether the change can reach an output: ``reached``; ``not_reached``
-    (every ROM dependency ``unchanged``, no learned reset it reads);
+    (every ROM dependency ``unchanged``, no pulse-chain edit or learned reset it reads);
     ``no_change`` (identical images and learned state)."""
 
     status: Literal["reached", "not_reached", "no_change"]
@@ -697,7 +699,17 @@ def _check_inputs(
         )
 
 
-def _reach(result: MonteCarloResult) -> dict[str, Reach]:
+def _pulse_chain_edits(effects: EffectReport) -> list[str]:
+    """Edited nodes that reach the injector pulse but none of the outputs
+    ``compare_roms`` traces, as reach basis: the flow scaler, the dead time, the
+    minimum pulse and the short-pulse words (W13.C4)."""
+    if PULSE_CHAIN_NODE not in effects.reached_nodes:
+        return []
+    traced = {n for o in effects.outputs for n in o.path}
+    return [f"rom:edited:{n}" for n in effects.changed_nodes if n not in traced]
+
+
+def _reach(result: MonteCarloResult, effects: EffectReport) -> dict[str, Reach]:
     report = result.rom_report
     statuses = {k: v["status"] for k, v in report.get("outputs", {}).items()}
     learned = result.learned_state
@@ -707,6 +719,7 @@ def _reach(result: MonteCarloResult) -> dict[str, Reach]:
         if learned["base"][key] != learned["candidate"][key]
     ]
     identical = report.get("outcome") == "identical"
+    pulse_edits = _pulse_chain_edits(effects)
     out: dict[str, Reach] = {}
     for name in result.outputs:
         deps = ROM_DEPENDENCIES.get(name)
@@ -716,9 +729,9 @@ def _reach(result: MonteCarloResult) -> dict[str, Reach]:
             )
         basis = [f"rom:{d}:{statuses.get(d, 'not_traced')}" for d in deps]
         fuel_side = name not in _ECU_OUTPUTS
-        learned_basis = resets if fuel_side else []
-        if learned_basis:
-            out[name] = Reach(status="reached", basis=basis + learned_basis)
+        own_basis = pulse_edits + resets if fuel_side else []
+        if own_basis:
+            out[name] = Reach(status="reached", basis=basis + own_basis)
         elif identical:
             out[name] = Reach(status="no_change", basis=["rom:identical"])
         elif all(statuses.get(d) == "unchanged" for d in deps):
@@ -1071,7 +1084,7 @@ def aggregate_cells(
     two images with its contract and mode (the run's ``rom_report`` is checked
     against it): it gives the moved lookups for the overlay."""
     _check_inputs(result, design, axes, effects)
-    reach = _reach(result)
+    reach = _reach(result, effects)
     _check_reach(result, reach)
     claims = claim_reasons(effects, axes.contract)
     reach.update(_claim_reach(result, claims))
