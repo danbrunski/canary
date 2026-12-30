@@ -18,6 +18,7 @@ Pure: bytes in, bytes out. Nothing here is a flash; that is W10, with its own ru
 from __future__ import annotations
 
 import hashlib
+import itertools
 import struct
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -26,7 +27,7 @@ from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
-from src.analysis.ecm_receiver import ReceiverCode, ReceiverSpec, add_receiver
+from src.analysis.ecm_receiver import EMPTY_ENTRY, ReceiverCode, ReceiverSpec, add_receiver
 from src.analysis.ram_tables import RamTables
 from src.analysis.rom_image import read_calibration_id
 from src.analysis.rom_map import RomMap, load_rom_map
@@ -176,7 +177,7 @@ class BuiltImage:
         }
 
 
-def _digest(image: bytes, span: range) -> str:
+def _digest(image: bytes | bytearray, span: range) -> str:
     return hashlib.sha256(image[span.start : span.stop]).hexdigest()
 
 
@@ -205,6 +206,36 @@ def _check_factory(factory: bytes, spec: CanaryProgram) -> None:
                 "not_the_factory_program",
                 f"its {what} are not the ones this recipe was written for",
             )
+
+
+def factory_program(image: bytes, spec: CanaryProgram) -> bytes:
+    """An image with Nissan's unpatched program, from ``image``: itself, or a ROM of
+    CANary's own with the receiver taken out again. Either way the program is checked
+    against the recorded hashes, so a wrong guess here is a refusal and never a build."""
+    cal_id = spec.calibration.calibration_id
+    ours = len(image) == IMAGE_SIZE and all(
+        image[at : at + len(cal_id.value)] == cal_id.value.encode("ascii")
+        for at in cal_id.addresses
+    )
+    if not ours:
+        _check_factory(image, spec)
+        return image
+    receiver, homes = spec.receiver, {t.id: t.factory for t in spec.tables}
+    out = bytearray(image)
+    out[receiver.config : PROGRAM.stop] = b"\xff" * (PROGRAM.stop - receiver.config)
+    struct.pack_into(">I", out, receiver.start_up_hook.address, receiver.start_up_hook.was)
+    out[receiver.service.map_byte] = 0xFF
+    out[receiver.service.entry : receiver.service.entry + len(EMPTY_ENTRY)] = EMPTY_ENTRY
+    # A table with two factory copies: which one a word named is not recorded, so the
+    # hash says.
+    pointers = [(at, homes[table.id]) for table in receiver.tables for at in table.pointers]
+    for choice in itertools.product(*(where for _, where in pointers)):
+        for (at, _), home in zip(pointers, choice, strict=True):
+            struct.pack_into(">I", out, at, home)
+        if _digest(out, PROGRAM) == spec.factory_program.program_sha256:
+            break
+    _check_factory(bytes(out), spec)
+    return bytes(out)
 
 
 def _check_tuned(factory: bytes, tuned: bytes, spec: CanaryProgram, checksums: Checksums) -> None:
@@ -346,12 +377,16 @@ def canary_rom_map(tuned: RomMap, spec: CanaryProgram) -> RomMap:
     return RomMap.model_validate(fields)
 
 
-def programs_under(profiles_root: Path) -> list[CanaryProgram]:
+def program_files_under(profiles_root: Path) -> list[tuple[Path, CanaryProgram]]:
     """Every recipe for a ROM of CANary's own, among the platforms' shared files."""
     return [
-        load_canary_program(path)
+        (path, load_canary_program(path))
         for path in sorted(profiles_root.glob(f"platforms/*/{CANARY_PROGRAM_FILE}"))
     ]
+
+
+def programs_under(profiles_root: Path) -> list[CanaryProgram]:
+    return [program for _, program in program_files_under(profiles_root)]
 
 
 def maps_of(rom_map: RomMap, programs: Sequence[CanaryProgram]) -> list[RomMap]:

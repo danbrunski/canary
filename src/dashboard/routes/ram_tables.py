@@ -172,7 +172,11 @@ def register_ram_table_routes(app: FastAPI, ctx: AppContext) -> None:
     app.state.ram_table_keeper = keeper
 
     def with_reload(state: dict[str, Any]) -> dict[str, Any]:
-        """The job's state, less what stopped being true when the ECM did."""
+        """The job's state, less what stopped being true when the ECM did, and whose
+        program the ECM runs: only CANary's own takes a temporary tune (W13)."""
+        reported = tuning_profile.calibration_snapshot()["ecu_calibration_id"]
+        ours = reported is not None and library.canary_program(str(reported)) is not None
+        state = {**state, "canary_rom": None if reported is None else ours}
         if keeper is None:
             return {**state, "reload": None}
         tables = state["tables"] if keeper.ecm_talking else None

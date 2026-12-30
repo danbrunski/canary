@@ -22,6 +22,7 @@ from starlette.concurrency import run_in_threadpool
 
 from src.collection import tuning_profile
 from src.collection.can_bus import bus_factory
+from src.control.canary_rom import make_canary_rom
 from src.control.capture import CaptureController
 from src.control.ecu_format import read_ecu_format
 from src.control.rom_backup import (
@@ -175,6 +176,14 @@ def register_rom_library_routes(app: FastAPI, ctx: AppContext) -> RomBackupJob:
     async def get_rom_library_entry(sha: str) -> dict[str, Any]:
         result: dict[str, Any] = await _call(library.describe, _sha(sha))
         return result
+
+    @router.post("/control/rom/library/{sha}/canary-rom")
+    async def post_canary_rom(sha: str) -> dict[str, Any]:
+        """CANary's own ROM with this tune's tables, stored in the library. Sends nothing
+        to the ECM. 422 names the refusal (``no_program``: nothing in the library has the
+        program to build it from)."""
+        entry, created = await _call(make_canary_rom, library, _sha(sha))
+        return {**entry, "created": created}
 
     @router.get("/control/rom/library/{sha}/download")
     async def get_rom_library_download(sha: str) -> Response:

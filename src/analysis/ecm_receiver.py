@@ -41,6 +41,8 @@ MAX_STAGED_BYTES = 64
 _HEAD = struct.Struct(">IHHIIIHHIIIIII")
 _TABLE = struct.Struct(">IHHHHHHHH")
 _ENTRY = struct.Struct(">IIIIII")
+#: What the factory service table holds where ours goes: an entry with no handler.
+EMPTY_ENTRY = _ENTRY.pack(0x51 << 24, 0, 0, 0, 0, 0)
 _BLANK = 0xFF
 #: Program and slot sectors: nothing of ours belongs outside the program.
 _PROGRAM = range(0x020000, 0x0E0000)
@@ -332,7 +334,6 @@ def add_receiver(  # noqa: PLR0913
     hook, service = spec.start_up_hook, spec.service
     patch.word(hook.address, hook.was, code.start_up, "the start-up call")
     patch.replace(service.map_byte, b"\xff", bytes([service.entry_index]), "an unused service")
-    empty = _ENTRY.pack((0x51) << 24, 0, 0, 0, 0, 0)
     ours = _ENTRY.pack((service.sid | 0x40) << 24, service.sessions << 16, 0, code.service, 0, 0)
-    patch.replace(service.entry, empty, ours, "the empty service entry")
+    patch.replace(service.entry, EMPTY_ENTRY, ours, "the empty service entry")
     return bytes(patch.image)

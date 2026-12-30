@@ -46,7 +46,7 @@ from src.analysis.ram_tables import (
     table_from_image,
     table_id,
 )
-from src.analysis.rom_image import read_calibration_id
+from src.analysis.rom_image import read_calibration_id, sha256_hex
 from src.collection.kline.actions import (
     KLINE_ACTIONS,
     KlineAction,
@@ -295,6 +295,9 @@ class RamTableJob:
         self._running: Operation | None = None
         self._thread: threading.Thread | None = None
         self._seen: SeenTables | None = None
+        #: The library image recorded as flashed that the ECM's flashed table is from, once
+        #: looked up; "" when none is. Looked up again after each read.
+        self._flashed_image: str | None = None
         self._last: dict[str, Any] | None = None
         self._approved = approved_tables(ledger)
         self._noted_in: Path | None = None
@@ -330,6 +333,7 @@ class RamTableJob:
             "runs_flashed_table": seen.live == seen.flashed,
             "restart_reloads_flashed": seen.restart_reloads,
             "image_sha256": self._image_sent_as(table_id(seen.live)),
+            "flashed_image_sha256": None,
             "changes": [],
             "not_understood": None,
         }
@@ -341,6 +345,10 @@ class RamTableJob:
                     layout=layout, flashed=seen.flashed, live=seen.live
                 )
             ]
+            if self._flashed_image is None:
+                image = self._confirmed_flashed_image(layout, seen, [])
+                self._flashed_image = "" if image is None else sha256_hex(image)
+            described["flashed_image_sha256"] = self._flashed_image or None
         except (RamTableRefusalError, FileNotFoundError) as exc:
             described["not_understood"] = str(exc)
         return described
@@ -374,7 +382,11 @@ class RamTableJob:
         seen = SeenTables(flashed=flashed, live=live, restart_reloads=reloads, read_at=_now())
         with self._lock:
             self._seen = seen
+            self._flashed_image = None
         self._note("read", live, flashed, self._image_sent_as(table_id(live)), by=by, at=since)
+        approved = self.approved
+        if approved is not None and approved.table == flashed:  # it was flashed: nothing to reload
+            self._note("kept", live, flashed, approved.image_sha256)
         return seen
 
     # -- after the ECM stopped -------------------------------------------------

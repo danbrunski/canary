@@ -407,6 +407,17 @@ def test_it_never_goes_onto_other_flashed_tables(tuned: Truck) -> None:
     assert "was approved on" in tuned.events[-1][2]
 
 
+def test_a_temporary_tune_that_was_flashed_is_not_one_any_more(tuned: Truck) -> None:
+    kept = LIBRARY["1" * 64]
+    tuned.bus = ReceiverBus(Ecm(kept))
+    tuned.key_off(10)
+    tuned.run(5)
+    assert (tuned.status, tuned.events) == ("nothing_approved", [])
+    assert tuned.bus.ecm.live == rt.flashed_table(kept, LAYOUT)
+    tuned.boot_canary()  # and CANary restarting does not bring it back
+    assert tuned.job.approved is None
+
+
 def test_the_operator_acting_first_is_left_to_it(tuned: Truck) -> None:
     tuned.key_off(10)
     tuned.start_up_without_speed()

@@ -425,7 +425,13 @@ def test_the_routes_need_the_token(client: TestClient) -> None:
 def test_state_before_any_read(client: TestClient) -> None:
     reply = client.get("/control/ecu/ram-tables", headers=auth_headers())
     assert reply.status_code == 200
-    assert reply.json() == {"running": None, "tables": None, "last": None, "reload": None}
+    assert reply.json() == {
+        "running": None,
+        "tables": None,
+        "last": None,
+        "canary_rom": None,
+        "reload": None,
+    }
 
 
 def test_the_restart_watch_runs_with_the_app_and_can_be_stopped(
@@ -516,6 +522,7 @@ def test_canarys_own_rom_is_read_and_changed_over_can(
     assert state["last"]["outcome"] == "read", state["last"]
     assert state["tables"]["live_id"] == rt.table_id(flashed_window(image))
     assert state["tables"]["runs_flashed_table"]
+    assert (state["canary_rom"], state["tables"]["flashed_image_sha256"]) == (True, None)
     # Nothing here shows the vehicle is parked, so a change goes no further than asking.
     asked = {"image_sha256": None, "confirm_target_id": "ram-1"}
     refused = client.post("/control/ecu/ram-tables", headers=auth_headers(), json=asked)
@@ -533,6 +540,8 @@ def test_a_read_on_the_trucks_calibration_gets_as_far_as_the_line(
     reply = client.post("/control/ecu/ram-tables/read", headers=auth_headers())
     assert reply.status_code == 202, reply.json()
     client.app.state.ram_table_job.join(HANG_GUARD_SECONDS)  # type: ignore[attr-defined]
-    last = client.get("/control/ecu/ram-tables", headers=auth_headers()).json()["last"]
+    state = client.get("/control/ecu/ram-tables", headers=auth_headers()).json()
+    last = state["last"]
+    assert state["canary_rom"] is False
     assert (last["outcome"], last["reason"]) == ("refused", "line_unavailable")
     assert "collector is not running" in last["detail"]

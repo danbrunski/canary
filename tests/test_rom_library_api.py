@@ -60,6 +60,7 @@ def test_every_route_requires_the_token(client: TestClient) -> None:
         ("get", f"/control/rom/library/{sha}/download"),
         ("get", f"/control/rom/library/{sha}/tables"),
         ("get", f"/control/rom/library/{sha}/trace"),
+        ("post", f"/control/rom/library/{sha}/canary-rom"),
         ("patch", f"/control/rom/library/{sha}"),
         ("delete", f"/control/rom/library/{sha}"),
         ("get", f"/control/rom/compare?a={sha}&b={sha}"),

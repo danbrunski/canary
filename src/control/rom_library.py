@@ -66,7 +66,9 @@ from src.analysis.rom_map import ROM_MAP_FILE, RomMap, load_rom_map
 from src.atomic_write import atomic_write_bytes, atomic_write_text
 from src.vehicle.tune_revisions import TuneRevisionRegistry, load_tune_revisions
 
-RomSource = Literal["upload_plain", "upload_osirisrom", "ecu_read", "rom_editor_export"]
+RomSource = Literal[
+    "upload_plain", "upload_osirisrom", "ecu_read", "rom_editor_export", "canary_rom"
+]
 #: How an image finds its map (``daemon.rom_map_lookup``; module docstring).
 MapLookup = Literal["active_profile", "calibration_id"]
 
@@ -366,6 +368,7 @@ class RomLibrary:
         container_sha256: str | None = None,
         read_meta: dict[str, Any] | None = None,
         export_meta: dict[str, Any] | None = None,
+        made_from: dict[str, str] | None = None,
         label: str | None = None,
     ) -> tuple[dict[str, Any], bool]:
         """Store a plain image (deduplicated by sha256) and record its source.
@@ -373,7 +376,7 @@ class RomLibrary:
         With a map (:meth:`map_for`'s), the image must be the map's size;
         without one, any non-empty image (an ECU read is the recipe's range). An export
         (``rom_editor_export``) must carry ``export_meta`` naming this image,
-        and nothing else may.
+        and nothing else may. ``made_from`` names the images a ``canary_rom`` was built from.
         """
         if not image:
             raise RomLibraryError("the image is empty")
@@ -396,6 +399,8 @@ class RomLibrary:
         }
         if export_meta is not None:
             record["export_meta"] = export_meta
+        if made_from is not None:
+            record["made_from"] = made_from
         with self._lock:
             self.root.mkdir(parents=True, exist_ok=True)
             meta_path = self._meta(sha)
