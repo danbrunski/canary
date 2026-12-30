@@ -436,6 +436,11 @@ restart_services() {
   # daemon is what the health check and the rollback are about.
   systemctl restart canary-provision.service \
     || echo "WARNING: canary-provision did not restart; WiFi setup and the WiFi page may be stale" >&2
+  # So does ups-shutdown (the UPS and CANary-PWR watcher), and install_pi.sh only
+  # enables it. Left running, an update that lowered the low-battery cutoff to
+  # 11.4 V kept shutting the Pi down at 11.8 V (2026-12-29).
+  systemctl restart ups-shutdown.service \
+    || echo "WARNING: ups-shutdown did not restart; the power watcher still runs the old version" >&2
 }
 
 # wait_healthy: poll /status; sets HEALTH_SECONDS to the wait it took.

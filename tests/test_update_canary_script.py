@@ -584,6 +584,8 @@ def test_docs_only_update_skips_build_pip_and_install(harness: Harness) -> None:
     assert harness.calls("systemctl restart canary-mcp.service")
     # It runs this checkout's code too; a stale one served the new WiFi page a 503.
     assert harness.calls("systemctl restart canary-provision.service")
+    # And the power watcher: a stale one kept the old low-battery cutoff (2026-12-29).
+    assert harness.calls("systemctl restart ups-shutdown.service")
 
 
 def test_dashboard_only_update_builds_only_the_dashboard(harness: Harness) -> None:
