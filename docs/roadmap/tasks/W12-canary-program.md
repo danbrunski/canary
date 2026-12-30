@@ -292,6 +292,7 @@ the truck is the first real test of the whole program.
   was the `PYTHONPATH` its `ecu_flash.entry_provider` needs: the daemon would not start and
   the update rolled back. The installer now rewrites only its own five lines.
 - [ ] **E1.** The way back first: the current UpRev image, stored and verified.
+  A copy of the truck's EEPROM too (W14.D2): the image does not hold it.
 - [ ] **E2.** Flash, six sectors. Expect the learned trims to be cleared.
 - [ ] **E3.** Key on, engine off: tables, identity, trouble codes. Then idle, then a short
   drive without boost, then a normal one, against the last drives on `20261228-2`.
