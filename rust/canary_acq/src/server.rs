@@ -1,9 +1,9 @@
-//! Handing frames to the daemon, at the daemon's pace.
+//! Handing records to the daemon, at the daemon's pace.
 //!
 //! One daemon at a time. It subscribes, takes batches, and acknowledges each
-//! once the frames are in its own queue. While it is stalled nothing is lost
+//! once the records are in its own queue. While it is stalled nothing is lost
 //! here until [`History`] wraps, and a daemon that reconnects resumes after the
-//! last frame it acknowledged.
+//! last record it acknowledged.
 
 use std::io;
 use std::mem;
@@ -12,57 +12,67 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use crate::frames::{Frame, History};
+use crate::history::{History, Record};
 use crate::sys;
 use crate::wire::{self, Header, Request};
 
-/// Frames in one packet: 12 KiB, a third of a second of the Xterra's bus.
-pub const BATCH_FRAMES: usize = 512;
-/// An idle bus still says this often that the receiver is alive.
+/// Records in one packet: of CAN, a third of a second of the Xterra's bus.
+pub const BATCH_RECORDS: usize = 512;
+/// A device with nothing to say is still reported alive this often.
 pub const HEARTBEAT: Duration = Duration::from_secs(1);
 
-/// What the receiving thread fills and the serving thread empties.
-pub struct Shared {
-    history: Mutex<History>,
-    kernel_dropped: AtomicU64,
-    link_up: AtomicBool,
+/// What the reading thread fills and the serving thread empties.
+pub struct Shared<R> {
+    history: Mutex<History<R>>,
+    lost_reading: AtomicU64,
+    /// [`Header::flags`].
+    flags: AtomicU32,
 }
 
-impl Shared {
+impl<R: Record> Shared<R> {
     pub fn new(capacity: usize) -> Self {
         Shared {
             history: Mutex::new(History::new(capacity)),
-            kernel_dropped: AtomicU64::new(0),
-            link_up: AtomicBool::new(false),
+            lost_reading: AtomicU64::new(0),
+            flags: AtomicU32::new(0),
         }
     }
 
     /// A panic elsewhere cannot leave a `History` half-written, so its lock
     /// being poisoned is no reason to stop recording.
-    fn history(&self) -> MutexGuard<'_, History> {
+    fn history(&self) -> MutexGuard<'_, History<R>> {
         self.history
             .lock()
             .unwrap_or_else(|error| error.into_inner())
     }
 
-    pub fn record(&self, frames: &[Frame]) {
+    pub fn record(&self, records: &[R]) {
         let mut history = self.history();
-        for frame in frames {
-            history.push(*frame);
+        for record in records {
+            history.push(*record);
         }
     }
 
-    pub fn add_kernel_drops(&self, count: u32) {
-        self.kernel_dropped
-            .fetch_add(u64::from(count), Ordering::Relaxed);
+    /// Records lost before they could be passed to [`Self::record`].
+    pub fn add_lost_reading(&self, count: u64) {
+        self.lost_reading.fetch_add(count, Ordering::Relaxed);
     }
 
+    /// Whether the device can be read.
     pub fn set_link(&self, up: bool) {
-        self.link_up.store(up, Ordering::Relaxed);
+        self.set_flag(wire::LINK_UP, up);
+    }
+
+    pub fn set_flag(&self, flag: u32, on: bool) {
+        if on {
+            self.flags.fetch_or(flag, Ordering::Relaxed);
+        } else {
+            self.flags.fetch_and(!flag, Ordering::Relaxed);
+        }
     }
 
     pub fn received(&self) -> u64 {
@@ -70,17 +80,33 @@ impl Shared {
     }
 }
 
+/// What the serving thread asks of the device's side of the program.
+pub trait Device {
+    /// Read the device as `setup` says from now on.
+    fn configure(&mut self, _setup: &[u8]) -> Result<(), String> {
+        Err("this program takes no configuration".into())
+    }
+
+    /// Called at least once per flush interval, before anything is sent.
+    fn pump(&mut self) {}
+}
+
+/// A device that is read one way: the CAN bus.
+pub struct Fixed;
+
+impl Device for Fixed {}
+
 struct Client {
     socket: OwnedFd,
-    /// The next frame to send; `None` until it subscribes.
+    /// The next record to send; `None` until it subscribes.
     cursor: Option<u64>,
     /// Its socket is full: wait until it can be written.
     blocked: bool,
     last_sent: Instant,
 }
 
-pub struct Server<'a> {
-    shared: &'a Shared,
+pub struct Server<'a, R> {
+    shared: &'a Shared<R>,
     listener: OwnedFd,
     path: PathBuf,
     /// The daemon being served.
@@ -88,25 +114,25 @@ pub struct Server<'a> {
     /// A connection that has not subscribed. It takes the daemon's place only
     /// when it does, so looking whether the socket answers disturbs nobody.
     newcomer: Option<Client>,
-    /// Every frame below this is in a daemon's hands, or counted as lost.
+    /// Every record below this is in a daemon's hands, or counted as lost.
     settled: Option<u64>,
     instance: u64,
     capacity: u64,
     overrun: u64,
     expired: u64,
     packet: Vec<u8>,
-    frames: Vec<Frame>,
+    records: Vec<R>,
 }
 
-impl<'a> Server<'a> {
+impl<'a, R: Record> Server<'a, R> {
     /// Listen on `path`. A socket file nobody answers on is a leftover and is
-    /// replaced; a live one belongs to another receiver, and is an error.
-    pub fn bind(path: &Path, shared: &'a Shared) -> io::Result<Self> {
+    /// replaced; a live one belongs to another process, and is an error.
+    pub fn bind(path: &Path, shared: &'a Shared<R>) -> io::Result<Self> {
         if path.exists() {
             if connect(path).is_ok() {
                 return Err(io::Error::new(
                     io::ErrorKind::AddrInUse,
-                    format!("another receiver is serving {}", path.display()),
+                    format!("another process is serving {}", path.display()),
                 ));
             }
             std::fs::remove_file(path)?;
@@ -137,20 +163,25 @@ impl<'a> Server<'a> {
             overrun: 0,
             expired: 0,
             packet: Vec::new(),
-            frames: Vec::with_capacity(BATCH_FRAMES),
+            records: Vec::with_capacity(BATCH_RECORDS),
         })
     }
 
-    /// Serve until `stop`. Frames wait here for up to `flush`, so that the
-    /// daemon wakes for a batch and not for every frame.
-    pub fn run(&mut self, flush: Duration, stop: &AtomicBool) -> io::Result<()> {
+    /// Serve until `stop`. Records wait here for up to `flush`, so that the
+    /// daemon wakes for a batch and not for every record.
+    pub fn run(
+        &mut self,
+        device: &mut impl Device,
+        flush: Duration,
+        stop: &AtomicBool,
+    ) -> io::Result<()> {
         while !stop.load(Ordering::Relaxed) {
-            self.turn(flush)?;
+            self.turn(device, flush)?;
         }
         Ok(())
     }
 
-    fn turn(&mut self, flush: Duration) -> io::Result<()> {
+    fn turn(&mut self, device: &mut impl Device, flush: Duration) -> io::Result<()> {
         let mut wanted = vec![(self.listener.as_raw_fd(), libc::POLLIN)];
         for client in [&self.newcomer, &self.client].into_iter().flatten() {
             let write = if client.blocked { libc::POLLOUT } else { 0 };
@@ -162,8 +193,9 @@ impl<'a> Server<'a> {
         }
         // The served daemon first: a restarted one must resume after the last
         // acknowledgement its predecessor left in the socket.
-        self.hear_client();
-        self.hear_newcomer();
+        device.pump();
+        self.hear_client(device);
+        self.hear_newcomer(device);
         if let Some(client) = &mut self.client {
             let fd = client.socket.as_raw_fd();
             let writable = wanted
@@ -211,55 +243,93 @@ impl<'a> Server<'a> {
         }
     }
 
-    fn hear_newcomer(&mut self) {
-        let Some(newcomer) = &self.newcomer else {
-            return;
-        };
-        match receive(newcomer.socket.as_raw_fd()) {
-            Ok(None) => {}
-            Ok(Some(Request::Subscribe { max_age_ms })) => {
-                if self.client.is_some() {
-                    eprintln!("a new daemon subscribed; the earlier connection is closed");
+    fn hear_newcomer(&mut self, device: &mut impl Device) {
+        while let Some(newcomer) = &self.newcomer {
+            match receive(newcomer.socket.as_raw_fd()) {
+                Ok(None) => return,
+                Ok(Some(Request::Subscribe { max_age_ms })) => {
+                    if self.client.is_some() {
+                        eprintln!("a new daemon subscribed; the earlier connection is closed");
+                    }
+                    self.client = self.newcomer.take();
+                    self.subscribe(max_age_ms);
                 }
-                self.client = self.newcomer.take();
-                self.subscribe(max_age_ms);
-            }
-            Ok(Some(request)) => {
-                eprintln!("connection closed: {request:?} before subscribing");
-                self.newcomer = None;
-            }
-            Err(why) => {
-                if let Some(why) = why {
-                    eprintln!("connection refused: {why}");
+                Ok(Some(Request::Ack { .. })) => {
+                    eprintln!("connection closed: an acknowledgement before subscribing");
+                    self.newcomer = None;
                 }
-                self.newcomer = None;
+                Ok(Some(Request::Latest)) => {
+                    let fd = newcomer.socket.as_raw_fd();
+                    if let Err(error) = self.send_latest(fd) {
+                        eprintln!("connection closed: {error}");
+                        self.newcomer = None;
+                    }
+                }
+                Ok(Some(Request::Configure(setup))) => {
+                    if let Err(why) = device.configure(&setup) {
+                        eprintln!("connection closed: configuration refused: {why}");
+                        self.newcomer = None;
+                    }
+                }
+                Err(why) => {
+                    if let Some(why) = why {
+                        eprintln!("connection refused: {why}");
+                    }
+                    self.newcomer = None;
+                }
             }
         }
     }
 
-    fn hear_client(&mut self) {
+    fn hear_client(&mut self, device: &mut impl Device) {
         while let Some(client) = &self.client {
             let sent_to = client.cursor.unwrap_or(0);
-            match receive(client.socket.as_raw_fd()) {
+            let why = match receive(client.socket.as_raw_fd()) {
                 Ok(None) => return,
                 Ok(Some(Request::Ack { next_seq })) => {
-                    // Never past what was sent: that would skip frames later.
-                    let acknowledged = next_seq.min(sent_to);
-                    self.settled = Some(self.settled.unwrap_or(0).max(acknowledged));
+                    self.settle(next_seq, sent_to);
+                    continue;
                 }
-                Ok(Some(Request::Subscribe { max_age_ms })) => self.subscribe(max_age_ms),
-                Err(why) => {
-                    eprintln!(
-                        "daemon disconnected{}",
-                        why.map(|why| format!(": {why}")).unwrap_or_default()
-                    );
-                    self.client = None;
+                Ok(Some(Request::Subscribe { max_age_ms })) => {
+                    self.subscribe(max_age_ms);
+                    continue;
                 }
-            }
+                Ok(Some(Request::Configure(setup))) => match device.configure(&setup) {
+                    Ok(()) => continue,
+                    Err(why) => Some(format!("configuration refused: {why}")),
+                },
+                Ok(Some(Request::Latest)) => Some("asked for one record while subscribed".into()),
+                Err(why) => why,
+            };
+            self.disconnect(why.as_deref());
         }
     }
 
-    /// Point the client at its first frame and tell it the counters.
+    /// Everything below `next_seq` is in the daemon's hands. Never past what
+    /// was sent: that would skip records later.
+    fn settle(&mut self, next_seq: u64, sent_to: u64) {
+        let acknowledged = next_seq.min(sent_to);
+        self.settled = Some(self.settled.unwrap_or(0).max(acknowledged));
+    }
+
+    /// Drop the daemon's connection, after the acknowledgements still in it.
+    fn disconnect(&mut self, why: Option<&str>) {
+        let Some(client) = self.client.take() else {
+            return;
+        };
+        let sent_to = client.cursor.unwrap_or(0);
+        while let Ok(Some(request)) = receive(client.socket.as_raw_fd()) {
+            if let Request::Ack { next_seq } = request {
+                self.settle(next_seq, sent_to);
+            }
+        }
+        eprintln!(
+            "daemon disconnected{}",
+            why.map(|why| format!(": {why}")).unwrap_or_default()
+        );
+    }
+
+    /// Point the client at its first record and tell it the counters.
     fn subscribe(&mut self, max_age_ms: u32) {
         let offset = sys::clock_offset_ns();
         let (oldest, wanted, next) = {
@@ -286,10 +356,11 @@ impl<'a> Server<'a> {
             client.cursor = Some(first);
         }
         eprintln!(
-            "daemon subscribed: starting {} frames back",
+            "daemon subscribed: starting {} records back",
             next.saturating_sub(first)
         );
-        self.send(wire::HELLO, 0);
+        self.records.clear();
+        self.send(wire::HELLO);
     }
 
     fn send_waiting(&mut self) {
@@ -300,7 +371,7 @@ impl<'a> Server<'a> {
             let (false, Some(mut cursor)) = (client.blocked, client.cursor) else {
                 return;
             };
-            self.frames.clear();
+            self.records.clear();
             {
                 let history = self.shared.history();
                 let oldest = history.oldest();
@@ -310,78 +381,99 @@ impl<'a> Server<'a> {
                     cursor = oldest;
                     client.cursor = Some(oldest);
                 }
-                let waiting = (history.next() - cursor).min(BATCH_FRAMES as u64);
-                self.frames
+                let waiting = (history.next() - cursor).min(BATCH_RECORDS as u64);
+                self.records
                     .extend((cursor..cursor + waiting).filter_map(|seq| history.get(seq)));
             }
-            let count = self.frames.len();
+            let count = self.records.len();
             if count == 0 && client.last_sent.elapsed() < HEARTBEAT {
                 return;
             }
-            if !self.send(wire::BATCH, count) || count < BATCH_FRAMES {
+            if !self.send(wire::BATCH) || count < BATCH_RECORDS {
                 return;
             }
         }
     }
 
-    /// Send the first `count` of `self.frames`. `false` when it did not go.
-    fn send(&mut self, kind: u16, count: usize) -> bool {
+    /// Send `self.records` to the daemon. `false` when they did not go.
+    fn send(&mut self, kind: u16) -> bool {
+        let Some(client) = &self.client else {
+            return false;
+        };
+        let (fd, first_seq) = (client.socket.as_raw_fd(), client.cursor.unwrap_or(0));
+        let sent = self
+            .packet(kind, first_seq)
+            .and_then(|()| self.transmit(fd));
+        let next = first_seq + self.records.len() as u64;
         let Some(client) = &mut self.client else {
             return false;
         };
-        let first_seq = client.cursor.unwrap_or(0);
+        match sent {
+            Ok(()) => {
+                client.cursor = Some(next);
+                client.last_sent = Instant::now();
+                return true;
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => client.blocked = true,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => self.disconnect(Some(&error.to_string())),
+        }
+        false
+    }
+
+    /// The newest record, to a connection that is not the daemon's.
+    fn send_latest(&mut self, fd: RawFd) -> io::Result<()> {
+        let first_seq = {
+            let history = self.shared.history();
+            let newest = history.next().saturating_sub(1);
+            self.records.clear();
+            self.records.extend(history.get(newest));
+            newest
+        };
+        self.packet(wire::BATCH, first_seq)?;
+        self.transmit(fd)
+    }
+
+    /// `self.packet` becomes `self.records` and the counters.
+    fn packet(&mut self, kind: u16, first_seq: u64) -> io::Result<()> {
         let received = self.shared.received();
-        let next = first_seq + count as u64;
+        let next = first_seq + self.records.len() as u64;
         let header = Header {
             kind,
-            count: count as u32,
+            count: u32::try_from(self.records.len()).map_err(io::Error::other)?,
             first_seq,
             received,
-            kernel_dropped: self.shared.kernel_dropped.load(Ordering::Relaxed),
+            lost_reading: self.shared.lost_reading.load(Ordering::Relaxed),
             overrun: self.overrun,
             expired: self.expired,
             pending: u32::try_from(received.saturating_sub(next)).unwrap_or(u32::MAX),
-            flags: if self.shared.link_up.load(Ordering::Relaxed) {
-                wire::LINK_UP
-            } else {
-                0
-            },
+            flags: self.shared.flags.load(Ordering::Relaxed),
             instance: self.instance,
             capacity: self.capacity,
         };
-        let frames = &self.frames[..count];
-        wire::encode(&mut self.packet, &header, frames, sys::clock_offset_ns());
+        let offset = sys::clock_offset_ns();
+        wire::encode(&mut self.packet, &header, &self.records, offset);
+        Ok(())
+    }
+
+    fn transmit(&self, fd: RawFd) -> io::Result<()> {
         // SAFETY: a live buffer of that length.
         let sent = unsafe {
             libc::send(
-                client.socket.as_raw_fd(),
+                fd,
                 self.packet.as_ptr().cast(),
                 self.packet.len(),
                 libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL,
             )
         };
-        if sent >= 0 {
-            client.cursor = Some(next);
-            client.last_sent = Instant::now();
-            return true;
+        if sent < 0 {
+            return Err(io::Error::last_os_error());
         }
-        let error = io::Error::last_os_error();
-        match error.kind() {
-            io::ErrorKind::WouldBlock => client.blocked = true,
-            io::ErrorKind::Interrupted => {}
-            _ => {
-                // It is gone; its last acknowledgements may still be waiting.
-                self.hear_client();
-                if self.client.take().is_some() {
-                    eprintln!("daemon disconnected: {error}");
-                }
-            }
-        }
-        false
+        Ok(())
     }
 }
 
-impl Drop for Server<'_> {
+impl<R> Drop for Server<'_, R> {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
     }
@@ -390,7 +482,7 @@ impl Drop for Server<'_> {
 /// One request, `None` when none is waiting. The error is why the connection
 /// is over; `None` inside it is an ordinary close.
 fn receive(fd: RawFd) -> Result<Option<Request>, Option<String>> {
-    let mut packet = [0u8; wire::REQUEST_BYTES + 1];
+    let mut packet = [0u8; wire::LONGEST_REQUEST];
     let mut reset = false;
     let length = loop {
         // SAFETY: a live buffer of that length.
@@ -451,7 +543,7 @@ fn unix_address(path: &Path) -> io::Result<(libc::sockaddr_un, libc::socklen_t)>
     Ok((address, mem::size_of::<libc::sockaddr_un>() as _))
 }
 
-/// Connect to a receiver (the tests' client, and the check for a live one).
+/// Connect to a server (the tests' client, and the check for a live one).
 pub fn connect(path: &Path) -> io::Result<OwnedFd> {
     let socket = packet_socket()?;
     let (address, length) = unix_address(path)?;

@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import ctypes
+import fcntl
+import os
+import re
+from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from src.collection import spi_dev
 from src.collection.ads8688a import (
+    CMD_RST,
     RANGES,
     Ads8688a,
     Ads8688aError,
@@ -18,6 +24,8 @@ from src.collection.ads8688a import (
     reg_range,
     write_frame,
 )
+from src.collection.spi_dev import SpiBus
+from src.paths import REPO_ROOT
 from tests.ads8688a_fake import AbsentBus, FakeAds8688a
 
 FIVE = RANGES["0-5.12"]
@@ -181,7 +189,9 @@ def test_transfer_deselects_between_frames_and_returns_what_was_clocked_in(
     monkeypatch.setattr("src.collection.spi_dev.os.open", lambda *_a, **_k: 99)
     monkeypatch.setattr("src.collection.spi_dev.os.close", lambda _fd: None)
     monkeypatch.setattr("src.collection.spi_dev.fcntl.ioctl", fake_ioctl)
-    bus = spi_dev.LinuxSpiBus("/dev/spidev0.1", mode=spi_dev.SPI_MODE_1, speed_hz=8_000_000)
+    bus = spi_dev.LinuxSpiBus(
+        "/dev/spidev0.1", mode=spi_dev.SPI_MODE_1, speed_hz=8_000_000, exclusive=False
+    )
     assert [c[0] for c in calls] == [
         spi_dev.SPI_IOC_WR_MODE,
         spi_dev.SPI_IOC_WR_BITS_PER_WORD,
@@ -195,3 +205,104 @@ def test_transfer_deselects_between_frames_and_returns_what_was_clocked_in(
     bus.close()
     with pytest.raises(OSError):
         bus.transfer([b"\x00"])
+
+
+def test_a_chip_has_one_user_and_the_revision_probe_is_not_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    device = tmp_path / "spidev"
+    device.touch()
+    monkeypatch.setattr("src.collection.spi_dev.fcntl.ioctl", lambda *_: None)
+
+    def bus(*, exclusive: bool) -> spi_dev.LinuxSpiBus:
+        return spi_dev.LinuxSpiBus(
+            str(device), mode=spi_dev.SPI_MODE_1, speed_hz=1, exclusive=exclusive
+        )
+
+    # canary-adc's lock, from another open of the device.
+    with device.open() as canary_adc:
+        fcntl.flock(canary_adc, fcntl.LOCK_EX)
+        with pytest.raises(OSError, match="another process is using it"):
+            bus(exclusive=True)
+        # Refusing the probe would read as "no HAT" (its ID EEPROM is blank).
+        bus(exclusive=False).close()
+    first = bus(exclusive=True)
+    with pytest.raises(OSError, match="another process is using it"):
+        bus(exclusive=True)
+    first.close()
+    bus(exclusive=True).close()
+
+
+# -- the Rust driver --------------------------------------------------------
+
+#: What ``rust/canary_acq/src/ads8688a.rs`` is held to: this driver's
+#: conversations with a chip. After changing the driver, rewrite it with
+#: ``UPDATE_ACQ_WIRE=1 pytest tests/test_ads8688a.py``.
+CONVERSATIONS = REPO_ROOT / "tests" / "fixtures" / "acq_wire" / "ads8688a_v1.txt"
+
+
+class _Recording:
+    """A chip, and everything said to and by it."""
+
+    def __init__(self, chip: SpiBus) -> None:
+        self.chip = chip
+        self.last = ""
+
+    def transfer(self, frames: Sequence[bytes]) -> list[bytes]:
+        answers = self.chip.transfer(frames)
+        self.last = " ".join(",".join(f.hex() for f in side) for side in (frames, answers))
+        return answers
+
+    def close(self) -> None:
+        self.chip.close()
+
+
+def _conversation(chip: SpiBus, inputs: list[int], range_: str, steps: list[str]) -> str:
+    bus = _Recording(chip)
+    adc = Ads8688a(bus)
+    ranges = dict.fromkeys(inputs, RANGES[range_])
+    lines = [f"chip {','.join(map(str, inputs))} {RANGES[range_].code}"]
+    for step in steps:
+        if step == "reset":
+            chip.transfer([command_frame(CMD_RST)])
+            continue
+        try:
+            if step == "read":
+                codes = adc.read(inputs).codes
+                outcome = ",".join(str(codes[c]) for c in inputs)
+            else:
+                adc.configure(ranges) if step == "configure" else adc.verify()
+                outcome = "ok"
+        except Ads8688aError as exc:
+            found = re.search(r"register (0x\w\w)", str(exc))
+            assert found is not None
+            outcome = f"lost:{found[1]}"
+        lines.append(f"{step} {outcome} {bus.last}")
+    return "\n".join(lines) + "\n"
+
+
+def test_the_rust_driver_is_held_to_this_ones_conversations() -> None:
+    volts = {0: 2.28, 1: 1.5, 2: 0.7, 3: 5.0, 4: 2.582, 5: -3.0}
+    text = "".join(
+        [
+            _conversation(
+                FakeAds8688a(volts),
+                [0, 1, 2, 3, 4],
+                "0-5.12",
+                ["configure", "read", "verify", "reset", "read", "verify", "configure", "read"],
+            ),
+            # The range whose code is what a reset leaves: only the powered-down
+            # inputs show that it happened.
+            _conversation(
+                FakeAds8688a(volts), [2, 5], "+-10.24", ["configure", "read", "reset", "read"]
+            ),
+            # Nothing at all shows it, so the burst ends without the check.
+            _conversation(
+                FakeAds8688a(volts), list(range(8)), "+-10.24", ["configure", "read", "verify"]
+            ),
+            _conversation(AbsentBus(), [0], "0-5.12", ["configure"]),
+        ]
+    )
+    if os.environ.get("UPDATE_ACQ_WIRE"):
+        CONVERSATIONS.write_text(text)
+    assert CONVERSATIONS.read_text() == text

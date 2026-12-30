@@ -20,6 +20,7 @@ mistake fails at import, not on the bus.
 from __future__ import annotations
 
 import ctypes
+import errno
 import fcntl
 import os
 import struct
@@ -97,13 +98,24 @@ def spi_ioc_message(frames: int) -> int:
 class LinuxSpiBus:
     """A :class:`SpiBus` on ``/dev/spidev<bus>.<chip select>``."""
 
-    def __init__(self, device: str, *, mode: int, speed_hz: int) -> None:
+    def __init__(self, device: str, *, mode: int, speed_hz: int, exclusive: bool) -> None:
+        """``exclusive`` for whoever configures the chip or converts with it: two
+        of those would read each other's channels, so the second one is refused.
+        ``canary-adc`` (``rust/canary_acq/src/spi.rs``) takes the same lock.
+        Reading registers disturbs nobody and needs none."""
         if speed_hz <= 0:
             raise ValueError(f"SPI speed {speed_hz} Hz must be positive")
         self.device = device
         self.speed_hz = speed_hz
         self._fd: int | None = os.open(device, os.O_RDWR | os.O_CLOEXEC)
         try:
+            if exclusive:
+                try:
+                    fcntl.flock(self._fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    raise OSError(
+                        errno.EBUSY, "another process is using it (canary-adc?)", device
+                    ) from None
             fcntl.ioctl(self._fd, SPI_IOC_WR_MODE, struct.pack("B", mode))
             fcntl.ioctl(self._fd, SPI_IOC_WR_BITS_PER_WORD, struct.pack("B", 8))
             fcntl.ioctl(self._fd, SPI_IOC_WR_MAX_SPEED_HZ, struct.pack("I", speed_hz))

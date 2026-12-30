@@ -208,6 +208,22 @@ of its own and keeps the last five minutes for the daemon.
 is `journalctl -u canary-can-rx`. To go back, set `mode: daemon` and run
 `sudo canary-update` again: it stops the service.
 
+### ADC reader (optional, HAT rev 2.1)
+
+The same arrangement for the HAT's analog inputs (the TMAP, the fuel-pressure
+gauge, the 12 V sense). By default a thread in the daemon reads them, and it is
+late whenever the daemon is busy. `canary-adc` reads them in a process of its
+own at real-time priority, and goes on while the daemon restarts.
+
+Follow the steps above with `hat_adc: {reader: process}` (beside `enabled: true`)
+instead of `can_receiver`. The service is `canary-adc`, its status is
+`health.hat_adc`, and `reader: thread` goes back. The daemon tells the program
+how to read the chip, so its rates stay in `canary.yaml`.
+
+While `canary-adc` holds the chip, the bring-up command
+(`python -m src.collection.hat_adc_collector`) is refused: stop the service
+first. In this mode the sensor supply stays on when the daemon stops.
+
 ## 5. Build The Dashboard
 
 `install_pi.sh` builds the browser dashboard (`pnpm install --frozen-lockfile

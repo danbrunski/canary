@@ -191,10 +191,10 @@ install -D -m 0755 "${CANARY_HOME}/systemd/canary-pwr-shutdown.py" \
 # daemon writes (src/control/updater.py). canary-firstboot: an imaged Pi's own
 # token, hostname and SSH keys, a no-op without the marker
 # scripts/prepare_image.sh leaves.
-# canary-can-rx is only installed here: canary-update enables it when the config
-# asks for it (scripts/lib/acquisition.sh).
+# canary-can-rx and canary-adc are only installed here: canary-update enables
+# them when the config asks for them (scripts/lib/acquisition.sh).
 for unit in canary-provision.service canary-update.path canary-update.service \
-    canary-firstboot.service canary-can-rx.service; do
+    canary-firstboot.service canary-can-rx.service canary-adc.service; do
   install -m 0644 "${CANARY_HOME}/systemd/${unit}" "$(dirname "${CANARY_SERVICE}")/${unit}"
 done
 # Load i2c-dev at boot so /dev/i2c-1 (X1202 fuel gauge at 0x36) exists.

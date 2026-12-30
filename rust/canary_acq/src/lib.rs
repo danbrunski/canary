@@ -6,10 +6,14 @@
 //! and hands it to the daemon over a Unix socket at the daemon's pace.
 //!
 //! `canary-can-rx` receives the vehicle's CAN bus. It never transmits.
+//! `canary-adc` reads the CANary-HAT's ADC: the TMAP and the other sensors.
 
+pub mod adc;
+pub mod ads8688a;
 pub mod can;
-pub mod frames;
+pub mod history;
 pub mod receive;
 pub mod server;
+pub mod spi;
 pub mod sys;
 pub mod wire;

@@ -90,6 +90,7 @@ DetectorBlock = Literal[
     "detector_roles",
     "obd_scheduler",
     "can_receiver",
+    "hat_adc",
     "capture_profile_gate",
     "segmenter_fallback",
 ]
@@ -193,6 +194,9 @@ DETECTOR_BLOCKS: dict[str, _BlockSpec] = {
     #: H10.6 — whether ``canary-can-rx`` is connected and how far behind this
     #: daemon is; absent when the daemon receives the bus itself.
     "can_receiver": _BlockSpec(_copy_mapping, snapshot_key="can_receiver", tail=True),
+    #: H10.8 — the same for ``canary-adc``, and how punctual its readings are;
+    #: absent when a thread in the daemon reads the HAT's ADC.
+    "hat_adc": _BlockSpec(_copy_mapping, snapshot_key="hat_adc", tail=True),
     #: R03.12 — the latest tick's capture-profile gate verdict
     #: (``{scoring_allowed, profile, source, …}``), ``None`` before the first
     #: scorable row. ``/status`` detectors surface it so a withheld IF/sequence

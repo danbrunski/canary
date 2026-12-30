@@ -57,6 +57,10 @@ for the reconnect loop.
 has configured, for as long as the ports are collected, and low when the
 collector stops, on every path it controls. A released line keeps its level
 on the Pi 5 (:mod:`src.collection.gpio_lines`), so low first, then release.
+
+**This is the ``thread`` setting of ``hardware.hat_adc.reader``.** With
+``process`` the bursts are read by ``canary-adc`` and arrive through
+:mod:`src.collection.hat_adc_process`; the :class:`Assembler` is the same one.
 """
 
 from __future__ import annotations
@@ -478,7 +482,7 @@ PowerFactory = Callable[[str, int], GpioOutputs]
 
 
 def linux_bus_factory(device: str, speed_hz: int) -> SpiBus:
-    return LinuxSpiBus(device, mode=SPI_MODE_1, speed_hz=speed_hz)
+    return LinuxSpiBus(device, mode=SPI_MODE_1, speed_hz=speed_hz, exclusive=True)
 
 
 def linux_power_factory(chip: str, line: int) -> GpioOutputs:
@@ -492,6 +496,74 @@ def spi_device_for(config: HatAdcConfig, revision: HatRevision) -> str:
             f"CANary-HAT rev {revision.name} has no ADS8688A (hardware.hat_adc is rev 2.1's)"
         )
     return device
+
+
+@dataclass(frozen=True)
+class Reading:
+    """How the chip is read for a config, whoever reads it."""
+
+    config: HatAdcConfig
+    supply: SupplyVoltageConfig
+    plan: Plan
+    board: HatAdcBoard
+    device: str
+    #: ADC inputs, ascending.
+    inputs: list[int]
+    burst_hz: float
+    #: The GPIO line that enables the sensor supply, when it is ours to drive.
+    power_line: int | None
+
+    @property
+    def spi_speed_hz(self) -> int:
+        return self.config.spi_speed_hz
+
+    def assembler(self) -> Assembler:
+        return Assembler(
+            self.board,
+            self.plan,
+            supply_hz=self.supply.rate_hz,
+            record_hz=self.config.record_hz,
+            slow_hz=self.config.slow_record_hz,
+            full_rate=tuning_profile.analog_full_rate,
+        )
+
+
+def reading_for(
+    config: HatAdcConfig, supply: SupplyVoltageConfig, plan: Plan, revision: HatRevision
+) -> Reading:
+    """Raises when the board map or the revision cannot be read this way."""
+    board = load_hat_adc_board(config.board)
+    return Reading(
+        config=config,
+        supply=supply,
+        plan=plan,
+        board=board,
+        device=spi_device_for(config, revision),
+        inputs=plan.inputs(board),
+        burst_hz=(
+            config.burst_hz
+            if plan.sensors
+            else min(config.burst_hz, SUPPLY_ONLY_BURSTS_PER_RECORD * supply.rate_hz)
+        ),
+        power_line=revision.sensor_power_gpio if plan.sensors and config.sensor_power else None,
+    )
+
+
+def switch_sensor_power_on(reading: Reading, factory: PowerFactory) -> GpioOutputs | None:
+    """Drive ``SENS_PWR_EN`` high, if it is ours. ``None``: it is not held."""
+    if reading.power_line is None:
+        return None
+    try:
+        return factory(reading.config.gpio_chip, reading.power_line)
+    except OSError:
+        log.error(
+            "could not drive SENS_PWR_EN (GPIO%d on %s): the sensor ports will record "
+            "their supply as low",
+            reading.power_line,
+            reading.config.gpio_chip,
+            exc_info=True,
+        )
+        return None
 
 
 @dataclass
@@ -532,58 +604,39 @@ async def collect_hat_adc_from_config(
 
     The board map is loaded and the SPI device resolved before the first
     attempt: either failing raises instead of retrying forever."""
-    board = load_hat_adc_board(config.board)
-    device = spi_device_for(config, revision)
-    inputs = plan.inputs(board)
+    reading = reading_for(config, supply, plan, revision)
+    board, inputs = reading.board, reading.inputs
     ranges = dict.fromkeys(inputs, RANGES[board.range])
-    power_line = revision.sensor_power_gpio if plan.sensors and config.sensor_power else None
-    burst_hz = (
-        config.burst_hz
-        if plan.sensors
-        else min(config.burst_hz, SUPPLY_ONLY_BURSTS_PER_RECORD * supply.rate_hz)
-    )
     drop_counter = QueueDropCounter("hat_adc")
 
     async def _attempt(capture: Callable[[_Held], None]) -> None:
-        held = _Held(bus_factory(device, config.spi_speed_hz))
+        held = _Held(bus_factory(reading.device, reading.spi_speed_hz))
         capture(held)
         adc = Ads8688a(held.bus)
         await asyncio.to_thread(adc.configure, ranges)
         # Only once the chip answers: an absent or miswired one would
         # otherwise power the sensor rail up and down on every retry.
-        if power_line is not None:
-            try:
-                held.power = power_factory(config.gpio_chip, power_line)
-                held.power_line = power_line
-            except OSError:
-                log.error(
-                    "could not drive SENS_PWR_EN (GPIO%d on %s): the sensor ports will record "
-                    "their supply as low",
-                    power_line,
-                    config.gpio_chip,
-                    exc_info=True,
-                )
+        held.power = switch_sensor_power_on(reading, power_factory)
+        held.power_line = reading.power_line
         log.info(
             "hat adc collection started",
             extra={
-                "spi_device": device,
+                "spi_device": reading.device,
                 "inputs": inputs,
                 "range": board.range,
-                "burst_hz": burst_hz,
+                "burst_hz": reading.burst_hz,
                 "channels": sorted(plan.channels(board)),
-                "sensor_power_gpio": power_line,
+                "sensor_power_gpio": reading.power_line,
             },
         )
-        assembler = Assembler(
-            board,
-            plan,
-            supply_hz=supply.rate_hz,
-            record_hz=config.record_hz,
-            slow_hz=config.slow_record_hz,
-            full_rate=tuning_profile.analog_full_rate,
-        )
         await collect_hat_adc(
-            adc, assembler, inputs, queue, stop_event, burst_hz=burst_hz, drop_counter=drop_counter
+            adc,
+            reading.assembler(),
+            inputs,
+            queue,
+            stop_event,
+            burst_hz=reading.burst_hz,
+            drop_counter=drop_counter,
         )
 
     await run_with_reconnect(
@@ -593,7 +646,7 @@ async def collect_hat_adc_from_config(
         teardown=_release,
         log=log,
         reconnect_message="hat adc collector failed; reconnecting",
-        log_extra=lambda: {"spi_device": device},
+        log_extra=lambda: {"spi_device": reading.device},
     )
 
 
@@ -703,8 +756,12 @@ __all__ = [
     "SUPPLY_LOW",
     "Assembler",
     "Plan",
+    "Reading",
     "collect_hat_adc",
     "collect_hat_adc_from_config",
+    "linux_power_factory",
     "read_supply_once",
+    "reading_for",
     "spi_device_for",
+    "switch_sensor_power_on",
 ]

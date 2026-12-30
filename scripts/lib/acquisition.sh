@@ -4,7 +4,7 @@
 # scripts/update_canary.sh. A Pi whose config uses none needs no Rust.
 
 ACQUISITION_BIN_DIR="${CANARY_ACQUISITION_BIN_DIR:-/usr/local/lib/canary}"
-ACQUISITION_PROGRAMS=(canary-can-rx)
+ACQUISITION_PROGRAMS=(canary-can-rx canary-adc)
 #: What the installed programs were built from.
 ACQUISITION_STAMP="${ACQUISITION_BIN_DIR}/acquisition.rev"
 
@@ -41,7 +41,8 @@ acquisition_build() {
   cargo="$(runuser -u "${user}" -- bash -lc 'PATH="$HOME/.cargo/bin:$PATH" command -v cargo' || true)"
   if [[ -z "${cargo}" ]]; then
     echo "The config uses $(tr '\n' ' ' <<<"$3")but there is no Rust toolchain to build it with." >&2
-    echo "Install one as ${user} (https://rustup.rs), or set hardware.can_receiver.mode: daemon." >&2
+    echo "Install one as ${user} (https://rustup.rs), or use none of them:" >&2
+    echo "hardware.can_receiver.mode: daemon, hardware.hat_adc.reader: thread." >&2
     return 1
   fi
   runuser -u "${user}" -- "${cargo}" build --release --locked -p canary_acq \
@@ -56,7 +57,7 @@ acquisition_build() {
 }
 
 # acquisition_run <wanted> <rebuilt 0|1>: run the wanted ones, stop the others.
-# A program that was not rebuilt is not restarted: it is holding the frames the
+# A program that was not rebuilt is not restarted: it is holding the data the
 # restarting daemon is about to ask for.
 acquisition_run() {
   local program

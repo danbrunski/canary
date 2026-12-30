@@ -29,7 +29,8 @@ from src.collection.can_receiver import collect_can_from_receiver
 from src.collection.capture_profiles import CaptureProfileStore
 from src.collection.gps_collector import GpsSpec, collect_gps_from_config
 from src.collection.gps_gpsd import GpsdSpec, collect_gpsd_from_config
-from src.collection.hat_adc_collector import Plan, collect_hat_adc_from_config
+from src.collection.hat_adc_collector import Plan, collect_hat_adc_from_config, reading_for
+from src.collection.hat_adc_process import collect_hat_adc_from_process
 from src.collection.hat_revision import fitted_hat, kline_pins, power_board_conflicts
 from src.collection.imu_collector import ImuHealth, collect_imu_from_config
 from src.collection.kline_collector import KlineCollector
@@ -74,6 +75,7 @@ def default_collectors(
     force_poll_trigger: ForcePollTrigger | None = None,
     can_receive_stats_callback: ReceiveStatsCallback | None = None,
     can_receiver_state_callback: Callable[[dict[str, Any]], None] | None = None,
+    hat_adc_state_callback: Callable[[dict[str, Any]], None] | None = None,
     obd_handoff_stats_callback: Callable[[CollectorHandoffStats], None] | None = None,
     imu_health: ImuHealth | None = None,
     capture_store: CaptureProfileStore | None = None,
@@ -87,6 +89,8 @@ def default_collectors(
     With ``hardware.can_receiver.mode: process`` every branch takes the bus from
     ``canary-can-rx`` instead (H10.6): the same counters then come from it, and
     ``can_receiver_state_callback`` gets the state of the connection.
+    ``hat_adc_state_callback`` gets ``canary-adc``'s, when it reads the HAT's ADC
+    (``hardware.hat_adc.reader: process``, H10.8).
     ``imu_health`` (H02.5) is the record the IMU collector keeps its counters
     in, so ``/status`` can read them. ``capture_store`` is the store the daemon's
     capture routes edit (R29.16): the catalog is read from it, so the collectors
@@ -117,7 +121,7 @@ def default_collectors(
         *_sensor_collectors(config, reconnect_policy),
         *_imu_collectors(config, reconnect_policy, health=imu_health),
         *_supply_voltage_collectors(config, reconnect_policy),
-        *_hat_adc_collectors(config, reconnect_policy),
+        *_hat_adc_collectors(config, reconnect_policy, on_state=hat_adc_state_callback),
         *_pwr_board_collectors(config),
         *_usb_adc_collectors(config, reconnect_policy),
         *_kline_collectors(config),
@@ -370,6 +374,8 @@ def _pwr_board_collectors(config: CanaryConfig) -> list[CollectorStarter]:
 def _hat_adc_collectors(
     config: CanaryConfig,
     reconnect_policy: ReconnectPolicy,
+    *,
+    on_state: Callable[[dict[str, Any]], None] | None = None,
 ) -> list[CollectorStarter]:
     """The rev 2.1 HAT's ADC collector, or empty when nothing asks for it.
 
@@ -428,6 +434,18 @@ def _hat_adc_collectors(
     if plan.supply:
         # Before any collector starts, as for rev 2.0's sense (above).
         VEHICLE_POWER.expect_readings()
+
+    if hat_adc.reader == "process":
+        reading = reading_for(hat_adc, supply, plan, revision)
+
+        async def hat_adc_process(
+            queue: asyncio.Queue[TelemetryRecord], stop: asyncio.Event
+        ) -> None:
+            await collect_hat_adc_from_process(
+                hat_adc, reading, queue, stop, reconnect_policy=reconnect_policy, on_state=on_state
+            )
+
+        return [hat_adc_process]
 
     async def hat_adc_collector(queue: asyncio.Queue[TelemetryRecord], stop: asyncio.Event) -> None:
         await collect_hat_adc_from_config(

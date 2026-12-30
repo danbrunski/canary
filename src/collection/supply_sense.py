@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 
-from src.collection import hat_adc_collector, supply_voltage_collector
+from src.collection import hat_adc_collector, hat_adc_process, supply_voltage_collector
 from src.collection.hat_revision import fitted_hat
 from src.config import HardwareConfig
 
@@ -28,6 +28,11 @@ def read_supply_once(hardware: HardwareConfig) -> float | None:
     if revision is None:
         return None  # no HAT identified; fitted_hat logged why, /status.hat says it
     if revision.supply_adc == "ads8688a":
+        if hardware.hat_adc.reader == "process":
+            # It goes on reading while the daemon restarts, and holds the chip.
+            volts = hat_adc_process.read_supply_once(hardware.hat_adc)
+            if volts is not None:
+                return volts
         return hat_adc_collector.read_supply_once(hardware.hat_adc, revision)
     return supply_voltage_collector.read_supply_once(supply)
 

@@ -209,9 +209,22 @@ class HatAdcConfig(StrictModel):
     USB ADC path stores fuel pressure the same way, 100 Hz averaged from about
     500, so injector pulsation is not aliased into it. Supply rails and the
     resistive ports move slowly and are stored at ``slow_record_hz``.
+
+    **Who reads it** (``reader``, H10.8). ``thread``: a thread in the daemon,
+    which is late whenever the daemon is busy. ``process``: ``canary-adc``
+    (``rust/canary_acq``), a service of its own at real-time priority. The
+    records are the same. If the service is not running nothing on this chip is
+    recorded, ``/status`` (``health.hat_adc``) says so, and the daemon keeps
+    trying: it never changes back by itself.
     """
 
     enabled: bool = False
+    reader: Literal["thread", "process"] = "thread"
+    #: Where ``canary-adc`` serves its readings.
+    socket: Path = Path("/run/canary/adc.sock")
+    #: How old a reading a daemon that has just started still records
+    #: (``CanReceiverConfig.backlog_seconds``).
+    backlog_seconds: float = Field(default=60.0, ge=0.0, le=240.0)
     #: ``None``: the revision table's (``/dev/spidev0.1`` on rev 2.1).
     spi_device: str | None = None
     #: The ADS8688A allows 17 MHz.

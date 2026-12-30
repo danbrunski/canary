@@ -79,10 +79,13 @@ class VehiclePower:
             return self._expected
 
     def note(self, volts: float, *, at: float | None = None) -> None:
-        """The supply collector's latest reading (``at``: ``time.monotonic()``)."""
+        """The supply collector's latest reading (``at``: ``time.monotonic()``).
+        One older than the latest is ignored (``hat_adc_process``'s backlog)."""
+        at = time.monotonic() if at is None else at
         with self._lock:
-            self._volts = volts
-            self._at = time.monotonic() if at is None else at
+            if self._at is None or at >= self._at:
+                self._volts = volts
+                self._at = at
 
     def latest(self, *, now: float | None = None) -> float | None:
         """The latest reading while fresh, else ``None``."""

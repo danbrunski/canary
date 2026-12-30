@@ -47,7 +47,7 @@ def _linux_i2c(bus: int, address: int) -> RegisterBus:
 
 
 def _linux_spi(device: str) -> SpiBus:
-    return LinuxSpiBus(device, mode=SPI_MODE_1, speed_hz=PROBE_SPI_HZ)
+    return LinuxSpiBus(device, mode=SPI_MODE_1, speed_hz=PROBE_SPI_HZ, exclusive=False)
 
 
 def _why(exc: OSError) -> str:

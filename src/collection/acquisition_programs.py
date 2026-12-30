@@ -16,11 +16,16 @@ from pathlib import Path
 from src.config import CanaryConfig
 
 #: Every program the crate builds, whether this config uses it or not.
-PROGRAMS = ("canary-can-rx",)
+PROGRAMS = ("canary-can-rx", "canary-adc")
 
 
 def programs_for(config: CanaryConfig) -> tuple[str, ...]:
-    wanted = {"canary-can-rx": config.hardware.can_receiver.mode == "process"}
+    hardware = config.hardware
+    wanted = {
+        "canary-can-rx": hardware.can_receiver.mode == "process",
+        "canary-adc": hardware.hat_adc.reader == "process"
+        and (hardware.hat_adc.enabled or hardware.supply_voltage.enabled),
+    }
     return tuple(name for name in PROGRAMS if wanted[name])
 
 

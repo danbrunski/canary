@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use canary_acq::can::Receiver;
-use canary_acq::server::{Server, Shared};
+use canary_acq::server::{Fixed, Server, Shared};
 use canary_acq::{receive, sys};
 
 const USAGE: &str = "usage: canary-can-rx [--interface can0] [--socket /run/canary/can-rx.sock]
@@ -80,7 +80,7 @@ fn main() -> ExitCode {
     );
     let served = thread::scope(|scope| {
         scope.spawn(|| receive::run(|| Receiver::open(&options.interface), &shared, stop));
-        let served = server.run(options.flush, stop);
+        let served = server.run(&mut Fixed, options.flush, stop);
         // An error ends the program, so it must end the other thread as well.
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         served

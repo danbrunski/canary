@@ -53,8 +53,11 @@ hardware:
   # and the generic sensor ports V1 / R1 (sensor:PORT_V1_*, PORT_R1_RESISTANCE).
   # Its channel map and calibration numbers are data/hat_adc_rev2_1.yaml.
   # Rev 2.1's 12 V sense is the same chip; hardware.supply_voltage switches it.
+  # `reader: process` has canary-adc (Rust, real-time) read it instead of a
+  # thread in the daemon; then run `sudo canary-update` (docs/pi-setup.md).
   # hat_adc:
   #   enabled: true
+  #   reader: thread
   # USB ADC module for analog sensors: the AEM fuel-pressure gauge's analog
   # output on CH0, recorded as sensor:FUEL_PRESSURE (kPa). Every calibration
   # number is in data/usb_adc_sensors.yaml. Name it by USB port, not

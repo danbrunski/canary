@@ -6,8 +6,39 @@ use std::mem;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::ptr;
 
-use crate::frames::Frame;
+use crate::history::Record;
 use crate::sys;
+
+/// One received frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Frame {
+    /// The kernel's receive time, nanoseconds since the epoch.
+    pub stamp_ns: i64,
+    /// Wall clock minus monotonic clock when the frame was read.
+    pub offset_ns: i64,
+    /// SocketCAN's id word: the flags `EFF`, `RTR` and `ERR` in the top bits.
+    pub id: u32,
+    pub len: u8,
+    pub data: [u8; 8],
+}
+
+impl Record for Frame {
+    const BYTES: usize = 24;
+
+    fn stamp_ns(&self) -> i64 {
+        self.stamp_ns
+    }
+
+    fn offset_ns(&self) -> i64 {
+        self.offset_ns
+    }
+
+    fn encode(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.id.to_le_bytes());
+        out.extend_from_slice(&[self.len, 0, 0, 0]);
+        out.extend_from_slice(&self.data);
+    }
+}
 
 /// Asked of the kernel; it grants double. The same figure as the daemon's own
 /// sockets (`RECEIVE_BUFFER_BYTES` in `src/collection/can_bus.py`), about 4 s

@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use crate::can::Receiver;
+use crate::can::{Frame, Receiver};
 use crate::server::Shared;
 use crate::sys;
 
@@ -20,7 +20,7 @@ const RETRY: Duration = Duration::from_secs(1);
 
 /// Receive until `stop`. An interface that cannot be opened or read is logged
 /// once per reason and tried again every second.
-pub fn run(open: impl Fn() -> io::Result<Receiver>, shared: &Shared, stop: &AtomicBool) {
+pub fn run(open: impl Fn() -> io::Result<Receiver>, shared: &Shared<Frame>, stop: &AtomicBool) {
     let mut last_error = String::new();
     while !stop.load(Ordering::Relaxed) {
         let error = match open() {
@@ -44,7 +44,7 @@ pub fn run(open: impl Fn() -> io::Result<Receiver>, shared: &Shared, stop: &Atom
 
 fn read_until_error(
     mut receiver: Receiver,
-    shared: &Shared,
+    shared: &Shared<Frame>,
     stop: &AtomicBool,
     last_error: &mut String,
 ) -> io::Result<()> {
@@ -65,7 +65,7 @@ fn read_until_error(
         };
         shared.record(&frames);
         let drops = receiver.drops()?;
-        shared.add_kernel_drops(drops.wrapping_sub(counted));
+        shared.add_lost_reading(u64::from(drops.wrapping_sub(counted)));
         counted = drops;
         outcome?;
         // Only a read without an error proves the interface is up: a socket can

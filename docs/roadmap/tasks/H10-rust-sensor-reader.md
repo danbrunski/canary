@@ -5,7 +5,8 @@ question: could CANary on the Pi send the TMAP's pressure to the ECM quickly eno
 to be useful?
 
 **Status 2026-12-29: Part A's stalls are fixed and confirmed on a drive. The Rust CAN receiver
-(H10.6) is built and tested at the desk, off by default, and has not run on a Pi.** The ECM patch that would use the reading is
+(H10.6) and the Rust ADC reader (H10.7-H10.9) are built and tested at the desk, off by default,
+and have not run on a Pi.** The ECM patch that would use the reading is
 separate and stays in [adaptive ECU control](../../skunkworks/adaptive-ecu-control.md).
 
 ## The short version
@@ -211,7 +212,8 @@ Rust process read the TMAP on time, every time?
 
 ### Design
 
-- **`rust/canary_adc`**, a new binary in the existing workspace. No async runtime.
+- **`canary-adc`**, a second program in `rust/canary_acq`, beside `canary-can-rx`. No async
+  runtime.
 - **It does what the reader thread does now** (`src/collection/hat_adc_collector.py`): all five
   inputs in one SPI message at 500 Hz, numbered slots, late slots skipped rather than caught up,
   a register checked in every burst, and all of them once a second.
@@ -219,29 +221,50 @@ Rust process read the TMAP on time, every time?
   touches a file. A normal-priority thread sends its results on.
 - **It sends raw codes to the daemon** over a Unix socket: slot, timestamp, codes, how late the
   burst started and how long the SPI call took. Scaling stays in Python and in
-  `hat_adc_rev2_1.yaml`, so recorded channels don't change. If the daemon stalls, bursts wait in
-  the socket; if that fills, they are dropped and counted.
+  `hat_adc_rev2_1.yaml`, so recorded channels don't change. It keeps the last five minutes, and
+  the daemon acknowledges what it has queued, exactly as with H10.6.
+- **The daemon tells it how to read** (device, clock, rate, inputs, range) on every connection, so
+  `canary.yaml` is still the only place that decides it. The same configuration again leaves the
+  chip alone: the readings go on while the daemon restarts.
 - **Real-time priority 40**, below the CAN driver's interrupt thread (normally 50), so CAN
   reception still wins.
 - **One owner of the chip, enforced.** Two readers would corrupt each other's channel
-  selection. Both the Rust program and `LinuxSpiBus` take an exclusive lock on
-  `/dev/spidev0.1`, and the second one is refused by name.
+  selection. The Rust program and any Python that configures the chip take an exclusive lock on
+  `/dev/spidev0.1`, and the second one is refused.
 
-Three things open the chip today besides the collector, and each has to cope with that lock:
-the start-up 12 V reading (`read_supply_once`), the bring-up tools, and the revision probe. The
-probe matters most: this Pi's HAT is recognized by its ADC because the ID EEPROM is blank, so a
-refused probe would read as "no HAT".
+Three things open the chip today besides the collector:
+
+| What | With `canary-adc` holding the chip |
+|---|---|
+| The start-up 12 V reading, which decides whether to ask for the VIN | asks `canary-adc` for its newest reading; reads the chip itself only if the program has none |
+| The revision probe (this HAT's ID EEPROM is blank, so a refusal would read as "no HAT") | takes no lock: it only reads registers, which disturbs nobody |
+| The bring-up command | refused, by name |
 
 ### Items
 
-- [ ] **H10.7 The Rust ADS8688A driver (desk).** Shares test vectors with `tests/ads8688a_fake.py`.
-  **Accept:** the same bytes on the wire and the same codes back as the Python driver, including
-  the lost-configuration case.
-- [ ] **H10.8 The daemon side (desk).** `hardware.hat_adc.reader: thread | process`, default
-  `thread`. If the process is missing, `/status` says so; it never switches back silently.
-  **Accept:** the same bursts give the same stored records by either path.
-- [ ] **H10.9 Service and install (desk).** A systemd unit with the priority, locked memory and
-  `spi`/`gpio` groups. Built on the Pi, which already has Rust 1.93.1.
+- [x] **H10.7 The Rust ADS8688A driver (desk).** `src/ads8688a.rs`, `src/spi.rs`, `src/adc.rs`.
+  *Evidence:* `tests/fixtures/acq_wire/ads8688a_v1.txt` holds four conversations between the
+  Python driver and `tests/ads8688a_fake.py`, two of them with the chip losing its configuration.
+  The Rust driver sends the same bytes and reaches the same codes and refusals. Eight more tests
+  cover a chip that resets, keeps resetting, vanishes, or waits 60 ms for the bus (100 of 100
+  runs passed, eight at a time).
+- [x] **H10.8 The daemon side (desk).** `hardware.hat_adc.reader: thread | process`, default
+  `thread`. A missing process is named in `/status` (`health.hat_adc`), and it never switches
+  back by itself. *Evidence:* `tests/test_hat_adc_process.py`. The same 600 bursts give the same
+  records by either path, averaged and at full rate, with a clipped input, an unplugged sensor
+  and a failed sensor supply among them. End to end, with the real program on a simulated chip at
+  500 Hz: the daemon stalled for 3 s and 6 s, stopped for 5 s and started again, and all 10,482
+  bursts were stored once each and in order.
+  - **`/status` measures what H10.10 and H10.11 are judged on:** how late bursts began, how long
+    the SPI calls took, and how many moments were missed.
+  - **The sensor supply stays on when the daemon stops** in this mode, or a restart would spoil
+    the readings taken meanwhile.
+  - **Found on the way:** a daemon stall of more than 5 s was taken for the program's silence, so
+    the daemon reconnected. Nothing was lost, but it caught up late. Fixed for both programs, and
+    the daemon now refuses to acknowledge past a batch that it never got.
+- [x] **H10.9 Service and install (desk).** `systemd/canary-adc.service`: priority 40, locked
+  memory, the `spi` group. `canary-update` builds, starts or stops it to match the config, as it
+  does `canary-can-rx`. The daemon drives the sensor supply, so the program needs no `gpio` group.
 - [ ] **H10.10 Parked runs (truck, key on, engine off).** The bus carries its normal ~1,500
   frames/s there. Ten minutes each with a `tuning` capture running:
 
@@ -253,6 +276,10 @@ refused probe would read as "no HAT".
   | 4 | Rust, real-time, on reserved core 3 | whether reserving a core is worth it |
   | 5 | run 3 at 1,000 and 2,000 Hz | what the ADC costs CAN (closes H08.9) |
   | 6 | run 1 again | whether conditions drifted |
+
+  Runs 2 to 4 need `reader: process`, then `systemctl edit canary-adc` with `--priority 0`, the
+  unit as installed, and `--cpu 3`. Reserving core 3 also needs `isolcpus=3` at boot. Restart the
+  daemon before each run: the counters in `health.hat_adc` start with it.
 
 - [ ] **H10.11 One drive (truck)** of 30 minutes or more, with boost, on the simplest setup that
   passed. This also closes H08.10.
@@ -345,4 +372,5 @@ bus back (`docs/CANary-HAT-Revisions.md` §13.3.9 item 2). But the coprocessor's
 2. **H10.7–H10.11**, the experiment.
 3. **H10.14 and H10.15.** These depend only on the Rust driver, and rev 3.0's schematic waits on them.
 4. **H10.12 and H10.13**, sending over CAN.
-5. **H10.6**, only if its trigger is met.
+5. **H10.6** was built early (operator, 2026-12-29). Its Pi test and drive can share H10.10's and
+   H10.11's.

@@ -34,9 +34,71 @@ pub fn wall_ns() -> i64 {
     nanoseconds(libc::CLOCK_REALTIME)
 }
 
+pub fn monotonic_ns() -> i64 {
+    nanoseconds(libc::CLOCK_MONOTONIC)
+}
+
 /// Wall clock minus monotonic clock: constant until something sets the clock.
 pub fn clock_offset_ns() -> i64 {
-    nanoseconds(libc::CLOCK_REALTIME) - nanoseconds(libc::CLOCK_MONOTONIC)
+    wall_ns() - monotonic_ns()
+}
+
+/// Sleep until [`monotonic_ns`] reads `deadline_ns`, or a signal arrives.
+pub fn sleep_until(deadline_ns: i64) {
+    let deadline = libc::timespec {
+        tv_sec: (deadline_ns / 1_000_000_000) as libc::time_t,
+        tv_nsec: (deadline_ns % 1_000_000_000) as _,
+    };
+    // SAFETY: a valid timespec, and no remainder is asked for.
+    unsafe {
+        libc::clock_nanosleep(
+            libc::CLOCK_MONOTONIC,
+            libc::TIMER_ABSTIME,
+            &deadline,
+            std::ptr::null_mut(),
+        )
+    };
+}
+
+/// Run the calling thread ahead of every ordinary one, at SCHED_FIFO `priority`.
+pub fn set_realtime(priority: i32) -> io::Result<()> {
+    // SAFETY: a plain C struct for which zero is valid.
+    let mut parameters: libc::sched_param = unsafe { mem::zeroed() };
+    parameters.sched_priority = priority;
+    // SAFETY: this thread, and a live struct.
+    match unsafe {
+        libc::pthread_setschedparam(libc::pthread_self(), libc::SCHED_FIFO, &parameters)
+    } {
+        0 => Ok(()),
+        error => Err(io::Error::from_raw_os_error(error)),
+    }
+}
+
+/// Keep the calling thread on one processor.
+pub fn pin_to(processor: usize) -> io::Result<()> {
+    if processor >= libc::CPU_SETSIZE as usize {
+        return Err(io::Error::from(io::ErrorKind::InvalidInput));
+    }
+    // SAFETY: a zeroed set is empty, and `processor` is inside it.
+    check(unsafe {
+        let mut processors: libc::cpu_set_t = mem::zeroed();
+        libc::CPU_SET(processor, &mut processors);
+        libc::sched_setaffinity(0, mem::size_of_val(&processors), &processors)
+    })
+    .map(drop)
+}
+
+/// Wake the calling thread when its sleep ends: an ordinary thread is otherwise
+/// woken up to 50 microseconds later, together with others.
+pub fn set_exact_wakeups() {
+    // SAFETY: affects only this thread's timers.
+    unsafe { libc::prctl(libc::PR_SET_TIMERSLACK, 1 as libc::c_ulong) };
+}
+
+/// Keep all of this process's memory, now and later, out of reach of paging.
+pub fn lock_memory() -> io::Result<()> {
+    // SAFETY: no pointers are involved.
+    check(unsafe { libc::mlockall(libc::MCL_CURRENT | libc::MCL_FUTURE) }).map(drop)
 }
 
 pub fn set_option<T>(

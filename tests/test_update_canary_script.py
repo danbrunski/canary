@@ -152,7 +152,7 @@ exit 0
 """
 )
 
-# cargo: "builds" the program into the checkout's rust/target.
+# cargo: "builds" the programs into the checkout's rust/target.
 _CARGO_SHIM = (
     "#!/usr/bin/env bash\n"
     + _LOG_PRELUDE
@@ -160,7 +160,9 @@ _CARGO_SHIM = (
 [[ "${SHIM_CARGO_EXIT:-0}" -eq 0 ]] || exit "${SHIM_CARGO_EXIT}"
 target="$(dirname "${@: -1}")/target/release"
 mkdir -p "${target}"
-echo "built $(date +%N)" >"${target}/canary-can-rx"
+for program in canary-can-rx canary-adc; do
+  echo "built ${program} $(date +%N)" >"${target}/${program}"
+done
 """
 )
 
@@ -869,7 +871,7 @@ def test_summary_block_names_every_outcome(harness: Harness) -> None:
 
 
 # ---------------------------------------------------------------------------
-# The Rust acquisition programs (H10.6)
+# The Rust acquisition programs (H10.6, H10.9)
 # ---------------------------------------------------------------------------
 USES_CAN_RX = {"SHIM_ACQUISITION": "canary-can-rx\n"}
 
@@ -912,6 +914,24 @@ def test_the_receiver_is_built_once_and_then_left_running(harness: Harness) -> N
     assert "acquisition programs: ran (rust/canary_acq changed)" in third.stdout
     assert harness.calls("systemctl restart canary-can-rx.service")
     assert installed.read_text() != built
+
+
+def test_the_adc_reader_can_be_added_to_the_receiver(harness: Harness) -> None:
+    _with_cargo(harness)
+    assert harness.run(**USES_CAN_RX).returncode == 0
+    assert not (harness.tmp / "acquisition" / "canary-adc").exists()
+
+    both = harness.run(SHIM_ACQUISITION="canary-can-rx\ncanary-adc\n")
+    assert both.returncode == 0, both.stdout + both.stderr
+    assert "acquisition programs: ran (canary-adc is not installed)" in both.stdout
+    installed = harness.tmp / "acquisition" / "canary-adc"
+    assert installed.read_text().startswith("built canary-adc")
+    assert harness.calls("systemctl enable canary-adc.service")
+    assert harness.calls("systemctl restart canary-adc.service")
+    # Swapped for the thread again: only the reader goes.
+    harness.run(**USES_CAN_RX)
+    assert harness.calls("systemctl disable --now canary-adc.service")
+    assert not harness.calls("systemctl disable --now canary-can-rx.service")
 
 
 def test_a_receiver_the_config_dropped_is_stopped(harness: Harness) -> None:

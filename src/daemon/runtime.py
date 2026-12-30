@@ -640,6 +640,9 @@ async def run_daemon(
             can_receiver_state_callback=functools.partial(
                 components.health_monitor.set_detector_block, "can_receiver"
             ),
+            hat_adc_state_callback=functools.partial(
+                components.health_monitor.set_detector_block, "hat_adc"
+            ),
             obd_handoff_stats_callback=obd_handoff_stats_observer(components.health_monitor),
             imu_health=components.imu_health,
         )

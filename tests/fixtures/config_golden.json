@@ -915,13 +915,16 @@
   "hat_adc:equal": {
    "logs": [],
    "ok": {
+    "backlog_seconds": 60.0,
     "board": "<repo>/data/hat_adc_rev2_1.yaml",
     "burst_hz": 100.0,
     "enabled": false,
     "gpio_chip": "/dev/gpiochip0",
+    "reader": "thread",
     "record_hz": 100.0,
     "sensor_power": true,
     "slow_record_hz": 100.0,
+    "socket": "/run/canary/adc.sock",
     "spi_device": null,
     "spi_speed_hz": 8000000
    }
@@ -929,13 +932,16 @@
   "hat_adc:ok": {
    "logs": [],
    "ok": {
+    "backlog_seconds": 60.0,
     "board": "<repo>/data/hat_adc_rev2_1.yaml",
     "burst_hz": 500.0,
     "enabled": false,
     "gpio_chip": "/dev/gpiochip0",
+    "reader": "thread",
     "record_hz": 100.0,
     "sensor_power": true,
     "slow_record_hz": 10.0,
+    "socket": "/run/canary/adc.sock",
     "spi_device": null,
     "spi_speed_hz": 8000000
    }
@@ -4703,13 +4709,16 @@
      "annotation": "HatAdcConfig",
      "constraints": [],
      "default": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -4793,18 +4802,21 @@
    },
    "defaults": {
     "ok": {
+     "backlog_seconds": 60.0,
      "board": "<repo>/data/hat_adc_rev2_1.yaml",
      "burst_hz": 500.0,
      "enabled": false,
      "gpio_chip": "/dev/gpiochip0",
+     "reader": "thread",
      "record_hz": 100.0,
      "sensor_power": true,
      "slow_record_hz": 10.0,
+     "socket": "/run/canary/adc.sock",
      "spi_device": null,
      "spi_speed_hz": 8000000
     }
    },
-   "doc": "The CANary-HAT rev 2.1's ADC (ADS8688A, U8): the fuel-pressure gauge\nand the two generic sensor ports. ``src.collection.hat_adc_collector``.\n\nDisabled by default; rev 2.1 only (rev 2.0 has no such ADC). The channel\nmap and every calibration number are data (``board``). The same chip also\ncarries rev 2.1's 12 V sense, which ``hardware.supply_voltage`` switches.\nRecorded under ``sensor:``, so never trains or scores the detectors.\n\n**Rates.** The chip shares SPI0 with the vehicle CAN controller, so it is\nread in short bursts, one bus message each (about 75 \u00b5s for five inputs).\nThe fast channels (the sensors and the voltage ports) are stored at\n``record_hz``, each record the mean of ``burst_hz / record_hz`` bursts: the\nUSB ADC path stores fuel pressure the same way, 100 Hz averaged from about\n500, so injector pulsation is not aliased into it. Supply rails and the\nresistive ports move slowly and are stored at ``slow_record_hz``.",
+   "doc": "The CANary-HAT rev 2.1's ADC (ADS8688A, U8): the fuel-pressure gauge\nand the two generic sensor ports. ``src.collection.hat_adc_collector``.\n\nDisabled by default; rev 2.1 only (rev 2.0 has no such ADC). The channel\nmap and every calibration number are data (``board``). The same chip also\ncarries rev 2.1's 12 V sense, which ``hardware.supply_voltage`` switches.\nRecorded under ``sensor:``, so never trains or scores the detectors.\n\n**Rates.** The chip shares SPI0 with the vehicle CAN controller, so it is\nread in short bursts, one bus message each (about 75 \u00b5s for five inputs).\nThe fast channels (the sensors and the voltage ports) are stored at\n``record_hz``, each record the mean of ``burst_hz / record_hz`` bursts: the\nUSB ADC path stores fuel pressure the same way, 100 Hz averaged from about\n500, so injector pulsation is not aliased into it. Supply rails and the\nresistive ports move slowly and are stored at ``slow_record_hz``.\n\n**Who reads it** (``reader``, H10.8). ``thread``: a thread in the daemon,\nwhich is late whenever the daemon is busy. ``process``: ``canary-adc``\n(``rust/canary_acq``), a service of its own at real-time priority. The\nrecords are the same. If the service is not running nothing on this chip is\nrecorded, ``/status`` (``health.hat_adc``) says so, and the daemon keeps\ntrying: it never changes back by itself.",
    "fields": [
     {
      "alias": null,
@@ -4816,6 +4828,51 @@
      "frozen": null,
      "json_schema_extra": null,
      "name": "enabled",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    },
+    {
+     "alias": null,
+     "annotation": "Literal['thread', 'process']",
+     "constraints": [],
+     "default": "thread",
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "reader",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    },
+    {
+     "alias": null,
+     "annotation": "Path",
+     "constraints": [],
+     "default": "/run/canary/adc.sock",
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "socket",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    },
+    {
+     "alias": null,
+     "annotation": "float",
+     "constraints": [
+      "Ge(ge=0.0)",
+      "Le(le=240.0)"
+     ],
+     "default": 60.0,
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "backlog_seconds",
      "serialization_alias": null,
      "title": null,
      "validation_alias": null
@@ -9227,13 +9284,16 @@
       "source": "serial"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -9750,13 +9810,16 @@
       "source": "serial"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -10399,13 +10462,16 @@
       "source": "serial"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -10805,13 +10871,16 @@
       "source": "serial"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -11454,13 +11523,16 @@
       "source": "serial"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -11874,13 +11946,16 @@
       "source": "serial"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -12549,13 +12624,16 @@
       "source": "serial"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -13463,13 +13541,16 @@
       "source": "serial"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -14436,13 +14517,16 @@
       "source": "serial"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -15347,13 +15431,16 @@
       "source": "serial"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -15996,13 +16083,16 @@
       "source": "serial"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -16425,13 +16515,16 @@
       "source": "serial"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -17227,13 +17320,16 @@
       "source": "serial"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -17791,13 +17887,16 @@
       "source": "serial"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -18423,13 +18522,16 @@
       "source": "serial"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -18826,13 +18928,16 @@
       "source": "serial"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -19335,13 +19440,16 @@
       "source": "gpsd"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -20145,13 +20253,16 @@
       "source": "serial"
      },
      "hat_adc": {
+      "backlog_seconds": 60.0,
       "board": "<repo>/data/hat_adc_rev2_1.yaml",
       "burst_hz": 500.0,
       "enabled": false,
       "gpio_chip": "/dev/gpiochip0",
+      "reader": "thread",
       "record_hz": 100.0,
       "sensor_power": true,
       "slow_record_hz": 10.0,
+      "socket": "/run/canary/adc.sock",
       "spi_device": null,
       "spi_speed_hz": 8000000
      },
@@ -23185,7 +23296,7 @@
    "AutoTagConfig": "854532402701043c94e3fbcbeabfcb4c55bf4dbe98e490628def8a6eddbf6879",
    "CanBusConfig": "bd87c3879adcff6ddc4a06b2ed1ae7f1a20625abca1fa40bf2b60e631c36053f",
    "CanReceiverConfig": "ae10b6ea11027933f25a57d81f544239893d3106aa2de4f430c18f6ca5c89c5f",
-   "CanaryConfig": "bf943ce9c767fe8f77be91dc28aa01d16b7b2e66853fd28e85a69fe282d0de9f",
+   "CanaryConfig": "f570a6ab5b2adae0ff4ebee04b1f5478a207ccc03a546084147491522188b2bc",
    "CollectionConfig": "68761c8c1f58cf521444cf2ac6d7aeddb216f9fae1f877b56a6bd7c615bbb7cf",
    "CommitteesConfig": "9eb7046514943dd0444615e211830127965478958085f3db5e1691964eab8cbc",
    "CompanionConfig": "8002ff2c0312e9cc9801f7b06f1928332bfec8e3df86d0e4cebded3ea1f5f9f9",
@@ -23195,8 +23306,8 @@
    "EcuFlashConfig": "5a85d7a68bce701a91569aad9f13f479a0421898862b0826c6b74b6c71ff0d8b",
    "FusionConfig": "64ff6779ffadcdd5a69151de887585f0b81a3b618c5f33d405c487724e6848ec",
    "GpsConfig": "f6fb1ecdfeda60fd1f9e36aa57d14068fa3ae74bc973b69fcad0815d2f19e0d7",
-   "HardwareConfig": "25837c1f26558a87a4280ba619231d2136d2582ff3ecdb354d1abd03742f8801",
-   "HatAdcConfig": "82b9b12e1a43f473bc0db97dde65ed369c7a633300fd964f735b811bc0e66f4d",
+   "HardwareConfig": "6133343c32dac5e31ff3b6aceb00fca8c56fb59b308355f936070c6f9f01bdcd",
+   "HatAdcConfig": "3a5f5646f5f6599d4bf37e61a72bd2d9c1d270cf9bb8eb7c5c720809e854597c",
    "IdleShutdownConfig": "33e046fe129cb22c3f4b282f03b6ac639da3ce5cfde05a9c836a06059f853000",
    "ImuConfig": "63608cdc6cb108a5fec8255ce066c85c8eb29925e26bfa4433cbabf70d76a096",
    "IsolationForestConfig": "a0674698e4784a4b9a9f08205bf511701f875da582a7e1c129892c16404be62a",
@@ -24259,13 +24370,16 @@
       "hat_adc": {
        "$ref": "#/$defs/HatAdcConfig",
        "default": {
+        "backlog_seconds": 60.0,
         "board": "<repo>/data/hat_adc_rev2_1.yaml",
         "burst_hz": 500.0,
         "enabled": false,
         "gpio_chip": "/dev/gpiochip0",
+        "reader": "thread",
         "record_hz": 100.0,
         "sensor_power": true,
         "slow_record_hz": 10.0,
+        "socket": "/run/canary/adc.sock",
         "spi_device": null,
         "spi_speed_hz": 8000000
        }
@@ -24357,8 +24471,15 @@
     },
     "HatAdcConfig": {
      "additionalProperties": false,
-     "description": "The CANary-HAT rev 2.1's ADC (ADS8688A, U8): the fuel-pressure gauge\nand the two generic sensor ports. ``src.collection.hat_adc_collector``.\n\nDisabled by default; rev 2.1 only (rev 2.0 has no such ADC). The channel\nmap and every calibration number are data (``board``). The same chip also\ncarries rev 2.1's 12 V sense, which ``hardware.supply_voltage`` switches.\nRecorded under ``sensor:``, so never trains or scores the detectors.\n\n**Rates.** The chip shares SPI0 with the vehicle CAN controller, so it is\nread in short bursts, one bus message each (about 75 \u00b5s for five inputs).\nThe fast channels (the sensors and the voltage ports) are stored at\n``record_hz``, each record the mean of ``burst_hz / record_hz`` bursts: the\nUSB ADC path stores fuel pressure the same way, 100 Hz averaged from about\n500, so injector pulsation is not aliased into it. Supply rails and the\nresistive ports move slowly and are stored at ``slow_record_hz``.",
+     "description": "The CANary-HAT rev 2.1's ADC (ADS8688A, U8): the fuel-pressure gauge\nand the two generic sensor ports. ``src.collection.hat_adc_collector``.\n\nDisabled by default; rev 2.1 only (rev 2.0 has no such ADC). The channel\nmap and every calibration number are data (``board``). The same chip also\ncarries rev 2.1's 12 V sense, which ``hardware.supply_voltage`` switches.\nRecorded under ``sensor:``, so never trains or scores the detectors.\n\n**Rates.** The chip shares SPI0 with the vehicle CAN controller, so it is\nread in short bursts, one bus message each (about 75 \u00b5s for five inputs).\nThe fast channels (the sensors and the voltage ports) are stored at\n``record_hz``, each record the mean of ``burst_hz / record_hz`` bursts: the\nUSB ADC path stores fuel pressure the same way, 100 Hz averaged from about\n500, so injector pulsation is not aliased into it. Supply rails and the\nresistive ports move slowly and are stored at ``slow_record_hz``.\n\n**Who reads it** (``reader``, H10.8). ``thread``: a thread in the daemon,\nwhich is late whenever the daemon is busy. ``process``: ``canary-adc``\n(``rust/canary_acq``), a service of its own at real-time priority. The\nrecords are the same. If the service is not running nothing on this chip is\nrecorded, ``/status`` (``health.hat_adc``) says so, and the daemon keeps\ntrying: it never changes back by itself.",
      "properties": {
+      "backlog_seconds": {
+       "default": 60.0,
+       "maximum": 240.0,
+       "minimum": 0.0,
+       "title": "Backlog Seconds",
+       "type": "number"
+      },
       "board": {
        "default": "<repo>/data/hat_adc_rev2_1.yaml",
        "format": "path",
@@ -24382,6 +24503,15 @@
        "title": "Gpio Chip",
        "type": "string"
       },
+      "reader": {
+       "default": "thread",
+       "enum": [
+        "thread",
+        "process"
+       ],
+       "title": "Reader",
+       "type": "string"
+      },
       "record_hz": {
        "default": 100.0,
        "exclusiveMinimum": 0.0,
@@ -24398,6 +24528,12 @@
        "exclusiveMinimum": 0.0,
        "title": "Slow Record Hz",
        "type": "number"
+      },
+      "socket": {
+       "default": "/run/canary/adc.sock",
+       "format": "path",
+       "title": "Socket",
+       "type": "string"
       },
       "spi_device": {
        "anyOf": [
@@ -27164,13 +27300,16 @@
       "hat_adc": {
        "$ref": "#/$defs/HatAdcConfig",
        "default": {
+        "backlog_seconds": 60.0,
         "board": "<repo>/data/hat_adc_rev2_1.yaml",
         "burst_hz": 500.0,
         "enabled": false,
         "gpio_chip": "/dev/gpiochip0",
+        "reader": "thread",
         "record_hz": 100.0,
         "sensor_power": true,
         "slow_record_hz": 10.0,
+        "socket": "/run/canary/adc.sock",
         "spi_device": null,
         "spi_speed_hz": 8000000
        }
@@ -27262,8 +27401,15 @@
     },
     "HatAdcConfig": {
      "additionalProperties": false,
-     "description": "The CANary-HAT rev 2.1's ADC (ADS8688A, U8): the fuel-pressure gauge\nand the two generic sensor ports. ``src.collection.hat_adc_collector``.\n\nDisabled by default; rev 2.1 only (rev 2.0 has no such ADC). The channel\nmap and every calibration number are data (``board``). The same chip also\ncarries rev 2.1's 12 V sense, which ``hardware.supply_voltage`` switches.\nRecorded under ``sensor:``, so never trains or scores the detectors.\n\n**Rates.** The chip shares SPI0 with the vehicle CAN controller, so it is\nread in short bursts, one bus message each (about 75 \u00b5s for five inputs).\nThe fast channels (the sensors and the voltage ports) are stored at\n``record_hz``, each record the mean of ``burst_hz / record_hz`` bursts: the\nUSB ADC path stores fuel pressure the same way, 100 Hz averaged from about\n500, so injector pulsation is not aliased into it. Supply rails and the\nresistive ports move slowly and are stored at ``slow_record_hz``.",
+     "description": "The CANary-HAT rev 2.1's ADC (ADS8688A, U8): the fuel-pressure gauge\nand the two generic sensor ports. ``src.collection.hat_adc_collector``.\n\nDisabled by default; rev 2.1 only (rev 2.0 has no such ADC). The channel\nmap and every calibration number are data (``board``). The same chip also\ncarries rev 2.1's 12 V sense, which ``hardware.supply_voltage`` switches.\nRecorded under ``sensor:``, so never trains or scores the detectors.\n\n**Rates.** The chip shares SPI0 with the vehicle CAN controller, so it is\nread in short bursts, one bus message each (about 75 \u00b5s for five inputs).\nThe fast channels (the sensors and the voltage ports) are stored at\n``record_hz``, each record the mean of ``burst_hz / record_hz`` bursts: the\nUSB ADC path stores fuel pressure the same way, 100 Hz averaged from about\n500, so injector pulsation is not aliased into it. Supply rails and the\nresistive ports move slowly and are stored at ``slow_record_hz``.\n\n**Who reads it** (``reader``, H10.8). ``thread``: a thread in the daemon,\nwhich is late whenever the daemon is busy. ``process``: ``canary-adc``\n(``rust/canary_acq``), a service of its own at real-time priority. The\nrecords are the same. If the service is not running nothing on this chip is\nrecorded, ``/status`` (``health.hat_adc``) says so, and the daemon keeps\ntrying: it never changes back by itself.",
      "properties": {
+      "backlog_seconds": {
+       "default": 60.0,
+       "maximum": 240.0,
+       "minimum": 0.0,
+       "title": "Backlog Seconds",
+       "type": "number"
+      },
       "board": {
        "default": "<repo>/data/hat_adc_rev2_1.yaml",
        "format": "path",
@@ -27287,6 +27433,15 @@
        "title": "Gpio Chip",
        "type": "string"
       },
+      "reader": {
+       "default": "thread",
+       "enum": [
+        "thread",
+        "process"
+       ],
+       "title": "Reader",
+       "type": "string"
+      },
       "record_hz": {
        "default": 100.0,
        "exclusiveMinimum": 0.0,
@@ -27303,6 +27458,12 @@
        "exclusiveMinimum": 0.0,
        "title": "Slow Record Hz",
        "type": "number"
+      },
+      "socket": {
+       "default": "/run/canary/adc.sock",
+       "format": "path",
+       "title": "Socket",
+       "type": "string"
       },
       "spi_device": {
        "anyOf": [

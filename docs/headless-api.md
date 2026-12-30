@@ -139,6 +139,31 @@ Only with `hardware.can_receiver.mode: process`; both views carry it.
 
 Losses are in `telemetry_sinks.can_receive`.
 
+### `/status.health.hat_adc` — the ADC reader process (H10.8)
+
+Only with `hardware.hat_adc.reader: process`; both views carry it.
+
+```json
+"hat_adc": {
+  "connected": true, "link_up": true, "realtime": true, "pending": 0, "expired_total": 0,
+  "connections": 1, "error": null, "lost_total": 0,
+  "bursts": 900000, "skipped_slots": 0,
+  "late": {"max_ms": 0.4, "over_2ms": 0, "over_20ms": 0},
+  "spi": {"max_ms": 0.6, "over_2ms": 0, "over_20ms": 0}
+}
+```
+
+- `connected: false` means **nothing on the HAT's ADC is being recorded**, the 12 V
+  sense included; `error` says why.
+- `link_up: false` means `canary-adc` cannot read the chip: see
+  `journalctl -u canary-adc`.
+- `realtime` is whether its reading thread got its priority.
+- `late` is how long after its moment a burst began, and `spi` how long its bus
+  call took, waiting for the CAN controller included. Both count from the
+  daemon's start.
+- `skipped_slots` counts moments with no reading at all. `lost_total` counts
+  readings that were taken and did not reach the daemon.
+
 ## Control API
 
 The Pi installer writes a token to `/etc/canary/control.token` and exports it

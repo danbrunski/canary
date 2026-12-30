@@ -1,0 +1,40 @@
+[Unit]
+Description=CANary ADC reader: reads the HAT's analog sensors on time, whatever the daemon is doing
+# Used with `hardware.hat_adc.reader: process` (H10.8). scripts/update_canary.sh
+# builds the program, and enables or disables this unit to match the config.
+# The daemon tells it which device to read and how, so there is nothing to set
+# here. Until a daemon has connected it leaves the chip alone.
+# No dependency on canary.service in either direction: outliving the daemon is
+# the point.
+After=systemd-tmpfiles-setup.service
+ConditionPathExists=/usr/local/lib/canary/canary-adc
+
+[Service]
+Type=simple
+User=canary
+Group=canary
+SupplementaryGroups=spi
+# To try another priority (0 is none) or keep it on one processor (--cpu 3):
+# `systemctl edit canary-adc`, with an empty ExecStart= line before the new one.
+ExecStart=/usr/local/lib/canary/canary-adc --socket /run/canary/adc.sock --priority 40
+Restart=always
+RestartSec=1
+# Its reading thread asks for SCHED_FIFO 40, below the CAN driver's interrupt
+# thread (50), and all of its memory is locked.
+LimitRTPRIO=40
+LimitMEMLOCK=infinity
+OOMScoreAdjust=-900
+MemoryMax=64M
+MemorySwapMax=0
+
+CapabilityBoundingSet=
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectSystem=strict
+ReadWritePaths=/run/canary
+
+[Install]
+WantedBy=multi-user.target

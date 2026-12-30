@@ -226,6 +226,8 @@ NOT_STATE: dict[tuple[str, str], str] = {
     ("spi_dev.py", "SPI_IOC_WR_MODE"): "an int computed at import",
     ("spi_dev.py", "SPI_IOC_WR_BITS_PER_WORD"): "an int computed at import",
     ("spi_dev.py", "SPI_IOC_WR_MAX_SPEED_HZ"): "an int computed at import",
+    ("can_receiver.py", "PROGRAM"): "frozen dataclass",
+    ("hat_adc_process.py", "PROGRAM"): "frozen dataclass",
     ("reconnect.py", "DEFAULT_RECONNECT_POLICY"): "frozen dataclass",
     ("request_eligibility.py", "ELIGIBLE"): "frozen dataclass",
     ("request_eligibility.py", "_CONTINUOUS"): "frozen dataclass",
