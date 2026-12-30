@@ -507,7 +507,8 @@ def test_a_comparison_lists_only_what_changed() -> None:
     changed = {row["records"]: row for row in result["changed"]}
     assert set(changed) == {"0x57", "0x53-0x54", "0x200", "0xE0-0xE8", "0xFE"}
     assert (changed["0x57"]["a"]["value"], changed["0x57"]["b"]["value"]) == (101, 103)
-    assert changed["0x53-0x54"]["b"]["value"] - changed["0x53-0x54"]["a"]["value"] == 2
+    km = [changed["0x53-0x54"][side]["value"] for side in "ab"]
+    assert km[1] - km[0] == pytest.approx(0x20 / 2548, abs=1e-3)
     assert changed["0x200"]["a"]["raw"] == [0xFFFF]
     assert changed["0xE0-0xE8"]["b"] == {"raw": None, "value": None, "fields": []}
 
