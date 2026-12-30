@@ -143,8 +143,9 @@ Addresses and what each word must hold before it is changed: `receiver:` in
   table at `0x022668`, picked by the word at `0xFFFF84A8`. It runs only after start-up has
   filled the tables, and the RAM it clears ends at `0xFFFF9828`, so they stay valid. It
   does not pass the hook, so an accepted change **stays** through it. When the ECM does
-  this is not known; a quick key blip is the likely case (D3). `BA 01` shows it either way:
-  the count of changes since start is not zero.
+  this is not known. A change does stay through a short key-off (D3), whether by this
+  path or because the ECM simply keeps running. `BA 01` shows it either way: the count of
+  changes since start is not zero.
 - [x] **B4. The moved pointers**: fuel targets, both timing trims, Fuel Comp and K, 11
   words, each checked to name a factory copy of its table before it is moved. The other
   tables stay in flash.
@@ -198,6 +199,12 @@ Addresses and what each word must hold before it is changed: `receiver:` in
   reads an image of CANary's ROM with that ROM's map, so a tune is edited and exported
   from it directly; it used to refuse. It cannot be simulated: the simulator models the
   UpRev program. A winner differs from the flashed image in sector 8 alone.
+- [ ] **C4. Notice that the ECM restarted.** `GET /control/ecu/ram-tables` keeps showing
+  the last table read, so after a key-off of more than about 4 s it lists a change the ECM
+  has dropped (found in D3). A fuel stop would do this in the middle of a tuning drive, and
+  the rest of the drive would be read against the wrong table. Wanted: the status says so,
+  and a recorded session says which table each part ran. Whether CANary then loads the
+  approved change again by itself is the operator's decision.
 - [ ] **C3.** Retire `A1 02` once the truck runs this ROM. Until then nothing new is
   built on it.
 
@@ -218,8 +225,14 @@ Needs the operator's permission for each flash.
     the K-line, uploaded the kernel and passed every step before the first erase.
 - [~] **D3. Changes to RAM.** Done: the same bytes, one cell, 824 bytes at once (583 ms
   with 14 messages), a change left half done, and a restart, which brings the flashed
-  tables back. **Owed, and needs hands on the bench supply:** a key cycle, a quick key blip
-  (does the change stay? see B3), and the cable pulled.
+  tables back.
+  - **The key** (2026-12-29, a switch in the ignition wire, pin 109, the other 12 V pins
+    left on; times from the recorded frames). The ECM keeps running for 3.7–3.8 s after
+    key-off and then stops sending. Off for 0.2 s (six times), 1.0, 2.2 and 3.2 s: it never
+    stopped, and one changed cell **stayed**. Off for 5.5, 6.7 and 11.6 s, and about
+    18 min: the flashed tables were back. Not tried: 3.8 to 5.5 s. The truck's ECM may run
+    on for longer after a drive, so read the tables instead of counting seconds.
+  - **Owed:** the 12 V supply cut, and the cable pulled during a change.
 - [~] **D4.** All 12 refusals tried answer as designed, and outside the diagnostic session
   the service answers `7F BA 80`. Road speed and rpm refusals have only run in the
   interpreter: the bench cannot make either.
