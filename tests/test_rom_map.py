@@ -649,7 +649,7 @@ def test_the_shipped_map_marks_the_fuel_chain_and_trims_editable_in_map_1() -> N
     main-calibration words outside the map slots, and since 2026-11-12 the MAF
     transfer curve (F01.8). Since 2026-12-16 the pulse chain's injector
     constants and short-pulse words (E09.9). Since 2026-12-29 the HI DET
-    latch's set threshold."""
+    latch's set threshold, and the warm intake cam target (W12.F1)."""
     rom_map = load_rom_map(PROFILE)
     editable = [t for t in rom_map.tables if t.editable]
     assert {t.id for t in editable} == {
@@ -658,6 +658,7 @@ def test_the_shipped_map_marks_the_fuel_chain_and_trims_editable_in_map_1() -> N
         "k_constant",
         "timing_trim_a",
         "timing_trim_b",
+        "intake_cam_target",
         "maf_transfer_curve",
         *MAIN_CAL_WORDS,
         *INJECTOR_TABLES.values(),

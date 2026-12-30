@@ -27,8 +27,10 @@ class Sh2:
         self.ram: dict[int, int] = {}
         self.r = [0] * 16
         self.r[15] = 0xFFFF7FFC
-        self.pr = self.gbr = self.t = self.macl = 0
-        self.sr = 0xF0  # the T bit is kept apart, in ``t``
+        self.pr = self.gbr = self.t = self.macl = self.mach = 0
+        #: The divide steps' state.
+        self.q = self.m = 0
+        self.sr = 0xF0  # T, Q and M are kept apart
         #: Every byte stored, in order: address, value.
         self.writes: list[tuple[int, int]] = []
         #: Address of a callee -> what to do instead; it then returns.
@@ -200,9 +202,69 @@ class Sh2:
                 put(n, self.load((pc & ~3) + 4 + 4 * d8, 4))
             case 0xE:
                 put(n, _sign(d8, 8))
+            case 0x0 | 0x2 | 0x3 | 0x6 | 0xC:
+                self._execute_rare(pc, op, n, m)
             case _:
                 raise NotImplementedError(f"0x{pc:X}: {op:04x}")
         return None
+
+    def _execute_rare(self, pc: int, op: int, n: int, m: int) -> None:
+        """Division, carries and the high half of a product: the factory's lookups."""
+        r, value = self.r, 0
+        match op & 0xF00F:
+            case 0x0008 | 0x0009 if op in (0x0008, 0x0018):
+                self.t = op >> 4 & 1
+                return
+            case 0x0009 if op == 0x0019:  # div0u
+                self.q = self.m = self.t = 0
+                return
+            case 0x000A if m == 0:
+                value = self.mach
+            case 0x2007:  # div0s
+                self.q, self.m = r[n] >> 31, r[m] >> 31
+                self.t = self.q ^ self.m
+                return
+            case 0x200C:
+                differ = r[n] ^ r[m]
+                self.t = int(any(differ >> k & 0xFF == 0 for k in (0, 8, 16, 24)))
+                return
+            case 0x200D:
+                value = r[m] << 16 | r[n] >> 16
+            case 0x200F:
+                self.macl = (_sign(r[n], 16) * _sign(r[m], 16)) & _M32
+                return
+            case 0x3004:  # div1
+                subtract, top = self.q == self.m, r[n] >> 31
+                shifted = (r[n] << 1 | self.t) & _M32
+                value = shifted - r[m] if subtract else shifted + r[m]
+                self.q = top ^ self.m ^ int(not 0 <= value <= _M32)
+                self.t = int(self.q == self.m)
+            case 0x3005 | 0x300D as kind:
+                signed = kind == 0x300D
+                a, b = (_sign(r[n], 32), _sign(r[m], 32)) if signed else (r[n], r[m])
+                self.mach, self.macl = (a * b) >> 32 & _M32, (a * b) & _M32
+                return
+            case 0x300A:
+                value = r[n] - r[m] - self.t
+                self.t = int(value < 0)
+            case 0x300E:
+                value = r[n] + r[m] + self.t
+                self.t = int(value > _M32)
+            case 0x6009:
+                value = r[m] << 16 | r[m] >> 16
+            case 0x600A:
+                value = -r[m] - self.t
+                self.t = int(value < 0)
+            case 0x600B:
+                value = -r[m]
+            case _ if op >> 8 == 0xC7:
+                n, value = 0, (pc & ~3) + 4 + 4 * (op & 0xFF)
+            case _ if op >> 8 == 0xCC:
+                self.t = int(self.load(self.gbr + r[0], 1) & op & 0xFF == 0)
+                return
+            case _:
+                raise NotImplementedError(f"0x{pc:X}: {op:04x}")
+        r[n] = value & _M32
 
     def _execute_4(self, op: int, n: int, pc: int) -> tuple[int, bool] | None:
         r = self.r
@@ -222,9 +284,13 @@ class Sh2:
                 self.t = int(_sign(r[n], 32) > 0)
             case 0x0E:
                 self.sr, self.t = r[n] & 0x3F2, r[n] & 1
-            case 0x12 | 0x13 | 0x22 as kind:
+            case 0x02 | 0x12 | 0x13 | 0x22 as kind:
                 r[n] = (r[n] - 4) & _M32
-                self.store(r[n], 4, {0x12: self.macl, 0x13: self.gbr, 0x22: self.pr}[kind])
+                saved = {0x02: self.mach, 0x12: self.macl, 0x13: self.gbr, 0x22: self.pr}
+                self.store(r[n], 4, saved[kind])
+            case 0x06:
+                self.mach = self.load(r[n], 4)
+                r[n] = (r[n] + 4) & _M32
             case 0x16:
                 self.macl = self.load(r[n], 4)
                 r[n] = (r[n] + 4) & _M32
@@ -236,6 +302,20 @@ class Sh2:
                 r[n] = (r[n] + 4) & _M32
             case 0x1E:
                 self.gbr = r[n]
+            case 0x04 | 0x24 as kind:
+                carry, self.t = (r[n] >> 31 if kind == 0x04 else self.t), r[n] >> 31
+                r[n] = (r[n] << 1 | carry) & _M32
+            case 0x05 | 0x25 as kind:
+                carry, self.t = (r[n] & 1 if kind == 0x05 else self.t), r[n] & 1
+                r[n] = r[n] >> 1 | carry << 31
+            case 0x20:
+                self.t, r[n] = r[n] >> 31, r[n] << 1 & _M32
+            case 0x21:
+                self.t, r[n] = r[n] & 1, _sign(r[n], 32) >> 1 & _M32
+            case 0x0A:
+                self.mach = r[n]
+            case 0x1A:
+                self.macl = r[n]
             case 0x0B:
                 self.pr = pc + 4
                 return r[n], True

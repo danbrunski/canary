@@ -321,12 +321,17 @@ each change to the receiver costs a flash.
 Each word is the only one in the program that names its table, in the bench factory image and
 in CANary's ROM alike, and no word names an address inside one (searched 2026-12-29).
 
-- [ ] **F1. Map the cam targets** in `rom_map.yaml`; no cam table is there today. The warm map is
-  (count − 128) ÷ 2 degrees of advance, rows `0xDAFB` × 50 rpm, columns `0xDADB` in load X.
-  No program word names `0xDADB`, so read from the code how the lookup finds its columns.
-  Map the cold one (`0xA679`, 8 × 8) and the High Det one (`0xA319`, 4 × 4) to show only. The
-  ECM uses the cold map below about 57 °C coolant and blends to the warm one by about 61 °C, so an
-  edit to the warm map does nothing on a cold engine.
+- [x] **F1. The cam targets are mapped** in `rom_map.yaml` (2026-12-29): `intake_cam_target`
+  (warm, editable), `intake_cam_target_cold` and `intake_cam_high_det_retard` (shown only).
+  Nissan's own lookups, run in the interpreter on numbered maps, settle it
+  (`tests/test_intake_cam_map.py`):
+  - rows are rpm and columns are load X, in all three. `0xC5684` works the column axes out from
+    a base register, so no program word names `0xDADB`;
+  - the cold map alone up to 56 °C coolant, the warm one alone from 60 °C, a blend between. An
+    edit to the warm map does nothing on a cold engine;
+  - **with the full-pedal switch on, the cam takes the last column whatever the load**, as the
+    fuel targets do;
+  - High Det can hold the cam back by its own map. That map is all zero today.
 - [ ] **F2. Room in RAM.** The MAF curve and the scaler fit in the gap at `0x042`-`0x0FF`. The cam
   map does not, so the window grows from `0x400` to `0x500` bytes: live `0xFFFFA800`, staged
   `0xFFFFAD00`, ending at `0xFFFFB1FF`. The factory program had not written there on the bench

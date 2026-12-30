@@ -2139,6 +2139,179 @@ tables:
       The same call with 0x9BD9 while 0xFFFF2899 bit 7 is set, a flag 0x03C62C
       sets when 4 x 0xFFFF105C is below the filter's value (airflow falling).
       Values 97..117 on 20260920.
+  # W12.F1: the intake cam's targets. 0xC5684 looks all three up every pass into RAM;
+  # 0xC5878 picks between the cold and the warm answer by coolant.
+  - id: intake_cam_target
+    name: Intake cam target, warm (degrees of advance)
+    short_name: Intake cam target
+    group: airflow
+    editable: true
+    offset: 0xA579
+    rows: 16
+    cols: 16
+    dtype: u8
+    decode:
+      kind: linear
+      quantity: intake cam target
+      unit: °
+      scale: 0.5
+      offset: -64
+      confidence: verified
+      evidence: >-
+        128 is the fully retarded stop. The controller at 0xC4D98 subtracts the
+        measured angle (0xFFFF281A/281B, the byte behind DIDs 0x1135/0x1163) from
+        the target 0xFFFF2700, so the two share a unit, and that byte is raw x 0.5 -
+        64 degrees of crank advance (docs/ecu-firmware-analysis.md, "Intake cam
+        timing").
+    axes: {rows: intake_cam_rpm_axis, cols: intake_cam_load_axis}
+    confidence: verified
+    evidence: >-
+      0xC5684 reads it through the 16 x 16 wrapper 0x0269EC (r4 = 0xA579, r5 =
+      0xDAFB, r6 = 0xDADB, r7 = the rpm/50 byte 0xFFFF11CA, the load byte 0xFFFF103E on
+      the stack) into 0xFFFF1ECC. Its only reader: one program word names it
+      (0x0C5924) and no computed address reaches it. The factory code, run in the
+      interpreter on a map whose cells are numbered, gives 16 x rpm index + load
+      index (tests/test_intake_cam_map.py). 0xC5878 uses this map alone from a
+      coolant byte of 110 (60 C), the cold one up to 106 (56 C), and blends between.
+      With 0xFFFF2841 bit 0 set, the full-pedal switch the fuel targets use, the load
+      is taken as 0xFF, so the last column decides.
+  - id: intake_cam_target_cold
+    name: Intake cam target, cold (degrees of advance)
+    short_name: Intake cam target, cold
+    group: airflow
+    offset: 0xA679
+    rows: 8
+    cols: 8
+    dtype: u8
+    decode:
+      kind: linear
+      quantity: intake cam target
+      unit: °
+      scale: 0.5
+      offset: -64
+      confidence: verified
+      evidence: >-
+        128 is the fully retarded stop. The controller at 0xC4D98 subtracts the
+        measured angle (0xFFFF281A/281B, the byte behind DIDs 0x1135/0x1163) from
+        the target 0xFFFF2700, so the two share a unit, and that byte is raw x 0.5 -
+        64 degrees of crank advance (docs/ecu-firmware-analysis.md, "Intake cam
+        timing").
+    axes: {rows: intake_cam_cold_rpm_axis, cols: intake_cam_cold_load_axis}
+    confidence: verified
+    evidence: >-
+      0xC5684 reads it through the 8 x 8 wrapper 0x026974 (r4 = 0xA679, r5 = 0xDA87,
+      r6 = 0xDA67) into 0xFFFF1ED0, which is the whole target up to a coolant byte of
+      106 (56 C). Rows and columns settled as for the warm map.
+  - id: intake_cam_high_det_retard
+    name: Intake cam change while High Det is latched (degrees)
+    short_name: Intake cam change, High Det
+    group: airflow
+    offset: 0xA319
+    rows: 4
+    cols: 4
+    dtype: u8
+    decode:
+      kind: linear
+      quantity: intake cam change
+      unit: °
+      scale: -0.5
+      offset: 64
+      confidence: verified
+      evidence: >-
+        With 0xFFFF283F bit 6 set (the High Det latch), 0xC5684 takes warm target -
+        this cell + 0x80, limited to a byte: 128 changes nothing, and a larger cell
+        retards the cam.
+    axes: {rows: intake_cam_high_det_rpm_axis, cols: intake_cam_high_det_load_axis}
+    confidence: verified
+    evidence: >-
+      0xC5684 reads it through the 4 x 4 wrapper 0x0268B8 (r4 = 0xA319, r5 = 0xDB57, r6 =
+      0xDB4F). Every cell is 128 on the factory image and every tune so far, so High
+      Det does not move the cam today.
+  - id: intake_cam_rpm_axis
+    name: Intake cam target rpm axis
+    offset: 0xDAFB
+    rows: 16
+    cols: 1
+    dtype: u8
+    decode:
+      kind: linear
+      quantity: rpm
+      unit: rpm
+      scale: 50
+      confidence: verified
+      evidence: >-
+        Compared directly (0x027114) with 0xFFFF11CA, which is the 12.5 rpm word
+        shifted right by two: 50 rpm per count.
+    confidence: verified
+    evidence: >-
+      r5 of the warm lookup in 0xC5684, worked out there as GBR (0xDA67) + 0x94. Raw 8
+      16 ... 128 is 400 to 6,400 rpm.
+  - id: intake_cam_load_axis
+    name: Intake cam target load axis (BFS X counts)
+    offset: 0xDADB
+    rows: 1
+    cols: 16
+    dtype: u8
+    confidence: verified
+    evidence: >-
+      r6 of the warm lookup in 0xC5684, worked out there as GBR (0xDA67) + 0x74, which is why
+      no program word names it. Compared directly with the X byte 0xFFFF103E, as the
+      timing trims' load axis is. Raw 16 22 24 32 ... 128; 128 is the Load Point Scaler.
+  - id: intake_cam_cold_rpm_axis
+    name: Intake cam cold rpm axis
+    offset: 0xDA87
+    rows: 8
+    cols: 1
+    dtype: u8
+    decode:
+      kind: linear
+      quantity: rpm
+      unit: rpm
+      scale: 50
+      confidence: verified
+      evidence: >-
+        Compared directly (0x027114) with 0xFFFF11CA, which is the 12.5 rpm word
+        shifted right by two: 50 rpm per count.
+    confidence: verified
+    evidence: >-
+      r5 of the cold lookup in 0xC5684 (GBR + 0x20). Raw 24 32 48 ... 104 is 1,200 to 5,200
+      rpm.
+  - id: intake_cam_cold_load_axis
+    name: Intake cam cold load axis (BFS X counts)
+    offset: 0xDA67
+    rows: 1
+    cols: 8
+    dtype: u8
+    confidence: verified
+    evidence: >-
+      r6 of the cold lookup in 0xC5684 (GBR itself), compared with the X byte 0xFFFF103E.
+  - id: intake_cam_high_det_rpm_axis
+    name: Intake cam High Det rpm axis
+    offset: 0xDB57
+    rows: 4
+    cols: 1
+    dtype: u8
+    decode:
+      kind: linear
+      quantity: rpm
+      unit: rpm
+      scale: 50
+      confidence: verified
+      evidence: >-
+        Compared directly (0x027114) with 0xFFFF11CA, which is the 12.5 rpm word
+        shifted right by two: 50 rpm per count.
+    confidence: verified
+    evidence: >-
+      r5 of the High Det lookup in 0xC5684. Raw 16 24 40 72 is 800 to 3,600 rpm.
+  - id: intake_cam_high_det_load_axis
+    name: Intake cam High Det load axis (BFS X counts)
+    offset: 0xDB4F
+    rows: 1
+    cols: 4
+    dtype: u8
+    confidence: verified
+    evidence: >-
+      r6 of the High Det lookup in 0xC5684, compared with the X byte 0xFFFF103E.
 # Literals in the program, not calibration (N02.1): a flash of this program
 # never changes them, another program may hold anything there. `value` is the
 # literal the decode was made on; a reader refuses an image that differs
