@@ -475,7 +475,9 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
   - In a raw test, every refusal answered as designed, among them each new table one count past
     its step, half a cell, the gap after the scaler, and a MAF curve that falls (code 31, naming
     the cell). 1,151 changed bytes loaded at once in 0.85 s. Requests take 1.0 to 1.7 ms in the
-    middle, 2.7 at worst, and no broadcast frame is lost; both as with version 1 (D5).
+    middle, 2.7 at worst, as with version 1 (D5). Over about 7,800 of them back to back, changes
+    included, the ECM's 10 ms broadcasts came at most 10.6 ms apart, 10.5 with no requests; one
+    frame of some 11,000 was 4 ms late.
   - Through CANary's routes: each of the eight tables alone, the whole MAF curve +1 %, one cell of
     every table at once, and back to the flashed tables. Each took about 1.5 s with its read-back.
   - After a restart CANary loaded the approved change again 1.4 s after the ECM was back.
