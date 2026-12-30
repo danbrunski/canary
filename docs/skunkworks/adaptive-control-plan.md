@@ -72,9 +72,28 @@ Three layers, each slower and less authoritative than the one before.
 
 **Layer 1 is Nissan's and stays.** Every production controller does the same five
 things: detect against a tracked noise level, retard by a step, hold, restore 10–100
-times slower, and often keep a long-term adaptation. This ECM's long-term stage is a
-learned retard, cleared at engine stop, and a latch that swaps in a second timing table
-(section 5).
+times slower, and often keep a long-term adaptation.
+
+**What this ECM's layer 1 does, read from the knock task on 2026-12-29** (code, not
+measured):
+
+- One retard for all cylinders: about 1.2° per knock event, recovering at about 5° per
+  second, limited to 9° (6° above 6,000 rpm, none below a base fuel schedule of about
+  16,400).
+- Its "learned" retard is the last retard below and above 3,000 rpm, kept while knock
+  control is paused and cleared at engine stop. Nothing lasts past a key cycle.
+- The HI DET latch that selects the second timing table cannot be set by knock on this
+  calibration (section 5). Its input follows only the below-3,000 rpm word.
+- **So the ECM has no lasting response to knock.** After each event it is back at full
+  timing in a quarter of a second. The lasting stage is either the latch, with its
+  threshold moved, or the Pi's layer 3.
+- **The Pi misses short events.** The `tuning` capture reads the retard every 0.50 s, so
+  a single event is seen about half the time. "Retard 0 on every read" (2026-12-29) shows
+  no sustained knock; it does not exclude isolated events.
+- **The better input is already cataloged and not captured:** per-cylinder knock
+  intensity and the threshold in force (`mem:ECM_KNOCK_INTENSITY_IDX1`–`6`,
+  `ECM_KNOCK_THRESHOLD_IDX1`–`6`). Their ratio is knock margin on every read, with or
+  without an event, and it shows whether the sensors hear anything over the blower.
 
 **Layer 2 is what production ECUs do with a sensor this one lacks.** The ECM already
 retards on intake temperature: 1° at 46 °C rising to 7° at 94 °C, about 0.11° per °C
@@ -236,6 +255,12 @@ shows that.
 
 Each step states its pass condition before it runs. Stop at any step that fails.
 
+- [ ] **S0. Capture knock margin.** Add the intensity and threshold windows to the
+  `tuning` capture (two more reads per round). Pass: on one boosted drive, intensity
+  moves with load and stays under threshold where no retard is read. A flat intensity
+  means the channel or the sensors are not doing what the code says. Do this before
+  moving the latch threshold: a sensor that reads blower noise near threshold would
+  trip a low threshold falsely.
 - [ ] **S1. Known answers first.** The controller, run over synthetic inputs: a charge
   ramp from 20 to 80 °C gives section 4's table; a frozen input gives the hot
   substitute; a burst of retard events in one cell trips the rate test, and the same
