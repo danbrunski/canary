@@ -56,16 +56,23 @@ acquisition_build() {
   acquisition_source_rev "${home}" "${user}" >"${ACQUISITION_STAMP}"
 }
 
+#: The programs acquisition_run left on their old build, for acquisition_replace.
+ACQUISITION_OLD=""
+#: How long acquisition_replace waits for the daemon to catch up.
+ACQUISITION_HANDOVER_SECONDS="${CANARY_ACQUISITION_HANDOVER_SECONDS:-60}"
+
 # acquisition_run <wanted> <rebuilt 0|1>: run the wanted ones, stop the others.
-# A program that was not rebuilt is not restarted: it is holding the data the
-# restarting daemon is about to ask for.
+# None that is running is restarted here, rebuilt or not: it holds everything
+# since the old daemon began to stop, and the new one is about to ask for it. On
+# 2026-12-30 that was 25 s of a drive, thrown away by a restart at this point.
 acquisition_run() {
   local program
+  ACQUISITION_OLD=""
   for program in "${ACQUISITION_PROGRAMS[@]}"; do
     if grep -qx "${program}" <<<"$1"; then
       systemctl enable "${program}.service" || return $?
-      if [[ "$2" -eq 1 ]]; then
-        systemctl restart "${program}.service" || return $?
+      if [[ "$2" -eq 1 ]] && systemctl is-active --quiet "${program}.service"; then
+        ACQUISITION_OLD+="${program} "
       else
         systemctl start "${program}.service" || return $?
       fi
@@ -73,4 +80,38 @@ acquisition_run() {
       systemctl disable --now "${program}.service" || return $?
     fi
   done
+}
+
+# acquisition_caught_up <status url> <program>: whether the daemon is connected
+# to it and has taken everything it held.
+acquisition_caught_up() {
+  curl -fsS --max-time 5 "$1" 2>/dev/null | python3 -c '
+import json, sys
+name = {"canary-can-rx": "can_receiver", "canary-adc": "hat_adc"}[sys.argv[1]]
+try:
+    state = (json.load(sys.stdin).get("health") or {}).get(name) or {}
+except ValueError:
+    sys.exit(1)
+sys.exit(not (state.get("connected") and state.get("pending") == 0))
+' "$2"
+}
+
+# acquisition_replace <status url>: put the new build in place of each program
+# acquisition_run left alone. Call it once the new daemon answers. A daemon that
+# cannot talk to the old build never catches up, so the wait has an end.
+acquisition_replace() {
+  local program deadline
+  for program in ${ACQUISITION_OLD}; do
+    deadline=$((SECONDS + ACQUISITION_HANDOVER_SECONDS))
+    until acquisition_caught_up "$1" "${program}"; do
+      if ((SECONDS >= deadline)); then
+        echo "WARNING: the daemon did not take everything ${program} held; replacing it anyway" >&2
+        break
+      fi
+      sleep 0.5
+    done
+    systemctl restart "${program}.service" || return $?
+    echo "${program}: now running the new build"
+  done
+  ACQUISITION_OLD=""
 }

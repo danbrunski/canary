@@ -238,6 +238,17 @@ it hands data to Python. What helps is a separate process, or not creating the P
   - `vehicle_state` read `parked` 10 s after the bus went quiet and `ignition_only` 1 s after the
     long key-off ended.
 
+  **In the truck** (2026-12-30, `95c44b2c`):
+  - **What the daemon alone lost at that day's cold start: about 87,000 frames.** 44,125 arrived
+    before anything listened, 42,630 overflowed its socket. It stored its first frame 40 s after
+    it was started.
+  - **With the receiver, key on, engine off:** an 8 s freeze and a restart lost nothing. The 11
+    ids that change on nearly every frame, and every ECM reply, were stored completely.
+  - **The updater threw away 24.7 s of that drive.** The old daemon needed 23 s to finalize its
+    capture, the receiver kept the bus meanwhile, and then the updater restarted the receiver
+    because its code had changed. It now leaves the old one running until the new daemon has
+    taken everything, and only then replaces it (`acquisition_replace`).
+
   This Pi has no Torch, so its cold start is not the truck's, and the first `daemon` run used
   `vcan`, the others `vxcan`. (`vcan` hands a frame back as sent by this host, and the receiver
   leaves those out, so on `vcan` it correctly stores nothing.) Scripts and results:

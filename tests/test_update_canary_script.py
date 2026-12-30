@@ -16,6 +16,7 @@ what makes the re-exec behaviour (S02.2) observable.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -80,6 +81,13 @@ if [[ "$1" == "restart" && "$2" == "canary.service" ]]; then
   n=$(cat "${SHIM_STATE}/restarts" 2>/dev/null || echo 0)
   echo $((n + 1)) >"${SHIM_STATE}/restarts"
 fi
+# Which acquisition programs run, across the harness's runs.
+unit="${SHIM_STATE}.units/${@: -1}"
+case "$1" in
+  start | restart) mkdir -p "${SHIM_STATE}.units" && touch "${unit}" ;;
+  disable) rm -f "${unit}" ;;
+  is-active) [[ -e "${unit}" ]] || exit 3 ;;
+esac
 exit 0
 """
 )
@@ -288,6 +296,7 @@ def harness(tmp_path: Path) -> Harness:
         "CANARY_ACQUISITION_BIN_DIR": str(tmp_path / "acquisition"),
         "CANARY_HEALTH_WAIT_SECONDS": "3",
         "CANARY_HEALTH_POLL_SECONDS": "0.05",
+        "CANARY_ACQUISITION_HANDOVER_SECONDS": "1",
         "CANARY_STATUS_URL": "http://shim/status",
         "SHIM_LOG": str(shim_log),
         "SHIM_STATE": str(shim_state),
@@ -876,6 +885,10 @@ def test_summary_block_names_every_outcome(harness: Harness) -> None:
 USES_CAN_RX = {"SHIM_ACQUISITION": "canary-can-rx\n"}
 
 
+def _status(pending: int, *, program: str = "can_receiver", connected: bool = True) -> str:
+    return json.dumps({"health": {program: {"connected": connected, "pending": pending}}})
+
+
 def _with_cargo(harness: Harness) -> None:
     # Where rustup puts it: on no PATH that root or a service has.
     _write_exec(harness.tmp / ".cargo" / "bin" / "cargo", _CARGO_SHIM)
@@ -898,8 +911,9 @@ def test_the_receiver_is_built_once_and_then_left_running(harness: Harness) -> N
     built = installed.read_text()
     lines = harness.log_lines()
     assert lines.index("systemctl restart canary.service") < lines.index(
-        "systemctl restart canary-can-rx.service"
+        "systemctl start canary-can-rx.service"
     ), "a refused daemon restart must leave the receiver alone"
+    assert not harness.calls("systemctl restart canary-can-rx.service"), "it is new already"
 
     # Restarting it would throw away the frames the new daemon asks it for.
     harness.commit_upstream("docs", **{"docs/readme.md": "new docs\n"})
@@ -910,10 +924,46 @@ def test_the_receiver_is_built_once_and_then_left_running(harness: Harness) -> N
     assert installed.read_text() == built
 
     harness.commit_upstream("rx", **{"rust/canary_acq/src/lib.rs": "// new\n"})
-    third = harness.run(**USES_CAN_RX)
+    third = harness.run(SHIM_STATUS_JSON=_status(0), **USES_CAN_RX)
     assert "acquisition programs: ran (rust/canary_acq changed)" in third.stdout
+    assert "canary-can-rx: now running the new build" in third.stdout
     assert harness.calls("systemctl restart canary-can-rx.service")
     assert installed.read_text() != built
+
+
+def test_the_old_receiver_runs_until_the_new_daemon_has_what_it_held(harness: Harness) -> None:
+    """2026-12-30: the updater replaced it 24 s after the old daemon had begun to
+    stop, and with it went those 24 s of a drive."""
+    _with_cargo(harness)
+    assert harness.run(**USES_CAN_RX).returncode == 0
+    harness.commit_upstream("rx", **{"rust/canary_acq/src/lib.rs": "// new\n"})
+
+    result = harness.run(SHIM_STATUS_JSON=_status(0), **USES_CAN_RX)
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = harness.log_lines()
+    daemon = lines.index("systemctl restart canary.service")
+    receiver = lines.index("systemctl restart canary-can-rx.service")
+    # Answering is not enough: the health check is one question, this another.
+    assert sum(line.startswith("curl ") for line in lines[daemon:receiver]) >= 2
+    assert not harness.calls("systemctl start canary-can-rx.service")
+    assert "did not take everything" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    "status",
+    [_status(5000), _status(0, connected=False), "{}"],
+    ids=["behind", "not-connected", "older-daemon"],
+)
+def test_a_daemon_that_never_catches_up_does_not_keep_the_old_receiver(
+    harness: Harness, status: str
+) -> None:
+    _with_cargo(harness)
+    assert harness.run(**USES_CAN_RX).returncode == 0
+    harness.commit_upstream("rx", **{"rust/canary_acq/src/lib.rs": "// new\n"})
+    result = harness.run(SHIM_STATUS_JSON=status, **USES_CAN_RX)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "did not take everything canary-can-rx held" in result.stderr
+    assert harness.calls("systemctl restart canary-can-rx.service")
 
 
 def test_the_adc_reader_can_be_added_to_the_receiver(harness: Harness) -> None:
@@ -927,7 +977,7 @@ def test_the_adc_reader_can_be_added_to_the_receiver(harness: Harness) -> None:
     installed = harness.tmp / "acquisition" / "canary-adc"
     assert installed.read_text().startswith("built canary-adc")
     assert harness.calls("systemctl enable canary-adc.service")
-    assert harness.calls("systemctl restart canary-adc.service")
+    assert harness.calls("systemctl start canary-adc.service")
     # Swapped for the thread again: only the reader goes.
     harness.run(**USES_CAN_RX)
     assert harness.calls("systemctl disable --now canary-adc.service")

@@ -513,6 +513,14 @@ wait_healthy() {
   done
 }
 
+# The new Rust programs, once the restarted daemon has what the old ones held.
+# Not fatal: the daemon is up, and it keeps asking for a program that is not.
+replace_acquisition() {
+  [[ -r "${ACQUISITION_LIB}" ]] || return 0
+  acquisition_replace "${STATUS_URL}" \
+    || echo "WARNING: an acquisition program did not restart; see /status health" >&2
+}
+
 # ---------------------------------------------------------------------------
 # Forward
 # ---------------------------------------------------------------------------
@@ -539,6 +547,7 @@ else
     healthy=1
     SUMMARY_HEALTH="ok after ${HEALTH_SECONDS} s"
     echo "${STATUS_URL} answered after ${HEALTH_SECONDS} s"
+    replace_acquisition
   else
     SUMMARY_HEALTH="FAILED (no answer from ${STATUS_URL} within ${HEALTH_SECONDS} s)"
     echo "CANary did not answer at ${STATUS_URL} within ${HEALTH_WAIT_SECONDS} s." >&2
@@ -591,6 +600,7 @@ if [[ "${healthy}" -ne 1 ]]; then
     SUMMARY_ROLLBACK="rolled back to ${before}; healthy after ${HEALTH_SECONDS} s"
     SUMMARY_RESULT="update failed; rolled back to ${before}"
     echo "${STATUS_URL} answered after ${HEALTH_SECONDS} s on ${before}"
+    replace_acquisition
     finish "${EXIT_ROLLED_BACK}"
   fi
   SUMMARY_ROLLBACK="rolled back to ${before}; still no answer within ${HEALTH_SECONDS} s"
