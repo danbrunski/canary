@@ -135,7 +135,7 @@ def test_the_contract_validates_and_names_every_state_refusal_and_blocker() -> N
 def test_every_python_reference_resolves_and_every_rust_symbol_exists() -> None:
     for op in _contract().operations:
         module_name, attr = op.python.split(":")
-        if module_name == "src.analysis.ecu_state_models":
+        if module_name == "src.analysis.nissan_1zs44a_state_models":
             continue  # checked by test_ecu_twin_state_vectors.py (E05.3's module)
         assert callable(getattr(importlib.import_module(module_name), attr)), op.python
         *path, name = op.rust.split("::")

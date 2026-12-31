@@ -19,9 +19,8 @@ schema_version: 1
 # (10-10 and 10-27 sessions); no session median is under 79. So there is no
 # altitude trip after 2026-09-22 on this disk, and none is labelled.
 #
-# The supercharger build is the one `corpus_boundary` set here. Whether the
-# L01.7 fuel-pump change is one is an open operator question (A02.7); flashes
-# carry their own boundary.
+# Two `corpus_boundary` events are set here, the fuel pump (as the vehicle ledger
+# has it, L01.7) and the supercharger build; flashes carry their own boundary.
 events:
   - id: ltft-cleared-battery-disconnect-2026-06-28
     kind: novelty
@@ -281,6 +280,20 @@ events:
       drive. The anomaly-detector review's highway flooding example
       (data/analyses/2026-09-22-anomaly-detector-review.md).
     affected_channels: [obd:BAROMETRIC_PRESSURE]
+
+  - id: fuel-pump-2026-10-25
+    kind: intervention
+    title: Fuel pump module replaced; idle rail pressure about 48 to 56 psi on the gauge
+    start: 2026-10-25T00:00:00Z
+    end: 2026-10-26T00:31:59Z
+    end_basis: approximate
+    corpus_boundary: true
+    provenance: >-
+      Vehicle ledger 845f72c1 (kind repair, corpus_boundary true; a date, no time).
+      The interval is the gap between the two hardware configurations in
+      engine_sim_contract.yaml: nothing was recorded inside it. Same tune on both
+      sides and LTFT 0.00: warm-idle STFT read +7.9 / +7.5 % on 2026-10-10 and
+      -6.0 % on 2026-10-26 (IAT 52 against 14-23 degC).
 
   - id: supercharger-build-2026-12-25
     kind: intervention

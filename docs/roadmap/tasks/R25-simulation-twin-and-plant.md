@@ -20,7 +20,7 @@ making one of those a public name with one owner.
 
 The cross-cutting copies found here (the reasoned-refusal exception, `_Strict`,
 load-YAML-and-hash, canonical hashing, `_aware`) are in
-[R24](R24-shared-primitives.md) and are prerequisites for R25.2 and R25.5.
+[R24](archive/R24-shared-primitives.md) and are prerequisites for R25.2 and R25.5.
 
 **Persisted hashes.** Design, contract, rules and evidence hashes are stored.
 Any item that moves a model or a serializer needs a fixture proving the hash
@@ -796,7 +796,7 @@ did not change.
     `sorted(sessions)` sites, not four: the fifth is the `for name in
     sorted(sessions)` in the same function.)
 
-- [ ] **R25.12 Operator question: where does one ECM program's model live?**
+- [x] **R25.12 Operator question: where does one ECM program's model live?**
   `ecu_state_models.py` (1,765 lines) is the decoded RAM and calibration
   logic of a single program (`0xFFFF2EE0`, `UPREV_MAGIC`), and
   `paired_scenarios.py` hard-codes `0xFFFF283F` and `COOLANT_BYTE_OFFSET = 50`
@@ -805,6 +805,11 @@ did not change.
   moving them to YAML is not a cheap win. The cheap step is to name the
   module for its program, the way `recipes/nissan_xterra_2008.py` is. Whether
   a second platform's ECM model is planned decides how far to go.
+  *Done 2026-12-31, the cheap step:* no second program's model is planned in any
+  roadmap document, so the module is now `src/analysis/nissan_1zs44a_state_models.py`.
+  No alias. Nothing moved to YAML; if a second program's model is ever written, that is
+  the time to decide it. `0xFFFF283F` and `COOLANT_BYTE_OFFSET` stay in the
+  timing slice, `src/analysis/sim_timing.py`, which imports that module.
 
 ## Looked at and fine
 

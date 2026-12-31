@@ -5383,7 +5383,7 @@ memory:
           1): 24 at 700 rpm X 32, 33 at 2,500 rpm X 64, 22 at 4,400 rpm X 112.
     notes: >-
       No known answer expressible in the relation schema (it is a quotient of
-      four channels); src.analysis.ecu_state_models.timing_term_27c6 computed
+      four channels); src.analysis.nissan_1zs44a_state_models.timing_term_27c6 computed
       from same-window reads of mem:ECM_TIMING_CHARGE_TERM,
       mem:ECM_TIMING_RATE_WORD and mem:ECM_TIMING_LOAD_CURVE is the check.
   - name: ECM_BASE_TIMING

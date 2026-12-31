@@ -4,7 +4,7 @@
 //!
 //! The Python modules named there (`src/decode/ecm_lookup.py`,
 //! `src/decode/target_phi_command.py`, `src/decode/fuel_comp_load.py`,
-//! `src/analysis/ecu_state_models.py`) are the executable reference. This
+//! `src/analysis/nissan_1zs44a_state_models.py`) are the executable reference. This
 //! crate is a second implementation, checked against the same vectors
 //! (`tests/fixtures/ecu_twin/*.json`), never a replacement for them.
 //!
@@ -38,7 +38,7 @@ pub mod uprev;
 pub const CONTRACT_VERSION: u32 = 1;
 /// `src.decode.ecm_lookup.KERNEL_VERSION`: the lookup arithmetic.
 pub const KERNEL_VERSION: u32 = 1;
-/// `src.analysis.ecu_state_models.MODEL_VERSION`: the state models.
+/// `src.analysis.nissan_1zs44a_state_models.MODEL_VERSION`: the state models.
 pub const STATE_MODEL_VERSION: u32 = 1;
 
 /// Why the contract refuses an input. One kind per contract `refusals` entry;

@@ -59,7 +59,7 @@ from src.analysis.ecu_application import (
     ApplicationModelRefusalError,
     check_image,
 )
-from src.analysis.ecu_state_models import byte_curve16
+from src.analysis.nissan_1zs44a_state_models import byte_curve16
 from src.analysis.rom_map import RomMap, check_program_constants, read_program_constant
 from src.decode import air_charge as kernel
 from src.decode.ecm_lookup import BYTE_MAX

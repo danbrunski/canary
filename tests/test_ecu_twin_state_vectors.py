@@ -1,5 +1,5 @@
 """E06.1/E06.2: the contract's one stateful path (UpRev map selection, E05.3's
-``src.analysis.ecu_state_models``) as language-neutral vectors.
+``src.analysis.nissan_1zs44a_state_models``) as language-neutral vectors.
 
 ``tests/fixtures/ecu_twin/state_vectors.json`` is exactly what
 ``tests/ecu_twin_vectors.py`` builds from the reference; every vector, hand
@@ -15,7 +15,7 @@ import subprocess
 import sys
 from typing import Any
 
-from src.analysis import ecu_state_models
+from src.analysis import nissan_1zs44a_state_models
 from src.paths import REPO_ROOT
 from tests import ecu_twin_vectors as vectors
 
@@ -68,29 +68,29 @@ def test_the_reference_reproduces_every_state_vector_and_hand_answer() -> None:
 
 def test_the_state_model_version_agrees_with_the_contract_and_the_rust_core() -> None:
     contract = vectors.contract()
-    assert contract["state_model_version"] == ecu_state_models.MODEL_VERSION
+    assert contract["state_model_version"] == nissan_1zs44a_state_models.MODEL_VERSION
     lib = (REPO_ROOT / "rust" / "ecu_twin_core" / "src" / "lib.rs").read_text()
     assert re.search(
-        rf"pub const STATE_MODEL_VERSION: u32 = {ecu_state_models.MODEL_VERSION};", lib
+        rf"pub const STATE_MODEL_VERSION: u32 = {nissan_1zs44a_state_models.MODEL_VERSION};", lib
     )
     for op in contract["operations"]:
         if op["id"] in STATE_OPS:
             module, attr = op["python"].split(":")
-            assert module == "src.analysis.ecu_state_models"
-            assert callable(getattr(ecu_state_models, attr))
+            assert module == "src.analysis.nissan_1zs44a_state_models"
+            assert callable(getattr(nissan_1zs44a_state_models, attr))
 
 
 def test_every_inventoried_state_model_kernel_exists() -> None:
     """The contract's inventory names E05.3/E05.4 kernels still outside it."""
     for entry in vectors.contract()["inventory"]:
         module, _, attr = entry["python"].partition(":")
-        if module == "src.analysis.ecu_state_models":
-            assert callable(getattr(ecu_state_models, attr)), entry["python"]
+        if module == "src.analysis.nissan_1zs44a_state_models":
+            assert callable(getattr(nissan_1zs44a_state_models, attr)), entry["python"]
 
 
 def test_the_state_models_compute_from_supplied_values_alone() -> None:
     code = (
-        "import sys, json\nimport src.analysis.ecu_state_models\n"
+        "import sys, json\nimport src.analysis.nissan_1zs44a_state_models\n"
         "print(json.dumps(sorted(m for m in sys.modules if m.startswith('src.'))))"
     )
     out = subprocess.run(
@@ -102,5 +102,5 @@ def test_the_state_models_compute_from_supplied_values_alone() -> None:
         cwd=REPO_ROOT,
     )
     loaded = set(json.loads(out.stdout))
-    assert loaded <= {"src.analysis", "src.analysis.ecu_state_models", "src.decode",
+    assert loaded <= {"src.analysis", "src.analysis.nissan_1zs44a_state_models", "src.decode",
                       "src.decode.ecm_lookup"}, loaded  # fmt: skip

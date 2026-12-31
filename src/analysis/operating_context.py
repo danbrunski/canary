@@ -19,7 +19,7 @@ One provider, shared rather than restated:
   :func:`src.analysis.target_phi.resolve_slot`) and the lookup arithmetic
   (:func:`src.decode.ecm_lookup.lookup_2d`).
 - **E05** owns the program identity (:func:`src.analysis.ecu_application.check_image`),
-  the timing-trim selection (:func:`src.analysis.ecu_state_models.selected_timing_trim`),
+  the timing-trim selection (:func:`src.analysis.nissan_1zs44a_state_models.selected_timing_trim`),
   and what is still assumed between the image and the RAM a lookup reads: each
   lookup's applicability is computed from its node in the application model.
 
@@ -67,7 +67,7 @@ from src.analysis.ecu_application import (
     applicability,
     check_image,
 )
-from src.analysis.ecu_state_models import (
+from src.analysis.nissan_1zs44a_state_models import (
     TRIM_COLD_AT_OR_BELOW,
     TRIM_RPM_AXIS_SCALE,
     TRIM_VALUE_MASK,

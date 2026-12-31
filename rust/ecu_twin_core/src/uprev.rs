@@ -1,5 +1,5 @@
 //! UpRev map selection, the one stateful path in the trial
-//! (`src/analysis/ecu_state_models.py`; contract operations `uprev_step`,
+//! (`src/analysis/nissan_1zs44a_state_models.py`; contract operations `uprev_step`,
 //! `uprev_power_on`, `loaded_slot`).
 //!
 //! State is explicit and nullable: `None` is *unobserved*, never a default.

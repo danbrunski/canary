@@ -62,7 +62,7 @@ import pandas as pd
 
 from src.analysis.behavior_validation_evaluation import evaluate_rows
 from src.analysis.behavior_validation_inputs import stamp_profile_exclusions
-from src.analysis.ecu_state_models import TRIM_VALUE_MASK, trim_lookup
+from src.analysis.nissan_1zs44a_state_models import TRIM_VALUE_MASK, trim_lookup
 from src.analysis.operating_context import (
     ACQUIRED,
     ContextProvider,

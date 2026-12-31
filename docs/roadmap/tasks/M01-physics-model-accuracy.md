@@ -366,9 +366,9 @@ does, the fix is a spec change and a retrain is owed (the 2026-09 IF incident).
     arithmetic for the supercharger rests on this scale (the implied
     full-throttle pulse is 11.2 ms at 5,500 rpm, 51 % duty).
 
-- [~] **M01.6 Small items in `derived.py`.** Two of three bullets done
-  2026-11-13; the collector's snap-to-zero is measured and left for an
-  operator decision (below).
+- [x] **M01.6 Small items in `derived.py`.** Two of three bullets done
+  2026-11-13; the collector's snap-to-zero is measured and stays as it is
+  (decided 2026-12-31, below).
   - `_estimated_power_kw`'s fuel-energy route scales with fuel flow. Rich of
     stoich the extra fuel does not burn, so at λ 0.85 it reads about 18 %
     high. Cap the energy at the stoichiometric fuel for the air, or do not
@@ -472,7 +472,7 @@ does, the fix is a spec change and a retrain is owed (the 2026-09 IF incident).
       On 2026-10-27T173734 (GPS speed at 10 Hz, 1,029 s): rectangle
       12,058.2 m, trapezoid 12,111.2 m, road-speed integral (`obd:SPEED` ÷
       0.9203, trapezoid, same window) 12,113.2 m.
-    - [~] *Snap-to-zero measured, not changed.* It lives in
+    - [x] *Snap-to-zero measured, not changed.* It lives in
       `gps_collector.reading_to_records` (`_STATIONARY_SPEED_KMH` = 5), at
       storage time, so the stored `gps:speed` is snapped; it exists for the
       segmenter's stopped modes (`speed_max: 0`), not for the odometer, which
@@ -494,6 +494,8 @@ does, the fix is a spec change and a retrain is owed (the 2026-09 IF incident).
       channel; parked drift above stays out because OBD reads 0); (c) store
       `gps:speed` unsnapped and move the snap into the segmenter, which sees
       `obd:SPEED` (changes stored data and the mode labels it feeds).
+      **Decided 2026-12-31: (a)**, the recommended answer, on the operator's word to
+      use it.
 
 ## Part B — Driving dyno
 
@@ -800,7 +802,7 @@ them; absolute and "corrected" figures do not.
       25 squat and road-load floats that changed only by noise on
       regeneration (relative ≤ 1e-9) were restored to the pinned values.
 
-- [~] **M01.9 (Out of range) SAE J1349 is applied at 63–82 kPa.**
+- [x] **M01.9 (Out of range) SAE J1349 is applied at 63–82 kPa.**
   `dyno_power._j1349_factor` implements the right formula
   (`1.18·(99/p_dry)·√((T+273)/298) − 0.18`). The standard limits the test
   conditions to roughly 90–105 kPa dry and 15–35 °C (from memory of the
@@ -815,7 +817,7 @@ them; absolute and "corrected" figures do not.
   It is also applied to wheel power, though the 0.85 is engine friction.
   - Already right: the workbench compares uncorrected curves; the correction
     refuses forced induction and a vapor pressure that leaves no dry air.
-  - [~] Every corrected curve carries a range flag ("extrapolated: N kPa is
+  - [x] Every corrected curve carries a range flag ("extrapolated: N kPa is
     outside J1349's range") and the temperature source it used. Decide
     whether a correction this far out is shown at all, or only the density
     ratio beside it.
@@ -843,6 +845,8 @@ them; absolute and "corrected" figures do not.
       corrected curve today: the workbench calls `compute_power` without a
       correction, so the UI is unchanged. Recommendation: show only the
       uncorrected curve with the density ratio, and keep the factor as data.
+      **Decided 2026-12-31: as recommended**, on the operator's word to use it. No
+      code changes, because nothing displays a corrected curve.
 
 - [x] **M01.10 (Approximation) A speed-scale error enters power squared.**
   `P = F·v`, and both `a` and `v` scale with the speed ratio. The
@@ -1441,6 +1445,9 @@ them; absolute and "corrected" figures do not.
     taken with the rail fully bled, it already is the vented measurement and
     the offset is −1.85 psi. If residual pressure was possible, do the vented
     read the comment plans.
+    *Operator, 2026-12-31: the rail was **not** fully bled for that reading, so it is
+    not the vented measurement. They will take one open to atmosphere; `offset` stays
+    0.0 until then.*
   - [ ] Record whether the sender is sealed-gauge or vented. A sealed sender
     would read 21 kPa low at 80 kPa ambient; the +1.85 psi zero argues
     against it, but the check is not written down.

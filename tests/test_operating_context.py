@@ -181,7 +181,7 @@ def test_timing_trim_reads_rpm_0xcc93_bfs_x_0xcc83_masked_and_selected_by_hi_det
 
 
 def test_timing_trim_transpose_and_unmasked_controls_fail(resolved: ResolvedContext) -> None:
-    from src.analysis.ecu_state_models import trim_lookup
+    from src.analysis.nissan_1zs44a_state_models import trim_lookup
 
     a = resolved.trim_a
     assert (a.row_axis_id, a.column_axis_id) == ("timing_trim_rpm_axis", "timing_trim_load_axis")

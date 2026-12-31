@@ -310,12 +310,13 @@ The missing piece is the **authorized flash transport** that plugs into
     first, truck after, each asked for in those words at that time. Nothing
     above is that permission.
 
-- [~] **E. Two formats, detected, and the write that switches between them.**
+- [x] **E. Two formats, detected, and the write that switches between them.**
   (d02ecfe3, eba5abb0) The operator's goal, stated 2026-12-29: load a recent
   UpRev tune onto the bench ECU, revert that ECU to stock, and on the truck
   flash a format of our own and revert it to UpRev -- with the application
   detecting which format it is in and deciding whether the intended operation
-  is safe.
+  is safe. *Closed 2026-12-31: every item below is done. The bench half ran on
+  2026-12-29; putting our format on the truck is W12.E2.*
 
   **The measurement that shaped it** (laptop diff of the real images,
   2026-12-29: the bench's `1ZS02C-bench-cdec70b9.bin` against

@@ -131,7 +131,7 @@ night, so the newest section is already out of date.
     instrument; the feed enters on the driver side, so it mostly sees bank 2.
   - *Done 2026-11-12:* SKILL.md boundary 2 (fitted vs pending, window 2026-10-10..26, place a session against the pump), the "AEM CAN gauge" sentence (now the analog output through the USB ADC) and a new engine-and-ecu.md section "Fuel pressure: the pump and the AEM channel"; the fuel-system row now says the module is gone. Checked `supercharger-build.md` F0 (53.78 vs 50.79 psi, +3.0 -> +1.3 psi, +2.5-3 % flow), `docs/aem-fuel-pressure-analog-input.md` (503.9 Hz, 5-sample mean unless `analog_full_rate`, 176 Hz steps, >= 0.5 s, +1.8 psi), `2026-10-08-fuel-pulsation-capture.md` (driver side = bank 2). **Not verified:** the item's "since 2026-10-04T21:52Z" hour is in no tracked source, so the skill says "flashed 2026-10-04".
 
-- [~] **L01.7 `labelled_events.yaml` has no entry for the pump.** The skill
+- [x] **L01.7 `labelled_events.yaml` has no entry for the pump.** The skill
   tells the reader to record the build as an `intervention`; the first part of
   it is in the truck and unrecorded, so nothing stops a fuel comparison from
   pooling across it. Add the event with the 2026-10-10..10-26 window. Whether
@@ -140,6 +140,12 @@ night, so the newest section is already out of date.
   `ltft-cleared-flash-2026-09-20` still says "still relearning"; close it with
   the 2026-11-08 result.
   - *Partial 2026-11-12:* Text only, as instructed: SKILL.md boundary 2 now says the pump is unrecorded in `labelled_events.yaml` and that the `corpus_boundary` call is the operator's. **Remaining:** (a) the `labelled_events.yaml` entry for the 2026-10-10..10-26 pump window, and (b) closing the `ltft-cleared-flash-2026-09-20` title ("still relearning") with the 2026-11-08 result. Both are data edits, not made. **Operator question:** is the pump a `corpus_boundary: true` intervention (a ~3 % delivery step that closed-loop trim absorbs), or an unflagged `intervention`?
+  - *Done 2026-12-31:* `labelled_events.yaml` has `fuel-pump-2026-10-25` with
+    `corpus_boundary: true`. The operator had already answered: their ledger entry
+    (845f72c1) marks it a boundary. It is more than the 3 % above: with the same tune and
+    LTFT at 0.00, warm-idle STFT went from +7.9 / +7.5 % to -6.0 %. The pooled retrain
+    corpus of 2026-12-10 spanned it; the supercharger has ended that corpus anyway. The
+    2026-09-20 title was already closed (A02.7).
 
 - [x] **L01.8 Speed and gearing: the truck is on 4.08 axles and the skill never
   says so.** It is in `docs/ecu-firmware-analysis.md` ("The 4.08 regear makes

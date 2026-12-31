@@ -87,8 +87,8 @@ def test_the_definition_schema_is_defined_once() -> None:
 def test_the_range_validators_have_one_home() -> None:
     """A module may import ``BYTE_MAX`` / ``WORD_MAX`` (the same object); none defines its own
     or keeps a private ``_byte`` / ``_word`` / ``_whole``."""
-    ecu_state_models = importlib.import_module("src.analysis.ecu_state_models")
-    for module in (air_charge, fuel_comp_load, ecu_state_models):
+    nissan_1zs44a_state_models = importlib.import_module("src.analysis.nissan_1zs44a_state_models")
+    for module in (air_charge, fuel_comp_load, nissan_1zs44a_state_models):
         for name in ("_byte", "_word", "_whole"):
             assert not hasattr(module, name), f"{module.__name__}.{name}"
         for name in ("BYTE_MAX", "WORD_MAX"):

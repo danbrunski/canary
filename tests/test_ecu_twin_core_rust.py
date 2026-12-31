@@ -24,7 +24,7 @@ from typing import Any
 
 import pytest
 
-from src.analysis import ecu_state_models as sm
+from src.analysis import nissan_1zs44a_state_models as sm
 from src.decode import ecm_lookup, fuel_comp_load
 from src.decode.target_phi_command import GateConstants, target_command
 from tests import ecu_twin_vectors as vectors

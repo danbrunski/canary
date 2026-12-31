@@ -1858,8 +1858,8 @@ RULES: tuple[Rule, ...] = (
         name="range-validator-copied",
         why=(
             "a raw count's range check is src.decode.ecm_lookup.require_byte / require_word / "
-            "require_whole (R25.11): ecu_state_models, fuel_comp_load and air_charge each "
-            "carried their own _byte/_word/_whole and BYTE_MAX/WORD_MAX, and the messages "
+            "require_whole (R25.11): nissan_1zs44a_state_models, fuel_comp_load and air_charge "
+            "each carried their own _byte/_word/_whole and BYTE_MAX/WORD_MAX, and the messages "
             "drifted. Call the shared one; a message a test pins is its `within` wording"
         ),
         roots=("src", "scripts", "tools"),

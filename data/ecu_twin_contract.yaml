@@ -17,7 +17,7 @@
 # both vector files must follow, or the contract test fails.
 
 contract_version: 1
-# src.decode.ecm_lookup.KERNEL_VERSION and src.analysis.ecu_state_models.MODEL_VERSION.
+# src.decode.ecm_lookup.KERNEL_VERSION and src.analysis.nissan_1zs44a_state_models.MODEL_VERSION.
 kernel_version: 1
 state_model_version: 1
 program:
@@ -269,7 +269,7 @@ operations:
 
   - id: uprev_power_on
     firmware: ["0x0DE1A4"]
-    python: src.analysis.ecu_state_models:uprev_power_on
+    python: src.analysis.nissan_1zs44a_state_models:uprev_power_on
     rust: uprev::uprev_power_on
     inputs: {retained: uprev_state}
     outputs: {state: uprev_state, copied: "u8 slot copied, or null"}
@@ -282,7 +282,7 @@ operations:
 
   - id: uprev_step
     firmware: ["0x0DE358", "0x0DE3E4"]
-    python: src.analysis.ecu_state_models:uprev_step
+    python: src.analysis.nissan_1zs44a_state_models:uprev_step
     rust: uprev::uprev_step
     inputs: {state: uprev_state, inputs_2ee0: u8}
     outputs: {state: uprev_state, copied: "u8 or null", indicator: "bool or null", reason: "string when unevaluable"}
@@ -300,7 +300,7 @@ operations:
 
   - id: loaded_slot
     firmware: ["0xFFFFB004", "0xFFFFB008"]
-    python: src.analysis.ecu_state_models:loaded_slot
+    python: src.analysis.nissan_1zs44a_state_models:loaded_slot
     rust: uprev::loaded_slot
     inputs: {magic: "u32 or null", active_map: "u8 or null"}
     outputs: {slot: "u8", source: "committed | init_default", reason: "uprev_state_unobserved | uprev_not_initialised | uprev_active_map_invalid"}
@@ -311,23 +311,23 @@ operations:
 # The rest of the E02/E05 numerical kernels, and why each is not an operation
 # of this contract version. Python-only until listed under `operations`.
 inventory:
-  - python: src.analysis.ecu_state_models:byte_curve16
+  - python: src.analysis.nissan_1zs44a_state_models:byte_curve16
     firmware: ["0x026BBC", "0x027254"]
     standing: decoded
     why_not_yet: Same arithmetic family as lookup_shift12_q16 (index value >> 4, fraction (value & 15) << 12); next to add with E05.3's pedal flag.
-  - python: src.analysis.ecu_state_models:pedal_flag_next
+  - python: src.analysis.nissan_1zs44a_state_models:pedal_flag_next
     firmware: ["0x055DB2 at 0x055DE0-0x055DFA", "0x05535C"]
     standing: decoded
     why_not_yet: A latch with a hysteresis-band reason; its threshold curve 0xCEDB input (pedal_curve_input) is decoded. Candidate second stateful path.
-  - python: src.analysis.ecu_state_models:enrichment_step
+  - python: src.analysis.nissan_1zs44a_state_models:enrichment_step
     firmware: ["0x055EF0-0x0566BC"]
     standing: blocked
     why_not_yet: enrichment_tick_and_cycle (no time base for its timers).
-  - python: src.analysis.ecu_state_models:trim_lookup
+  - python: src.analysis.nissan_1zs44a_state_models:trim_lookup
     firmware: ["0x026A64", "0x026F9C"]
     standing: decoded
     why_not_yet: lookup_2d on cells masked & 0x7F with bit 7 of the lower-left cell ORed back; add with selected_timing_trim.
-  - python: src.analysis.ecu_state_models:selected_timing_trim
+  - python: src.analysis.nissan_1zs44a_state_models:selected_timing_trim
     firmware: ["0x04E6D8"]
     standing: decoded_partial
     why_not_yet: coolant_blend_divide (the blend band is unevaluable); Main/High Det identity inferred.
@@ -468,7 +468,7 @@ blockers:
     affects: [enrichment_step (not in this contract version)]
     what: >-
       The 0xFFFF84C3 bit 7 tick rate and the 0x020EF2 cycle period are not
-      decoded (src.analysis.ecu_state_models.TIMING_REQUIREMENT), so the
+      decoded (src.analysis.nissan_1zs44a_state_models.TIMING_REQUIREMENT), so the
       enrichment request/commit state machine has no time base. It stays a
       Python-only model, out of this contract version.
     needs: The measurement TIMING_REQUIREMENT names.

@@ -330,9 +330,9 @@ def _op_fuel_comp_load(i: Json, named: Json) -> Json:
 def _state_models() -> Any:
     # The E05.3 state models; imported only by the state operations, so the
     # stateless vectors run without them.
-    from src.analysis import ecu_state_models
+    from src.analysis import nissan_1zs44a_state_models
 
-    return ecu_state_models
+    return nissan_1zs44a_state_models
 
 
 def _to_state(raw: list[int | None]) -> Any:

@@ -1189,7 +1189,7 @@ nodes:
     outside_schedule: 'Application reset path (0x029094 via the thunk 0x028D72), before the main loop.'
     confidence: code
     twin: not_modelled
-    reference_model: src.analysis.ecu_state_models.uprev_power_on
+    reference_model: src.analysis.nissan_1zs44a_state_models.uprev_power_on
     reference_validation: [synthetic]
     evidence: ['listing 0x0DE1A4-0x0DE1E8 (mov.l zeroes at 0xFFFFB000, +8, +0xC)']
 
@@ -1225,7 +1225,7 @@ nodes:
       - {spec: 'mem:ECM_UPREV_MAGIC', address: 0xFFFFB004, relation: identity}
       - {spec: 'mem:ECM_ACTIVE_MAP', address: 0xFFFFB008, relation: identity}
       - {spec: 'mem:ECM_UPREV_MAP_SELECTOR', address: 0xFFFFB003, relation: identity}
-    reference_model: src.analysis.ecu_state_models.uprev_step
+    reference_model: src.analysis.nissan_1zs44a_state_models.uprev_step
     reference_validation: [synthetic]
     evidence:
       - 'listing 0x0DE358-0x0DE3BA and 0x0DE3E4-0x0DE428; task table 0x0219D0 entry 111 = 0x0DA878'
@@ -1282,7 +1282,7 @@ nodes:
     saturation: 'min 255'
     confidence: code
     twin: not_modelled
-    reference_model: src.analysis.ecu_state_models.pedal_comparand
+    reference_model: src.analysis.nissan_1zs44a_state_models.pedal_comparand
     reference_validation: [synthetic]
     evidence: ['listing 0x05535C-0x055384 (the fuel task''s first call)']
 
@@ -1316,7 +1316,7 @@ nodes:
     twin: observed
     observed_as:
       - {spec: 'mem:ECM_PEDAL_ENRICH_FLAGS', address: 0xFFFF2841, relation: bit_0}
-    reference_model: src.analysis.ecu_state_models.PedalFlagModel
+    reference_model: src.analysis.nissan_1zs44a_state_models.PedalFlagModel
     reference_validation: [synthetic]
     evidence:
       - 'listing 0x055DC4-0x055DFA; 0x039048 (0xFFFF1207); 0x026BBC / 0x027254'
@@ -1434,7 +1434,7 @@ nodes:
       - {offset: 0x87A0, mask: 0xFF, equals: 0x44, why: 'multiplier band threshold the reference model implements'}
       - {offset: 0x879F, mask: 0xFF, equals: 0x28, why: '2,000 rpm latch threshold the reference model implements'}
       - {offset: 0x879D, mask: 0xFF, equals: 0xFE, why: '0xFFFF10C5 commit threshold the reference model implements'}
-    reference_model: src.analysis.ecu_state_models.enrichment_request
+    reference_model: src.analysis.nissan_1zs44a_state_models.enrichment_request
     reference_validation: [synthetic]
     evidence: ['listing 0x055EF0-0x056050']
 
@@ -1486,7 +1486,7 @@ nodes:
          why: '0xFFFF1746 >> 8 compared with it (state 7 at 0x0565DE): 0 kills that branch'}
     confidence: code
     twin: not_modelled
-    reference_model: src.analysis.ecu_state_models.enrichment_commit
+    reference_model: src.analysis.nissan_1zs44a_state_models.enrichment_commit
     reference_validation: [synthetic]
     evidence:
       - 'listing 0x056050-0x0566BC (the timer comparisons read cal 0x8794-0x8796, 0x877F-0x8782)'
@@ -1545,7 +1545,7 @@ nodes:
           the corrections were neutral; 64 while PID 0x44 read 1.06 or 0.87).
           `code`, not `observed`: not yet checked against a same-read
           0xFFFF26C0 read.
-    reference_model: src.analysis.ecu_state_models.enrichment_multiplier
+    reference_model: src.analysis.nissan_1zs44a_state_models.enrichment_multiplier
     reference_validation: [synthetic]
     evidence: ['listing 0x0566BE-0x0568B4; stack slot r15+0xC is written only at 0x056822']
 
@@ -1827,7 +1827,7 @@ nodes:
     outside_schedule: 'Task 66 of the 0x020EF2 loop (thunk 0x04EA42), after the fuel task: this cycle''s pedal flag.'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.selected_timing_trim
+    implemented_by: src.analysis.nissan_1zs44a_state_models.selected_timing_trim
     observed_as:
       - {spec: 'mem:ECM_TIMING_TRIM_SELECTED', address: 0xFFFF1777, relation: identity, confidence: code}
       - {spec: 'mem:ECM_TIMING_TRIM_A', address: 0xFFFF177A, relation: identity, confidence: code}
@@ -1881,7 +1881,7 @@ nodes:
     outside_schedule: 'Called by the base-timing task 0x04DE4C (task 74).'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.timing_trim_terms
+    implemented_by: src.analysis.nissan_1zs44a_state_models.timing_trim_terms
     observed_as:
       - {spec: 'mem:ECM_TIMING_TRIM_TERM', address: 0xFFFF2793, relation: identity, confidence: code}
       - {spec: 'mem:ECM_TIMING_TRIM_SUBTRAHEND', address: 0xFFFF11CB, relation: identity, confidence: code,
@@ -1914,7 +1914,7 @@ nodes:
     outside_schedule: 'Coolant processing; copied by the cycle snapshot.'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.coolant_rescaled
+    implemented_by: src.analysis.nissan_1zs44a_state_models.coolant_rescaled
     evidence: ['listing 0x03A1F0-0x03A22C (cmp/ge #10, cmp/ge 0xAA, x 240 by shifts, jsr 0x021C48 with r0 = 0x96)', 'tests/test_timing_rate_term.py hand-worked vectors']
 
   - id: timing_charge_factor
@@ -1938,7 +1938,7 @@ nodes:
     outside_schedule: 'Inside FuelComp_lookup_and_fill_tau (0x03CC3C; group 0x10, task table 0x02189C entry 40), as fuel_comp_lookup.'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.timing_charge_map_10eb
+    implemented_by: src.analysis.nissan_1zs44a_state_models.timing_charge_map_10eb
     rom:
       - {rom_map: base_timing_charge_map, role: 'map 0x9B89 (axes 0xC890 rows as byte x 4, 0xC88C columns)'}
     evidence: ['listing 0x03D0FE-0x03D118 (r4 = 0x9B89, r5 = 0xC890, r6 = 0xC88C, r7 = w1210, stack b104E; jsr 0x026934; store 0xFFFF1177)', 'listing 0x026934 (row search 0x027194, column 0x027114, 4 breakpoints, width 4)']
@@ -1954,7 +1954,7 @@ nodes:
     outside_schedule: 'Base-timing task 0x04DE4C (task 74).'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.timing_term_1512
+    implemented_by: src.analysis.nissan_1zs44a_state_models.timing_term_1512
     rom:
       - {rom_map: base_timing_1512_gain, role: 'cal 0x8538, the 0xFFFF26F2 multiplier (0 on every listed image)'}
     evidence: ['firmware notes 2026-10-17 (0x04B96C)', 'tests/test_timing_rate_term.py hand-worked vectors']
@@ -1979,7 +1979,7 @@ nodes:
     # simulator sweeps it over a stated band (paired_scenarios.CHARGE_WORD_BAND).
     # The decoded arithmetic is the reference until the inputs are computed.
     twin: observed
-    reference_model: src.analysis.ecu_state_models.timing_charge_word_1b24
+    reference_model: src.analysis.nissan_1zs44a_state_models.timing_charge_word_1b24
     reference_validation: [synthetic]
     observed_as:
       - {spec: 'mem:ECM_TIMING_CHARGE_WORD', address: 0xFFFF1B24, relation: identity, confidence: code}
@@ -1997,7 +1997,7 @@ nodes:
     outside_schedule: 'Base-timing task 0x04DE4C (task 74).'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.timing_load_curve_19cb
+    implemented_by: src.analysis.nissan_1zs44a_state_models.timing_load_curve_19cb
     rom:
       - {rom_map: base_timing_load_curve, role: 'curve 0xCD9B at X'}
     observed_as:
@@ -2019,7 +2019,7 @@ nodes:
     outside_schedule: 'Base-timing task 0x04DE4C (task 74).'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.timing_charge_term_17c6
+    implemented_by: src.analysis.nissan_1zs44a_state_models.timing_charge_term_17c6
     observed_as:
       - {spec: 'mem:ECM_TIMING_CHARGE_TERM', address: 0xFFFF17C6, relation: identity, confidence: code}
       - {spec: 'mem:ECM_TIMING_CHARGE_FACTOR', address: 0xFFFF10EB, relation: identity, confidence: code,
@@ -2049,7 +2049,7 @@ nodes:
     outside_schedule: 'Base-timing task 0x04DE4C (task 74).'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.timing_rate_word_15de
+    implemented_by: src.analysis.nissan_1zs44a_state_models.timing_rate_word_15de
     rom:
       - {rom_map: base_timing_rate_map, role: 'map 0x9AF9 at (rpm/50, X)'}
       - {rom_map: base_timing_coolant_curve, role: 'curve 0xCEBB (0xFFFF15DC) at the rescaled coolant byte'}
@@ -2086,7 +2086,7 @@ nodes:
     outside_schedule: 'Base-timing task 0x04DE4C (task 74), before the base timing sum.'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.timing_term_27c6
+    implemented_by: src.analysis.nissan_1zs44a_state_models.timing_term_27c6
     rom:
       - {rom_map: base_timing_time_gain, role: 'cal 0x880D in t'}
       - {rom_map: base_timing_time_offset, role: 'cal 0x8B0C in u'}
@@ -2116,7 +2116,7 @@ nodes:
     outside_schedule: 'Base-timing task 0x04DE4C (task 74).'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.timing_retard_map_3630
+    implemented_by: src.analysis.nissan_1zs44a_state_models.timing_retard_map_3630
     rom:
       - {rom_map: timing_retard_26d9_map, role: 'map 0x9B09 (axes 0xC8FC rpm byte, 0xC904 rescaled coolant)'}
     evidence: ['listing 0x04C580-0x04C5AC (r4 = 0x9B09, r5 = 0xC8FC, r6 = 0xC904; jsr 0x026974)', 'listing 0x026974 (8 breakpoints each, width 8)', 'listing 0x03907A-0x039108 and 0x038FEA-0x039034 (b1206 = min(255, w1204 >> 3); w1210 = w1204 >> 3)']
@@ -2134,7 +2134,7 @@ nodes:
     outside_schedule: 'Base-timing task 0x04DE4C (task 74).'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.timing_term_26d9
+    implemented_by: src.analysis.nissan_1zs44a_state_models.timing_term_26d9
     evidence: ['listing 0x04C5AE-0x04C5CC', 'tests/test_timing_rate_term.py hand-worked vectors']
 
   - id: timing_term_26d0
@@ -2155,7 +2155,7 @@ nodes:
     outside_schedule: 'Base-timing task 0x04DE4C (task 74).'
     confidence: code
     twin: implemented
-    implemented_by: 'src.analysis.ecu_state_models.timing_term_26d0 (curve reads: timing_26d0_curves)'
+    implemented_by: 'src.analysis.nissan_1zs44a_state_models.timing_term_26d0 (curve reads: timing_26d0_curves)'
     rom:
       - {rom_map: timing_retard_26d0_rpm_curve, role: 'curve16 0xCC1B (0xFFFF1301) at rpm/25'}
       - {rom_map: timing_retard_26d0_bfs_curve, role: 'curve8 0xCC2B (0xFFFF1302) at min(255, BFS >> 7)'}
@@ -2178,7 +2178,7 @@ nodes:
     outside_schedule: 'Base-timing task 0x04DE4C (task 74), before the base timing sum.'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.timing_term_279a
+    implemented_by: src.analysis.nissan_1zs44a_state_models.timing_term_279a
     rom:
       - {rom_map: timing_retard_17fa_rpm_curve, role: 'curve 0xD335 (0xFFFF17FB) in 0xFFFF17FA (0x04C832; 17FA is an argument)'}
       - {rom_map: timing_retard_17fa_bfs_curve, role: 'curve 0xD33D (0xFFFF17FC) in 0xFFFF17FA (0x04C832; 17FA is an argument)'}
@@ -2209,7 +2209,7 @@ nodes:
     outside_schedule: 'Called by the base-timing task 0x04DE4C (task 74).'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.base_timing_sum
+    implemented_by: src.analysis.nissan_1zs44a_state_models.base_timing_sum
     observed_as:
       - {spec: 'mem:ECM_BASE_TIMING_SUM', address: 0xFFFF1A58, relation: identity, confidence: code}
       # The unidentified terms it reads (uncovered timing_final_chain): read so
@@ -2235,7 +2235,7 @@ nodes:
     outside_schedule: 'Base-timing task 0x04DE4C (task 74).'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.base_timing_select
+    implemented_by: src.analysis.nissan_1zs44a_state_models.base_timing_select
     observed_as:
       - {spec: 'mem:ECM_BASE_TIMING', address: 0xFFFF27DA, relation: identity, confidence: code}
     evidence: ['decompile text of 0x04CF0C (firmware session)', 'tests/test_ecu_state_models.py hand-worked vectors (E09.7); every unidentified word is a required argument']
@@ -2253,7 +2253,7 @@ nodes:
     outside_schedule: 'End of each 0x020EF2 cycle, after the task loop.'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.timing_cycle_copy
+    implemented_by: src.analysis.nissan_1zs44a_state_models.timing_cycle_copy
     evidence: ['listing 0x0212C4 (copy 0xFFFF2792.. to 0xFFFF2706.., n = 0x8C)', 'tests/test_ecu_state_models.py hand-worked vectors (E09.7); every unidentified word is a required argument']
 
   - id: timing_retard_combine
@@ -2278,7 +2278,7 @@ nodes:
     outside_schedule: 'Per-segment chain 0x04E6AE (every 120 deg crank, dispatch 0x02092E).'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.timing_retard_combine
+    implemented_by: src.analysis.nissan_1zs44a_state_models.timing_retard_combine
     observed_as:
       - {spec: 'mem:ECM_KNOCK_RETARD_APPLIED', address: 0xFFFF2332, relation: identity, confidence: code}
       - {spec: 'mem:ECM_TIMING_PRELIMIT', address: 0xFFFF1346, relation: identity, confidence: code}
@@ -2304,7 +2304,7 @@ nodes:
     outside_schedule: 'Per-segment chain 0x04E6AE.'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.timing_rate_limit
+    implemented_by: src.analysis.nissan_1zs44a_state_models.timing_rate_limit
     observed_as:
       - {spec: 'mem:ECM_IGNITION_TIMING_FINAL', address: 0xFFFF232E, relation: identity, confidence: code}
     evidence: ['decompile text of 0x04E0E0 (firmware session)', 'tests/test_ecu_state_models.py hand-worked vectors (E09.7); every unidentified word is a required argument']
@@ -2325,7 +2325,7 @@ nodes:
     outside_schedule: 'Per-segment chain 0x04E6AE.'
     confidence: code
     twin: implemented
-    implemented_by: src.analysis.ecu_state_models.timing_final_byte
+    implemented_by: src.analysis.nissan_1zs44a_state_models.timing_final_byte
     observed_as:
       - {spec: 'mem:ECM_IGNITION_TIMING_BYTE', address: 0xFFFF11FF, relation: identity, confidence: code}
     evidence: ['decompile text of 0x04E4AC (firmware session)', 'PID 0x0E and DID 0x110A read 0xFFFF11FF (Mode 01 handler 0x0D3AFC)', 'tests/test_ecu_state_models.py hand-worked vectors (E09.7); every unidentified word is a required argument']
@@ -2528,10 +2528,10 @@ outputs:
         relation: alias
         note: 'The cycle-start copy of the same byte: agreement checks the mapping, not the chain.'
     # E09.1: the seven chain nodes (E09.7, each implemented_by its function in
-    # src.analysis.ecu_state_models) are the twin; the final byte is what it
+    # src.analysis.nissan_1zs44a_state_models) are the twin; the final byte is what it
     # predicts. Evaluable, so twin_observation_channels derives the capture.
     twin:
-      definition: src.analysis.ecu_state_models.timing_final_byte
+      definition: src.analysis.nissan_1zs44a_state_models.timing_final_byte
       predicts: timing_final_byte
     blockers:
       - name: trim_ram_copy_unverified
@@ -2573,7 +2573,7 @@ outputs:
     observed_as:
       - {spec: 'mem:ECM_TIMING_TRIM_SELECTED', address: 0xFFFF1777, relation: identity, confidence: code}
     twin:
-      definition: src.analysis.ecu_state_models.selected_timing_trim
+      definition: src.analysis.nissan_1zs44a_state_models.selected_timing_trim
       predicts: timing_trim_lookup
     blockers:
       - name: trim_ram_copy_unverified
@@ -2861,7 +2861,7 @@ overrides:
     confidence: code
     evidence:
       - 'listing 0x055EF0-0x056050 (request), 0x056050-0x0566BC (8 -> 5), 0x0566BE-0x0568B4 (states 4 and 5 take the lookup word)'
-      - 'reference models src.analysis.ecu_state_models.enrichment_request / enrichment_commit (synthetic only)'
+      - 'reference models src.analysis.nissan_1zs44a_state_models.enrichment_request / enrichment_commit (synthetic only)'
     qualification: traced
     gaps:
       - 'the coolant meaning of 0xFFFF1083 / 0xFFFF1079 is inferred from the DID 0x1101 pointer table'

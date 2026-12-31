@@ -23,7 +23,7 @@ from src.analysis.ecu_application import (
     load_application_model,
     program_sha256,
 )
-from src.analysis.ecu_state_models import trim_lookup
+from src.analysis.nissan_1zs44a_state_models import trim_lookup
 from src.analysis.operating_context import (
     ContextDefinition,
     ContextProvider,

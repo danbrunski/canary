@@ -54,9 +54,8 @@ general, put it there instead.
    invalidate every NA-learned quantity: the MAF transfer function, K and dead
    time, idle and throttle learning, behavior surfaces, the trained detectors.
    Place a session against the pump as well as the flash. `labelled_events.yaml`
-   has no entry for the pump, so nothing stops a fuel comparison from pooling
-   across it (whether it is a `corpus_boundary` is the operator's call); record
-   the rest of the build as an `intervention` with `corpus_boundary: true`.
+   records both the pump (`fuel-pump-2026-10-25`) and the supercharger as an
+   `intervention` with `corpus_boundary: true`.
    What the build will look like in this truck's data (blower pressure ratio,
    the ~10 % boosted fuel deficit, IAT, 91 octane against Z1's 93-octane
    figures) and the fuel-pressure channel: `references/engine-and-ecu.md`. Plan

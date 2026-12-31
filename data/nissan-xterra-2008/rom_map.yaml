@@ -442,7 +442,7 @@ tables:
         no conversion to degrees BTDC, docs/roadmap/engine-tuning-support.md);
         more counts is more advance. The decoded ignition chain adds the masked
         cell unscaled to the base timing sum (E09.7,
-        src.analysis.ecu_state_models), so one count is predicted to be one
+        src.analysis.nissan_1zs44a_state_models), so one count is predicted to be one
         degree wherever no clamp binds. No drive has measured that yet (N01.2),
         and the absolute timing a cell gives depends on terms nobody has
         identified, so no degree value is declared.
@@ -701,7 +701,7 @@ tables:
   # crank angle at the current rpm, and this map is the rpm x load rate in
   # that time. The chain is resolved from the listing (firmware notes
   # 2026-10-17; manifest nodes base_timing_rate_word .. timing_term_27c6,
-  # src.analysis.ecu_state_models.timing_term_27c6_chain); every table it
+  # src.analysis.nissan_1zs44a_state_models.timing_term_27c6_chain); every table it
   # reads is mapped below, shown raw.
   - id: base_timing_rate_map
     name: Base timing rate map (rpm x X, feeds 0xFFFF27C6)

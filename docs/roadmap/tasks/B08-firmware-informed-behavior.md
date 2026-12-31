@@ -1191,7 +1191,11 @@ extra independent votes.
     3. The Pi run through E04: job wiring, and persistence across a restart.
     - Not wired: no job, route or MCP tool calls the chain yet.
 
-- [~] **B08.6 — Evaluate the October 4 Fuel Comp intervention.**
+- [x] **B08.6 — Evaluate the October 4 Fuel Comp intervention.**
+  *Closed 2026-12-31 with the outcome `insufficient_evidence` for the physical half. The
+  table half was reproduced from the images (below). The one thing still owed was a drive
+  on ZS44A-20261004 that logs the fill byte beside rpm; that ROM is gone from the truck
+  and the engine is now supercharged, so it cannot be recorded.*
   Preserve the original pre-flash prediction as written, including its
   historical uncertainty; add new interpretation and results as linked
   records. Old image:

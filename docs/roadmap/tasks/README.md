@@ -1,5 +1,10 @@
 # Implementation task index
 
+**Status 2026-12-31: closing what the desk can close.** R24, R30 and N01 moved to
+[`archive/`](archive/); N01 was overtaken by the supercharger and its timing-trim question
+is now D03.73. D03.52, B08.6 and E09.12 are closed for the same reason. The restarts,
+updates, stalls and replay timings owed "on the Pi" are being run on the bench Pi.
+
 **Status 2026-12-29: W12, CANary's own ROM.**
 [`W12-canary-program.md`](W12-canary-program.md) builds a ROM from Nissan's factory
 program with the truck's calibration, adds CANary's own RAM-table receiver, proves it on
@@ -279,8 +284,9 @@ confirmation.
 new pre-push gate first ran: `tests/test_daemon.py` gives a real daemon 1–5 s
 of wall clock and fails under another session's load, then passes alone.
 
-**Status 2026-09-23 — N01: ROM-response experiments before the supercharger.**
-[`N01-na-rom-response-experiments.md`](N01-na-rom-response-experiments.md) is
+**Status 2026-09-23 — N01: ROM-response experiments before the supercharger.** *(Archived
+2026-12-31, not run.)*
+[`N01-na-rom-response-experiments.md`](archive/N01-na-rom-response-experiments.md) is
 the operator's goal of learning how the NA engine responds to ROM edits while
 it is still NA. It records the same-ROM noise floor for STFT (±1.6 points per
 cruise cell), then two flashes: a −4 % Fuel Compensation block over cruise,

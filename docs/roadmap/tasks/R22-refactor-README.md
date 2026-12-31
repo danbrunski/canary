@@ -15,13 +15,13 @@ that anything landed. This order does not modify
 | Task | What it covers | Items | Size / risk |
 |---|---|---|---|
 | [R23](R23-collection-and-storage-hot-path.md) | Collection and storage: the parquet writer, corpus walks on request paths, the OBD loop, capture profiles | 15 | M–L / collection timing, the Pi's hot path |
-| [R24](R24-shared-primitives.md) | The same small helper written many times, across packages: refusals, strict models, YAML loading, time, hashing, binning, guards | 10 | M / stored hashes and one output change (R24.6) |
+| [R24](archive/R24-shared-primitives.md) | The same small helper written many times, across packages: refusals, strict models, YAML loading, time, hashing, binning, guards | 10 | M / stored hashes and one output change (R24.6) |
 | [R25](R25-simulation-twin-and-plant.md) | ROM-edit simulation, the twin and the plants: structure and cost | 12 | L / numerical, evidence |
 | [R26](R26-tuning-workbench-signals-vehicle.md) | Tuning and workbench analysis, `signals/`, `vehicle/` | 12 | M / broad import surface |
 | [R27](R27-detection-stack.md) | Models, preprocessing, the live feature path, training entries | 12 | M–L / serve path and the deploy path |
 | [R28](R28-dashboard-frontend.md) | Dashboard frontend: render rate, API types, the ROM Editor tree | 9 | M / UI behavior |
 | [R29](R29-daemon-control-api-mcp.md) | Daemon, control plane, HTTP routes, MCP | 16 | M–L / the Pi's memory, the write guard |
-| [R30](R30-scripts-tools-tests-gates.md) | Scripts, tools, test scaffolding, the shell gates | 13 | M / the push gate |
+| [R30](archive/R30-scripts-tools-tests-gates.md) | Scripts, tools, test scaffolding, the shell gates | 13 | M / the push gate |
 | [M01](M01-physics-model-accuracy.md) | Physics accuracy: trip and economy, the dyno, IMU, fuel plant and pressure, λ | 20 | Deep / changes stored numbers |
 | [L01](L01-skill-updates.md) | The two skills, checked against the code, the tracked documents and the running tune | 27 | Light, mostly; text only |
 

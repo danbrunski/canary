@@ -1,7 +1,7 @@
 """How late the ECM delivers a rich request: its enrichment stage, stepped in time.
 
 The steady simulator answers what the ECM settles on. This answers when: the
-decoded request, commit and multiplier (:mod:`src.analysis.ecu_state_models`)
+decoded request, commit and multiplier (:mod:`src.analysis.nissan_1zs44a_state_models`)
 stepped at the measured rate of the enrichment timers over a trace of the
 gated Fuel Targets lookup and engine speed. On stock calibrations a request
 between 2,000 and 3,400 rpm without the full-throttle switch is held at 1.0 and
@@ -24,7 +24,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from src.analysis.ecu_state_models import (
+from src.analysis.nissan_1zs44a_state_models import (
     BAND_HIGH,
     GATE_CLOSED,
     MULTIPLIER_ONE,

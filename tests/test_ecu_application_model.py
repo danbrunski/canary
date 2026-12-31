@@ -332,7 +332,7 @@ def _trim(raw: dict[str, Any]) -> dict[str, Any]:
         (lambda r: _node(r, "enrichment_state").pop("reference_validation"), "go together"),
         (
             lambda r: _node(r, "timing_trim_lookup").update(
-                reference_model="src.analysis.ecu_state_models.trim_lookup",
+                reference_model="src.analysis.nissan_1zs44a_state_models.trim_lookup",
                 reference_validation=["synthetic"],
             ),
             "implemented_by, not a reference_model",

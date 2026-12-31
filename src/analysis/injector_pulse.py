@@ -47,7 +47,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from src.analysis.ecu_state_models import byte_curve16
+from src.analysis.nissan_1zs44a_state_models import byte_curve16
 from src.analysis.rom_map import DTYPE_BYTES, RomMap
 
 #: 1.0 in the trim words (0x6400).
@@ -221,7 +221,7 @@ def _curve16(table: tuple[int, ...], x: Int) -> Int:
     """The ECM's 16-point byte curve (``0x026BBC``), element-wise.
 
     One implementation: each element goes through
-    :func:`src.analysis.ecu_state_models.byte_curve16`, the twin's reference
+    :func:`src.analysis.nissan_1zs44a_state_models.byte_curve16`, the twin's reference
     kernel (E06.1 inventory); this only clamps the input to a byte first, as
     the callers' ``min(255, ...)`` already do in the firmware.
     """

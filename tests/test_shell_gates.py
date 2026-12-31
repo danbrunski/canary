@@ -35,7 +35,7 @@ DOC_TABLE: list[tuple[str, bool]] = [
     ("LICENSE", True),
     ("LICENSE.txt", True),
     ("docs/architecture.md", True),
-    ("docs/roadmap/tasks/R30-scripts-tools-tests-gates.md", True),
+    ("docs/roadmap/tasks/archive/R30-scripts-tools-tests-gates.md", True),
     ("docs/diagram.png", True),
     ("docs/tool.py", True),  # anything under docs/ is documentation (G and R agree)
     ("src/notes.md", True),  # *.md at any depth (G and R agree)

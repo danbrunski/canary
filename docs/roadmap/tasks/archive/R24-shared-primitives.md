@@ -1,6 +1,8 @@
 # R24 — Shared primitives: the same small thing written many times
 
-Part of the 2026-11-12 review ([R22](R22-refactor-README.md)). Every area
+> **Archived 2026-12-31.** All ten items are done; nothing carried.
+
+Part of the 2026-11-12 review ([R22](../R22-refactor-README.md)). Every area
 reviewer found copies of the same handful of helpers. They are collected here
 because each one is a single change across packages, and because several of
 them are copies *with drift*, which is where the defects are. Counts are

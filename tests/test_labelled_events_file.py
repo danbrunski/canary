@@ -3,8 +3,8 @@
 The label file is data, but two facts about it are constraints: no flash after
 the 2026-09-20 one may sit outside a cleared-LTFT interval (the evaluation
 would score the drives after it as ordinary normal), and the file may not
-decide a ``corpus_boundary`` the operator has not (the L01.7 fuel-pump
-boundary is an open question; flashes carry their own boundaries).
+decide a ``corpus_boundary`` the operator has not (both
+hand-written ones are in the vehicle ledger; flashes carry their own boundaries).
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from src.vehicle.labelled_events import (
     load_labelled_events,
 )
 from src.vehicle.tune_revisions import load_tune_revisions
+from src.yaml_load import load_yaml
 
 DATA = REPO_ROOT / "data" / "nissan-xterra-2008"
 FIRST_LTFT_WINDOW = datetime.fromisoformat("2026-09-21T03:08:45.954035+00:00")
@@ -47,12 +48,22 @@ def test_the_open_ltft_interval_says_it_is_open() -> None:
     assert ltft["ltft-cleared-flash-2026-11-10"].end_basis == "last_observation"
 
 
-def test_the_supercharger_build_is_the_only_hand_written_corpus_boundary() -> None:
+def test_the_hardware_changes_are_the_only_hand_written_corpus_boundaries() -> None:
     """Every other boundary is a derived flash; the hand-written labels leave it to the operator.
 
-    The supercharger build is the one the label file was told to mark (its header, before the
-    install): an engine with a blower shares no "normal" with the one before it."""
+    The operator's ledger marks the fuel pump as one (L01.7). The supercharger build is the one
+    the label file was told to mark (its header, before the install): an engine with a blower
+    shares no "normal" with the one before it."""
     labelled = [
         e.id for e in _events().events if e.corpus_boundary and not e.id.startswith("flash-")
     ]
-    assert labelled == ["supercharger-build-2026-12-25"]
+    assert labelled == ["fuel-pump-2026-10-25", "supercharger-build-2026-12-25"]
+
+
+def test_the_fuel_pump_label_is_the_gap_between_its_two_hardware_configurations() -> None:
+    """L01.7: the label file and the simulator's contract agree on when the pump changed."""
+    pump = next(e for e in _events().events if e.id == "fuel-pump-2026-10-25")
+    builds = load_yaml((DATA / "engine_sim_contract.yaml").read_text())["hardware_configurations"]
+    before, after = builds[0], builds[1]
+    assert pump.start == datetime.fromisoformat(before["in_service_until"])
+    assert pump.end == datetime.fromisoformat(after["in_service_from"])

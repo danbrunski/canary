@@ -561,7 +561,7 @@ export interface SimProvenance {
 
 // -- Ignition timing (E09.7) --------------------------------------------------------------
 
-/** `ecu_state_models.TimingStatus`: `delta_if_no_clamp` is the change if no
+/** `nissan_1zs44a_state_models.TimingStatus`: `delta_if_no_clamp` is the change if no
  *  clamp binds (the design has no logged timing to check headroom against);
  *  `range` is a change known only as an interval (`delta_min` .. `delta_max`,
  *  `delta` null): the 1B24 charge word is not computed, so 0xFFFF27C6 is swept

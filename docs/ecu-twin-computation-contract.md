@@ -18,7 +18,7 @@ state model version **1**.
 | `target_command` | `0x0269AC`, gate `0x055E5C`–`0x055EEC` | `src.decode.target_phi_command.target_command` | `target_phi::target_command` |
 | `x_from_bfs` | `0xFFFF103E` writer | `target_phi_command.x_from_bfs` | `target_phi::x_from_bfs` |
 | `load_input_curves`, `fuel_comp_load` | `FUN_0003c3a4` chain | `src.decode.fuel_comp_load` | `fuel_comp_load::*` |
-| `uprev_power_on`, `uprev_step`, `loaded_slot` | map-slot selection | `src.analysis.ecu_state_models` (E05.3) | `uprev::*` |
+| `uprev_power_on`, `uprev_step`, `loaded_slot` | map-slot selection | `src.analysis.nissan_1zs44a_state_models` (E05.3) | `uprev::*` |
 
 Each entry in the YAML gives the inputs and outputs with their widths and
 signedness, every arithmetic step (widening casts, shifts, truncating

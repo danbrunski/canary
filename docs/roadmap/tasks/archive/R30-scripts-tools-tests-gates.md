@@ -1,6 +1,8 @@
 # R30 — Scripts, tools, test infrastructure and the gates
 
-Part of the 2026-11-12 review ([R22](R22-refactor-README.md)). Scope:
+> **Archived 2026-12-31.** All thirteen items are done; nothing carried.
+
+Part of the 2026-11-12 review ([R22](../R22-refactor-README.md)). Scope:
 `scripts/`, `tools/`, test scaffolding under `tests/`, the shell gates and
 installers, `rust/`, `pyproject.toml`. Structure and duplication, plus one
 defect (R30.1). Counts are review snapshots; locate code by symbol. Nothing

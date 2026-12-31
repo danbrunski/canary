@@ -949,7 +949,7 @@ not measured.
   - Pinned by `test_scoring_continuity` and the IF score tests.
 
 The cross-cutting copies found here are in
-[R24](R24-shared-primitives.md): canonical-JSON hashing (R24.5), naive-to-UTC
+[R24](archive/R24-shared-primitives.md): canonical-JSON hashing (R24.5), naive-to-UTC
 coercion (R24.4).
 
 ## Looked at and fine

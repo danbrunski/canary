@@ -50,7 +50,7 @@ MAPPED: dict[str, dict[str, tuple[str, str]]] = {
         )
     },
     "uprev.rs": {
-        name: ("src.analysis.ecu_state_models", name)
+        name: ("src.analysis.nissan_1zs44a_state_models", name)
         for name in (
             "UPREV_MAGIC",
             "UPREV_INPUT_MASK",
@@ -62,7 +62,7 @@ MAPPED: dict[str, dict[str, tuple[str, str]]] = {
     },
     "lib.rs": {
         "KERNEL_VERSION": ("src.decode.ecm_lookup", "KERNEL_VERSION"),
-        "STATE_MODEL_VERSION": ("src.analysis.ecu_state_models", "MODEL_VERSION"),
+        "STATE_MODEL_VERSION": ("src.analysis.nissan_1zs44a_state_models", "MODEL_VERSION"),
     },
 }
 

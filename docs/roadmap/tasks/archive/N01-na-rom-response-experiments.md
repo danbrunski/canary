@@ -1,10 +1,16 @@
 # N01 — How the NA engine responds to ROM changes
 
+> **Archived 2026-12-31, not run.** The supercharger went in on 2026-12-25 before either
+> flash was made, so nothing here can be measured on the naturally aspirated engine any
+> more. The boxes stay unticked on purpose. The STFT noise floor below still holds for the
+> engine it was measured on. What one timing-trim count is worth (N01.2) continues as
+> **D03.73** in `../D03-open-work.md`; no other part is carried.
+
 Written 2026-09-23, after the morning `tuning` drive
-([drive log](../../../data/analyses/2026-09-23-drive-log.md)).
+([drive log](../../../../data/analyses/2026-09-23-drive-log.md)).
 
 **Why this exists.** The supercharger goes in within weeks
-([`../supercharger-build.md`](../supercharger-build.md)). The operator wants to
+([`../supercharger-build.md`](../../supercharger-build.md)). The operator wants to
 use the time before then to learn how this engine and ECM respond to ROM
 edits, while the engine is still a known quantity. Phase 1 (NA1–NA8) records
 what the NA engine *does*. This file records what it does *when the

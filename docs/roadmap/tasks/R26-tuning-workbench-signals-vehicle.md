@@ -20,7 +20,7 @@ and files with clean seams.
 
 The cross-cutting copies found here (`_aware`, `_iso`,
 `model_validate(load_yaml(…))`, the bin rule, time-lookup leftovers) are in
-[R24](R24-shared-primitives.md).
+[R24](archive/R24-shared-primitives.md).
 
 - [~] **R26.1 The workbench reads each session once per channel.**
   `workbench._read_optional` loops

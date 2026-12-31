@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.analysis.ecu_state_models import (
+from src.analysis.nissan_1zs44a_state_models import (
     byte_curve8,
     coolant_rescaled,
     timing_26d0_curves,

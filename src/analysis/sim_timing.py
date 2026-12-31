@@ -1,7 +1,7 @@
 """Ignition timing in the paired simulator, ECU side only (E09.7).
 
 The decoded chain from the selected timing trim to the timing byte
-(:mod:`src.analysis.ecu_state_models`) with every unidentified term held equal
+(:mod:`src.analysis.nissan_1zs44a_state_models`) with every unidentified term held equal
 on both ROMs. It is no torque and no knock claim: those stay with E07.5's claim
 refusals (:func:`ignition_timing_block` carries them as refusals). A grid
 design has no logged timing, so the absolute is unknown and a change is
@@ -37,7 +37,8 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from src.analysis.ecu_application import check_image
-from src.analysis.ecu_state_models import (
+from src.analysis.engine_dynamics import claim_refusals
+from src.analysis.nissan_1zs44a_state_models import (
     CHARGE_INDEX_SHIFT,
     CHARGE_Q_DIVISOR,
     CHARGE_Q_SHIFT,
@@ -60,7 +61,6 @@ from src.analysis.ecu_state_models import (
     timing_term_1512,
     trim_lookup,
 )
-from src.analysis.engine_dynamics import claim_refusals
 from src.analysis.paired_scenarios import SimKit, rpm_word
 from src.analysis.paired_steady import COMPUTED_HERE, X_NOT_COMPUTED
 from src.analysis.rom_effects import compare_roms
@@ -617,7 +617,7 @@ def ignition_timing_at(
 ) -> dict[str, Any]:
     """Both ROMs' ignition timing at one point (``ignition_timing_deg``):
     base, candidate, change, status and reasons
-    (:func:`~src.analysis.ecu_state_models.timing_delta`). ``x_base`` /
+    (:func:`~src.analysis.nissan_1zs44a_state_models.timing_delta`). ``x_base`` /
     ``x_candidate`` are each ROM's own X (a K or Fuel Comp change moves it);
     ``bfs_moved`` says whether each ROM's own BFS word differs (0xFFFF279A's
     inputs read BFS, not X); ``lookup_bytes`` is each ROM's gated Target AFR

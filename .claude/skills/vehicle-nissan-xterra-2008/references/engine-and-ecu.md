@@ -191,7 +191,7 @@ this truck:
   on rising airflow). K scales fuel by one factor everywhere, so cutting it for
   light load would lean out WOT. **Don't propose a K change for this**; the
   tables do the work
-  (`docs/roadmap/tasks/N01-na-rom-response-experiments.md` → "Not now").
+  (`docs/roadmap/tasks/archive/N01-na-rom-response-experiments.md` → "Not now").
 - **WOT enrichment is a switch on the ECM's target throttle opening** (≥ 78 % on
   PID `0x11`'s scale; ≥ ~227/255 broadcast pedal where it was first measured) into
   the Target AFR table's last BFS column, overriding the column the BFS lookup

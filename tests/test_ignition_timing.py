@@ -3,7 +3,7 @@
 Two kinds of evidence, labelled per test:
 
 - **synthetic (code)**: hand-worked from the decoded chain
-  (``src.analysis.ecu_state_models``; ``ecu_application_model.yaml`` nodes
+  (``src.analysis.nissan_1zs44a_state_models``; ``ecu_application_model.yaml`` nodes
   ``timing_trim_lookup`` .. ``timing_final_byte``). They pin our reading of
   the code, not the engine.
 - **private ROM**: the operator's images (``tests.rom_fixtures.OPERATOR_ROMS``),
@@ -25,7 +25,7 @@ from typing import Any
 import pytest
 import yaml
 
-from src.analysis.ecu_state_models import timing_term_27c6_steady
+from src.analysis.nissan_1zs44a_state_models import timing_term_27c6_steady
 from src.analysis.rom_map import load_rom_map
 from src.analysis.sim_contract import SimulationRefusalError
 from src.analysis.sim_montecarlo import load_sim_kit

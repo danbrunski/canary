@@ -1921,8 +1921,11 @@ that closed its task checklist.
   `min_training_drives_per_mode` (3; each rested on 2 drives), and the cost of
   600 trees per tick, measured only for an IF that is deployed. Tracked with
   D03.25.
-- [~] **D03.52 LSTM retrain without memory features: the operator's choice and
-  the deploy.** *From `archive/A06-detector-roles.md` A06.3, nested item
+- [x] **D03.52 LSTM retrain without memory features: the operator's choice and
+  the deploy.** *Retired 2026-12-31, not deployed: the candidate was trained on the
+  naturally aspirated engine, and the supercharger (2026-12-25) is a corpus boundary. The
+  feature-set choice is made at the next retrain, D03.25, which needs drives of the
+  engine as it is now.* *From `archive/A06-detector-roles.md` A06.3, nested item
   (operator-approved 2026-10-08; B08.4's owed retrain).* Trained and evaluated
   2026-10-08, not deployed: `models/_candidates/2026-10-08-na-r2-nomem/`
   (gitignored; set aside by the A02.3 gate, D6 holding 0.40 engine-h against 1
@@ -2882,7 +2885,7 @@ that closed its task checklist.
       loops over `observed_channels` too.
       `tests/test_tuning_profile.py::test_achieved_hz_counts_a_memory_sentinel_read_for_its_value_channel`
       fails against the old `metrics.py`.
-- [~] **D03.70 The `fuel_target` memory window misses 2.5–4 s at a time, about
+- [x] **D03.70 The `fuel_target` memory window misses 2.5–4 s at a time, about
   three times per 20 minutes.** From the item above: `ECM_TARGET_EQUIV_RATIO`
   and `ECM_ENGINE_PERIOD` drop together with no sentinel read while the spark
   window keeps reading. 10 such gaps on four captures (the D03.69 re-score;
@@ -3006,6 +3009,28 @@ that closed its task checklist.
     gaps.** The open question that drive should answer is the 2.53-2.58 s
     cluster: is there a miss in it (`sent_and_missed`, with which kind, NRC and
     back-off), none (`not_sent`) or nothing recorded (`sent_no_result`)?
+  - **Answered 2026-12-31** from the sidecars of the 22 `_capture-tuning-2026-12-2*`
+    sessions on the laptop (`long_gap_causes` on `ECM_ENGINE_PERIOD`), 26 gaps:
+
+    | Length | One timeout | Two refusals (NRC 0x22) | Not sent |
+    |---|---|---|---|
+    | 2.50-2.60 s | 5 | | 2 |
+    | 2.6-3.2 s | 3 | | 2 |
+    | 3.2-4.6 s | 8 | 1 | 1 |
+    | over 4.6 s | | | 4 |
+
+    So the cluster is mostly **one lost read**. The fake-clock model puts such a gap at
+    3.10 s or more; on the truck it can be shorter. Five of the nine `not_sent` gaps
+    start in a capture's first minute. Not known: why the ECM does not answer those reads. At 16 in 22 captures that costs little, so it is not
+    carried as an item.
+- [ ] **D03.73 What one count of the ignition timing trim is worth, measured.** *From
+  `archive/N01-na-rom-response-experiments.md` N01.2, archived 2026-12-31.* The decoded
+  chain says one count is one degree and the trim is additive (E09.7); nobody has
+  measured it. It no longer needs a flash of its own: once CANary's ROM is on the truck
+  (W12.E2), take a few counts of **retard** off a cruise block in RAM. Warm, the trim
+  table in force is the one `mem:ECM_HIGH_DET_FLAGS` bit 6 selects, so read that first.
+  **Accept:** degrees per count at matched rpm and load, with n per cell, and cells
+  outside the block unmoved.
 - [~] **D03.72 A daemon restarted while parked forgets the truck was driven.**
   The idle shutdown arms only after a vehicle has been seen this uptime. A
   restarted daemon took that from the CANary-PWR's crank record, and on

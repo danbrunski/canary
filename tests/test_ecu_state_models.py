@@ -20,7 +20,7 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from src.analysis.ecu_state_models import (
+from src.analysis.nissan_1zs44a_state_models import (
     MODEL_VERSION,
     TIMING_CAP,
     TIMING_FLOOR,

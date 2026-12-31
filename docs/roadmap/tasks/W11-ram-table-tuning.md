@@ -93,13 +93,14 @@ change.
   read from the ECM, not taken from the flash history.
 - [x] **C3. HTTP routes, MCP tools and docs.** `/control/ecu/ram-tables`;
   `get_`/`preview_`/`read_`/`set_ram_tables`.
-- [~] **C4. Each session records the tune it ran.** Every read and change appends the
+- [x] **C4. Each session records the tune it ran.** Every read and change appends the
   table id, the image and the whole table to `ram_tables.jsonl` in the live session. The
   newest row at or before a moment says what ran then, and `null` is not known. A session
   that begins with a table already running starts with a `running` row, and an ECM restart
   is recorded from the moment the ECM went silent (W12.C4).
-  Owed: analysis that uses the file. Until then a RAM tune is still credited to the
-  flashed one. K matters most here: the fuel analyses take K from the tune's record.
+  The analysis uses the file since 2026-12-30 (`19d0c7cc`, W12.E4): a drive is named for the
+  tables its engine ran on (`src/storage/ram_table_record.py`), and one with no known tune
+  is pooled with nothing.
 - [x] **C5. After an engine restart, say so.** Done for CANary's own ROM as W12.C4, where
   the operator also decided that the approved change is loaded again by itself. An ECM with
   UpRev's patch is not asked: reading it stops polling for about 15 s. There the state goes
@@ -110,14 +111,20 @@ change.
 ## D. The bench ECM
 
 **Superseded by W12 section D.** The bench ECM keeps the factory program until it gets
-ours. The list below is what W12.D3 runs.
+ours. W12.D ran this list on the bench ECM, over CAN with our own receiver (closed here
+2026-12-31).
 
-- [ ] **D1.** A write of the bytes already there answers `E1`, and the 2 KB is unchanged.
-- [ ] **D2.** A one-cell change reads back, and nothing else in the 2 KB moved.
-- [ ] **D3.** A full 256-cell change, timed.
-- [ ] **D4.** A key cycle, a quick key blip and an ECM reset each end on the flashed table.
-- [ ] **D5.** The K-line pulled mid-change ends `restored` or `unknown`, never `applied`.
-- [ ] **D6.** CAN polling at the drive's usual rate runs beside it, or the pause is measured.
+- [x] **D1.** A write of the bytes already there changes nothing (W12.D3; the `E1` answer was
+  UpRev's service, which we no longer use).
+- [x] **D2.** A one-cell change reads back, and nothing else moved (W12.D3).
+- [x] **D3.** A full change, timed: 824 bytes at once in 583 ms (W12.D3), and 1,151 bytes in
+  0.85 s with version 2 (W12.F6).
+- [x] **D4.** A key cycle, a quick key blip and a 12 V cut (W12.D3, C4). **Not as this line
+  expected:** an off time of 3.2 s or less never stops the ECM, so the changed cell stays.
+  From 5.5 s the flashed tables are back.
+- [x] **D5.** Not run, dropped: it tested the K-line path, which W12 replaced. The CAN cable
+  pulled during a change is W12.D3's.
+- [x] **D6.** The pause is measured: polling stops for 0.4 s at most (W12.D5).
 
 ## E. The truck
 

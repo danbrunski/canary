@@ -13,7 +13,12 @@ from typing import Any
 import numpy as np
 import pytest
 
-from src.analysis.ecu_state_models import (
+from src.analysis.enrichment_replay import (
+    EnrichmentReplayRefusalError,
+    EnrichmentTrace,
+    replay_enrichment,
+)
+from src.analysis.nissan_1zs44a_state_models import (
     MULTIPLIER_ONE,
     EnrichmentInputs,
     EnrichmentLatches,
@@ -21,11 +26,6 @@ from src.analysis.ecu_state_models import (
     MultiplierState,
     enrichment_multiplier,
     enrichment_step,
-)
-from src.analysis.enrichment_replay import (
-    EnrichmentReplayRefusalError,
-    EnrichmentTrace,
-    replay_enrichment,
 )
 from src.analysis.sim_contract import load_contract
 

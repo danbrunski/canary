@@ -1434,7 +1434,10 @@ Pi; E09.13 Light. Items marked **listing** need the firmware session
         0.163 s position can meet. That means a new plant version, since
         fuel-mv-4 is frozen at 0.1 s.
 
-- [~] **E09.12 — Score the prediction of record on the plant-free outputs.**
+- [x] **E09.12 — Score the prediction of record on the plant-free outputs.**
+  *Closed 2026-12-31: verdict `insufficient_evidence` for both outputs, as decided on
+  2026-10-16 (item 3 under Remaining). The scoring machinery stays for the next flash,
+  which needs its pre-change drive on the `twin` profile first (E09.1).*
   Five drives on ZS44A-20261004 exist (E08.7 item 5) and none is scored.
   Extend `plant_validation` with effect tests for ΔBFS and Δφ per matched
   pair (E07.4's bands and floor), read from `run-200draws/traces.parquet`,

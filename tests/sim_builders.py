@@ -22,9 +22,9 @@ import pytest
 import yaml
 
 from src.analysis.ecu_application import ApplicationModel, program_sha256
-from src.analysis.ecu_state_models import BaseTimingCals, BaseTimingTables, Term279aTables
 from src.analysis.fuel_plant import PLANT_FILE, FuelPlantProfile
 from src.analysis.injector_pulse import MINIMUM_PULSE_TABLE, SHORT_PULSE_TABLES
+from src.analysis.nissan_1zs44a_state_models import BaseTimingCals, BaseTimingTables, Term279aTables
 from src.analysis.paired_scenarios import (
     LearnedState,
     OperatingPoint,
