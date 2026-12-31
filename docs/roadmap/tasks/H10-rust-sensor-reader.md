@@ -131,7 +131,7 @@ proven on the Pi.** H10.1 does that.
   `src/analysis/daemon_stalls.py`). It reproduces the baseline: 268 stalls, 228 over 200 ms,
   56.9 s of CAN silence. It refuses a session that cannot show a stall instead of reporting 0,
   and with `--status` it separates the stalls a collection explains from the ones it does not.
-- [~] **H10.5 The start-up stalls.** Built 2026-12-29. On the second drive's cold start autostart
+- [x] **H10.5 The start-up stalls.** Built 2026-12-29. On the second drive's cold start autostart
   opened the capture 50 s before the daemon had finished loading, and it lost about 33,000 frames
   in its first 38 s, most of them in two back-to-back stops of the whole process (18 s together).
   Two causes, each measured alone on the truck's Pi:
@@ -158,7 +158,9 @@ proven on the Pi.** H10.1 does that.
   there was no gap over 60 ms, model loads included. Autostart therefore does not wait for startup.
   The child took about a minute to load cold, so `/status` can still count one `swap_timeout` (30 s)
   during a cold start, as it did before.
-  **Owed (truck):** one real cold start with `tuning` armed: no `socket_dropped` inside the capture.
+  **In the truck (2026-12-30):** a real cold start with `tuning` armed dropped nothing inside the
+  capture. The Rust receiver was on (H10.6), so `daemon` mode's own cold start is still only
+  measured on `vcan0`.
 
 ## Part B — What is worth moving to Rust
 
@@ -175,8 +177,8 @@ proven on the Pi.** H10.1 does that.
 **Rust would not fix the stalls by itself.** A Rust library inside the daemon still waits when
 it hands data to Python. What helps is a separate process, or not creating the Python objects.
 
-- [~] **H10.6 A Rust process that receives and buffers CAN** (operator, 2026-12-29). *Built, and
-  passed on the bench Pi; a drive in the truck is owed.* It is a receiver, not the recorder first
+- [x] **H10.6 A Rust process that receives and buffers CAN** (operator, 2026-12-29). *Passed on
+  the bench Pi and in the truck, where it has been on since 2026-12-30.* It is a receiver, not the recorder first
   sketched here: it writes no files, so the change-only rule, the arming gate, capture modes and
   session rotation stay in Python exactly as they are.
   - **`canary-can-rx`** (`rust/canary_acq`) opens `can0` itself, never transmits, and keeps the
@@ -238,24 +240,35 @@ it hands data to Python. What helps is a separate process, or not creating the P
   - `vehicle_state` read `parked` 10 s after the bus went quiet and `ignition_only` 1 s after the
     long key-off ended.
 
-  **In the truck** (2026-12-30, `95c44b2c`):
-  - **What the daemon alone lost at that day's cold start: about 87,000 frames.** 44,125 arrived
-    before anything listened, 42,630 overflowed its socket. It stored its first frame 40 s after
-    it was started.
+  **In the truck** (2026-12-30, three versions: `95c44b2c`, `988f0099`, `19d0c7cc`):
+  - **A cold start with the engine running lost 1,240 frames, all in the first moments of
+    `can0`, before any program could listen.** The receiver kept the next 65,428 until the daemon
+    was ready 41 s later. `tuning` opened 15 s after that. Over the 24-minute drive that followed
+    (1.84 million rows stored, up to 4,600 rpm) no socket or buffer dropped a frame, and the
+    longest gap in the two busiest ids was 16 ms.
+  - **The daemon alone, that morning: about 87,000 frames.** 44,125 arrived before anything
+    listened, 42,630 overflowed its socket. That was `3c37d90e`, older than H10.5's start-up
+    fixes, so it is not a measure of `daemon` mode today.
+  - **The first drive, 32 minutes:** the bus count minus the daemon's stayed constant, and
+    nothing was dropped. The only gap was made by an update (below).
   - **With the receiver, key on, engine off:** an 8 s freeze and a restart lost nothing. The 11
     ids that change on nearly every frame, and every ECM reply, were stored completely.
   - **The updater threw away 24.7 s of that drive.** The old daemon needed 23 s to finalize its
     capture, the receiver kept the bus meanwhile, and then the updater restarted the receiver
     because its code had changed. It now leaves the old one running until the new daemon has
-    taken everything, and only then replaces it (`acquisition_replace`).
+    taken everything, and only then replaces it (`acquisition_replace`). The same update again,
+    key on, engine off: the daemon took the 5,754 frames held for it, and of the 20,940 frames of
+    the two ids counted beside it, none was missing. Not repeated during a capture.
+  - **Open: the CAN controller itself overflowed twice** (`can0.rx_over_errors` 0 to 6) within
+    half a minute of the day's first update, with gaps of up to 1.4 s, once with the receiver off
+    and once with it on. The kernel's own CAN thread was not serving the chip, so no program
+    above it can help. It has not happened again in two drives, two updates and two cold boots.
+    To catch it: the `wakeup_rt` tracer, with `kernel.sched_schedstats=1`.
 
   This Pi has no Torch, so its cold start is not the truck's, and the first `daemon` run used
   `vcan`, the others `vxcan`. (`vcan` hands a frame back as sent by this host, and the receiver
   leaves those out, so on `vcan` it correctly stores nothing.) Scripts and results:
-  `~/canary-data/2026-12-29-bench-h10-rust/`.
-
-  **Owed in the truck:** one drive, comparing `can0.rx_packets` minus `tx_packets` with
-  `can_receive.records_processed`.
+  `~/canary-data/2026-12-29-bench-h10-rust/` and `~/canary-data/2026-12-30-truck-h10-rust/`.
 
 ## Part C — The experiment: a Rust ADC reader
 

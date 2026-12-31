@@ -34,18 +34,19 @@ built.
 backup, flashing and verification each make on the ECM with one module that grants turns and
 says whose turn it is. After the Tuning page panel (W11.C6); nothing is built.
 
-**Status 2026-12-29: H10, a Rust sensor reader and the daemon's stalls.**
+**Status 2026-12-30: H10, a Rust sensor reader and the daemon's stalls.**
 [`H10-rust-sensor-reader.md`](H10-rust-sensor-reader.md) plans three things: stopping
 the daemon's ~270 ms stalls, a separate Rust process that reads the TMAP on time, and
 whether rev 3.0's coprocessor link should share SPI0 with the CAN controller. The stalls
 were Python's garbage collector and are gone: 0 in an 18-minute drive on 2026-12-29,
 against 62 an hour before. Owed on the Pi: a two-hour memory check and two forced stalls.
 Frames lost during start-up went from 41,787 to 2,618 on the Pi, all before a capture can
-open (H10.5); a real cold start in the truck is owed. A Rust process that receives and
-buffers CAN (H10.6) is built and off by default. On the bench Pi it lost no frame across a
-cold start, an 8 s freeze, a restart (where the daemon alone lost about 40 %) and two key-offs. So is a
-second one that reads the HAT's ADC, the TMAP included, at real-time priority (H10.7-H10.9);
-that one needs a rev 2.1 HAT, so its measurements (H10.10, H10.11) need the truck.
+open (H10.5). A Rust process that receives and buffers CAN (H10.6) is off by default and on
+in the truck since 2026-12-30: a cold start with the engine running lost 1,240 frames, all
+before any program could listen, and nothing was dropped on the 24-minute drive after it. A
+second program, which reads the HAT's ADC (the TMAP included) at real-time priority, is built
+and off (H10.7-H10.9); it needs a rev 2.1 HAT, so its measurements (H10.10, H10.11) need the
+truck.
 
 **Status 2026-12-29: W10, flashing the ECU from CANary.**
 [`W10-ecu-flash.md`](W10-ecu-flash.md) takes the bench-proven reflash into the
