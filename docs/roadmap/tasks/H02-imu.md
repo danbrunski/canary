@@ -88,7 +88,7 @@ Nothing in `src/` reads it. Three gaps beyond the collector:
   104.17 Hz), newest sample 34 ms old at read, |a| = 1.0055 ± 0.0056 g, gyro
   peak 2.45 deg/s. The ±0.2 ms gap jitter is the per-batch host mapping; it
   can be smoothed if a consumer ever needs better.
-- [ ] **H02.3 Choose the recorded rate from a measurement, not a guess.**
+- [x] **H02.3 Choose the recorded rate from a measurement, not a guess.**
   **Do (Pi):** run the collector at 52, 104 and 208 Hz on the Pi with the
   normal CAN/OBD load, engine running or replaying a busy session, and record
   storage queue depth, dropped records and CPU per step. Keep the chosen rate
@@ -97,6 +97,22 @@ Nothing in `src/` reads it. Three gaps beyond the collector:
   (`drain.accepts_source`) before lowering the stored rate — storage is what
   the dyno reads. **Accept:** a table of the three runs here, and the
   default justified by it.
+  **Measured 2026-12-31** (bench Pi 5, HAT rev 2.0, bench ECM at key-on polled as in the
+  truck, about 700 CAN frames/s, live inference on, `default` profile, 2 minutes each, 45 s
+  after start-up):
+
+  | IMU | Daemon, % of one core | Its children | Storage queue, median / max | Dropped | Missed ticks |
+  |---|---|---|---|---|---|
+  | off | 10.3 | 9.9 | 0 / 16 | 0 | 0 of 121 |
+  | 52 Hz | 11.9 | 9.7 | 14 / 36 | 0 | 0 of 121 |
+  | 104 Hz | 13.1 | 10.2 | 1 / 15 | 0 | 0 of 121 |
+  | 208 Hz | 15.1 | 10.0 | 0 / 15 | 0 | 0 of 121 |
+
+  No FIFO overrun at any rate, and each arrived within 0.4 % of what was asked. **Chosen: 104 Hz**,
+  now the default (it was 100, which this chip refuses). It is the rate the Pi example already
+  names, it costs about 3 % of one core, and nothing yet reads motion above 50 Hz. 208 Hz is
+  affordable if something does. The truck's bus is busier than this one, which
+  adds to the daemon's own share and not to the IMU's.
 - [x] **H02.4 Frame resolution with a production caller.** **Do:** give
   `resolve_frame` a caller that runs per session offline (a sidecar, like
   `imu_yaw_offset.json`), producing two families:

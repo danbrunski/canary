@@ -134,9 +134,9 @@ class ImuConfig(StrictModel):
     #: 7-bit I²C address (lsm6dsox only; the HAT straps SA0 high -> 0x6B).
     i2c_address: int = 0x6B
     #: Output data rate. For lsm6dsox it must be one of the chip's rates
-    #: (12.5, 26, 52, 104, 208, 416, 833 Hz) — refused, not rounded. The
-    #: recorded rate is a load decision, measured in H02.3.
-    sample_rate_hz: float = 100.0
+    #: (12.5, 26, 52, 104, 208, 416, 833 Hz) — refused, not rounded. 104 costs a
+    #: Pi 5 about 3 % of one core and drops nothing; 208 costs 5 % (H02.3).
+    sample_rate_hz: float = 104.0
     #: Full-scale ranges (lsm6dsox only). ±8 g / ±2000 deg/s did not clip on
     #: a hand-shaken board (2.2 g, 244 deg/s peaks, 2026-09-23).
     accel_range_g: int = 8

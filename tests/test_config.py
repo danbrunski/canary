@@ -99,7 +99,7 @@ def test_imu_config_defaults_disabled():
     config = CanaryConfig.from_yaml(EXAMPLE_YAML)
     assert config.hardware.imu.source == "disabled"
     assert config.hardware.imu.enabled is False
-    assert config.hardware.imu.sample_rate_hz == 100
+    assert config.hardware.imu.sample_rate_hz == 104
 
 
 def test_imu_config_enabled_mirrors_source():

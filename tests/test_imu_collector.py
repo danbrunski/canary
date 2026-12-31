@@ -135,9 +135,11 @@ async def test_from_config_refuses_a_chip_without_a_collector() -> None:
 
 def test_config_refuses_a_rate_the_lsm6dsox_cannot_do() -> None:
     with pytest.raises(ValueError, match="ODR 100"):
-        ImuConfig(source="lsm6dsox")  # the pre-HAT default of 100 Hz
+        ImuConfig(source="lsm6dsox", sample_rate_hz=100)
     with pytest.raises(ValueError, match="accel range"):
         ImuConfig(source="lsm6dsox", sample_rate_hz=104, accel_range_g=6)
+    # Naming the chip is enough: the default was 100, which it refuses (H02.3).
+    assert ImuConfig(source="lsm6dsox").sample_rate_hz == 104
     assert ImuConfig(source="lsm6dsox", sample_rate_hz=208).sample_rate_hz == 208
 
 

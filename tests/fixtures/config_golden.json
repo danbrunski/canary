@@ -1025,15 +1025,17 @@
    "logs": []
   },
   "imu:lsm6dsox:defaults": {
-   "error": "ValidationError",
-   "errors": [
-    {
-     "loc": [],
-     "msg": "Value error, hardware.imu: LSM6DSOX ODR 100.0 Hz; supported: [12.5, 26.0, 52.0, 104.0, 208.0, 416.0, 833.0]",
-     "type": "value_error"
-    }
-   ],
-   "logs": []
+   "logs": [],
+   "ok": {
+    "accel_range_g": 8,
+    "fifo_poll_seconds": 0.1,
+    "gyro_range_dps": 2000,
+    "i2c_address": 107,
+    "i2c_bus": 1,
+    "mount_orientation": "auto",
+    "sample_rate_hz": 104.0,
+    "source": "lsm6dsox"
+   }
   },
   "imu:lsm6dsox:fifo_poll_zero": {
    "error": "ValidationError",
@@ -4671,7 +4673,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "description": null,
@@ -5276,7 +5278,7 @@
      "i2c_address": 107,
      "i2c_bus": 1,
      "mount_orientation": "auto",
-     "sample_rate_hz": 100.0,
+     "sample_rate_hz": 104.0,
      "source": "disabled"
     }
    },
@@ -5328,7 +5330,7 @@
      "alias": null,
      "annotation": "float",
      "constraints": [],
-     "default": 100.0,
+     "default": 104.0,
      "description": null,
      "exclude": null,
      "frozen": null,
@@ -9414,7 +9416,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -9946,7 +9948,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -10606,7 +10608,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -11021,7 +11023,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -11681,7 +11683,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -12110,7 +12112,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -12794,7 +12796,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -13343,7 +13345,7 @@
      "imu": {
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "usb_adc": {
@@ -13717,7 +13719,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -14329,7 +14331,7 @@
      "imu": {
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "usb_adc": {
@@ -14701,7 +14703,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -15253,7 +15255,7 @@
      "imu": {
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "usb_adc": {
@@ -15621,7 +15623,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -16281,7 +16283,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -16719,7 +16721,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -17532,7 +17534,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -18105,7 +18107,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -18748,7 +18750,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -19160,7 +19162,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -19678,7 +19680,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -20499,7 +20501,7 @@
       "i2c_address": 107,
       "i2c_bus": 1,
       "mount_orientation": "auto",
-      "sample_rate_hz": 100.0,
+      "sample_rate_hz": 104.0,
       "source": "disabled"
      },
      "kline": {
@@ -23556,7 +23558,7 @@
    "AutoTagConfig": "854532402701043c94e3fbcbeabfcb4c55bf4dbe98e490628def8a6eddbf6879",
    "CanBusConfig": "bd87c3879adcff6ddc4a06b2ed1ae7f1a20625abca1fa40bf2b60e631c36053f",
    "CanReceiverConfig": "ddfe454297bb13a5089a70e3d3be2ce9f7ddea9edebe6ff2f4b786ec230e798d",
-   "CanaryConfig": "b8f829ccf0e3577174182ca042394589af768070f8d48de932e4bb9f89345093",
+   "CanaryConfig": "d990e5077490bbe4446e1bd5e05ea95ded659d897898e1dd8eed6948a405378f",
    "CollectionConfig": "68761c8c1f58cf521444cf2ac6d7aeddb216f9fae1f877b56a6bd7c615bbb7cf",
    "CommitteesConfig": "9eb7046514943dd0444615e211830127965478958085f3db5e1691964eab8cbc",
    "CompanionConfig": "8002ff2c0312e9cc9801f7b06f1928332bfec8e3df86d0e4cebded3ea1f5f9f9",
@@ -23566,10 +23568,10 @@
    "EcuFlashConfig": "5a85d7a68bce701a91569aad9f13f479a0421898862b0826c6b74b6c71ff0d8b",
    "FusionConfig": "64ff6779ffadcdd5a69151de887585f0b81a3b618c5f33d405c487724e6848ec",
    "GpsConfig": "f6fb1ecdfeda60fd1f9e36aa57d14068fa3ae74bc973b69fcad0815d2f19e0d7",
-   "HardwareConfig": "e68b0b63053593fdaddb0946ccb3f0a7b048cb789b344a5c45a39cbf69655435",
+   "HardwareConfig": "a6b8b58a933cd4f18e9fea898101cc38793944e27ec52eaef79909522d073c5b",
    "HatAdcConfig": "3a5f5646f5f6599d4bf37e61a72bd2d9c1d270cf9bb8eb7c5c720809e854597c",
    "IdleShutdownConfig": "33e046fe129cb22c3f4b282f03b6ac639da3ce5cfde05a9c836a06059f853000",
-   "ImuConfig": "63608cdc6cb108a5fec8255ce066c85c8eb29925e26bfa4433cbabf70d76a096",
+   "ImuConfig": "2b77a0f34f12134169904193ce6bcd83bbb83de0558f7e67308d48898968456d",
    "IsolationForestConfig": "a0674698e4784a4b9a9f08205bf511701f875da582a7e1c129892c16404be62a",
    "KlineConfig": "d0ed19891944fbb7578f60b062e3d5a723c1b190518fcfa0ac07b31a2d02b4dc",
    "LLMAssistConfig": "1a94ebd77f540053c65afc6cc8fa6c41c10e0ae0e4d3ca4ec2387489a4b8dc15",
@@ -24671,7 +24673,7 @@
         "i2c_address": 107,
         "i2c_bus": 1,
         "mount_orientation": "auto",
-        "sample_rate_hz": 100.0,
+        "sample_rate_hz": 104.0,
         "source": "disabled"
        }
       },
@@ -24948,7 +24950,7 @@
        "type": "string"
       },
       "sample_rate_hz": {
-       "default": 100.0,
+       "default": 104.0,
        "title": "Sample Rate Hz",
        "type": "number"
       },
@@ -27645,7 +27647,7 @@
         "i2c_address": 107,
         "i2c_bus": 1,
         "mount_orientation": "auto",
-        "sample_rate_hz": 100.0,
+        "sample_rate_hz": 104.0,
         "source": "disabled"
        }
       },
@@ -27922,7 +27924,7 @@
        "type": "string"
       },
       "sample_rate_hz": {
-       "default": 100.0,
+       "default": 104.0,
        "title": "Sample Rate Hz",
        "type": "number"
       },
