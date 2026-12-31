@@ -369,13 +369,25 @@ Three things open the chip today besides the collector:
     below both programs: more Rust or a higher priority in user space cannot fix it.
   - **In a 20 s trace without a stall,** no message waited over 0.22 ms for the bus. The ADC held
     it 11 % of the time (224 µs a burst, not the 75 µs assumed) and CAN 20 %.
-  - **Suspects.** The stretch began 27 s after the daemon started, as this morning's second
-    overflow did (26 s), and within 0.1 s of a login session being torn down. Closing a session
-    that held 944 MB of file cache did not reproduce it by itself. The SPI, CAN and Ethernet
-    interrupts are all handled on processor 0.
-  - **Next, on the bench Pi** (same CAN chip, no ADC): restart the daemon with `cpu0.sh` tracing
-    processor 0, find what holds it, then try moving those interrupts to another processor.
-    Scripts and data: `~/canary-data/2026-12-30-truck-adc/`.
+  - **What the four stalls share** (12:44:01, 12:45:01, 20:36:25, and a small one at 20:39:59):
+    the key was on, the laptop was on the Ethernet cable, and each began within 0.2 s of a login
+    session closing. The first three sessions had held 510 to 918 MB, after a `canary-update`.
+  - **Not reproduced the same evening,** on the truck's Pi parked (the ADC reader as detector,
+    kernel 6.18.50) or on the bench Pi (700 CAN frames/s, 6.18.65), both on Wi-Fi: daemon
+    restarts, closing a session that had read 0.5 GB, 40 quick session closings on each, a job
+    that wrote 60,000 files, and a full `canary-update` whose session closed as it ended. Nor,
+    with the key on and the cable in, by one session closing after 0.9 GB of reads.
+  - **Processor 0 is the suspect, not proven.** It handles the SPI, CAN, Ethernet and SD card
+    interrupts, and the ADC thread ran on time on another processor while it waited. Holding
+    processor 0 at real-time priority 90 (bench) did not disturb CAN: interrupts still get in and
+    the driver's thread moves. So the cause has to keep interrupts out.
+  - **The interrupts can be moved:** writing 4 to `smp_affinity` of `1f00050000.spi` and `spi0.0`
+    puts both on processor 2 at once, with no frame lost (bench). Not adopted, since nothing yet
+    shows that it cures the stall.
+  - **Next: key on, engine off, laptop on the cable,** `trap.py` running (it freezes a trace of all
+    four processors when CAN goes quiet for 60 ms), then `canary-update --full` and a logout. If
+    it stalls, read what held processor 0, move the interrupts and repeat. Scripts and data:
+    `~/canary-data/2026-12-30-truck-adc/`.
 
 - [ ] **H10.11 One drive (truck)** of 30 minutes or more, with boost, on the simplest setup that
   passed. This also closes H08.10.
