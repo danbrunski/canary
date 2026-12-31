@@ -46,20 +46,20 @@ def precondition(name: str, problem: str | None, fine: str) -> dict[str, Any]:
 class EcmReadGuard:
     """The checks for one job's reads.
 
-    ``holder`` is the job's own ECM claim, which does not count against it. ``pause`` says
+    ``holders`` are the job's own turns on the ECM, which do not count against it. ``pause`` says
     what the read costs, for the refusal while a capture runs.
     """
 
     def __init__(
         self,
         *,
-        holder: tx_gate.EcmSessionHolder,
+        holders: frozenset[tx_gate.EcmSessionHolder],
         vehicle: Callable[[], VehicleReading],
         capture_active: Callable[[], str | None],
         obd_source: str,
         pause: str,
     ) -> None:
-        self._holder = holder
+        self._holders = holders
         self._vehicle = vehicle
         self._capture_active = capture_active
         self._obd_source = obd_source
@@ -133,7 +133,12 @@ class EcmReadGuard:
                 f"{heard['module_address'] or '?'}) was heard {heard['seconds_since_heard']:.0f} s "
                 f"ago; wait until it has been quiet {FOREIGN_TESTER_QUIET_SECONDS:.0f} s"
             )
-        others = sorted(h for h in claims if h not in ("foreign", self._holder))
+        # A short turn is not one: the read waits behind it (``tx_gate.take_turn``).
+        others = [
+            f"{holder} since {since}"
+            for holder, since in tx_gate.not_short_holders().items()
+            if holder != "foreign" and holder not in self._holders
+        ]
         return [
             precondition(
                 "passive",
@@ -160,7 +165,7 @@ class EcmReadGuard:
         gate = tx_gate.snapshot()
         if gate["enabled"]:
             return f"passive mode was armed during the read (source {gate['source']})"
-        others = sorted(h for h in gate["ecm_session_claims"] if h != self._holder)
+        others = sorted(h for h in gate["ecm_session_claims"] if h not in self._holders)
         if others:
             return f"the ECM session was taken by {', '.join(others)} during the read"
         heard = gate.get("foreign_tester")

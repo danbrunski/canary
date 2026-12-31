@@ -222,8 +222,6 @@ class PollRequestState:
     #: re-derive it under the new policy instead of serving out the old one
     #: (D05.1, :func:`replan_for_generation`).
     missed_at: float | None = None
-    #: The capture generation it was last sent in (:func:`note_attempt`).
-    sent_generation: int | None = None
 
 
 #: Eligibility predicate the DID-window controller injects into request

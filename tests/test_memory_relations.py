@@ -972,7 +972,7 @@ def verify_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 
     class _Client:
         def __init__(self, bus: Any, **kwargs: Any) -> None:
-            seen["holders"].append(kwargs.get("tx_holder"))
+            seen["holders"].append(kwargs["turn"].holder)
 
         def enter_diagnostic_session(self, *_a: Any, **_k: Any) -> bool:
             return True
@@ -981,7 +981,6 @@ def verify_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
         seen["owners"].append(tx_gate.ecm_session_owner())
         return ChannelVerdict(channel.name, "unverifiable", "test")
 
-    monkeypatch.setattr(routes, "VERIFY_SETTLE_SECONDS", 0.0)
     monkeypatch.setattr(routes, "bus_factory", lambda _cfg: _Bus())
     monkeypatch.setattr(routes, "CanObdClient", _Client)
     monkeypatch.setattr(routes, "verify_channel", fake_verify)
@@ -1014,21 +1013,19 @@ def test_the_verify_route_refuses_by_name_while_another_holder_owns_the_ecm(
     from src.collection import tx_gate
 
     client, seen = verify_app
-    tx_gate.claim_ecm_session("rom_backup")
+    backup = tx_gate.take_turn("rom_backup", why="t", expected_seconds=600, ttl_seconds=None)
     response = client.post("/control/memory-channels/verify", json={"channels": []})
     assert response.status_code == 409
-    assert "'rom_backup'" in response.json()["detail"]
+    assert "held by rom_backup (the ECU backup) since" in response.json()["detail"]
     assert seen["owners"] == [] and seen["shutdown"] == 0
-    assert tx_gate.claim_held("rom_backup") and not tx_gate.claim_held("memory_verify")
+    assert backup.problem() is None and not tx_gate.claim_held("memory_verify")
 
 
-def test_the_verify_route_refuses_while_passive_is_armed(
-    verify_app: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_verify_route_refuses_while_passive_is_armed(verify_app: Any) -> None:
     from src.collection import tx_gate
 
     client, seen = verify_app
-    monkeypatch.setattr(tx_gate, "passive_armed", lambda: True)
+    tx_gate.set_passive(True, source="test")
     response = client.post("/control/memory-channels/verify", json={"channels": []})
     assert response.status_code == 409
     assert "passive mode is armed" in response.json()["detail"]
@@ -1064,7 +1061,7 @@ def test_a_foreign_claim_mid_verify_stops_it_and_records_no_fail(
         "/control/memory-channels/verify", json={"channels": ["ECM_KNOCK_LEARN"], "samples": 6}
     )
     assert response.status_code == 409
-    assert "'foreign'" in response.json()["detail"]
+    assert "went to foreign" in response.json()["detail"]
     assert recorded == []
     assert not tx_gate.claim_held("memory_verify")
     # The claim landed during the 4th sample's read; the 5th never started.
@@ -1080,15 +1077,14 @@ def test_the_claim_is_renewed_every_sample_so_a_long_channel_cannot_outlive_it(
 
     client, _seen = verify_app
     ecu = _RamEcu([_learned(lo, hi) for lo, hi in LEARNED])
-    renewals: list[float | None] = []
-    real_claim = tx_gate.claim_ecm_session
+    renewals: list[str] = []
+    real_renew = tx_gate.Turn.renew
 
-    def counting_claim(holder: Any, **kwargs: Any) -> Any:
-        if holder == "memory_verify":
-            renewals.append(kwargs.get("ttl_seconds"))
-        return real_claim(holder, **kwargs)
+    def counting_renew(turn: tx_gate.Turn) -> None:
+        renewals.append(turn.holder)
+        real_renew(turn)
 
-    monkeypatch.setattr(tx_gate, "claim_ecm_session", counting_claim)
+    monkeypatch.setattr(tx_gate.Turn, "renew", counting_renew)
     monkeypatch.setattr(routes, "CanObdClient", lambda *_a, **_k: ecu)
     monkeypatch.setattr(routes, "verify_channel", memory_verification.verify_channel)
     response = client.post(
@@ -1096,7 +1092,7 @@ def test_the_claim_is_renewed_every_sample_so_a_long_channel_cannot_outlive_it(
     )
     assert response.status_code == 200, response.text
     assert response.json()["verdicts"][0]["outcome"] == "pass"
-    assert len(renewals) == 1 + 6  # the claim, then once per sample
+    assert renewals == ["memory_verify"] * 6  # once per sample
     assert not tx_gate.claim_held("memory_verify")
 
 
@@ -1125,7 +1121,6 @@ def test_session_entry_is_retried_once_then_refused_by_name(
 
 
 def test_two_verifies_cannot_run_at_once(verify_app: Any) -> None:
-    from src.collection import tx_gate
     from src.dashboard.routes import calibration as routes
 
     client, seen = verify_app
@@ -1136,9 +1131,4 @@ def test_two_verifies_cannot_run_at_once(verify_app: Any) -> None:
         routes._VERIFY_LOCK.release()
     assert response.status_code == 409
     assert "already running" in response.json()["detail"]
-
-    tx_gate.claim_ecm_session("memory_verify", ttl_seconds=60.0)
-    response = client.post("/control/memory-channels/verify", json={"channels": []})
-    assert response.status_code == 409
-    assert "another verification" in response.json()["detail"]
     assert seen["owners"] == []

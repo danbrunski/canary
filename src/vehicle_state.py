@@ -150,6 +150,10 @@ class VehicleState:
     #: passive switch, or another tester holds the ECM session). OBD
     #: staleness then means "not asking", not "not answering" (D03.30).
     passive: bool = False
+    #: Why it is suppressed (``tx_gate.quiet_reason``, R31.3): ``short_turn`` is CANary's
+    #: own work, over in seconds; ``long_turn`` a backup, a flash or its K-line reader;
+    #: ``passive_switch`` the operator; ``other_tester`` a scan tool. ``None`` while asking.
+    quiet_reason: tx_gate.QuietReason | None = None
     #: Wall clock the freshness numbers above were measured against, stamped
     #: by the ``derive_*`` functions. Deriving from Parquet is the one part of
     #: ``/status`` that gets reused across requests (:class:`VehicleStateCache`)
@@ -174,6 +178,7 @@ class VehicleState:
             "supply_voltage": _round(self.supply_voltage),
             "replay_id": self.replay_id,
             "passive": self.passive,
+            "quiet_reason": self.quiet_reason,
             "derived_at": self.derived_at,
         }
 
@@ -201,6 +206,7 @@ def classify_vehicle_state(
     supply_freshness_seconds: float | None,
     replay_id: str | None = None,
     passive: bool = False,
+    quiet_reason: tx_gate.QuietReason | None = None,
     freshness_threshold_seconds: float = FRESHNESS_THRESHOLD_SECONDS,
     rpm_running_threshold: float = RPM_RUNNING_THRESHOLD,
 ) -> VehicleState:
@@ -291,6 +297,7 @@ def classify_vehicle_state(
             supply_voltage=supply,
             replay_id=replay_id,
             passive=passive,
+            quiet_reason=quiet_reason,
         )
 
     if _ecm_stopped(ecm_freshness_seconds, obd_freshness_seconds):
@@ -324,6 +331,7 @@ def classify_vehicle_state(
         can_freshness_seconds=can_freshness_seconds,
         supply_voltage=supply,
         passive=passive,
+        quiet_reason=quiet_reason,
     )
 
 
@@ -408,6 +416,7 @@ def derive_from_inputs(
     rpm there — ``vehicle_state_inputs`` scales the raw counts. ``passive``
     defaults to :func:`src.collection.tx_gate.is_passive` (tests override).
     """
+    quiet = tx_gate.quiet_reason()
     return replace(
         classify_vehicle_state(
             obd_rpm=inputs.get("rpm"),
@@ -420,7 +429,8 @@ def derive_from_inputs(
             supply_voltage=inputs.get("supply_voltage"),
             supply_freshness_seconds=inputs.get("supply_freshness_seconds"),
             replay_id=replay_id,
-            passive=tx_gate.is_passive() if passive is None else passive,
+            passive=quiet is not None if passive is None else passive,
+            quiet_reason=quiet if passive is None else None,
         ),
         derived_at=now.isoformat(),
     )
@@ -475,6 +485,7 @@ def derive_from_latest_rows(
     broadcast rpm here. ``decoded:ECM_RPM`` carries raw counts and is scaled
     with the binding through the shared accessor (never a local constant).
     """
+    quiet = tx_gate.quiet_reason()
     obd_rpm: float | None = None
     decoded_rpm: float | None = None
     coolant: float | None = None
@@ -533,7 +544,8 @@ def derive_from_latest_rows(
             supply_voltage=supply,
             supply_freshness_seconds=supply_freshness,
             replay_id=replay_id,
-            passive=tx_gate.is_passive() if passive is None else passive,
+            passive=quiet is not None if passive is None else passive,
+            quiet_reason=quiet if passive is None else None,
         ),
         derived_at=now.isoformat(),
     )

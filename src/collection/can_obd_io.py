@@ -88,7 +88,6 @@ def _send_session_control(
         request_id=request_id,
         channel="UDS_SESSION_EXIT" if exiting else "UDS_SESSION_CONTROL",
     )
-    stats.session_controls_sent += 1
     started = time.monotonic()
     result = _query_with_tap(
         bus,
@@ -99,6 +98,9 @@ def _send_session_control(
         stats=stats,
         deadline_monotonic=deadline_monotonic,
     )
+    if not result.sent:
+        return SessionControlResult(ok=False)
+    stats.session_controls_sent += 1
     stats.session_control_seconds += max(0.0, time.monotonic() - started)
     if result.response is not None:
         stats.session_control_responses += 1
@@ -117,6 +119,15 @@ def _send_session_control(
     return SessionControlResult(ok=False, negative_response_code=result.negative_response_code)
 
 
+@dataclass(frozen=True)
+class IdentificationRead:
+    """What the ECM says it is, ``None`` when it did not. ``interrupted``: it was not
+    heard out, so the read is still owed."""
+
+    value: str | None
+    interrupted: bool
+
+
 def _read_calibration_id(
     bus: can.BusABC,
     calibration: CalibrationIdSpec,
@@ -126,8 +137,8 @@ def _read_calibration_id(
     stop_event: threading.Event,
     stats: CanObdLoopStats,
     deadline_monotonic: float | None,
-) -> str | None:
-    """Send ``21 <lid>`` once; cache and return the ASCII id, or ``None``.
+) -> IdentificationRead:
+    """Send ``21 <lid>`` once; cache and return the ASCII id.
 
     A read (ReadDataByLocalIdentifier). The result goes to
     ``tuning_profile.record_ecu_calibration_id``, which flags a change or a
@@ -161,7 +172,7 @@ def _read_calibration_id(
             "calibration id read refused",
             extra={"nrc": result.negative_response_code},
         )
-    return calibration_id
+    return IdentificationRead(calibration_id, result.interrupted)
 
 
 def _read_calibration_fingerprint(
@@ -173,9 +184,9 @@ def _read_calibration_fingerprint(
     stop_event: threading.Event,
     stats: CanObdLoopStats,
     deadline_monotonic: float | None,
-) -> str | None:
+) -> IdentificationRead:
     """Read the flash bytes that tell one tune from another, once; cache and return
-    them as hex, or ``None``. A ReadMemoryByAddress, like any ``mem:`` channel."""
+    them as hex. A ReadMemoryByAddress, like any ``mem:`` channel."""
     read = calibration.fingerprint
     assert read is not None  # scheduled only for a spec that declares one
     sent_before = stats.requests_sent
@@ -206,7 +217,7 @@ def _read_calibration_fingerprint(
             "calibration fingerprint read refused",
             extra={"nrc": result.negative_response_code},
         )
-    return fingerprint
+    return IdentificationRead(fingerprint, result.interrupted)
 
 
 @dataclass(frozen=True)
@@ -226,6 +237,11 @@ class QueryResult:
     arrival: FrameArrival | None = None
     #: Completion minus first-frame arrival for multi-frame responses, when > 0.
     response_interval_s: float | None = None
+    #: False when the gate held the request back: nothing went out.
+    sent: bool = True
+    #: No answer, and something else had or took the ECM: no evidence about the
+    #: channel that was asked (R31.4). True whenever ``sent`` is False.
+    interrupted: bool = False
 
 
 def _frame_arrival(msg: can.Message) -> FrameArrival:
@@ -257,6 +273,9 @@ class BatchedQueryResult:
     responder_id: int | None = None
     #: Mode 01 only: the PID the walk blames for a desync (``BatchWalk.suspect``).
     suspect: int | None = None
+    #: As :attr:`QueryResult.sent` and :attr:`QueryResult.interrupted`.
+    sent: bool = True
+    interrupted: bool = False
 
 
 def _batched_pid_width(pid: int, widths: Mode01WidthLedger | None = None) -> int | None:
@@ -298,31 +317,36 @@ def _query_batched_with_tap(
         data=payload,
         is_extended_id=False,
     )
-    if not tx_gate.send(bus, message, what=f"batch {len(identifiers)} identifiers"):
-        return BatchedQueryResult()
-    stats.requests_sent += 1
-    if is_did:
-        stats.did_batched_requests += 1
-        stats.did_batched_members_requested += len(identifiers)
-    else:
-        stats.batched_requests += 1
-        stats.batched_pids_requested += len(identifiers)
+    with tx_gate.Question(bus, f"batch {len(identifiers)} identifiers") as question:
+        if not question.send(message):
+            return BatchedQueryResult(sent=False, interrupted=True)
+        stats.requests_sent += 1
+        if is_did:
+            stats.did_batched_requests += 1
+            stats.did_batched_members_requested += len(identifiers)
+        else:
+            stats.batched_requests += 1
+            stats.batched_pids_requested += len(identifiers)
 
-    # identifier=None: the payload is a stream of <pid> <data> pairs, so
-    # there is no single echo to match on. A physical request (the DID batch
-    # on 0x7E0) is pinned to its one responder inside `await_response`.
-    exchange = _await_exchange(
-        bus,
-        IsoTpResponseAssembler(service=service, identifier=None),
-        leader.request_id,
-        timeout_seconds=timeout_seconds,
-        on_frame=on_frame,
-        stop_event=stop_event,
-        stats=stats,
-        deadline_monotonic=deadline_monotonic,
-    )
+        # identifier=None: the payload is a stream of <pid> <data> pairs, so
+        # there is no single echo to match on. A physical request (the DID batch
+        # on 0x7E0) is pinned to its one responder inside `await_response`.
+        exchange = _await_exchange(
+            bus,
+            question,
+            IsoTpResponseAssembler(service=service, identifier=None),
+            leader.request_id,
+            timeout_seconds=timeout_seconds,
+            on_frame=on_frame,
+            stop_event=stop_event,
+            stats=stats,
+            deadline_monotonic=deadline_monotonic,
+        )
     if exchange.response is None:
-        return BatchedQueryResult(negative_response_code=exchange.negative_response_code)
+        return BatchedQueryResult(
+            negative_response_code=exchange.negative_response_code,
+            interrupted=_unanswered(exchange, question),
+        )
     suspect: int | None = None
     if is_did:
         readings, clean = split_batched_did_response(
@@ -381,27 +405,31 @@ def _query_with_tap(
         data=request_data,
         is_extended_id=False,
     )
-    if not tx_gate.send(bus, message, what=f"poll {request.channel}"):
-        # Passive mode: no frame went out, so no response is coming. Return an
-        # empty result WITHOUT counting a request or a timeout — the poll loop
-        # normally skips issuing entirely when passive, so reaching here means
-        # some other path called through; it must still not pollute the
-        # scheduler's backoff state.
-        return QueryResult()
-    stats.requests_sent += 1
+    with tx_gate.Question(bus, f"poll {request.channel}") as question:
+        if not question.send(message):
+            # No frame went out, so no response is coming. Return an empty
+            # result WITHOUT counting a request or a timeout — the poll loop
+            # normally skips issuing entirely when passive, so reaching here
+            # means the ECM was taken since it looked.
+            return QueryResult(sent=False, interrupted=True)
+        stats.requests_sent += 1
 
-    exchange = _await_exchange(
-        bus,
-        IsoTpResponseAssembler(service=request.service, identifier=identifier),
-        request.request_id,
-        timeout_seconds=timeout_seconds,
-        on_frame=on_frame,
-        stop_event=stop_event,
-        stats=stats,
-        deadline_monotonic=deadline_monotonic,
-    )
+        exchange = _await_exchange(
+            bus,
+            question,
+            IsoTpResponseAssembler(service=request.service, identifier=identifier),
+            request.request_id,
+            timeout_seconds=timeout_seconds,
+            on_frame=on_frame,
+            stop_event=stop_event,
+            stats=stats,
+            deadline_monotonic=deadline_monotonic,
+        )
     if exchange.response is None:
-        return QueryResult(negative_response_code=exchange.negative_response_code)
+        return QueryResult(
+            negative_response_code=exchange.negative_response_code,
+            interrupted=_unanswered(exchange, question),
+        )
     first, completed = _exchange_arrivals(exchange)
     return QueryResult(
         response=exchange.response,
@@ -410,8 +438,14 @@ def _query_with_tap(
     )
 
 
+def _unanswered(exchange: Exchange[can.Message], question: tx_gate.Question) -> bool:
+    """Whether silence is explained by something else taking the ECM. A refusal is an answer."""
+    return exchange.negative_response_code is None and question.interrupted
+
+
 def _await_exchange(
     bus: can.BusABC,
+    question: tx_gate.Question,
     assembler: IsoTpResponseAssembler,
     request_id: int,
     *,
@@ -428,10 +462,8 @@ def _await_exchange(
         request_deadline = min(request_deadline, deadline_monotonic)
 
     def send_flow_control(arbitration_id: int) -> None:
-        tx_gate.send(
-            bus,
-            can.Message(arbitration_id=arbitration_id, data=FLOW_CONTROL_CTS, is_extended_id=False),
-            what="flow-control",
+        question.send(
+            can.Message(arbitration_id=arbitration_id, data=FLOW_CONTROL_CTS, is_extended_id=False)
         )
 
     exchange = await_response(

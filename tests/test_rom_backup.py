@@ -461,21 +461,27 @@ class _Recorder:
         self.sent.append(message)
 
 
-def test_a_holder_transmits_only_while_its_claim_is_the_only_one() -> None:
+def test_a_turn_transmits_only_while_it_has_the_ecm_alone() -> None:
     bus = _Recorder()
     msg = can.Message(arbitration_id=REQUEST_ID, data=b"\x02\x10\x85", is_extended_id=False)
-    assert not tx_gate.send(bus, msg, what="t", holder=HOLDER)  # type: ignore[arg-type]
-    tx_gate.claim_ecm_session(HOLDER)
+
+    def ask(turn: tx_gate.Turn | None) -> bool:
+        with tx_gate.Question(bus, "t", turn=turn) as question:  # type: ignore[arg-type]
+            return question.send(msg)
+
+    turn = tx_gate.take_turn(HOLDER, why="t", expected_seconds=1.0, ttl_seconds=None)
     assert tx_gate.is_passive()  # the poll loop pauses
-    assert not tx_gate.send(bus, msg, what="t")  # type: ignore[arg-type]
-    assert tx_gate.send(bus, msg, what="t", holder=HOLDER)  # type: ignore[arg-type]
+    assert not ask(None)
+    assert ask(turn)
     tx_gate.claim_ecm_session("foreign")
-    assert not tx_gate.send(bus, msg, what="t", holder=HOLDER)  # type: ignore[arg-type]
+    assert not ask(turn)
     tx_gate.release_ecm_session("foreign")
     tx_gate.set_passive(True, source="test", persist=False)
-    assert not tx_gate.send(bus, msg, what="t", holder=HOLDER)  # type: ignore[arg-type]
+    assert not ask(turn)
     tx_gate.set_passive(False, source="test", persist=False)
     assert tx_gate.ecm_session_owner() == "rom_backup"
+    turn.release()
+    assert not ask(turn)
     assert len(bus.sent) == 1
 
 
@@ -533,6 +539,21 @@ def test_backup_byte_matches_the_fake_ecu_and_releases_everything(
     assert actions == [("rom_backup.start", "ok"), ("rom_backup.end", "done")]
     assert rig.kept == [state["sha256"]]  # what the EEPROM copy waits for
     assert rig.events[1][2]["sha256"] == state["sha256"]
+
+
+def test_every_block_renews_the_turn(rig_factory: Callable[..., Rig]) -> None:
+    """A whole read takes minutes, far longer than the turn's own limit. The re-read too."""
+    rig = rig_factory(_small_image())
+    ends: list[float] = []
+
+    def note(_address: int, _count: int) -> None:
+        until = tx_gate._claims["rom_backup"].until
+        assert until is not None
+        ends.append(until)
+
+    rig.ecu.on_read = note
+    assert rig.run()["state"] == "done"
+    assert len(set(ends)) == 33 + 8  # a block asked for twice renews once
 
 
 class _Collect:
@@ -803,6 +824,31 @@ def test_preconditions_are_reported_when_idle(rig_factory: Callable[..., Rig]) -
         "capture",
     ]
     assert all(c["ok"] for c in state["preconditions"])
+
+
+def test_a_short_turn_does_not_refuse_the_read_but_a_long_one_does(
+    rig_factory: Callable[..., Rig],
+) -> None:
+    """R31.2: the read queues behind a short turn, so its start check says nothing of one."""
+    rig = rig_factory()
+
+    def the_ecm_check() -> dict[str, Any]:
+        return next(c for c in rig.job.preconditions() if c["id"] == "ecm_session")
+
+    with tx_gate.take_turn("ram_tables", why="t", expected_seconds=0.5, ttl_seconds=30.0):
+        assert the_ecm_check()["ok"]
+    with tx_gate.take_turn("eeprom_read", why="t", expected_seconds=7.0, ttl_seconds=30.0):
+        check = the_ecm_check()
+    assert not check["ok"] and "held by eeprom_read since " in check["detail"]
+
+
+def test_the_format_check_is_a_short_turn_of_its_own(rig_factory: Callable[..., Rig]) -> None:
+    rig = rig_factory(_with_selector(STOCK_WORD))
+    seen: list[tuple[str, str | None]] = []
+    rig.ecu.on_read = lambda *_: seen.append((tx_gate.ecm_session_owner(), tx_gate.quiet_reason()))
+    assert _format(rig)["format"] == "stock"
+    assert seen == [("format_read", "short_turn")]
+    _assert_released()
 
 
 # -- aborts, each releasing the claim ----------------------------------------
@@ -1783,8 +1829,11 @@ def _scripted_read(
     real_init, real_query = CanObdClient.__init__, CanObdClient.query_raw
 
     def init(self: CanObdClient, bus: can.BusABC, **kwargs: Any) -> None:
+        # The recording has the holder's name, which the turn now carries (R31).
+        options = {**kwargs, "tx_holder": kwargs["turn"].holder}
+        del options["turn"]
         clients.append(
-            {k: (v is not None if k == "on_frame" else v) for k, v in sorted(kwargs.items())}
+            {k: (v is not None if k == "on_frame" else v) for k, v in sorted(options.items())}
         )
         real_init(self, bus, **kwargs)
 

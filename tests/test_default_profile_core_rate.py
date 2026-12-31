@@ -301,14 +301,14 @@ def test_two_channels_that_go_silent_are_not_the_ecm(clock: FakeClock) -> None:
 
 
 def test_a_request_that_was_interrupted_earns_no_back_off() -> None:
-    """Another module took the ECM's session between the send and the answer."""
+    """Something else took the ECM between the send and the answer (R31.4). The loop says
+    so; nothing is inferred from the capture generation, which moves for other reasons."""
     (request,) = build_poll_requests(None, _small_spec("SPEED"))
     for interrupted in (False, True):
         state = PollRequestState()
         note_attempt(0, request, state, 100.0)
-        if interrupted:
-            capture_generation.bump("ecm-session-ram_tables")
-        note_miss(0, request, state, now=100.2, kind=MISS_TIMEOUT)
+        capture_generation.bump("ecm-session-ram_tables")
+        note_miss(0, request, state, now=100.2, kind=MISS_TIMEOUT, back_off=not interrupted)
         assert state.timeouts == 1
         assert (state.suppressed_until > 100.2) is not interrupted
 

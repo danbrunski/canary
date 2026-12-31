@@ -50,10 +50,12 @@ from src.control.rom_backup_recipe import BackupRecipe
 
 logger = logging.getLogger(__name__)
 
-HOLDER: tx_gate.EcmSessionHolder = "ram_tables"
-#: A conversation takes about a second. One request that is never answered ends it, after
-#: a few seconds, so this only matters if the thread dies.
-CLAIM_TTL_SECONDS = 30.0
+HOLDER: tx_gate.TurnHolder = "ram_tables"
+#: A read or a change, as the bench ECM takes it.
+EXPECTED_SECONDS = 0.5
+#: One request that is never answered ends the conversation, after a few seconds, so this
+#: only matters if the thread dies.
+TURN_TTL_SECONDS = 30.0
 MEMORY_READ_SERVICE = 0x23
 _TRIES = 3
 
@@ -114,8 +116,10 @@ class ReceiverLink:
         layout: TableLayout,
         config: bytes,
         recipe: BackupRecipe,
+        turn: tx_gate.Turn,
     ) -> None:
         self._client = client
+        self._turn = turn
         self._spec = spec
         self._layout = layout
         self._config = config
@@ -145,15 +149,7 @@ class ReceiverLink:
                 return bytes(reply.payload)
             if code is not None and code not in _SESSION_LOST:
                 raise ReceiverRefusedError(code, what)
-        raise TableLinkError(f"no answer to {what}: {self._why_silent()}")
-
-    @staticmethod
-    def _why_silent() -> str:
-        if tx_gate.passive_armed():
-            return "passive mode was switched on, so nothing was sent"
-        if (owner := tx_gate.ecm_session_owner()) != HOLDER:
-            return f"the ECM's session went to {owner}, so nothing was sent"
-        return "the ECM is silent"
+        raise TableLinkError(f"no answer to {what}: {self._turn.problem() or 'the ECM is silent'}")
 
     def _receiver(self, function: int, body: bytes, what: str, *, tries: int = _TRIES) -> bytes:
         reply = self._ask(self._spec.service.sid, bytes([function]) + body, what, tries=tries)
@@ -344,14 +340,19 @@ def receiver_session(
     layout: TableLayout,
     config: bytes,
     recipe: BackupRecipe,
+    wait_seconds: float = tx_gate.TURN_WAIT_SECONDS,
 ) -> Iterator[ReceiverLink]:
     """One conversation with the ECM held, and the default session handed back after it."""
-    _require_free_ecm()
-    if (owner := tx_gate.claim_ecm_session(HOLDER, ttl_seconds=CLAIM_TTL_SECONDS)) != (
-        "can_diagnostics"
-    ):
-        tx_gate.release_ecm_session(HOLDER)
-        raise _ecm_in_use(owner)
+    try:
+        turn = tx_gate.take_turn(
+            HOLDER,
+            why="reading or changing the RAM tables",
+            expected_seconds=EXPECTED_SECONDS,
+            ttl_seconds=TURN_TTL_SECONDS,
+            wait_seconds=wait_seconds,
+        )
+    except tx_gate.EcmBusyError as exc:
+        raise RamTableRefusalError("line_unavailable", str(exc)) from exc
     private_traffic.hold(HOLDER, {recipe.request_id, recipe.response_id})
     bus: can.BusABC | None = None
     link: ReceiverLink | None = None
@@ -370,9 +371,11 @@ def receiver_session(
             response_id_max=recipe.response_id,
             timeout_seconds=recipe.pacing.request_timeout_seconds,
             parse_error_owner="ram-tables",
-            tx_holder=HOLDER,
+            turn=turn,
         )
-        link = ReceiverLink(client, spec=spec, layout=layout, config=config, recipe=recipe)
+        link = ReceiverLink(
+            client, spec=spec, layout=layout, config=config, recipe=recipe, turn=turn
+        )
         link.enter()  # a lost reply is retried with the first request
         yield link
     finally:
@@ -384,20 +387,7 @@ def receiver_session(
         except Exception:  # noqa: BLE001 - the release below must still run
             logger.exception("ending the RAM table conversation failed")
         private_traffic.release(HOLDER)
-        tx_gate.release_ecm_session(HOLDER)
-
-
-def _require_free_ecm() -> None:
-    if tx_gate.passive_armed():
-        raise RamTableRefusalError(
-            "line_unavailable", "passive mode is on, so CANary sends nothing; switch it off first"
-        )
-    if (owner := tx_gate.ecm_session_owner()) != "can_diagnostics":
-        raise _ecm_in_use(owner)
-
-
-def _ecm_in_use(owner: str) -> RamTableRefusalError:
-    return RamTableRefusalError("line_unavailable", f"the ECM is in use by {owner}")
+        turn.release()
 
 
 def _listen_only_to(bus: can.BusABC, response_id: int) -> None:

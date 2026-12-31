@@ -27,6 +27,10 @@ async def read_ram_tables(client: DaemonClient, audit: MCPAuditLogger) -> dict[s
     )
 
 
+#: The daemon first waits for another turn on the ECM (10 s) and a fresh road speed (3 s).
+_SEND_TIMEOUT_S = 20.0
+
+
 async def set_ram_tables(
     client: DaemonClient,
     audit: MCPAuditLogger,
@@ -55,6 +59,7 @@ async def set_ram_tables(
         tool="set_ram_tables",
         path="/control/ecu/ram-tables",
         body={"image_sha256": image_sha256, "confirm_target_id": confirm_target_id},
+        timeout=_SEND_TIMEOUT_S,
     )
 
 

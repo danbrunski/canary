@@ -77,7 +77,7 @@ class Truck:
         self.heard = BusFreshness(frozenset({ECM_ID, OTHER_ID}), ecm_can_id=ECM_ID)
         self.job = rj.RamTableJob(
             vehicle=lambda: dataclasses.replace(
-                rj.over_can(LAYOUT, lambda: session(self.bus)), unasked=self.unasked
+                rj.over_can(LAYOUT, lambda _wait: session(self.bus)), unasked=self.unasked
             ),
             image_for=LIBRARY.__getitem__,
             flashed_images=lambda: [("on the ECM", IMAGE)],

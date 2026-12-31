@@ -4,10 +4,10 @@
 puts on the bus. It sends only DiagnosticSessionControl (``0x10``) and
 ReadMemoryByAddress (``0x23``), through
 :meth:`src.collection.can_obd_client.CanObdClient.query_raw`, whose probe-only
-allowlist cannot build a write. It holds no lifecycle: the job claims the ECM
-session, opens and closes the bus, and decides (``midread_problem``) whether
+allowlist cannot build a write. It holds no lifecycle: the job takes the turn on the
+ECM, opens and closes the bus, and decides (``midread_problem``) whether
 the read may go on; the reader paces the requests, retries a block, renews the
-claim every block, and counts what happened in :class:`ReadCounters`.
+turn every block, and counts what happened in :class:`ReadCounters`.
 
 The reader also owns the frame tap: the ECM's own broadcasts (is it still
 powered?) and frames on the request ids (another tester on CAN).
@@ -32,15 +32,17 @@ from src.control.rom_backup_recipe import ROM_BACKUP_FILE, BackupRecipe
 
 log = logging.getLogger("src.control.rom_backup")
 
-#: The ECM-session holder name, and the private-traffic owner.
-HOLDER: tx_gate.EcmSessionHolder = "rom_backup"
+#: The name of its turn on the ECM, and of its private traffic.
+HOLDER: tx_gate.TurnHolder = "rom_backup"
+#: The same read, of one block (``RomBackupJob.read_memory``): a second, not ten minutes.
+FORMAT_HOLDER: tx_gate.TurnHolder = "format_read"
 #: DiagnosticSessionControl and ReadMemoryByAddress: the only two services the
 #: reader requests.
 SESSION_SERVICE = 0x10
 MEMORY_READ_SERVICE = 0x23
-#: The claim's TTL, renewed every block: a reader wedged in bus I/O cannot keep
+#: The turn's TTL, renewed every block: a reader wedged in bus I/O cannot keep
 #: the poll loop paused for longer than this.
-CLAIM_TTL_SECONDS = 30.0
+TURN_TTL_SECONDS = 30.0
 
 
 class ReadAbortedError(Exception):
@@ -108,6 +110,8 @@ class MemoryReader:
         self._cancel = cancel
         self._listen_seconds = listen_seconds
         self._recheck_seconds = recheck_seconds
+        #: Set by :meth:`attach`, before which there is nothing to send on.
+        self._turn: tx_gate.Turn | None = None
         #: A frame on one of these is another tester: this socket never hears
         #: its own transmissions.
         self.watched_ids = frozenset({recipe.request_id, DEFAULT_REQUEST_ID})
@@ -134,9 +138,11 @@ class MemoryReader:
         elif self.foreign_can is None and arbitration_id in self.watched_ids:
             self.foreign_can = arbitration_id
 
-    def attach(self, bus: can.BusABC) -> CanObdClient:
-        """Filter ``bus`` to the frames the read listens to, and the client on it."""
+    def attach(self, bus: can.BusABC, turn: tx_gate.Turn) -> CanObdClient:
+        """Filter ``bus`` to the frames the read listens to, and the client on it. Every
+        request goes out in ``turn``."""
         recipe = self.recipe
+        self._turn = turn
         try:
             bus.set_filters(
                 [
@@ -154,7 +160,7 @@ class MemoryReader:
             timeout_seconds=recipe.pacing.request_timeout_seconds,
             on_frame=self.tap,
             parse_error_owner="rom-backup",
-            tx_holder=HOLDER,
+            turn=self._turn,
         )
 
     def listen(self, bus: can.BusABC) -> None:
@@ -178,13 +184,8 @@ class MemoryReader:
             self._update(send_errors=counters.send_errors)
             return reply
         if not reply.sent:
-            owner = tx_gate.ecm_session_owner()
-            cause = (
-                "passive mode is armed"
-                if tx_gate.passive_armed()
-                else f"the ECM session is held by {owner}"
-            )
-            raise ReadAbortedError(f"transmit suppressed by the gate: {cause}")
+            assert self._turn is not None  # there is a client, so attach() ran
+            raise ReadAbortedError(f"transmit suppressed by the gate: {self._turn.problem()}")
         counters.requests += 1
         if reply.negative_response_code is not None:
             code = f"0x{reply.negative_response_code:02X}"
@@ -197,6 +198,13 @@ class MemoryReader:
             negative_responses=dict(counters.nrcs),
         )
         return reply
+
+    def _renew_turn(self) -> None:
+        assert self._turn is not None  # there is a client, so attach() ran
+        try:
+            self._turn.renew()
+        except tx_gate.TurnLapsedError as exc:
+            raise ReadAbortedError(str(exc)) from exc
 
     def _retried(self) -> None:
         self.counters.retries += 1
@@ -280,7 +288,7 @@ class MemoryReader:
             response_id_max=recipe.response_id,
             timeout_seconds=recipe.pacing.request_timeout_seconds,
             parse_error_owner="rom-backup",
-            tx_holder=HOLDER,
+            turn=self._turn,
         )
         for sub in recipe.session.exit:
             try:
@@ -354,7 +362,7 @@ class MemoryReader:
                 next_check = now + self._recheck_seconds
             if problem:
                 raise ReadAbortedError(problem)
-            tx_gate.claim_ecm_session(HOLDER, ttl_seconds=CLAIM_TTL_SECONDS)
+            self._renew_turn()
             wait = last_cycle + recipe.pacing.min_cycle_seconds - time.monotonic()
             if wait > 0:
                 self._cancel.wait(wait)  # a cancel or shutdown ends the pause
@@ -392,7 +400,7 @@ class MemoryReader:
             problem = self._midread_problem(check_vehicle=True)
             if problem:
                 raise ReadAbortedError(problem)
-            tx_gate.claim_ecm_session(HOLDER, ttl_seconds=CLAIM_TTL_SECONDS)
+            self._renew_turn()
             address, length = blocks[index]
             data = self.read_block(client, address, length)
             offset = address - recipe.read.start
@@ -434,10 +442,11 @@ def counters_summary(counters: ReadCounters) -> dict[str, Any]:
 
 
 __all__ = [
-    "CLAIM_TTL_SECONDS",
+    "FORMAT_HOLDER",
     "HOLDER",
     "MEMORY_READ_SERVICE",
     "SESSION_SERVICE",
+    "TURN_TTL_SECONDS",
     "MemoryReader",
     "MidreadCheck",
     "ReadAbortedError",

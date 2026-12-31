@@ -119,12 +119,10 @@ async def test_a_passive_arm_survives_a_restart_and_nothing_is_sent_first(
 
     async def _transmitter(queue: asyncio.Queue[TelemetryRecord], stop: asyncio.Event) -> None:
         # A collector's very first act: a Mode 01 request.
-        sent = tx_gate.send(
-            bus,  # type: ignore[arg-type]
-            can.Message(arbitration_id=0x7DF, data=b"\x02\x01\x0c", is_extended_id=False),
-            what="first poll",
-        )
-        first_send["sent"] = sent
+        with tx_gate.Question(bus, "first poll") as question:  # type: ignore[arg-type]
+            first_send["sent"] = question.send(
+                can.Message(arbitration_id=0x7DF, data=b"\x02\x01\x0c", is_extended_id=False)
+            )
         await stop.wait()
 
     async def _first_status_read(components: Any) -> dict[str, Any]:

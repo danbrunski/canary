@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable, Container, Mapping
+from collections.abc import Callable, Container, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, Literal
@@ -36,6 +36,7 @@ from src.collection.can_obd_client import (
 )
 from src.collection.can_obd_io import (
     _PARSE_ERROR_OWNER,
+    IdentificationRead,
     _drain_frames_until,
     _query_batched_with_tap,
     _query_with_tap,
@@ -899,7 +900,7 @@ class _CanObdLoop:
     def _maybe_identify(
         self,
         schedule: CalibrationIdSchedule | None,
-        read: Callable[..., str | None],
+        read: Callable[..., IdentificationRead],
         now: float,
         *,
         known: bool,
@@ -916,18 +917,17 @@ class _CanObdLoop:
             return False
         # One identification read in this budget slot: inside a held
         # Mode-22 window when the id needs the session, bare otherwise.
-        schedule.on_result(
-            read(
-                self.bus,
-                schedule.spec,
-                timeout_seconds=self.spec.request_timeout_seconds,
-                on_frame=self.on_frame,
-                stop_event=self.stop_event,
-                stats=self.stats,
-                deadline_monotonic=self.deadline,
-            ),
-            now=time.monotonic(),
+        answer = read(
+            self.bus,
+            schedule.spec,
+            timeout_seconds=self.spec.request_timeout_seconds,
+            on_frame=self.on_frame,
+            stop_event=self.stop_event,
+            stats=self.stats,
+            deadline_monotonic=self.deadline,
         )
+        if not answer.interrupted:  # else it is still owed
+            schedule.on_result(answer.value, now=time.monotonic())
         self._spend_budget_slot()
         return True
 
@@ -1136,6 +1136,11 @@ class _CanObdLoop:
             round_timestamp=round_timestamp,
             round_state=current_round,
         )
+        if not outcome.sent:
+            return  # still due: nothing was asked
+        if outcome.interrupted:
+            self._lost_the_turn(batch_indices, MISS_BATCH_FAILURE)
+            return
         if controller is not None:
             controller.on_service_time(
                 "mode22" if request.kind == "did" else "mode01",
@@ -1180,7 +1185,6 @@ class _CanObdLoop:
         if request.auto_probe and (request.fast_probe or request_state.missed_responses > 0):
             timeout_seconds = min(timeout_seconds, AUTO_PROBE_TIMEOUT_SECONDS)
         request_started = time.monotonic()
-        note_attempt(request_index, request, request_state, request_started)
         try:
             result = _query_with_tap(
                 self.bus,
@@ -1192,9 +1196,16 @@ class _CanObdLoop:
                 deadline_monotonic=self.deadline,
             )
         except Exception:  # noqa: BLE001 - propagate after recording scheduler state
+            note_attempt(request_index, request, request_state, request_started)
             request_state.bus_errors += 1
             stats.bus_errors += 1
             raise
+        if not result.sent:
+            return  # still due: nothing was asked
+        note_attempt(request_index, request, request_state, request_started)
+        if result.interrupted:
+            self._lost_the_turn([request_index], MISS_TIMEOUT)
+            return
         if controller is not None:
             controller.on_service_time(
                 controller.service_kind(request_index), time.monotonic() - request_started
@@ -1278,6 +1289,24 @@ class _CanObdLoop:
             request, request_state, self.spec, served_at=served_at
         )
         _close_round_if_complete(self.rounds, time.monotonic())
+        self._spend_budget_slot()
+
+    def _lost_the_turn(self, indices: Sequence[int], kind: str) -> None:
+        """Another tester, the K-line reader or the passive switch took the ECM between the
+        question and its answer. The sends are on record; they are evidence about nothing,
+        so every member stays due and is asked first when polling resumes (R31.4)."""
+        now = time.monotonic()
+        for index in indices:
+            if kind == MISS_TIMEOUT:
+                self.stats.request_timeouts += 1
+            note_miss(
+                index,
+                self.requests[index],
+                self.request_states[index],
+                now=now,
+                kind=kind,
+                back_off=False,
+            )
         self._spend_budget_slot()
 
     # ------------------------------------------------------------------
@@ -1802,6 +1831,8 @@ def _issue_discovery_probe(
     else:
         stats.discovery_timeouts += 1
         stats.request_timeouts += 1
+    if probe.interrupted:
+        return discovery  # the same group is asked again
     advanced = walk.with_probe(probe, now=time.monotonic(), seconds=seconds)
     if not advanced.complete and advanced.last_result != "answered":
         log.warning(
@@ -1906,6 +1937,10 @@ class BatchOutcome:
     #: is an answer from an awake ECU, so unlike silence it is always
     #: evidence about batching.
     negative_response_code: int | None = None
+    #: False when the gate held the request back, so nothing was asked.
+    sent: bool = True
+    #: Something else took the ECM before it answered.
+    interrupted: bool = False
 
 
 def _issue_batched_request(
@@ -1951,8 +1986,10 @@ def _issue_batched_request(
     identifiers = [requests[index].identifier for index in indices]
     leader = requests[indices[0]]
     started = time.monotonic()
-    for index in indices:
-        note_attempt(index, requests[index], states[index], started)
+
+    def attempted() -> None:
+        for index in indices:
+            note_attempt(index, requests[index], states[index], started)
 
     try:
         result = _query_batched_with_tap(
@@ -1968,11 +2005,21 @@ def _issue_batched_request(
             mode01_widths=stats.mode01_widths,
         )
     except Exception:  # noqa: BLE001 - propagate after recording scheduler state
+        attempted()
         for index in indices:
             states[index].bus_errors += 1
         stats.bus_errors += 1
         raise
+    if not result.sent:
+        return BatchOutcome(answered=False, sent=False, interrupted=True)
+    attempted()
 
+    if result.interrupted:
+        if leader.kind == "did":
+            stats.did_batch_failures += 1
+        else:
+            stats.batch_failures += 1
+        return BatchOutcome(answered=False, interrupted=True)
     if result.readings is None:
         if leader.kind == "did":
             stats.did_batch_failures += 1

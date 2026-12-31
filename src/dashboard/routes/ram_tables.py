@@ -107,12 +107,13 @@ def _canary_tables(
     recipe = load_backup_recipe(config_data_file(config, ROM_BACKUP_FILE).path, None)
     return over_can(
         layout,
-        lambda: receiver_session(
+        lambda wait_seconds: receiver_session(
             open_bus=lambda: bus_factory(config.hardware.can),
             spec=receiver,
             layout=layout,
             config=block,
             recipe=recipe,
+            wait_seconds=wait_seconds,
         ),
     )
 

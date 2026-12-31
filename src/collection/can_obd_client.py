@@ -57,6 +57,7 @@ import logging
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 import can
@@ -249,13 +250,13 @@ class CanObdClient:
         on_frame: FrameTap | None = None,
         on_parse_error: ParseErrorTap | None = None,
         parse_error_owner: str = DEFAULT_PARSE_ERROR_OWNER,
-        tx_holder: tx_gate.EcmSessionHolder | None = None,
+        turn: tx_gate.Turn | None = None,
     ) -> None:
         self._bus = bus
-        #: The ECM-session claim this client transmits under (W08.7), passed
-        #: to every ``tx_gate.send``; ``None`` for the ordinary client, whose
-        #: frames any claim suppresses.
-        self._tx_holder = tx_holder
+        #: The turn on the ECM this client asks in (W08.7, R31), handed to every
+        #: :class:`tx_gate.Question`; ``None`` for the ordinary client, whose
+        #: questions any claim or turn holds back.
+        self._turn = turn
         self._request_id = request_id
         self._response_id_min = response_id_min
         self._response_id_max = response_id_max
@@ -267,6 +268,9 @@ class CanObdClient:
         #: Why the last :meth:`_send` raised (``"<type>: <message>"``), or
         #: ``None`` when it went out or the gate suppressed it.
         self._last_send_error: str | None = None
+        #: Why the last request did not go out, or ``None`` when it did. Without it an empty
+        #: answer reads as silence from a module that was never asked.
+        self.not_sent_because: str | None = None
 
     def _recv(self, timeout: float) -> can.Message | None:
         return receive_frame(
@@ -309,17 +313,20 @@ class CanObdClient:
         suppressed by passive mode) — the same contract as
         :meth:`query_mode_01`.
         """
-        if not self._send(
-            self._request_id,
-            build_batched_request_payload(0x01, pids),
-            what=f"batch {len(pids)} PIDs",
-            log_extra={"service": 0x01, "batch_size": len(pids)},
-        ):
-            return None
+        with self._question(f"batch {len(pids)} PIDs") as question:
+            if not self._send(
+                question,
+                self._request_id,
+                build_batched_request_payload(0x01, pids),
+                log_extra={"service": 0x01, "batch_size": len(pids)},
+            ):
+                return None
 
-        # pid_echo=None: the payload is a stream of pairs, not one identifier,
-        # so there is no single echo to match against.
-        response = self._collect_response(service=0x01, pid_echo=None, request_id=self._request_id)
+            # pid_echo=None: the payload is a stream of pairs, not one identifier,
+            # so there is no single echo to match against.
+            response, _ = self._collect_response_or_nrc(
+                question, service=0x01, pid_echo=None, request_id=self._request_id
+            )
         if response is None:
             return None
         readings, clean = split_batched_response(
@@ -393,18 +400,19 @@ class CanObdClient:
         ``negative_response_code`` rather than collapsed into "no response".
         """
         arbitration_id = self._request_id if request_id is None else request_id
-        if not self._send(
-            arbitration_id,
-            build_batched_did_request_payload(0x22, dids),
-            what="request service=0x22 (batched)",
-            log_extra={"service": 0x22, "batch": len(dids)},
-        ):
-            return BatchedMode22Reply(response=None, sent=False)
-        # identifier=None: the assembler must not try to match one DID echo,
-        # because the response carries several.
-        response, nrc = self._collect_response_or_nrc(
-            service=0x22, pid_echo=None, request_id=arbitration_id
-        )
+        with self._question("request service=0x22 (batched)") as question:
+            if not self._send(
+                question,
+                arbitration_id,
+                build_batched_did_request_payload(0x22, dids),
+                log_extra={"service": 0x22, "batch": len(dids)},
+            ):
+                return BatchedMode22Reply(response=None, sent=False)
+            # identifier=None: the assembler must not try to match one DID echo,
+            # because the response carries several.
+            response, nrc = self._collect_response_or_nrc(
+                question, service=0x22, pid_echo=None, request_id=arbitration_id
+            )
         return BatchedMode22Reply(response=response, negative_response_code=nrc)
 
     def query_raw(
@@ -442,16 +450,17 @@ class CanObdClient:
             raise ValueError(f"body of {len(body)} bytes does not fit a single frame")
         frame = bytes([1 + len(body), service]) + body
         arbitration_id = self._request_id if request_id is None else request_id
-        if not self._send(
-            arbitration_id,
-            frame + bytes(8 - len(frame)),
-            what=f"probe service=0x{service:02X}",
-            log_extra={"service": service, "body": body.hex()},
-        ):
-            return RawReply(sent=False, send_error=self._last_send_error)
-        response, nrc = self._collect_response_or_nrc(
-            service=service, pid_echo=None, request_id=arbitration_id
-        )
+        with self._question(f"probe service=0x{service:02X}") as question:
+            if not self._send(
+                question,
+                arbitration_id,
+                frame + bytes(8 - len(frame)),
+                log_extra={"service": service, "body": body.hex()},
+            ):
+                return RawReply(sent=False, send_error=self._last_send_error)
+            response, nrc = self._collect_response_or_nrc(
+                question, service=service, pid_echo=None, request_id=arbitration_id
+            )
         return RawReply(
             sent=True,
             payload=None if response is None else bytes(response.payload),
@@ -523,27 +532,27 @@ class CanObdClient:
         the echo of what it sent.
         """
         arbitration_id = self._request_id if request_id is None else request_id
-        what = f"request service=0x{service:02X}"
         log_extra = {"service": service, "body": body.hex()}
-        if len(body) <= MAX_SINGLE_FRAME_REQUEST_BODY:
-            frame = build_body_request_payload(service, body)
-            sent = self._send(arbitration_id, frame, what=what, log_extra=log_extra)
-        else:
-            sent = self._send_segmented(
-                arbitration_id, segment_request(service, body), what=what, log_extra=log_extra
+        with self._question(f"request service=0x{service:02X}") as question:
+            if len(body) <= MAX_SINGLE_FRAME_REQUEST_BODY:
+                frame = build_body_request_payload(service, body)
+                sent = self._send(question, arbitration_id, frame, log_extra=log_extra)
+            else:
+                sent = self._send_segmented(
+                    question, arbitration_id, segment_request(service, body), log_extra=log_extra
+                )
+            if not sent:
+                return None, None
+            return self._collect_response_or_nrc(
+                question, service=service, pid_echo=None, request_id=arbitration_id
             )
-        if not sent:
-            return None, None
-        return self._collect_response_or_nrc(
-            service=service, pid_echo=None, request_id=arbitration_id
-        )
 
     def _send_segmented(
         self,
+        question: tx_gate.Question,
         arbitration_id: int,
         frames: Sequence[bytes],
         *,
-        what: str,
         log_extra: Mapping[str, object],
     ) -> bool:
         """The First Frame, then the rest as the responder's flow control allows.
@@ -551,7 +560,7 @@ class CanObdClient:
         False when any frame did not go out or no flow control came: the ECU has
         an unfinished message, which it drops, so there is no reply to wait for.
         """
-        if not self._send(arbitration_id, frames[0], what=what, log_extra=log_extra):
+        if not self._send(question, arbitration_id, frames[0], log_extra=log_extra):
             return False
         waiting = list(frames[1:])
         while waiting:
@@ -563,7 +572,7 @@ class CanObdClient:
             for number, frame in enumerate(block):
                 if number and flow.separation_seconds:
                     time.sleep(flow.separation_seconds)
-                if not self._send(arbitration_id, frame, what=what, log_extra=log_extra):
+                if not self._send(question, arbitration_id, frame, log_extra=log_extra):
                     return False
         return True
 
@@ -666,19 +675,22 @@ class CanObdClient:
     # Internal: ISO-TP framing
     # ------------------------------------------------------------------
 
+    def _question(self, what: str) -> tx_gate.Question:
+        """One request of this client's, asked in its turn when it has one."""
+        return tx_gate.Question(self._bus, what, turn=self._turn)
+
     def _send(
         self,
+        question: tx_gate.Question,
         arbitration_id: int,
         data: bytes,
         *,
-        what: str,
         log_extra: Mapping[str, object],
     ) -> bool:
-        """Transmit one request frame through the gate, under this client's claim.
+        """Transmit one request frame of ``question``.
 
-        The one place a request leaves this client, so the ECM-session holder
-        (W08.7) rides on every send. True once the frame is on the bus. False
-        when the gate suppressed it (passive, another tester's claim) or the
+        The one place a request leaves this client. True once the frame is on the
+        bus. False when the gate suppressed it (passive, another tester's claim) or the
         bus raised ``can.CanError``; a raise is logged as "CAN send failed"
         with ``log_extra`` and kept in :attr:`_last_send_error` for a caller
         that reports it. Each caller returns its own empty value on False.
@@ -687,12 +699,18 @@ class CanObdClient:
         ``can.CanError`` has to reach the loop's reconnect, not be swallowed.
         """
         self._last_send_error = None
+        self.not_sent_because = None
         message = can.Message(arbitration_id=arbitration_id, data=data, is_extended_id=False)
         try:
-            return tx_gate.send(self._bus, message, what=what, holder=self._tx_holder)
+            if question.send(message):
+                return True
+            why = tx_gate.wait_for_polling(0) if self._turn is None else self._turn.problem()
+            self.not_sent_because = why or "another caller had the ECM"
+            return False
         except can.CanError as exc:
             log.warning("CAN send failed", extra=dict(log_extra))
             self._last_send_error = f"{type(exc).__name__}: {exc}"
+            self.not_sent_because = self._last_send_error
             return False
 
     def _request(
@@ -727,19 +745,21 @@ class CanObdClient:
         the ECU refusing — an answer, not an absence.
         """
         arbitration_id = self._request_id if request_id is None else request_id
-        if not self._send(
-            arbitration_id,
-            self._build_request(service=service, pid=pid),
-            what=f"request service=0x{service:02X}",
-            log_extra={"service": service, "pid": pid},
-        ):
-            return None, None
+        with self._question(f"request service=0x{service:02X}") as question:
+            if not self._send(
+                question,
+                arbitration_id,
+                self._build_request(service=service, pid=pid),
+                log_extra={"service": service, "pid": pid},
+            ):
+                return None, None
 
-        return self._collect_response_or_nrc(
-            service=service,
-            pid_echo=pid if expect_pid_echo else None,
-            request_id=arbitration_id,
-        )
+            return self._collect_response_or_nrc(
+                question,
+                service=service,
+                pid_echo=pid if expect_pid_echo else None,
+                request_id=arbitration_id,
+            )
 
     def _request_many(
         self,
@@ -760,14 +780,35 @@ class CanObdClient:
         response is reported beside any positive ones so the caller can tell
         a refusal from a silent bus (C06.5).
         """
-        if not self._send(
-            self._request_id if request_id is None else request_id,
-            self._build_request(service=service, pid=pid),
-            what=f"probe service=0x{service:02X}",
-            log_extra={"service": service, "pid": pid},
-        ):
-            return SupportProbe(sent=False)
+        with self._question(f"probe service=0x{service:02X}") as question:
+            if not self._send(
+                question,
+                self._request_id if request_id is None else request_id,
+                self._build_request(service=service, pid=pid),
+                log_extra={"service": service, "pid": pid},
+            ):
+                return SupportProbe(sent=False)
+            responses, nrc = self._collect_all(
+                service=service,
+                pid_echo=pid if expect_pid_echo else None,
+                quiet_seconds=quiet_seconds,
+                should_stop=should_stop,
+            )
+            return SupportProbe(
+                responses=responses,
+                negative_response_code=nrc,
+                interrupted=not responses and nrc is None and question.interrupted,
+            )
 
+    def _collect_all(
+        self,
+        *,
+        service: int,
+        pid_echo: int | None,
+        quiet_seconds: float,
+        should_stop: Callable[[], bool] | None,
+    ) -> tuple[tuple[ObdResponse, ...], int | None]:
+        """Every responder's single-frame reply, and the NRC of one that refused."""
         expected_service = positive_response_service(service)
         deadline = self._time_fn() + self._timeout
         quiet_deadline: float | None = None
@@ -795,44 +836,33 @@ class CanObdClient:
                 nrc = negative_response_code(data, service)
                 quiet_deadline = self._time_fn() + quiet_seconds
                 continue
-            payload = handle_single_frame(data, expected_service, pid if expect_pid_echo else None)
+            payload = handle_single_frame(data, expected_service, pid_echo)
             if payload is None:
                 continue
             responder = int(frame.arbitration_id)
             responses[responder] = ObdResponse(
                 service=expected_service,
-                pid=pid if expect_pid_echo else None,
+                pid=pid_echo,
                 payload=payload,
                 responder_id=responder,
             )
             quiet_deadline = self._time_fn() + quiet_seconds
 
-        return SupportProbe(responses=tuple(responses.values()), negative_response_code=nrc)
+        return tuple(responses.values()), nrc
 
     def _build_request(self, *, service: int, pid: int | None) -> bytes:
         """Single-frame request body. Padded to 8 bytes with 0x00."""
         return build_request_payload(service, pid)
 
-    def _collect_response(
-        self,
-        *,
-        service: int,
-        pid_echo: int | None,
-        request_id: int | None = None,
-    ) -> ObdResponse | None:
-        """Read frames until a matching response is assembled or we time out."""
-        return self._collect_response_or_nrc(
-            service=service, pid_echo=pid_echo, request_id=request_id
-        )[0]
-
     def _collect_response_or_nrc(
         self,
+        question: tx_gate.Question,
         *,
         service: int,
         pid_echo: int | None,
         request_id: int | None = None,
     ) -> tuple[ObdResponse | None, int | None]:
-        """:meth:`_collect_response`, plus the NRC when the ECU refused.
+        """Read frames until a matching response is assembled or we time out.
 
         Returns ``(response, None)`` on a positive answer, ``(None, nrc)`` on
         a definitive ``7F <service> <NRC>``, and ``(None, None)`` on timeout.
@@ -845,7 +875,7 @@ class CanObdClient:
         """
         exchange = await_response(
             self._recv,
-            self._send_flow_control,
+            partial(self._send_flow_control, question),
             IsoTpResponseAssembler(service=service, identifier=pid_echo),
             self._request_id if request_id is None else request_id,
             self._time_fn() + self._timeout,
@@ -854,18 +884,15 @@ class CanObdClient:
         )
         return exchange.response, exchange.negative_response_code
 
-    def _send_flow_control(self, arbitration_id: int) -> None:
+    def _send_flow_control(self, question: tx_gate.Question, arbitration_id: int) -> None:
         """Continue-to-send (block size 0, STmin 0) to the responder's tester id."""
         try:
-            tx_gate.send(
-                self._bus,
+            question.send(
                 can.Message(
                     arbitration_id=arbitration_id,
                     data=FLOW_CONTROL_CTS,
                     is_extended_id=False,
-                ),
-                what="flow-control",
-                holder=self._tx_holder,
+                )
             )
         except can.CanError:
             log.warning("CAN flow-control send failed", extra={"flow_control_id": arbitration_id})

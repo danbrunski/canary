@@ -9,8 +9,10 @@ from pathlib import Path
 
 import can
 import pytest
+from can.interfaces.virtual import VirtualBus
 from fastapi.testclient import TestClient
 
+from src.collection import tx_gate
 from src.collection.isotp import build_request_payload
 from src.config import CanaryConfig, CanBusConfig
 from src.control.obd_request import encode_request_body
@@ -97,7 +99,64 @@ def test_obd_request_reports_no_response_on_timeout(tmp_path: Path) -> None:
     assert resp.status_code == 200
     body = resp.json()["obd_request"]
     assert body["responded"] is False
+    assert (body["sent"], body["not_sent_because"]) == (True, None)
     assert body["raw_hex"] is None
+
+
+@pytest.mark.parametrize(
+    ("hold", "why"),
+    [
+        (lambda: tx_gate.set_passive(True, source="control"), "passive mode is armed"),
+        (
+            lambda: tx_gate.take_turn(
+                "rom_backup", why="t", expected_seconds=1, ttl_seconds=30, wait_seconds=1
+            ),
+            "held by rom_backup",
+        ),
+    ],
+    ids=["passive", "a turn"],
+)
+@pytest.mark.parametrize("extra", [{}, {"identifier_bytes": 1}], ids=["inferred", "explicit"])
+def test_obd_request_says_when_nothing_was_sent(
+    tmp_path: Path, hold: Callable[[], object], why: str, extra: dict[str, int]
+) -> None:
+    """It answered ``responded: false``, which reads as a module that is not there."""
+    channel = "obdreq-held"
+    client = _api(tmp_path, channel=channel)
+    heard: list[can.Message] = []
+    try:
+        hold()
+        with _ecu_on(channel, lambda _ecu, frame: heard.append(frame)):
+            resp = client.post(
+                "/control/obd_request",
+                json={"service": 0x01, "identifier": 0x0C, "timeout_seconds": 0.2, **extra},
+                headers=auth_headers(),
+            )
+    finally:
+        tx_gate.set_passive(False, source="test")
+        tx_gate.reset_ecm_session_claims()
+    assert resp.status_code == 200 and heard == []
+    body = resp.json()["obd_request"]
+    assert (body["responded"], body["sent"]) == (False, False)
+    assert why in body["not_sent_because"]
+
+
+def test_a_frame_the_bus_refused_was_not_sent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(self: object, msg: can.Message, timeout: float | None = None) -> None:
+        raise can.CanOperationError("no buffer space")
+
+    client = _api(tmp_path, channel="obdreq-refused")
+    monkeypatch.setattr(VirtualBus, "send", refuse)
+    resp = client.post(
+        "/control/obd_request",
+        json={"service": 0x01, "identifier": 0x0C, "timeout_seconds": 0.2},
+        headers=auth_headers(),
+    )
+    body = resp.json()["obd_request"]
+    assert (body["responded"], body["sent"]) == (False, False)
+    assert "no buffer space" in body["not_sent_because"]
 
 
 def test_obd_request_decodes_mode_01_pid(tmp_path: Path) -> None:

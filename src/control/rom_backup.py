@@ -29,13 +29,13 @@ the read's bus, and a block that fails on silence says whether they went
 quiet too ("the ECM went silent (key off?)"), were still arriving (powered,
 not answering), or were never heard.
 
-**Bus ownership.** The job claims the ECM session through
-:func:`src.collection.tx_gate.claim_ecm_session` (holder ``rom_backup``), so
+**Bus ownership.** The job takes a turn on the ECM
+(:func:`src.collection.tx_gate.take_turn`, holder ``rom_backup``), so
 the OBD loop pauses Mode 01, Mode 22 and RAM polling exactly as it does for a
-foreign tester, and transmits as that holder. Every exit path — success,
+foreign tester, and asks everything in that turn. Every exit path — success,
 failure, cancel, an unexpected exception — sends the recipe's exit sequence
 (when a session was entered), closes its bus, releases its private-traffic
-hold and releases the claim, in a ``finally``. The claim carries a TTL renewed
+hold and ends the turn, in a ``finally``. The turn carries a TTL renewed
 every block, so a wedged reader cannot hold the ECM past it. Afterwards the
 job waits (bounded) for an OBD observation newer than the release, as the
 evidence that normal polling resumed.
@@ -102,8 +102,9 @@ from src.control.rom_backup_recipe import (
 )
 from src.control.rom_backup_store import BackupStateName, store_image
 from src.control.rom_backup_wire import (
-    CLAIM_TTL_SECONDS,
+    FORMAT_HOLDER,
     HOLDER,
+    TURN_TTL_SECONDS,
     MemoryReader,
     ReadAbortedError,
     ReadCancelledError,
@@ -116,7 +117,10 @@ log = logging.getLogger(__name__)
 
 #: How often the read re-checks vehicle state and captures.
 RECHECK_SECONDS = 0.5
-#: After claiming, listen this long for another tester on CAN before sending.
+#: What a backup takes, and one block of it, for whoever asks what the ECM is doing.
+BACKUP_SECONDS = 600.0
+SHORT_READ_SECONDS = 1.0
+#: After taking the ECM, listen this long for another tester on CAN before sending.
 PRE_READ_LISTEN_SECONDS = 0.5
 #: How long a read waits for the daemon to learn the ECM's calibration ID. The read
 #: stops the polling that asks for it, so one started right after the daemon would
@@ -207,7 +211,7 @@ class RomBackupJob:
         self._ecu_calibration_id = ecu_calibration_id
         #: Through ``self``, so a test that swaps ``_vehicle`` is heard.
         self._guard = EcmReadGuard(
-            holder=HOLDER,
+            holders=frozenset({HOLDER, FORMAT_HOLDER}),
             vehicle=lambda: self._vehicle(),
             capture_active=capture_active,
             obd_source=obd_source,
@@ -389,7 +393,7 @@ class RomBackupJob:
 
         try:
             reader = self._new_reader(recipe, unreported)
-            with self._session(reader, unreported) as client:
+            with self._session(reader, unreported, FORMAT_HOLDER) as client:
                 return reader.read_block(client, address, length)
         except ReadCancelledError as exc:
             raise ReadAbortedError(self._cancelled_by()) from exc
@@ -449,25 +453,36 @@ class RomBackupJob:
         )
 
     @contextmanager
-    def _session(self, reader: MemoryReader, update: Callable[..., None]) -> Iterator[CanObdClient]:
+    def _session(
+        self, reader: MemoryReader, update: Callable[..., None], holder: tx_gate.TurnHolder
+    ) -> Iterator[CanObdClient]:
         """The ECM held, its own bus open and the recipe's session entered.
 
         Everything that puts a read on the bus runs inside this, so there is one
         way in and one way out: whatever ends the body, the exit sequence goes
         out (when a session was entered), the bus closes, and the
-        private-traffic hold and the claim are released.
+        private-traffic hold and the turn are released.
         """
         recipe = reader.recipe
         bus: can.BusABC | None = None
         entered = False
+        whole = holder == HOLDER
         try:
-            tx_gate.claim_ecm_session(HOLDER, ttl_seconds=CLAIM_TTL_SECONDS)
-            private_traffic.hold(HOLDER, {recipe.request_id, recipe.response_id})
+            turn = tx_gate.take_turn(
+                holder,
+                why="backing up the ECU" if whole else "reading a few bytes of the ECU's flash",
+                expected_seconds=BACKUP_SECONDS if whole else SHORT_READ_SECONDS,
+                ttl_seconds=TURN_TTL_SECONDS,
+            )
+        except tx_gate.EcmBusyError as exc:
+            raise ReadAbortedError(str(exc)) from exc
+        private_traffic.hold(holder, {recipe.request_id, recipe.response_id})
+        try:
             try:
                 bus = self._open_bus()
             except (OSError, can.CanError) as exc:
                 raise ReadAbortedError(f"could not open the CAN bus: {exc}") from exc
-            client = reader.attach(bus)
+            client = reader.attach(bus, turn)
             update(phase="listening")
             reader.listen(bus)
             problem = self._midread_problem(check_vehicle=True)
@@ -487,8 +502,8 @@ class RomBackupJob:
                     bus.shutdown()
                 except Exception:  # noqa: BLE001 - the release below must still run
                     log.exception("closing the ROM backup bus failed")
-            reader.frames_excluded = private_traffic.release(HOLDER)
-            tx_gate.release_ecm_session(HOLDER)
+            reader.frames_excluded = private_traffic.release(holder)
+            turn.release()
 
     def _new_reader(self, recipe: BackupRecipe, update: Callable[..., None]) -> MemoryReader:
         """The reader for a read starting now, which the mid-read checks watch."""
@@ -539,7 +554,7 @@ class RomBackupJob:
         try:
             if refused:
                 raise ReadAbortedError(refused)
-            with self._session(reader, self._update) as client:
+            with self._session(reader, self._update, HOLDER) as client:
                 self._update(phase="reading")
                 image = reader.read_all(client, started)
                 if recipe.verify.reread_blocks:
@@ -660,7 +675,6 @@ class RomBackupJob:
 
 
 __all__ = [
-    "CLAIM_TTL_SECONDS",
     "FOREIGN_TESTER_QUIET_SECONDS",
     "HOLDER",
     "POLLING_RESUME_TIMEOUT_SECONDS",

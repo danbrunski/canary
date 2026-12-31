@@ -39,8 +39,8 @@ does it. Restoring a copy would be a plan of its own.
   `test_a_vehicle_without_a_recipe_is_told_so`.
 - [x] **A3. A read job**: takes the ECM session as `rom_backup` does, reads the chip twice,
   keeps the copy only if both agree, hands the normal session back, and polling resumes.
-  Refused while a capture, a flash or another tester has the ECM. Moves to R31's link when
-  that exists.
+  Refused while a capture, a flash or another tester has the ECM. It waits behind a short turn,
+  such as a RAM table change (R31, 2026-12-31).
   `src/control/eeprom_job.py`, with the backup's own preconditions
   (`src/control/ecm_read_guard.py`); `test_two_reads_that_differ_keep_nothing`,
   `test_a_read_that_may_not_start_names_what_is_in_the_way`,

@@ -701,11 +701,13 @@ broadcast engine speed is below the running threshold (400 rpm; the classifier
 alone prefers a fresh OBD rpm, whose last `0` stays fresh for up to 10 s after
 polling pauses), a fresh broadcast engine speed is available to watch (OBD
 polling pauses for the read), passive is off, no other tester has been heard
-within 120 s or holds the ECM session, nothing else holds the session, and no
+within 120 s or holds the ECM session, no flash, EEPROM read or other long turn holds the
+session (it waits up to 10 s for a short one, such as a RAM table change), and no
 capture window or profile capture is active; it re-checks these during the
 read and aborts on an engine start, judged the same way. It
-takes the ECM session as holder `rom_backup` (`/status.passive.ecm_session_owner`
-reads `rom_backup` meanwhile, and the OBD loop pauses), sends the recipe's
+takes a turn on the ECM as `rom_backup` (`/status.passive.ecm_session_owner`
+reads `rom_backup` meanwhile, and the OBD loop pauses; see
+[whose turn it is](#whose-turn-it-is-on-the-ecm-r31)), sends the recipe's
 session sequence and `23 [BE32 addr] [BE16 len]` reads with a per-request
 timeout and bounded retries, and on every exit path sends the recipe's exit
 sub-function (`10 81`), closes its bus and releases the session. Its frames are
@@ -1594,7 +1596,9 @@ Two interactions worth knowing:
 
 * **Scheduler hygiene.** The pause happens where requests are *issued*, not at
   the send, so no request accrues a timeout and nothing enters the miss-backoff.
-  Passive mode hands back an undegraded scheduler when it lifts.
+  Passive mode hands back an undegraded scheduler when it lifts. A question that a
+  tester or the switch cut off counts as a timeout but backs nothing off, and is due
+  again at once.
 * **Record arming.** The `disarm_after_seconds` silence timer is suspended
   while passive. That timer infers "vehicle is parked" from an absence of
   `can`/`obd` records, and during a passive window the inference is invalid —
@@ -1653,6 +1657,38 @@ curl -sX POST http://canary.local:8000/control/can_activity \
 `ids` (a list of arbitration ids) restricts the capture — useful for a
 tighter follow-up window once a first wide capture has narrowed the
 candidates. MCP equivalent: `can_activity(seconds, ids)`.
+### Whose turn it is on the ECM (R31)
+
+The ECM answers one question at a time, so CANary's own modules take turns, and OBD
+polling pauses for each. `/status.passive` says why CANary is not asking:
+
+| `quiet_reason` | What it is |
+| --- | --- |
+| `null` | nothing: CANary is polling |
+| `passive_switch` | the operator's switch (`enabled` is true) |
+| `other_tester` | another tester has the ECM (`foreign_tester` says who) |
+| `long_turn` | an ECU backup, a flash, a flash still to be repaired, an EEPROM read, or CANary's own K-line reader |
+| `short_turn` | a RAM table read or change, a RAM channel check or a read of the ECU's format |
+
+`turn` is the holder with `kind`, `why`, `since`, `held_seconds` and `expected_seconds`,
+or `null`. `turns_waiting` lists who is next. `ecm_session_owner` and
+`ecm_session_claims` name the holder as before. `vehicle_state.quiet_reason` carries the
+same reason beside `vehicle_state.passive`.
+
+A turn starts when the question in flight has been answered or has timed out. Short turns
+queue, for up to 10 s. While a longer one has the ECM a new caller is refused at once, by
+name: `the ECM is in use: held by rom_backup (the ECU backup) since 20:14:03 UTC`.
+
+A RAM table change needs a road speed under 2 s old, and a turn stops polling. A vehicle
+that broadcasts its speed still has one; one that only polls it does not. So a change waits
+for other turns first (up to 10 s), then for a new road speed (up to 3 s), and only then
+asks for its turn. `POST /control/ecu/ram-tables` answers after that wait.
+If someone takes the ECM in between, the change is refused by that holder's name.
+
+`POST /control/obd_request` takes no turn. During anyone else's it sends nothing and says so
+(`sent: false`). A turn waits for its answer like for any other question in flight, so one with
+a 10 s timeout can hold the next turn up that long.
+
 
 ## Ad-hoc OBD/UDS requests
 
@@ -1738,7 +1774,12 @@ it, without the ISO-TP length byte or the zero padding. `identifier` prints with
 two hex digits per byte when `identifier_bytes` is set (`"0x1F"`), four
 otherwise.
 
-`responded: false` means no answer arrived within `timeout_seconds`
+`sent: false` means nothing went on the bus, and `not_sent_because` says why:
+passive mode is armed, someone has the ECM
+([whose turn it is](#whose-turn-it-is-on-the-ecm-r31)), or the bus refused the
+frame. It says nothing about the module (since 2026-12-31).
+
+`responded: false` with `sent: true` means no answer arrived within `timeout_seconds`
 (default 2 s, capped at 10 s) — silence, which on the wire is the same as
 "this ECU doesn't support it." A **refusal is not silence**: when the ECU
 answers `7F <service> <nrc>`, `responded` is `true`, `raw_hex` holds that
@@ -1789,6 +1830,7 @@ StartCommunication, the recorded requests in order (waiting through
 is sent after a module's refusal too.
 
 **Read codes.** The reply is
+    "sent": true, "not_sent_because": null,
 
 ```json
 {"read_codes": {"kind": "read_codes", "module": "SRS", "address": "0x58", "ok": true,

@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import can
 
@@ -150,6 +150,9 @@ class AdHocRequestResult:
     #: probe could not tell "refused in this session" from "nothing on the
     #: bus".
     responded: bool
+    #: Why the request never reached the bus (passive mode, a turn on the ECM, a failed
+    #: send); ``None`` when it was sent. An unsent request says nothing about the module.
+    not_sent_because: str | None = None
     responder_id: int | None = None
     #: Response payload (bytes after the service/PID echo), hex-encoded. For
     #: a negative response this is the whole ``7F <service> <nrc>`` reply.
@@ -177,6 +180,12 @@ class AdHocRequestResult:
     identifier_echoed: bool | None = None
 
     @property
+    def outcome(self) -> Literal["ok", "not_sent", "no_response"]:
+        if self.responded:
+            return "ok"
+        return "no_response" if self.not_sent_because is None else "not_sent"
+
+    @property
     def refused(self) -> bool:
         return self.negative_response_code is not None
 
@@ -193,6 +202,8 @@ class AdHocRequestResult:
             "request_id": f"0x{self.request_id:03X}",
             "response_id": (f"0x{self.response_id:03X}" if self.response_id is not None else None),
             "identifier_echoed": self.identifier_echoed,
+            "sent": self.not_sent_because is None,
+            "not_sent_because": self.not_sent_because,
             "responded": self.responded,
             "responder_id": (
                 f"0x{self.responder_id:03X}" if self.responder_id is not None else None
@@ -287,7 +298,9 @@ def execute_ad_hoc_request(
             negative_response_code=nrc,
         )
     if response is None:
-        return AdHocRequestResult(**common, responded=False)
+        return AdHocRequestResult(
+            **common, responded=False, not_sent_because=client.not_sent_because
+        )
     payload = bytes(response.payload)
     echoed: bool | None = None
     decoded: dict[str, Any] | None = None

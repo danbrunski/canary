@@ -95,7 +95,7 @@ class EepromJob:
         self._listen_seconds = listen_seconds
         self._recheck_seconds = recheck_seconds
         self._guard = EcmReadGuard(
-            holder=HOLDER,
+            holders=frozenset({HOLDER}),
             vehicle=vehicle,
             capture_active=capture_active,
             obd_source=obd_source,

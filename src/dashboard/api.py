@@ -28,7 +28,6 @@ from src.alerts.emitter import AnomalyEventEmitter
 from src.alerts.tuning import AlertTuner
 from src.analysis.gps_tracker import GpsTracker
 from src.behavior.accepted_baselines import DEFAULT_ACCEPTED_BASELINES_PATH
-from src.collection import tx_gate
 from src.collection.capture_profiles import CaptureProfileStore
 from src.collection.imu_collector import ImuHealth
 from src.collection.obd_scheduler import ForcePollTrigger
@@ -37,7 +36,7 @@ from src.control.audit import ControlAuditLogger
 from src.control.capture import CaptureController
 from src.control.dtc_state import DtcState
 from src.control.jobs import JobController
-from src.control.key_cycle_pairing import HELD, KeyCyclePairing
+from src.control.key_cycle_pairing import KeyCyclePairing, key_evidence
 from src.control.monitor_state import MonitorState
 from src.control.paired_devices import PairedDevices
 from src.control.paired_devices import default_path as paired_devices_default_path
@@ -283,13 +282,9 @@ def create_app(
     def live_vehicle_state() -> str | None:
         if live_source is None:
             return None
-        vehicle = derive_from_live_source(live_source, replay_controller=replay_controller)
-        # Key-on without the engine shows only as the ECM answering OBD. While
-        # passive, CANary is not asking, so no verdict is evidence of the key.
-        if vehicle.passive:
-            own = tx_gate.ecm_session_owner() == "ram_tables"
-            return HELD if own else "passive"
-        return vehicle.state
+        return key_evidence(
+            derive_from_live_source(live_source, replay_controller=replay_controller)
+        )
 
     app.state.pairing = pairing or KeyCyclePairing(
         app.state.paired_devices,

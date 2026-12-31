@@ -53,11 +53,17 @@ class _RecordingBus:
         pass
 
 
+def _ask(bus: _RecordingBus, message: can.Message) -> bool:
+    """One question of one frame, as every sender puts it (R31)."""
+    with tx_gate.Question(cast(can.BusABC, bus), "test") as question:
+        return question.send(message)
+
+
 def test_send_transmits_when_not_passive() -> None:
     bus = _RecordingBus()
     msg = can.Message(arbitration_id=0x7E0, data=b"\x02\x01\x0c", is_extended_id=False)
 
-    assert tx_gate.send(bus, msg, what="test") is True  # type: ignore[arg-type]
+    assert _ask(bus, msg) is True
 
     assert bus.sent == [msg]
     assert tx_gate.suppressed_count() == 0
@@ -68,8 +74,8 @@ def test_send_suppresses_and_counts_when_passive() -> None:
     msg = can.Message(arbitration_id=0x7E0, data=b"\x02\x01\x0c", is_extended_id=False)
     tx_gate.set_passive(True, source="test")
 
-    assert tx_gate.send(bus, msg, what="test") is False  # type: ignore[arg-type]
-    assert tx_gate.send(bus, msg, what="test") is False  # type: ignore[arg-type]
+    assert _ask(bus, msg) is False
+    assert _ask(bus, msg) is False
 
     assert bus.sent == []
     assert tx_gate.suppressed_count() == 2
@@ -84,11 +90,7 @@ def test_set_passive_returns_previous_state() -> None:
 def test_snapshot_reports_state_source_and_count() -> None:
     bus = _RecordingBus()
     tx_gate.set_passive(True, source="control")
-    tx_gate.send(
-        cast(can.BusABC, bus),
-        can.Message(arbitration_id=0x7E0, data=b"\x01", is_extended_id=False),
-        what="t",
-    )
+    _ask(bus, can.Message(arbitration_id=0x7E0, data=b"\x01", is_extended_id=False))
 
     snap = tx_gate.snapshot()
 
@@ -100,6 +102,9 @@ def test_snapshot_reports_state_source_and_count() -> None:
         "ecm_session_owner": "can_diagnostics",
         "ecm_session_claims": {},
         "tx_suppressed": True,
+        "quiet_reason": "passive_switch",
+        "turn": None,
+        "turns_waiting": [],
         "foreign_tester": None,
         "survives_restart": False,
     }
@@ -327,7 +332,7 @@ def test_a_kline_claim_suppresses_can_diagnostics_like_passive_mode() -> None:
     assert tx_gate.ecm_session_owner() == "can_diagnostics"
     tx_gate.claim_ecm_session("kline", now=0.0)
     assert tx_gate.is_passive()
-    assert tx_gate.send(bus, _msg(), what="t") is False  # type: ignore[arg-type]
+    assert _ask(bus, _msg()) is False
     assert bus.sent == []
     snap = tx_gate.snapshot()
     assert snap["ecm_session_owner"] == "kline"
@@ -335,7 +340,7 @@ def test_a_kline_claim_suppresses_can_diagnostics_like_passive_mode() -> None:
     assert snap["tx_suppressed"] is True
     tx_gate.release_ecm_session("kline", now=1.0)
     assert not tx_gate.is_passive()
-    assert tx_gate.send(bus, _msg(), what="t") is True  # type: ignore[arg-type]
+    assert _ask(bus, _msg()) is True
 
 
 def test_a_foreign_tester_outranks_our_own_kline_session() -> None:

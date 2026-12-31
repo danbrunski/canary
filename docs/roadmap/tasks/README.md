@@ -34,10 +34,10 @@ ROM backup misses: the VIN, learned values, counters and the fault recording. Th
 proven on the bench ECM; the truck's copy is wanted before its ROM is replaced. Nothing is
 built.
 
-**Planned 2026-12-29: R31, one owner for the ECM link.**
+**Built 2026-12-31: R31, one owner for the ECM link.**
 [`R31-shared-ecm-link.md`](R31-shared-ecm-link.md) replaces the claims that RAM tables, the ROM
-backup, flashing and verification each make on the ECM with one module that grants turns and
-says whose turn it is. After the Tuning page panel (W11.C6); nothing is built.
+backup, flashing and verification each made on the ECM with one module that grants turns and
+says whose turn it is. Proven on fakes; its steps on the bench ECM are owed.
 
 **Status 2026-12-30: H10, a Rust sensor reader and the daemon's stalls.**
 [`H10-rust-sensor-reader.md`](H10-rust-sensor-reader.md) plans three things: stopping

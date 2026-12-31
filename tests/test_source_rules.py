@@ -99,6 +99,98 @@ def _regex_finder(pattern: str, *, skip_comments: bool = False) -> Finder:
     return find
 
 
+def _last_name(node: ast.AST | None) -> str:
+    """``bus`` of ``bus``, ``self.bus``, ``bus(...)`` and ``can.bus``; else empty."""
+    if isinstance(node, ast.Call):
+        node = node.func
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return node.id if isinstance(node, ast.Name) else ""
+
+
+#: Functions of ``tx_gate`` for the one or two places that may hold the ECM without a turn.
+_BY_HAND = frozenset(
+    {
+        "claim_ecm_session",
+        "release_ecm_session",
+        "reset_ecm_session_claims",
+        "keep_for_repair",
+        "end_repair",
+    }
+)
+
+
+def _is_bus(node: ast.AST | None, known: set[str]) -> bool:
+    """By name: ``bus``, ``self._bus``, ``open_bus()``, ``bus_factory(...)``, ``can.BusABC``."""
+    name = _last_name(node)
+    return name in known or name.lower().endswith(("bus", "bus_factory", "busabc"))
+
+
+def _bus_names(nodes: list[ast.AST]) -> set[str]:
+    """The other names this file gives a bus: ``b = self._bus``, ``with bus_factory(c) as b``,
+    ``b: can.BusABC``."""
+    pairs: list[tuple[ast.AST, ast.AST | None]] = []
+    for node in nodes:
+        if isinstance(node, ast.Assign):
+            pairs += [(target, node.value) for target in node.targets]
+        elif isinstance(node, ast.AnnAssign):
+            pairs += [(node.target, node.value), (node.target, node.annotation)]
+        elif isinstance(node, ast.NamedExpr):
+            pairs.append((node.target, node.value))
+        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+            pairs.append((node.optional_vars, node.context_expr))
+        elif isinstance(node, ast.arg):
+            pairs.append((ast.Name(node.arg), node.annotation))
+    known: set[str] = set()
+    for _ in range(2):  # an alias of an alias
+        known |= {_last_name(target) for target, value in pairs if _is_bus(value, known)}
+    return known - {""}
+
+
+def _ecm_link_by_hand(rel: str, text: str) -> list[Hit]:
+    """A claim named, a private of ``tx_gate`` reached into, or a frame put on a bus.
+
+    Goes by names within one file. A bus passed on under a name and type that say nothing
+    (``def go(x): x.send(m)``) or kept in a list is not seen."""
+    if not any(word in text for word in (*_BY_HAND, "tx_gate", "send")):
+        return []
+    tree = _parse(text)
+    nodes = list(ast.walk(tree)) if tree else []
+    gates = {"tx_gate"} | {
+        alias.asname
+        for node in nodes
+        if isinstance(node, ast.Import | ast.ImportFrom)
+        for alias in node.names
+        if alias.asname and alias.name.split(".")[-1] == "tx_gate"
+    }
+    buses = _bus_names(nodes) if "send" in text else set()
+
+    def by_hand(node: ast.AST) -> bool:
+        if isinstance(node, ast.ImportFrom):
+            gate = (node.module or "").split(".")[-1] == "tx_gate"
+            return any(
+                alias.name in _BY_HAND or (gate and alias.name.startswith("_"))
+                for alias in node.names
+            )
+        if isinstance(node, ast.Attribute):
+            return (
+                node.attr in _BY_HAND
+                or (node.attr.startswith("_") and _last_name(node.value) in gates)
+                or node.attr == "send_periodic"
+                or (node.attr == "send" and _is_bus(node.value, buses))
+            )
+        if isinstance(node, ast.Call) and _last_name(node) == "getattr" and node.args:
+            named = node.args[1] if len(node.args) > 1 else None
+            asks = named.value if isinstance(named, ast.Constant) else None
+            return _last_name(node.args[0]) in gates or (
+                asks in ("send", "send_periodic") and _is_bus(node.args[0], buses)
+            )
+        return False
+
+    lines = text.splitlines()
+    return [(n.lineno, lines[n.lineno - 1].strip()) for n in nodes if by_hand(n)]  # type: ignore[attr-defined]
+
+
 def _slow_frame_rows(rel: str, text: str) -> list[Hit]:
     """``.iterrows()`` and ``.apply(..., axis=1)``: a Python call per row."""
     if "iterrows" not in text and not ("apply" in text and "axis" in text):
@@ -2060,6 +2152,30 @@ RULES: tuple[Rule, ...] = (
         bad="store = CaptureProfileStore(sources, config.collection, models_path)\n",
         good="store = CaptureProfileStore.for_config(config)\n",
     ),
+    Rule(
+        name="ecm-link-taken-by-hand",
+        why=(
+            "the ECM answers one question at a time (R31): a claim made while a question was in "
+            "flight lost its answer, and the channel was then not asked for 30 s (2026-12-29). "
+            "Take a turn with tx_gate.take_turn(...), which waits for that question, and send "
+            "through a tx_gate.Question or a CanObdClient(turn=...). Only the K-line collector "
+            "claims, for itself and for another tester, because they are on the wire already"
+        ),
+        roots=("src", "scripts", "tools"),
+        suffixes=(".py",),
+        find=_ecm_link_by_hand,
+        exempt=lambda rel: rel == "src/collection/tx_gate.py",
+        allowed={
+            "src/collection/kline_collector.py": (3, "the K-line reader's and a tester's claims"),
+            "src/control/ecu_flash.py": (1, "the flash kernel's own link, inside the flash turn"),
+            "src/control/ecu_flash_job.py": (2, "keeps the ECM for a repair, and ends that"),
+            "src/control/unverified_write.py": (1, "keeps the ECM for a repair after a restart"),
+            "src/collection/process_state.py": (1, "the reset between runs in one process"),
+            "src/validation/harness.py": (1, "the reset between runs in one process"),
+        },
+        bad='tx_gate.claim_ecm_session("ram_tables", ttl_seconds=30.0)\n',
+        good='with tx_gate.take_turn("ram_tables", why="x", expected_seconds=1) as turn: ...\n',
+    ),
 )
 
 
@@ -2221,6 +2337,53 @@ def test_the_ratchet_reports_growth_shrinkage_and_stale_entries() -> None:
         )
         == []
     )
+
+
+@pytest.mark.parametrize(
+    "by_hand",
+    [
+        "tx_gate.claim_ecm_session('ram_tables')\n",
+        "from src.collection.tx_gate import claim_ecm_session\n",
+        "from src.collection.tx_gate import claim_ecm_session as c\n",
+        "from src.collection import tx_gate as g\ng.release_ecm_session('kline')\n",
+        "tx_gate.reset_ecm_session_claims()\n",
+        "tx_gate.keep_for_repair()\n",
+        "tx_gate.end_repair()\n",
+        "tx_gate._claims.clear()\n",
+        "from src.collection import tx_gate as g\ng._claim('ram_tables')\n",
+        "import src.collection.tx_gate as g\ng._claims.clear()\n",
+        "from src.collection.tx_gate import _claim\n",
+        "from src.collection.tx_gate import _claims as c\n",
+        "getattr(tx_gate, name)('ram_tables')\n",
+        "self._bus.send(message)\n",
+        "bus.send(message)\n",
+        "b = self._bus\nb.send(message)\n",
+        "self.link = bus\nself.link.send(message)\n",
+        "def go(b: can.BusABC) -> None:\n    b.send(message)\n",
+        "with bus_factory(config) as b:\n    b.send(message)\n",
+        "bus_factory(config).send(message)\n",
+        "can.Bus(channel='can0').send(message)\n",
+        "getattr(bus, 'send')(message)\n",
+        "anything.send_periodic(message, 0.01)\n",
+    ],
+)
+def test_the_ecm_link_rule_catches_these_forms(by_hand: str) -> None:
+    assert _ecm_link_by_hand("src/x.py", by_hand)
+
+
+@pytest.mark.parametrize(
+    "fine",
+    [
+        "question.send(message)  # not bus.send\n",
+        "from src.collection import tx_gate as g\ng.take_turn('ram_tables')\n",
+        "from src.collection.tx_gate import take_turn\n",
+        "self._claim('read')\n",
+        "b = socket()\nb.send(data)\n",
+        "client = CanObdClient(bus)\nclient.send(data)\n",
+    ],
+)
+def test_the_ecm_link_rule_leaves_these_alone(fine: str) -> None:
+    assert not _ecm_link_by_hand("src/x.py", fine)
 
 
 def test_every_rule_has_a_unique_name_and_a_reason() -> None:

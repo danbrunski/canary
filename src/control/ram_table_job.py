@@ -48,6 +48,7 @@ from src.analysis.ram_tables import (
     table_id,
 )
 from src.analysis.rom_image import read_calibration_id, sha256_hex
+from src.collection import tx_gate
 from src.collection.kline.actions import (
     KLINE_ACTIONS,
     KlineAction,
@@ -77,6 +78,11 @@ RAM_TABLES_LEDGER = "ram_tables.jsonl"
 PICKUP_TIMEOUT_S = 10.0
 #: How long a change waits for polling to come back after CANary's last conversation.
 SPEED_WAIT_S = 3.0
+#: How long a change may stand in line for the ECM: enough to outlast one question to a module
+#: that does not answer (1 s). Longer waits come first, with polling running, because a road
+#: speed that is only polled ages while a change is in line. Whatever this is, the speed is
+#: checked again before every request, so an old one refuses the change.
+CHANGE_TURN_WAIT_S = 1.2
 #: A change, its read-backs and both tries at undoing it, with room to spare.
 FINISH_TIMEOUT_S = 180.0
 
@@ -155,9 +161,13 @@ class EcmTables(Protocol):
     ) -> TableChangeOutcome: ...
 
 
-#: Runs a conversation and returns what it returned, or raises a refusal when the ECM could
-#: not be reached.
-Converse = Callable[[Callable[[EcmTables], Any]], Any]
+class Converse(Protocol):
+    """Runs a conversation and returns what it returned, or raises a refusal when the ECM
+    could not be reached, or not within ``wait_seconds`` where CANary takes turns on it."""
+
+    def __call__(
+        self, work: Callable[[EcmTables], Any], *, wait_seconds: float = tx_gate.TURN_WAIT_SECONDS
+    ) -> Any: ...
 
 
 @dataclass(frozen=True)
@@ -231,17 +241,23 @@ def over_kline(
     ecm_address: int,
     on_ecm: Callable[..., Any] = run_on_ecm,
 ) -> VehicleTables:
-    def converse(work: Callable[[EcmTables], Any]) -> Any:
+    def converse(
+        work: Callable[[EcmTables], Any], *, wait_seconds: float = tx_gate.TURN_WAIT_SECONDS
+    ) -> Any:
         return on_ecm(spec, ecm_address, lambda link: work(_PatchedEcm(link, spec, layout)))
 
     return VehicleTables(layout, converse, unasked=False)
 
 
 def over_can(
-    layout: TableLayout, session: Callable[[], AbstractContextManager[ReceiverLink]]
+    layout: TableLayout, session: Callable[[float], AbstractContextManager[ReceiverLink]]
 ) -> VehicleTables:
-    def converse(work: Callable[[EcmTables], Any]) -> Any:
-        with session() as link:
+    """``session`` is given how long it may wait for its turn."""
+
+    def converse(
+        work: Callable[[EcmTables], Any], *, wait_seconds: float = tx_gate.TURN_WAIT_SECONDS
+    ) -> Any:
+        with session(wait_seconds) as link:
             return work(_CanaryEcm(link, layout))
 
     return VehicleTables(layout, converse, unasked=True)
@@ -618,14 +634,21 @@ class RamTableJob:
     def _signals_after_polling(self) -> NonvolatileWriteSignals:
         """The signals, once the road speed is new enough to outlast a change.
 
-        CANary's own last conversation stopped polling, so right after a read or another
-        change the speed is old or missing, which would refuse the next one for nothing.
+        A turn on the ECM stops polling, CANary's own last conversation included, so during
+        and right after one the speed is old or missing, which would refuse the change for
+        nothing. Waiting in line would keep polling stopped, so this waits outside it.
         """
+        tx_gate.wait_for_polling(tx_gate.TURN_WAIT_SECONDS)
         until = time.monotonic() + SPEED_WAIT_S
         while True:
             signals = self._signals()
             age = signals.vehicle_speed_freshness_seconds
-            if (age is not None and age <= MAX_SPEED_AGE_SECONDS / 2) or time.monotonic() > until:
+            if age is not None and age <= MAX_SPEED_AGE_SECONDS / 2:
+                return signals
+            if time.monotonic() > until:
+                held = tx_gate.wait_for_polling(0)
+                if held is not None:
+                    raise RamTableRefusalError("line_unavailable", held)
                 return signals
             time.sleep(0.05)
 
@@ -649,7 +672,7 @@ class RamTableJob:
             return ecm.change(plan, read_signals=self._signals, audit=self._audit)
 
         try:
-            result = vehicle.converse(send)
+            result = vehicle.converse(send, wait_seconds=CHANGE_TURN_WAIT_S)
         except RamTableRefusalError as exc:
             if not sending or exc.reason in ("not_parked", PAST_ECM_LIMITS):
                 with self._lock:  # no running byte changed: what was read still stands

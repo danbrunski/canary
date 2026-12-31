@@ -230,15 +230,13 @@ def _observe_for_capture(
             capture_lifetime.observe(capture_key(entry), now)
 
 
-#: CANary's own holders that take the ECM's diagnostic session outright
-#: (``tx_gate``): the ECU flash read (W08.7), the RAM known-answer verifier
-#: (D03.38), a RAM table change over CAN (W12.C) and an EEPROM read (W14). The K-line
-#: reader yields the ECM to any of them.
-_ECM_EXCLUSIVE_HOLDERS: tuple[tx_gate.EcmSessionHolder, ...] = (
-    "rom_backup",
-    "memory_verify",
-    "ram_tables",
-    "eeprom_read",
+#: CANary's own turns that take the ECM's diagnostic session outright: every one but the
+#: flash, which takes the whole line (:func:`_flash_holds_line`). The K-line reader yields
+#: the ECM to any of them.
+_ECM_EXCLUSIVE_HOLDERS: tuple[tx_gate.EcmSessionHolder, ...] = tuple(
+    holder
+    for holder, rule in tx_gate.HOLDERS.items()
+    if rule.kind in ("short", "long") and holder != "ecu_flash"
 )
 
 
@@ -248,15 +246,6 @@ def _flash_holds_line() -> bool:
     the whole kernel conversation on it, so it takes the *line*, not only the ECM:
     nothing here transmits, to any module, or keeps the port open to listen."""
     return tx_gate.claim_held("ecu_flash") or tx_gate.claim_held("ecu_repair")
-
-
-def _holder_words(holder: str) -> str:
-    named = {
-        "memory_verify": "the RAM verifier",
-        "ram_tables": "a RAM table change",
-        "eeprom_read": "an EEPROM read",
-    }
-    return named.get(holder, "the ECU backup")
 
 
 def _ecm_exclusive_holder() -> tx_gate.EcmSessionHolder | None:
@@ -349,7 +338,7 @@ class KlineCollector:
             # it. Other modules (ABS, SRS) do not share it and are not held up.
             self._say_once(
                 f"{holder}-wait",
-                f"K-line requested by the capture profile; {_holder_words(holder)} holds "
+                f"K-line requested by the capture profile; {tx_gate.HOLDERS[holder].words} holds "
                 "the ECM session, so it waits",
             )
             return None
@@ -615,7 +604,7 @@ class KlineCollector:
             action.finish(
                 ok=False,
                 started=started,
-                detail=f"refused: {_holder_words(holder)} holds the ECM session",
+                detail=f"refused: {tx_gate.HOLDERS[holder].words} holds the ECM session",
             )
             return
         try:

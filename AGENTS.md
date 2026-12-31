@@ -119,7 +119,8 @@ derived classification of what the daemon is actually seeing right now:
   re-emitted from a stored session.
 - `passive` — CANary is not transmitting (passive armed, or another tester
   holds the ECM session), so stale OBD means "not asking", not "engine off";
-  read `can_freshness_seconds`. `passive: true` rides on every verdict.
+  read `can_freshness_seconds`. `passive: true` rides on every verdict, and
+  `quiet_reason` says why (`short_turn` is CANary's own work, over in seconds).
 - `unknown` — the rule table didn't classify it cleanly; trust the raw
   fields.
 

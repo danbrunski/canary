@@ -84,7 +84,7 @@ def build_router(ctx: AppContext) -> APIRouter:
         except AdHocRequestBusError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         payload = {"obd_request": result.to_dict()}
-        publish_control_event("obd_request", "ok" if result.responded else "no_response", payload)
+        publish_control_event("obd_request", result.outcome, payload)
         return payload
 
     @router.get("/control/obd_discovery")

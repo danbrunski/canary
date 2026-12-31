@@ -1182,20 +1182,25 @@ def test_a_send_the_bus_refuses_is_logged_and_returns_the_paths_empty_value(
     [path[1:3] for path in _SEND_PATHS],
     ids=[path[0] for path in _SEND_PATHS],
 )
-def test_every_request_goes_out_under_the_clients_holder(
+def test_every_request_is_asked_in_the_clients_turn(
     call: Callable[[CanObdClient], object],
     empty: object,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """W08.7: a client transmitting under an ECM-session claim passes it on
-    every send, and a send the gate suppresses is unsent, not failed."""
-    sent: list[tuple[str, object]] = []
+    """W08.7: a client given a turn on the ECM asks every question in it, and a
+    send the gate suppresses is unsent, not failed."""
+    asked: list[object] = []
 
-    def suppressed(_bus: object, _msg: can.Message, *, what: str, holder: object = None) -> bool:
-        sent.append((what, holder))
-        return False
+    class Suppressed(tx_gate.Question):
+        def __init__(self, bus: can.BusABC, what: str, *, turn: tx_gate.Turn | None = None):
+            super().__init__(bus, what, turn=turn)
+            asked.append(turn)
 
-    monkeypatch.setattr(tx_gate, "send", suppressed)
-    client = CanObdClient(_RefusingBus(), tx_holder="rom_backup")  # type: ignore[arg-type]
-    assert call(client) == empty
-    assert [holder for _what, holder in sent] == ["rom_backup"]
+        def send(self, message: can.Message) -> bool:
+            return False
+
+    monkeypatch.setattr(tx_gate, "Question", Suppressed)
+    with tx_gate.take_turn("rom_backup", why="t", expected_seconds=1, ttl_seconds=None) as turn:
+        client = CanObdClient(_RefusingBus(), turn=turn)  # type: ignore[arg-type]
+        assert call(client) == empty
+    assert asked == [turn]

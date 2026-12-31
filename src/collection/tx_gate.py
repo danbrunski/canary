@@ -22,10 +22,10 @@ Two layers use this module:
   altogether. That is the layer that matters for scheduler hygiene: if we only
   blocked the send, every request would time out, trip the miss-backoff logic,
   and passive mode would leave a degraded scheduler behind when it lifts.
-* :func:`send` is the backstop, wrapping every ``bus.send()`` in the codebase.
-  It catches paths that don't go through the poll loop — ISO-TP flow control,
-  ad-hoc client queries from control routes — including ones added later by
-  someone who didn't know passive mode existed.
+* :class:`Question` is the backstop: every diagnostic ``bus.send()`` goes
+  through an open one. It catches paths that don't go through the poll loop —
+  ISO-TP flow control, ad-hoc client queries from control routes — including
+  ones added later by someone who didn't know passive mode existed.
 
 For a hardware-level guarantee that no software path can defeat, put the
 controller itself in listen-only mode (``ip link set can0 type can
@@ -53,13 +53,21 @@ what every existing caller means (the OBD loop, record arming and idle
 shutdown all treat it as "OBD is stale by design"), so they need no change.
 A foreign claim outranks our own; claims may carry a TTL, and
 :func:`check_expiry` releases one whose TTL has passed. Broadcast CAN capture
-is listen-only and never affected. A third holder, ``rom_backup`` (W08.7), is
-CANary's own flash read: it claims the session so the poll loop pauses, and
-transmits as that holder (``send(..., holder="rom_backup")``) only while its
-claim is the only one. ``memory_verify`` (D03.38) does the same for the RAM
-known-answer verifier: its reads enter 0xC0 and, for a Mode 01 relation, exit
-to 0x81 every sample, which would cut across the poll loop's own session
-cycling if both transmitted at once.
+is listen-only and never affected.
+
+**Turns (R31).** The ECM answers one question at a time and holds one session, so
+CANary's own modules take turns on the CAN side, and this module hands them out:
+
+* A request and the wait for its answer are one :class:`Question`. Frames leave
+  through it and in no other way, so the gate knows when one is in flight.
+* :func:`take_turn` gives the link to one caller. It lets no new question start,
+  waits for the one in flight to be answered or to time out, and returns a
+  :class:`Turn`. Only questions asked with that turn are sent until it ends.
+* :data:`HOLDERS` says how long each caller keeps the ECM. ``short`` turns (a few
+  seconds) queue behind each other. A ``long`` one refuses new callers at once, with who
+  has the ECM and since when. The K-line reader and another tester are on the wire
+  whether or not it is their turn, so theirs stay claims (:func:`claim_ecm_session`)
+  and can still cut a question off. :attr:`Question.interrupted` tells the asker.
 
 **An armed passive survives a daemon restart (D03.30).** On 2026-09-24 the
 operator had a scan tool connected with passive armed (TTL 1800 s); a deploy
@@ -72,7 +80,7 @@ and ``source`` — and every disarm or TTL expiry removes it. The next process
 restores an arm with TTL remaining before it transmits anything; one that
 expired while the daemon was down is dropped, and the log says which. ECM
 session *claims* are not persisted: they describe a live K-line exchange that
-the next process re-detects.
+the next process re-detects, or a turn that ended with the process.
 """
 
 from __future__ import annotations
@@ -82,10 +90,12 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, get_args
+from types import MappingProxyType, TracebackType
+from typing import TYPE_CHECKING, Any, Literal, Self
 
 import can
 
@@ -105,6 +115,8 @@ PASSIVE_ENV_VAR = "CANARY_PASSIVE"
 _TRUTHY = {"1", "true", "yes", "on"}
 
 _lock = threading.Lock()
+#: Notified when a caller waiting in :func:`take_turn` may have to look again.
+_changed = threading.Condition(_lock)
 _passive: bool = os.environ.get(PASSIVE_ENV_VAR, "").strip().lower() in _TRUTHY
 _suppressed: int = 0
 #: Set once at import purely so the status payload can explain *why* passive
@@ -152,29 +164,74 @@ def passive_state_path(config: CanaryConfig) -> Path:
 #: still be in the kernel, so nothing polls it, but nothing is running either, and
 #: a restart harms nothing. One name for both would refuse every restart and
 #: update until the repair succeeded, including the update that fixes the repair.
-EcmSessionHolder = Literal[
-    "kline",
-    "foreign",
+TurnHolder = Literal[
     "rom_backup",
     "memory_verify",
     "ram_tables",
+    "format_read",
     "eeprom_read",
     "ecu_flash",
-    "ecu_repair",
 ]
-EcmSessionOwner = Literal[
-    "can_diagnostics",
-    "kline",
-    "foreign",
-    "rom_backup",
-    "memory_verify",
-    "ram_tables",
-    "eeprom_read",
-    "ecu_flash",
-    "ecu_repair",
-]
-#: Holder -> ``time.monotonic()`` expiry, or ``None`` for "until released".
-_claims: dict[str, float | None] = {}
+#: On the wire whether or not it is their turn: CANary's K-line reader and another tester.
+WireHolder = Literal["kline", "foreign"]
+EcmSessionHolder = WireHolder | TurnHolder | Literal["ecu_repair"]
+EcmSessionOwner = Literal["can_diagnostics"] | EcmSessionHolder
+
+
+@dataclass(frozen=True)
+class HolderRule:
+    """What a holder is called in a sentence, and what others do about it."""
+
+    words: str
+    #: ``short``: seconds, so others queue. ``long``: others are refused.
+    #: ``wire``: a claim, not a turn. ``kept``: nothing runs, but the ECM is left alone.
+    kind: Literal["short", "long", "wire", "kept"]
+
+
+#: Every holder, the one that outranks the others first.
+HOLDERS: Mapping[EcmSessionHolder, HolderRule] = MappingProxyType(
+    {
+        "foreign": HolderRule("another tester", "wire"),
+        "kline": HolderRule("CANary's K-line reader", "wire"),
+        "rom_backup": HolderRule("the ECU backup", "long"),
+        "memory_verify": HolderRule("the RAM verifier", "short"),
+        "ram_tables": HolderRule("a RAM table change", "short"),
+        "format_read": HolderRule("a read of the ECU's format", "short"),
+        "eeprom_read": HolderRule("an EEPROM read", "long"),
+        "ecu_flash": HolderRule("an ECU flash", "long"),
+        "ecu_repair": HolderRule("an ECU flash that still has to be repaired", "kept"),
+    }
+)
+
+#: Why CANary is not asking the ECM anything on CAN.
+QuietReason = Literal["passive_switch", "other_tester", "long_turn", "short_turn"]
+
+
+@dataclass(eq=False)
+class _Claim:
+    #: ``time.monotonic()`` expiry, or ``None`` for "until released".
+    until: float | None
+    since: float
+    since_wall: float
+    why: str | None = None
+    expected_seconds: float | None = None
+
+
+@dataclass(eq=False)
+class _Waiting:
+    """A caller of :func:`take_turn` that has not been given the link yet."""
+
+    holder: TurnHolder
+    why: str
+    since: float
+
+
+_claims: dict[EcmSessionHolder, _Claim] = {}
+#: The questions in flight, and the callers waiting for a turn, first come first.
+_questions: list[Question] = []
+_line: list[_Waiting] = []
+#: Moves when a claim or the passive switch may have cut a question off.
+_cuts: int = 0
 
 
 @dataclass(frozen=True)
@@ -214,30 +271,34 @@ _foreign_tester: ForeignTester | None = None
 
 
 def _owner_locked() -> EcmSessionOwner:
+    return next((holder for holder in HOLDERS if holder in _claims), "can_diagnostics")
+
+
+def _quiet_reason_locked() -> QuietReason | None:
+    if _passive:
+        return "passive_switch"
     if "foreign" in _claims:
-        return "foreign"
-    if "kline" in _claims:
-        return "kline"
-    if "rom_backup" in _claims:
-        return "rom_backup"
-    if "memory_verify" in _claims:
-        return "memory_verify"
-    if "ram_tables" in _claims:
-        return "ram_tables"
-    if "eeprom_read" in _claims:
-        return "eeprom_read"
-    if "ecu_flash" in _claims:
-        return "ecu_flash"
-    if "ecu_repair" in _claims:
-        return "ecu_repair"
-    return "can_diagnostics"
+        return "other_tester"
+    # A caller in line already stops new questions: its turn has begun, in effect.
+    holders = {*_claims, *(waiting.holder for waiting in _line)}
+    if not holders:
+        return None
+    return "short_turn" if all(HOLDERS[h].kind == "short" for h in holders) else "long_turn"
+
+
+def quiet_reason() -> QuietReason | None:
+    """Why CAN diagnostic transmission is suppressed now, or ``None`` when it is not.
+
+    ``short_turn`` is over in seconds. ``long_turn`` is a backup, a flash or CANary's
+    own K-line reader."""
+    with _lock:
+        return _quiet_reason_locked()
 
 
 def is_passive() -> bool:
     """True when CAN diagnostic transmission is currently suppressed: the
     operator's passive switch, or another holder owns the ECM session."""
-    with _lock:
-        return _passive or bool(_claims)
+    return quiet_reason() is not None
 
 
 def passive_armed() -> bool:
@@ -270,6 +331,8 @@ def claim_held(holder: EcmSessionHolder) -> bool:
 
 
 def _owner_changed(previous: EcmSessionOwner, current: EcmSessionOwner, now: float) -> None:
+    """Record it. Called with ``_lock`` held, so the capture ledger is told of the changes in
+    the order they happened; neither module it tells calls back into this one."""
     if previous == current:
         return
     capture_generation.bump(f"ecm-session-{current}")
@@ -288,24 +351,348 @@ def _owner_changed(previous: EcmSessionOwner, current: EcmSessionOwner, now: flo
 def claim_ecm_session(
     holder: EcmSessionHolder, *, ttl_seconds: float | None = None, now: float | None = None
 ) -> EcmSessionOwner:
-    """Claim (or renew) the ECM session for ``holder``. Returns the owner
-    before the claim. Renewing with a TTL pushes the expiry out."""
+    """Claim (or renew) the ECM session for whoever is on the K-line. Returns the owner
+    before the claim. Renewing with a TTL pushes the expiry out.
+
+    It stands at once, whatever is being asked, so it is only for a :data:`WireHolder`.
+    CANary's own modules use :func:`take_turn`: ``tests/test_source_rules.py`` refuses a
+    claim made anywhere but the K-line collector. Other holders are accepted because the
+    flash job's tests claim as one, and those stay as they were (R31.5)."""
+    return _claim(holder, ttl_seconds=ttl_seconds, now=now)
+
+
+def _claim(
+    holder: EcmSessionHolder, *, ttl_seconds: float | None = None, now: float | None = None
+) -> EcmSessionOwner:
+    global _cuts
     effective_now = time.monotonic() if now is None else now
-    with _lock:
+    until = effective_now + ttl_seconds if ttl_seconds is not None else None
+    with _changed:
         previous = _owner_locked()
-        _claims[holder] = effective_now + ttl_seconds if ttl_seconds is not None else None
-        current = _owner_locked()
-    _owner_changed(previous, current, effective_now)
+        standing = _claims.get(holder)
+        if standing is None:
+            _claims[holder] = _Claim(until=until, since=effective_now, since_wall=time.time())
+            _cuts += 1
+        else:
+            standing.until = until
+        _changed.notify_all()
+        _owner_changed(previous, _owner_locked(), effective_now)
     return previous
 
 
 def release_ecm_session(holder: EcmSessionHolder, *, now: float | None = None) -> None:
-    effective_now = time.monotonic() if now is None else now
+    _release(holder, now=now)
+
+
+def _release(
+    holder: EcmSessionHolder, *, now: float | None = None, only: _Claim | None = None
+) -> None:
+    """``only`` leaves a later claim of the same holder alone."""
+    with _changed:
+        if only is None or _claims.get(holder) is only:
+            _release_locked(holder, time.monotonic() if now is None else now)
+
+
+def _release_locked(holder: EcmSessionHolder, now: float) -> None:
+    previous = _owner_locked()
+    _claims.pop(holder, None)
+    _changed.notify_all()
+    _owner_changed(previous, _owner_locked(), now)
+
+
+def keep_for_repair() -> None:
+    """Leave the ECM alone: a flash did not verify and its kernel may still be running.
+    Not a turn, so it never waits and is never refused."""
+    _claim("ecu_repair")
+
+
+def end_repair() -> None:
+    release_ecm_session("ecu_repair")
+
+
+# -- turns -------------------------------------------------------------------
+
+#: How long :func:`take_turn` waits for the link by default. A question takes at most a
+#: second or two and a short turn a few; past this something is wrong, and saying so
+#: is better than an answer nobody waits for.
+TURN_WAIT_SECONDS = 10.0
+
+
+class EcmBusyError(RuntimeError):
+    """The link was not given. The message says who has it and since when."""
+
+
+class TurnLapsedError(EcmBusyError):
+    """The turn outlived its TTL and the ECM went back to polling."""
+
+
+class Turn:
+    """The CAN side of the ECM, held by one caller. From :func:`take_turn` only.
+
+    Use it as a context manager, or call :meth:`release`. Hand it to
+    :class:`~src.collection.can_obd_client.CanObdClient`, whose questions then go out."""
+
+    def __init__(self, holder: TurnHolder, claim: _Claim, ttl_seconds: float | None) -> None:
+        self.holder: TurnHolder = holder
+        self._claim = claim
+        self._ttl = ttl_seconds
+
+    def _live_locked(self) -> bool:
+        return _claims.get(self.holder) is self._claim
+
+    def _may_send_locked(self) -> bool:
+        return self._live_locked() and not _passive and len(_claims) == 1
+
+    def problem(self) -> str | None:
+        """Why nothing asked in this turn is sent any more, or ``None``."""
+        with _lock:
+            if self._may_send_locked():
+                return None
+            if _passive:
+                return "passive mode was switched on, so nothing was sent"
+            owner = _owner_locked()
+        if owner == "can_diagnostics":
+            return "the turn lapsed, so nothing was sent"
+        return f"the ECM's session went to {owner}, so nothing was sent"
+
+    def renew(self) -> None:
+        """Push the expiry out. Raises :class:`TurnLapsedError` when it has passed: polling
+        has resumed, so the turn is over and cannot be had back."""
+        with _lock:
+            if not self._live_locked():
+                raise TurnLapsedError("the turn on the ECM lapsed and polling resumed")
+            if self._ttl is not None:
+                self._claim.until = time.monotonic() + self._ttl
+
+    def release(self) -> None:
+        """End the turn. Harmless twice, or after it lapsed."""
+        _release(self.holder, only=self._claim)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.release()
+
+
+def _since(claim: _Claim) -> str:
+    return f"{datetime.fromtimestamp(claim.since_wall, UTC):%H:%M:%S} UTC"
+
+
+def _held_by(holder: EcmSessionHolder, claim: _Claim) -> str:
+    return f"the ECM is in use: held by {holder} ({HOLDERS[holder].words}) since {_since(claim)}"
+
+
+def _about_to_take(ahead: _Waiting) -> str:
+    return f"the ECM is in use: {HOLDERS[ahead.holder].words} ({ahead.holder}) is about to take it"
+
+
+def _passive_words_locked() -> str:
+    return f"passive mode is armed (source {_source}), so CANary sends nothing; switch it off first"
+
+
+def _in_the_way_locked(holder: TurnHolder) -> list[EcmSessionHolder]:
+    # The repair of a failed flash is itself a flash.
+    beside = {"ecu_repair"} if holder == "ecu_flash" else set()
+    return [h for h in HOLDERS if h in _claims and h not in beside]
+
+
+def _refusal_locked(asking: _Waiting, *, queue: bool) -> str | None:
+    """Why ``asking`` will not get the link however long it waits, or ``None``."""
+    if _passive:
+        return _passive_words_locked()
+    for holder in _in_the_way_locked(asking.holder):
+        if not queue or HOLDERS[holder].kind != "short":
+            return _held_by(holder, _claims[holder])
+    for ahead in _line[: _line.index(asking)]:
+        if not queue or HOLDERS[ahead.holder].kind != "short":
+            return _about_to_take(ahead)
+    return None
+
+
+def _still_waiting_locked(asking: _Waiting, now: float) -> str:
+    waited = f"waited {now - asking.since:.1f} s for the ECM"
+    holders = _in_the_way_locked(asking.holder)
+    if holders:
+        return f"{_held_by(holders[0], _claims[holders[0]])}; {waited}"
+    if _questions:
+        return f"the ECM is in use: a question is still in flight ({_questions[0].what}); {waited}"
+    return f"the ECM is in use: others were first in line; {waited}"
+
+
+def take_turn(
+    holder: TurnHolder,
+    *,
+    why: str,
+    expected_seconds: float,
+    ttl_seconds: float | None,
+    wait_seconds: float = TURN_WAIT_SECONDS,
+    queue: bool = True,
+) -> Turn:
+    """The CAN side of the ECM, for ``holder`` alone, or :class:`EcmBusyError`.
+
+    No question starts once this is called, and it returns when the one in flight has been
+    answered or has timed out: never in the middle of one. It waits behind ``short`` turns
+    for up to ``wait_seconds`` (``queue=False`` refuses instead) and refuses at once while
+    anything longer has the ECM or passive mode is armed.
+
+    ``why`` and ``expected_seconds`` are for whoever asks what the ECM is doing
+    (``/status``). ``ttl_seconds`` ends the turn if the caller dies; a long one calls
+    :meth:`Turn.renew`. ``None`` never expires. Blocks, so never on the event loop, and
+    never inside a question of the same thread.
+    """
+    asking = _Waiting(holder, why, time.monotonic())
+    until = asking.since + wait_seconds
+    with _changed:
+        _line.append(asking)
+        try:
+            while True:
+                now = time.monotonic()
+                refusal = _refusal_locked(asking, queue=queue)
+                if refusal is not None:
+                    raise EcmBusyError(refusal)
+                if _line[0] is asking and not _in_the_way_locked(holder) and not _questions:
+                    break
+                if now >= until:
+                    raise EcmBusyError(_still_waiting_locked(asking, now))
+                _changed.wait(until - now)
+            previous = _owner_locked()
+            claim = _Claim(
+                until=None if ttl_seconds is None else now + ttl_seconds,
+                since=now,
+                since_wall=time.time(),
+                why=why,
+                expected_seconds=expected_seconds,
+            )
+            _claims[holder] = claim
+            _owner_changed(previous, _owner_locked(), now)
+        finally:
+            if asking in _line:
+                _line.remove(asking)
+            _changed.notify_all()
+    return Turn(holder, claim, ttl_seconds)
+
+
+def wait_for_polling(seconds: float) -> str | None:
+    """Wait until ordinary questions go out again, for a caller that first needs what they
+    bring in. It does not stand in line, because that itself stops them.
+
+    ``None`` once they do. Otherwise who holds them back: at once when it is no short turn,
+    and after ``seconds`` when it is."""
+    until = time.monotonic() + seconds
+    with _changed:
+        while (quiet := _quiet_reason_locked()) is not None:
+            left = until - time.monotonic()
+            if quiet != "short_turn" or left <= 0:
+                break
+            _changed.wait(left)
+        else:
+            return None
+        if _passive:
+            return _passive_words_locked()
+        owner = _owner_locked()
+        if owner != "can_diagnostics":
+            return _held_by(owner, _claims[owner])
+        return _about_to_take(_line[0])
+
+
+def not_short_holders() -> dict[EcmSessionHolder, str]:
+    """Who has the ECM for longer than a caller would wait, and since when (``"20:14:03
+    UTC"``). Empty when it is free or a short turn is about to end."""
     with _lock:
-        previous = _owner_locked()
-        _claims.pop(holder, None)
-        current = _owner_locked()
-    _owner_changed(previous, current, effective_now)
+        return {
+            holder: _since(_claims[holder])
+            for holder, rule in HOLDERS.items()
+            if holder in _claims and rule.kind != "short"
+        }
+
+
+# -- questions ---------------------------------------------------------------
+
+
+class Question:
+    """One request to a module and the wait for its answer, on one bus.
+
+    The only way a diagnostic frame leaves CANary on CAN: :meth:`send` works while the
+    question is open, flow control included. No turn starts while one is open, so keep it
+    to one request. With ``turn`` it is asked in that turn; without, it is ordinary
+    polling, which passive mode, a claim and any turn hold back.
+    """
+
+    def __init__(self, bus: can.BusABC, what: str, *, turn: Turn | None = None) -> None:
+        self.what = what
+        self._bus = bus
+        self._turn = turn
+        self._admitted = False
+        self._cuts = 0
+
+    def __enter__(self) -> Self:
+        with _lock:
+            self._cuts = _cuts
+            self._admitted = (
+                _quiet_reason_locked() is None
+                if self._turn is None
+                else self._turn._may_send_locked()
+            )
+            if self._admitted:
+                _questions.append(self)
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        with _changed:
+            if self in _questions:
+                _questions.remove(self)
+            _changed.notify_all()
+
+    @property
+    def interrupted(self) -> bool:
+        """It was not let out, or something took the ECM since. No answer then says
+        nothing about the channel that was asked."""
+        with _lock:
+            return not self._admitted or self._cuts != _cuts
+
+    def _may_send_locked(self) -> bool:
+        if self not in _questions:
+            return False
+        if self._turn is not None:
+            return self._turn._may_send_locked()
+        # Not whoever is waiting in line: they wait for this question to end.
+        return not _passive and not _claims
+
+    def send(self, message: can.Message) -> bool:
+        """Transmit one frame of it. True if it went out, False if it was suppressed.
+
+        Callers must treat False as "no response is coming" — it is not an error, and it
+        must not be counted as a bus fault or a request timeout. ``can.CanError`` is
+        deliberately not caught here: existing call sites have their own logging and
+        recovery for a genuinely failed send.
+        """
+        global _suppressed
+        with _lock:
+            if allowed := self._may_send_locked():
+                suppressed = 0
+            else:
+                _suppressed += 1
+                suppressed = _suppressed
+        if not allowed:
+            # Every suppressed frame at INFO would flood the log at poll rate;
+            # the counter in the status payload is the real signal.
+            log.debug(
+                "passive mode suppressed CAN TX", extra={"what": self.what, "count": suppressed}
+            )
+            return False
+        self._bus.send(message)
+        return True
 
 
 def note_foreign_tester(
@@ -334,13 +721,16 @@ def note_foreign_tester(
 
 
 def reset_ecm_session_claims(*, now: float | None = None) -> None:
-    """Drop every claim and the last foreign tester heard (test and
+    """Drop every claim and turn, and the last foreign tester heard (test and
     validation-harness setup)."""
     global _foreign_tester
-    for holder in get_args(EcmSessionHolder):
+    for holder in HOLDERS:
         release_ecm_session(holder, now=now)
-    with _lock:
+    with _changed:
+        _questions.clear()
+        _line.clear()
         _foreign_tester = None
+        _changed.notify_all()
 
 
 def _persist_locked(enabled: bool, source: str, ttl_seconds: float | None) -> None:
@@ -398,26 +788,34 @@ def set_passive(
     restart (D03.30). ``persist=False`` is for the restore itself, which must
     keep the original ``armed_at``/``source`` rather than restamp them.
     """
-    global _passive, _source, _expires_at
+    global _passive, _source, _expires_at, _cuts
     effective_now = time.monotonic() if now is None else now
-    with _lock:
+    with _changed:
         previous = _passive
+        if enabled and not previous:
+            _cuts += 1
+        _changed.notify_all()
         _passive = bool(enabled)
         _source = source
         _expires_at = effective_now + ttl_seconds if enabled and ttl_seconds is not None else None
         if persist:
             _persist_locked(bool(enabled), source, ttl_seconds)
+        if previous != bool(enabled):
+            _passive_changed(bool(enabled), effective_now)
     if previous != bool(enabled):
-        # Polling stops or resumes: a new capture generation (C02.8), and a
-        # pause window in the capture-lifetime ledger (C03.4).
-        capture_generation.bump("passive-on" if enabled else "passive-off")
-        capture_lifetime.mark_paused(bool(enabled), reason="passive", now=effective_now)
         log.warning(
             "passive mode %s",
             "ENABLED (CAN TX suppressed)" if enabled else "disabled",
             extra={"passive": bool(enabled), "source": source, "ttl_seconds": ttl_seconds},
         )
     return previous
+
+
+def _passive_changed(enabled: bool, now: float) -> None:
+    """Polling stops or resumes: a new capture generation (C02.8), and a pause window in the
+    capture-lifetime ledger (C03.4). Called with ``_lock`` held, as :func:`_owner_changed`."""
+    capture_generation.bump("passive-on" if enabled else "passive-off")
+    capture_lifetime.mark_paused(enabled, reason="passive", now=now)
 
 
 def check_expiry(*, now: float | None = None) -> bool:
@@ -430,23 +828,26 @@ def check_expiry(*, now: float | None = None) -> bool:
     """
     global _passive, _expires_at
     effective_now = time.monotonic() if now is None else now
-    with _lock:
-        expired_claims = [
+    # Found and ended under one lock: a turn renewed in between must not be ended.
+    with _changed:
+        expired = [
             holder
-            for holder, deadline in _claims.items()
-            if deadline is not None and effective_now >= deadline
+            for holder, claim in _claims.items()
+            if claim.until is not None and effective_now >= claim.until
         ]
-    for holder in expired_claims:
-        log.warning("ECM session claim by %s expired; released", holder)
-        release_ecm_session(holder, now=effective_now)  # type: ignore[arg-type]
-    with _lock:
-        if not _passive or _expires_at is None or effective_now < _expires_at:
-            return bool(expired_claims)
-        _passive = False
-        _expires_at = None
-        _persist_locked(False, "ttl-expired", None)
-    log.warning("passive mode TTL expired; auto-disarmed", extra={"passive": False})
-    return True
+        for holder in expired:
+            log.warning("ECM session claim by %s expired; released", holder)
+            _release_locked(holder, effective_now)
+        disarmed = _passive and _expires_at is not None and effective_now >= _expires_at
+        if disarmed:
+            _passive = False
+            _expires_at = None
+            _persist_locked(False, "ttl-expired", None)
+            _passive_changed(False, effective_now)
+            _changed.notify_all()
+    if disarmed:
+        log.warning("passive mode TTL expired; auto-disarmed", extra={"passive": False})
+    return bool(expired) or disarmed
 
 
 def state_path() -> Path | None:
@@ -595,6 +996,21 @@ def reset_suppressed() -> None:
         _suppressed = 0
 
 
+def _turn_status_locked(now: float) -> dict[str, Any] | None:
+    holder = next((h for h in HOLDERS if h in _claims), None)
+    if holder is None:
+        return None
+    claim = _claims[holder]
+    return {
+        "holder": holder,
+        "kind": HOLDERS[holder].kind,
+        "why": claim.why or HOLDERS[holder].words,
+        "since": datetime.fromtimestamp(claim.since_wall, UTC).isoformat(),
+        "held_seconds": round(max(0.0, now - claim.since), 1),
+        "expected_seconds": claim.expected_seconds,
+    }
+
+
 def snapshot(*, now: float | None = None) -> dict[str, Any]:
     """Status-payload view of the gate."""
     effective_now = time.monotonic() if now is None else now
@@ -612,11 +1028,24 @@ def snapshot(*, now: float | None = None) -> dict[str, Any]:
             "ecm_session_owner": _owner_locked(),
             "ecm_session_claims": {
                 holder: (
-                    round(max(0.0, deadline - effective_now), 1) if deadline is not None else None
+                    round(max(0.0, claim.until - effective_now), 1)
+                    if claim.until is not None
+                    else None
                 )
-                for holder, deadline in sorted(_claims.items())
+                for holder, claim in sorted(_claims.items())
             },
-            "tx_suppressed": _passive or bool(_claims),
+            "tx_suppressed": _quiet_reason_locked() is not None,
+            "quiet_reason": _quiet_reason_locked(),
+            # R31.3: the owner's turn, or claim; ``None`` while CANary polls.
+            "turn": _turn_status_locked(effective_now),
+            "turns_waiting": [
+                {
+                    "holder": waiting.holder,
+                    "why": waiting.why,
+                    "waiting_seconds": round(max(0.0, effective_now - waiting.since), 1),
+                }
+                for waiting in _line
+            ],
             # H06.4: who the foreign owner is and when it last spoke; kept
             # after its claim expires. ``None``: no other tester heard.
             "foreign_tester": (
@@ -628,75 +1057,45 @@ def snapshot(*, now: float | None = None) -> dict[str, Any]:
         }
 
 
-def send(
-    bus: can.BusABC,
-    message: can.Message,
-    *,
-    what: str,
-    holder: EcmSessionHolder | None = None,
-) -> bool:
-    """Transmit ``message`` unless passive mode is on.
-
-    Returns True if the frame went out, False if it was suppressed. Callers
-    must treat False as "no response is coming" — it is not an error, and it
-    must not be counted as a bus fault or a request timeout.
-
-    ``holder`` names the claim a sender acts under (W08.7: the ROM backup
-    claims the ECM session so the poll loop pauses, then must itself still
-    transmit). Its frames go out only while that holder's claim is the *only*
-    one and passive is not armed: a foreign tester or the K-line reader
-    claiming mid-read suppresses them like every other frame. Without
-    ``holder``, any claim suppresses the frame, as before.
-
-    ``can.CanError`` is deliberately NOT caught here: existing call sites have
-    their own logging and recovery for a genuinely failed send, and swallowing
-    it would change their behaviour.
-    """
-    global _suppressed
-    with _lock:
-        if holder is None:
-            blocked = _passive or bool(_claims)
-        else:
-            # A holder's frames need its claim, alone: not merely "no claim".
-            blocked = _passive or set(_claims) != {holder}
-        if blocked:
-            _suppressed += 1
-            suppressed = _suppressed
-        else:
-            suppressed = None
-    if suppressed is not None:
-        # Every suppressed frame at INFO would flood the log at poll rate;
-        # the counter in the status payload is the real signal.
-        log.debug("passive mode suppressed CAN TX", extra={"what": what, "count": suppressed})
-        return False
-    bus.send(message)
-    return True
-
-
 __all__ = [
+    "HOLDERS",
     "PASSIVE_ENV_VAR",
+    "PASSIVE_STATE_FILENAME",
+    "PASSIVE_STATE_VERSION",
+    "TURN_WAIT_SECONDS",
+    "UNTRUSTED_STATE_SOURCE",
+    "EcmBusyError",
     "EcmSessionHolder",
     "EcmSessionOwner",
     "ForeignTester",
-    "PASSIVE_STATE_FILENAME",
-    "PASSIVE_STATE_VERSION",
-    "UNTRUSTED_STATE_SOURCE",
+    "HolderRule",
+    "Question",
+    "QuietReason",
+    "Turn",
+    "TurnHolder",
+    "TurnLapsedError",
+    "WireHolder",
     "check_expiry",
     "claim_ecm_session",
     "claim_held",
     "configure_persistence",
-    "passive_state_path",
     "ecm_session_owner",
+    "end_repair",
     "is_passive",
+    "keep_for_repair",
     "note_foreign_tester",
     "passive_armed",
+    "passive_state_path",
+    "quiet_reason",
+    "not_short_holders",
     "release_ecm_session",
     "reset_ecm_session_claims",
     "reset_suppressed",
     "restore_persisted",
-    "send",
     "set_passive",
     "snapshot",
     "state_path",
     "suppressed_count",
+    "take_turn",
+    "wait_for_polling",
 ]

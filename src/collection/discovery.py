@@ -57,6 +57,9 @@ class SupportProbe:
     #: False when the request never left (TX gate passive): nothing was
     #: learned and the walk must not move.
     sent: bool = True
+    #: Sent, and nothing answered because something else took the ECM meanwhile:
+    #: nothing was learned either.
+    interrupted: bool = False
 
     @property
     def result(self) -> ProbeResult:

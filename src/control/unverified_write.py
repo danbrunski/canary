@@ -150,7 +150,7 @@ def hold_for_repair(flash_jobs_dir: Path) -> bool:
     record = UnverifiedWrite(flash_jobs_dir)
     if record.at_risk() == frozenset():
         return False
-    tx_gate.claim_ecm_session(REPAIR_HOLDER)
+    tx_gate.keep_for_repair()
     log.error(
         "an earlier ECU flash never verified, so this start leaves the ECM alone: no OBD "
         "polling until it is repaired. Do not cycle the key: the kernel that can finish the "

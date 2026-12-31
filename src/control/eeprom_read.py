@@ -28,9 +28,11 @@ from src.collection.isotp import DEFAULT_REQUEST_ID, nrc_name
 
 log = logging.getLogger(__name__)
 
-HOLDER: tx_gate.EcmSessionHolder = "eeprom_read"
+HOLDER: tx_gate.TurnHolder = "eeprom_read"
+#: Both reads of the chip (:class:`~src.control.eeprom_job.EepromJob`).
+EXPECTED_SECONDS = 7.0
 #: Renewed every block, so a read that hangs cannot keep polling paused for longer.
-CLAIM_TTL_SECONDS = 15.0
+TURN_TTL_SECONDS = 15.0
 
 SERVICE = 0xA0
 READ_WORD, READ_BYTE, READ_BLOCK = 0x82, 0x92, 0x93
@@ -89,11 +91,13 @@ class EepromLink:
         client: CanObdClient,
         recipe: EepromRecipe,
         *,
+        turn: tx_gate.Turn,
         problem: Callable[[], str | None] = lambda: None,
         wait: Callable[[float], object] = time.sleep,
     ) -> None:
         self._client = client
         self._recipe = recipe
+        self._turn = turn
         self._problem = problem
         self._wait = wait
 
@@ -146,7 +150,10 @@ class EepromLink:
         """The whole chip, once."""
         data = b""
         while len(data) < self._recipe.read.size:
-            tx_gate.claim_ecm_session(HOLDER, ttl_seconds=CLAIM_TTL_SECONDS)
+            try:
+                self._turn.renew()
+            except tx_gate.TurnLapsedError as exc:
+                raise EepromReadError(str(exc)) from exc
             data += self.read(EepromRead(READ_BLOCK, len(data)))
             progress(len(data))
         return data
@@ -200,7 +207,15 @@ def eeprom_session(
     foreign = ForeignRequests(frozenset({recipe.request_id, DEFAULT_REQUEST_ID}))
     bus: can.BusABC | None = None
     link: EepromLink | None = None
-    tx_gate.claim_ecm_session(HOLDER, ttl_seconds=CLAIM_TTL_SECONDS)
+    try:
+        turn = tx_gate.take_turn(
+            HOLDER,
+            why="reading the ECM's EEPROM",
+            expected_seconds=EXPECTED_SECONDS,
+            ttl_seconds=TURN_TTL_SECONDS,
+        )
+    except tx_gate.EcmBusyError as exc:
+        raise EepromReadError(str(exc)) from exc
     private_traffic.hold(HOLDER, {recipe.request_id, recipe.response_id})
     try:
         try:
@@ -216,10 +231,12 @@ def eeprom_session(
             timeout_seconds=recipe.pacing.request_timeout_seconds,
             on_frame=foreign,
             parse_error_owner="eeprom-read",
-            tx_holder=HOLDER,
+            turn=turn,
         )
         foreign.listen(bus, listen_seconds)
-        waiting = EepromLink(client, recipe, problem=lambda: problem(foreign.heard), wait=wait)
+        waiting = EepromLink(
+            client, recipe, turn=turn, problem=lambda: problem(foreign.heard), wait=wait
+        )
         waiting._go_on()
         link = waiting
         link.enter()
@@ -233,7 +250,7 @@ def eeprom_session(
         except Exception:  # noqa: BLE001 - the release below must still run
             log.exception("ending the EEPROM read failed")
         private_traffic.release(HOLDER)
-        tx_gate.release_ecm_session(HOLDER)
+        turn.release()
 
 
 def _filter(bus: can.BusABC, ids: set[int]) -> None:

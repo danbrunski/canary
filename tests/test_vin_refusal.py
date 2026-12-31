@@ -80,6 +80,12 @@ def test_another_tester_holding_the_ecm_is_named(config: CanaryConfig) -> None:
     )
 
 
+def test_canarys_own_short_turn_is_no_reason_to_refuse(config: CanaryConfig) -> None:
+    """R31.2: the loop that asks for the VIN resumes when it ends."""
+    with tx_gate.take_turn("ram_tables", why="t", expected_seconds=0.5, ttl_seconds=30.0):
+        assert vin_refusal(config, _Reading("ignition_only")) is None
+
+
 def test_a_paused_capture_is_not_polling_so_it_does_not_send_the_request(
     config: CanaryConfig,
 ) -> None:

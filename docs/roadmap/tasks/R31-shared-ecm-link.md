@@ -2,7 +2,8 @@
 
 Opened 2026-12-29 from the operator's question: "would it help to have some data bus design
 so multiple software modules can access the ecm". Added at their request, to be built **after
-the Tuning page panel (W11.C6)**. Nothing here is implemented.
+the Tuning page panel (W11.C6)**. Built 2026-12-31, proven on fakes only. The
+[bench steps](#what-the-bench-ecm-still-has-to-show) are owed.
 
 ## What is shared today, and what is not
 
@@ -27,19 +28,89 @@ polling ignores a miss from before a claim. Each is a rule the next module would
 
 ## Items
 
-- [ ] **R31.1 One module owns the CAN side of the link.** A caller asks for the ECM with who it
+- [x] **R31.1 One module owns the CAN side of the link.** A caller asks for the ECM with who it
   is, why, and how long it expects to need. It gets the link once the question in flight has
   been answered or has timed out, never in the middle of one.
-- [ ] **R31.2 Short and long turns.** A RAM-table read or change takes 0.5 s; a flash or a
+  Built in `src/collection/tx_gate.py`: `take_turn(holder, why=, expected_seconds=, ttl_seconds=)`
+  returns a `Turn`. A request and the wait for its answer are one `Question`, the only way a
+  frame leaves on CAN. While a caller waits, no new question starts. Tests in
+  `tests/test_ecm_turns.py`: `test_a_turn_waits_for_the_question_in_flight`,
+  `test_a_turn_taken_while_polling_loses_no_question` (the real loop),
+  `test_nothing_more_of_a_question_goes_out_once_passive_is_armed`.
+  The source rule `ecm-link-taken-by-hand` refuses, outside a short list of files, the claim,
+  reset and repair-hold functions, the privates of `tx_gate`, and a send on a bus, also under
+  another name in the same file. It goes by names: a bus handed to a function under a name and
+  type that say nothing gets past it (`test_the_ecm_link_rule_catches_these_forms`).
+- [x] **R31.2 Short and long turns.** A RAM-table read or change takes 0.5 s; a flash or a
   backup takes minutes. Short turns queue behind each other. A long one refuses new callers and
   says who has it and since when, as `_require_free_ecm` and its likes do one by one today.
-- [ ] **R31.3 Everyone can see whose turn it is.** `/status` and the vehicle state tell CANary's
+  `tx_gate.HOLDERS` gives each holder its kind. Short turns queue in order for up to 10 s:
+  RAM tables, the RAM channel check, and the ECU format read, which has its own holder
+  `format_read`. A backup, an EEPROM read and a flash refuse at once: "the ECM is in use: held by
+  rom_backup (the ECU backup) since 20:14:03 UTC". Tests:
+  `test_short_turns_queue_first_come_first_served`,
+  `test_who_comes_later_does_not_overtake_the_line`,
+  `test_a_long_turn_refuses_at_once_with_who_and_since_when`,
+  `test_a_read_waits_behind_another_short_turn`.
+  A RAM-table **change** does not stand in line for long. It needs a road speed under 2 s old,
+  and a line stops the polling that brings one (the truck also broadcasts its speed): behind a 2.6 s channel check it was refused for
+  its road speed. It now waits outside the line until polling runs again (up to 10 s), takes a
+  new road speed, and then waits at most 1.2 s for its turn. Past that the refusal names the
+  holder. The 2 s limit is unchanged. Tests, each sending a real change:
+  `test_a_change_outlasts_another_turn_and_its_old_road_speed`,
+  `test_a_change_that_finds_the_ecm_just_taken_names_who_has_it`,
+  `test_a_change_during_a_backup_is_refused_by_name`.
+- [x] **R31.3 Everyone can see whose turn it is.** `/status` and the vehicle state tell CANary's
   own short turn apart from the operator's passive switch and from another tester. Then the
   special case in `live_vehicle_state` (`src/dashboard/api.py`) goes away.
-- [ ] **R31.4 Polling resumes where it stopped.** No channel is backed off for a turn it lost,
+  `/status.passive` has `quiet_reason` (`passive_switch`, `other_tester`, `long_turn`,
+  `short_turn`), `turn` and `turns_waiting`. `vehicle_state` has `quiet_reason` beside `passive`.
+  The special case is gone: pairing reads the vehicle state (`key_evidence`), so any short turn
+  holds a key cycle, not only a RAM table's. Test:
+  `test_status_vehicle_state_and_pairing_say_whose_turn_it_is`, for every holder. The capture
+  ledger records turns and the passive switch in the order they happen
+  (`test_the_ledger_hears_of_turns_in_order`).
+- [x] **R31.4 Polling resumes where it stopped.** No channel is backed off for a turn it lost,
   without the loop comparing capture generations (`note_miss`).
-- [ ] **R31.5 Move the holders over**, RAM tables first. The flash job goes last and only with
+  A turn no longer costs a question. One that a tester, the K-line reader or the passive switch
+  cuts off comes back `interrupted`: it is counted as a timeout, not backed off, and still due.
+  The comparison and `sent_generation` are removed. Tests:
+  `test_a_question_that_was_cut_off_backs_nothing_off` (a tester, and the passive switch),
+  `test_batches_that_were_cut_off_do_not_end_batching`,
+  `test_a_support_question_that_was_cut_off_is_asked_again`,
+  `test_an_identification_read_that_was_cut_off_is_asked_again`,
+  `test_a_question_that_was_not_let_out_is_not_a_request`,
+  `test_a_channel_the_ecm_ignores_is_still_backed_off`.
+- [x] **R31.5 Move the holders over**, RAM tables first. The flash job goes last and only with
   its own tests unchanged: its guards on engine off, battery and permission stay where they are.
+  Moved: RAM tables, RAM channel check, ECU format read, ECU backup, EEPROM read, flash. The
+  flash job's tests and its guards are unchanged and pass (`tests/test_ecu_flash*.py`,
+  `test_nonvolatile_write.py`, `test_flash_conversion_roundtrip.py`). It takes its turn where it
+  made its claim, just before the last look at the vehicle, does not queue and never expires. A
+  flash still to be repaired keeps the ECM as before (`keep_for_repair`), from before the flash
+  lets go. What the move added is tested in `tests/test_ecm_turn_of_a_flash.py`. The backup and
+  the EEPROM read renew their turn with every block (`test_every_block_renews_the_turn`, in
+  both files).
+  **Not moved: `POST /control/obd_request`**, the one-shot request. It takes no turn. It is one
+  question between the polls, so during anyone's turn it sends nothing, and now says so instead
+  of `responded: false` alone (`test_obd_request_says_when_nothing_was_sent`). A turn waits for
+  its answer, up to the 10 s timeout a caller may choose. A series of them is not protected from
+  other callers in between.
+
+## What the bench ECM still has to show
+
+Fakes answer on time and never lose a session. On the bench ECM, with polling running:
+
+1. Read the RAM tables, then change one cell and put it back, ten times. `/status` shows
+   `quiet_reason: short_turn` during each, no channel is backed off after, and polling resumes
+   within a second.
+2. Turn the key on with a reload pending and pair by the key cycle. It completes.
+3. Ask for a RAM table read during a RAM channel check: it waits, then answers. Send a RAM table
+   change during a check of 3 s or longer: it waits and is applied. Ask for either during an ECU
+   backup: it is refused with the holder and the time, and the backup finishes verified.
+4. Read the ECU's format. `/status` names `format_read`, and polling resumes.
+5. Run a flash rehearsal: polling stops before the kernel entry and resumes after. A real bench
+   flash needs the operator's permission for that flash.
 
 ## Python, not a Rust service (asked 2026-12-29)
 

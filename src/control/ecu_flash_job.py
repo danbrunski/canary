@@ -100,7 +100,9 @@ from src.vehicle.tune_revisions import TuneRevision
 log = logging.getLogger(__name__)
 
 #: The ECM session holder a flash transmits as.
-HOLDER: tx_gate.EcmSessionHolder = "ecu_flash"
+HOLDER: tx_gate.TurnHolder = "ecu_flash"
+#: A calibration flash with its checks and the restart, for ``/status`` only.
+EXPECTED_SECONDS = 60.0
 #: Tries before a kernel that does not answer counts as silent. A refusal
 #: between blocks leaves the ECU half-written, so one lost reply must not be one.
 KERNEL_ANSWER_ATTEMPTS = 3
@@ -150,6 +152,8 @@ class _Progress:
     written nothing.
     """
 
+    #: The run's turn on the ECM, from the last look at the vehicle to the ending.
+    turn: tx_gate.Turn | None = None
     blocks: tuple[int, ...] = ()
     verified: tuple[int, ...] = ()
     #: When the vehicle was last seen engine-off and stationary (UTC, ISO).
@@ -837,15 +841,15 @@ class EcuFlashJob:
                 # ``confirm_ecu`` both come from it.
                 self._forget_calibration()
             if not progress.at_risk:
-                tx_gate.release_ecm_session(REPAIR_HOLDER)
+                tx_gate.end_repair()
             elif progress.entry_started:
                 # Keep the ECM. Sectors are unverified, so the module is in the
                 # kernel or holds a half-written calibration: OBD polling would
                 # get nothing from it and would be talking over the repair that
-                # is now owed. Claimed before HOLDER is let go, so there is no
+                # is now owed. Claimed before the turn is let go, so there is no
                 # gap to poll in. A run refused before entry changed nothing on
                 # the module, so it neither takes the hold nor says it did.
-                tx_gate.claim_ecm_session(REPAIR_HOLDER)
+                tx_gate.keep_for_repair()
                 self._emit(
                     "ecu_flash.ecm_session_held",
                     "ok",
@@ -854,7 +858,8 @@ class EcuFlashJob:
                         "image_sha256": image_sha256,
                     },
                 )
-            tx_gate.release_ecm_session(HOLDER)
+            if progress.turn is not None:
+                progress.turn.release()
             self._finish(
                 outcome, image_sha256, started, progress.engine_off_checked_at, rehearsal=rehearsal
             )
@@ -862,19 +867,25 @@ class EcuFlashJob:
     def _take_the_ecm(
         self, progress: _Progress, *, stationary_attested_by: str = ""
     ) -> PreEntryEvidence:
-        """Claim the ECM and take the last full look at the vehicle.
+        """Take the ECM, then the last full look at the vehicle.
 
-        In that order and back to back. The claim stops CANary's own OBD
+        In that order and back to back. The turn stops CANary's own OBD
         polling, so the readings the gate needs fresh start to age from here;
         anything slow (the image, its checksums, the kernel's hash) is done
         before it.
         """
-        tx_gate.claim_ecm_session(HOLDER)
-        others = sorted(
-            h for h in tx_gate.snapshot()["ecm_session_claims"] if h not in (HOLDER, REPAIR_HOLDER)
-        )
-        if others:
-            raise FlashRefusedError(f"the ECM session is held by {', '.join(others)}")
+        try:
+            # Never expires: a flash that hangs must not have polling start under it. It
+            # does not queue either: whoever has the ECM came after the preconditions.
+            progress.turn = tx_gate.take_turn(
+                HOLDER,
+                why="flashing the ECU",
+                expected_seconds=EXPECTED_SECONDS,
+                ttl_seconds=None,
+                queue=False,
+            )
+        except tx_gate.EcmBusyError as exc:
+            raise FlashRefusedError(str(exc)) from exc
         evidence = (
             self._guard.attest_before_entry(
                 self._signals, stationary_attested_by=stationary_attested_by

@@ -53,6 +53,10 @@ async def obd_request(
     identifier too wide for ``identifier_bytes`` is refused, not truncated.
     ``request_hex`` in the result is what went on the wire.
 
+    ``sent: false`` means it never did, and ``not_sent_because`` says why
+    (passive mode, or another caller's turn on the ECM): nothing was asked,
+    so it says nothing about the module.
+
     Returns ``responded: false`` (not an error) when nothing answers in
     time — a real "unsupported" for this ECU is indistinguishable on the
     wire from a request that simply timed out. When another tool owns a

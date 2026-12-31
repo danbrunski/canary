@@ -383,6 +383,32 @@ export type ReadinessKey =
 
 export type TuningReadiness = Partial<Record<ReadinessKey, ReadinessEntry>>;
 
+/** Mirrors `src.collection.tx_gate.EcmSessionHolder`. */
+export type EcmSessionHolder =
+  | "foreign"
+  | "kline"
+  | "rom_backup"
+  | "memory_verify"
+  | "ram_tables"
+  | "format_read"
+  | "eeprom_read"
+  | "ecu_flash"
+  | "ecu_repair";
+
+/** `short_turn`: CANary's own work, over in seconds. `long_turn`: a backup, a
+ *  flash or CANary's K-line reader. */
+export type QuietReason = "passive_switch" | "other_tester" | "long_turn" | "short_turn";
+
+export interface EcmTurn {
+  holder: EcmSessionHolder;
+  /** `wire`: a claim, not a turn. `kept`: a flash still has to be repaired. */
+  kind: "short" | "long" | "wire" | "kept";
+  why: string;
+  since: string;
+  held_seconds: number;
+  expected_seconds: number | null;
+}
+
 /** `/status.passive` — mirrors `src.collection.tx_gate.snapshot()`. */
 export interface PassiveGateStatus {
   /** The operator's passive switch is armed. */
@@ -391,19 +417,17 @@ export interface PassiveGateStatus {
   suppressed_frames: number;
   ttl_remaining_seconds: number | null;
   /** Who holds the ECM's diagnostic session right now. */
-  ecm_session_owner:
-    | "can_diagnostics"
-    | "kline"
-    | "foreign"
-    | "rom_backup"
-    | "memory_verify"
-    | "ram_tables"
-    | "eeprom_read"
-    | "ecu_flash"
-    | "ecu_repair";
+  ecm_session_owner: "can_diagnostics" | EcmSessionHolder;
   /** Holder → seconds left on its claim (null: no expiry). */
   ecm_session_claims: Record<string, number | null>;
   tx_suppressed: boolean;
+  /** Why CANary is not asking the ECM (R31.3); null while it is. This and the
+   *  two below are absent from older daemons. */
+  quiet_reason?: QuietReason | null;
+  /** Who has the ECM, since when and for how long; null while CANary polls. */
+  turn?: EcmTurn | null;
+  /** CANary's own callers waiting for a turn, first come first. */
+  turns_waiting?: { holder: EcmSessionHolder; why: string; waiting_seconds: number }[];
   /** The last frame another tester sent (H06.4); kept after its claim
    *  expires. Null: no other tester heard since start-up. */
   foreign_tester: {
@@ -446,6 +470,8 @@ export interface VehicleState {
    *  ECM), so a stale OBD means "not asking" (D03.30). Absent from daemons
    *  older than that change. */
   passive?: boolean;
+  /** Why it is not (R31.3); null while it is. */
+  quiet_reason?: QuietReason | null;
   /** Wall clock the freshness numbers were measured against. The derivation
    *  reads Parquet, so the daemon shares one reading across `/status` views
    *  for a couple of seconds — the stamp travels with the state so a reused

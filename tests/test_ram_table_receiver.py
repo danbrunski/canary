@@ -8,6 +8,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import struct
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -403,6 +404,122 @@ def test_nothing_is_sent_while_the_ecm_is_spoken_for(bus: ReceiverBus, hold: str
     assert not tx_gate.claim_held("ram_tables")
 
 
+def test_a_read_waits_behind_another_short_turn(bus: ReceiverBus) -> None:
+    """R31.2: a verify or a format read is over in a moment, so it is no refusal."""
+    verify = tx_gate.take_turn("memory_verify", why="t", expected_seconds=1, ttl_seconds=30)
+    ending = threading.Timer(0.1, verify.release)
+    ending.start()
+    with session(bus) as link:
+        assert verify.problem() is not None  # it had ended
+        link.status()
+    ending.join()
+
+
+class SharedEcm:
+    """The job on an ECM that others take turns on. The road speed is polled, so it is new
+    while questions go out and 5 s old once another turn has held them back."""
+
+    def __init__(self, bus: ReceiverBus, tmp_path: Path) -> None:
+        self.bus = bus
+        self.wanted = rom_with({FUEL + 5: FLASHED[FUEL + 5] + 3})
+        self.speed_age = 0.1
+        #: Runs when the change has been checked and is about to ask for its turn.
+        self.before_its_turn: Callable[[], Any] = lambda: None
+        self.job = rj.RamTableJob(
+            vehicle=lambda: rj.over_can(LAYOUT, self.session),
+            image_for=lambda _sha: self.wanted,
+            flashed_images=lambda: [("on the ECM", IMAGE)],
+            signals=self.signals,
+            audit=ControlAuditLogger(tmp_path / "audit.jsonl"),
+            ledger=tmp_path / rj.RAM_TABLES_LEDGER,
+            session_dir=lambda: None,
+            publish=lambda *_: None,
+        )
+        self.job.start_read()
+        self.job.join(HANG_GUARD_SECONDS)
+        self.asked = len(bus.requests)
+
+    def session(self, wait_seconds: float) -> Any:
+        self.before_its_turn()
+        return rr.receiver_session(
+            open_bus=lambda: self.bus,  # type: ignore[arg-type, return-value]
+            spec=R,
+            layout=LAYOUT,
+            config=CONFIG,
+            recipe=recipe(),
+            wait_seconds=wait_seconds,
+        )
+
+    def signals(self) -> NonvolatileWriteSignals:
+        if tx_gate.quiet_reason() is None:
+            self.speed_age = 0.1
+        elif not tx_gate.claim_held("ram_tables"):
+            self.speed_age = 5.0
+        return idling(vehicle_speed_freshness_seconds=self.speed_age)
+
+    def change(self) -> dict[str, Any]:
+        self.job.start_apply("1" * 64, self.job.preview("1" * 64)["target_id"])
+        self.job.join(HANG_GUARD_SECONDS)
+        return self.job.state()
+
+
+def _another_turn(holder: Any) -> tx_gate.Turn:
+    return tx_gate.take_turn(holder, why="t", expected_seconds=5, ttl_seconds=60)
+
+
+def test_a_change_outlasts_another_turn_and_its_old_road_speed(
+    bus: ReceiverBus, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A change behind a 2.6 s channel check was refused for its road speed (2026-12-31): it
+    stood in line for it, which keeps polling stopped. Here the other turn also outlasts the
+    whole wait for a road speed."""
+    ecm = SharedEcm(bus, tmp_path)
+    monkeypatch.setattr(rj, "SPEED_WAIT_S", 0.1)
+    verify = _another_turn("memory_verify")
+    ending = threading.Timer(0.4, verify.release)
+    ending.start()
+    assert ecm.change()["last"]["outcome"] == "applied"
+    assert bus.ecm.live == rt.flashed_table(ecm.wanted, LAYOUT)
+    ending.join()
+
+
+def test_a_change_that_finds_the_ecm_just_taken_names_who_has_it(
+    bus: ReceiverBus, tmp_path: Path
+) -> None:
+    """It may not stand in line for long, and must not blame the road speed for it."""
+    ecm = SharedEcm(bus, tmp_path)
+    taken: list[tx_gate.Turn] = []
+
+    def take_it() -> None:
+        taken.append(_another_turn("memory_verify"))
+        ending.start()  # far later than the change may wait
+
+    ending = threading.Timer(3.0, lambda: taken[0].release())
+    ecm.before_its_turn = take_it
+    state = ecm.change()
+    ending.cancel()
+    last = state["last"]
+    assert (last["outcome"], last["reason"]) == ("refused", "line_unavailable"), last
+    assert "held by memory_verify" in last["detail"]
+    assert state["tables"] is not None and len(bus.requests) == ecm.asked
+    taken[0].release()
+    ecm.before_its_turn = lambda: None
+    assert ecm.change()["last"]["outcome"] == "applied"
+
+
+def test_a_change_during_a_backup_is_refused_by_name(
+    bus: ReceiverBus, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ecm = SharedEcm(bus, tmp_path)
+    monkeypatch.setattr(rj, "SPEED_WAIT_S", 0.1)
+    with (
+        _another_turn("rom_backup"),
+        pytest.raises(rt.RamTableRefusalError, match="held by rom_backup"),
+    ):
+        ecm.change()
+    assert len(bus.requests) == ecm.asked
+
+
 def test_canarys_polling_waits_and_a_scan_tool_ends_it(bus: ReceiverBus) -> None:
     with session(bus) as link:
         assert tx_gate.is_passive()  # the poll loop's frames are held back
@@ -450,7 +567,7 @@ def test_send_drive_send_again_go_back_and_flash_the_winner(
     winner = rom_with({TRIM_A + 9: FLASHED[TRIM_A + 9] - 2}, fuel)
     library = {"1" * 64: fuel, "2" * 64: winner}
     job = rj.RamTableJob(
-        vehicle=lambda: rj.over_can(LAYOUT, lambda: session(bus)),
+        vehicle=lambda: rj.over_can(LAYOUT, lambda _wait: session(bus)),
         image_for=library.__getitem__,
         flashed_images=lambda: [("on the ECM", IMAGE)],
         signals=idling,

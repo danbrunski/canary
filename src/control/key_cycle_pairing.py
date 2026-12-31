@@ -47,7 +47,7 @@ from typing import Any, Literal
 
 from src.control.paired_devices import PairedDevices, clean_name
 from src.provisioning.gate import write_window
-from src.vehicle_state import KEY_ON_STATES
+from src.vehicle_state import KEY_ON_STATES, VehicleState
 from src.vehicle_state import UNTRUSTED_STATES as UNTRUSTED_STATES
 
 log = logging.getLogger(__name__)
@@ -71,6 +71,17 @@ WINDOW_MINUTES_ON_IDLE_CYCLE = 5.0
 
 Phase = Literal["unknown", "acc", "on", "on_unanchored"]
 Step = Literal["set_acc", "turn_on", "back_to_acc", "unavailable"]
+
+
+def key_evidence(vehicle: VehicleState) -> str:
+    """What this verdict says about the key, for :meth:`KeyCycleDetector.update`.
+
+    Key-on without the engine shows only as the ECM answering OBD, so while CANary is not
+    asking no verdict is evidence, whatever its state. :data:`HELD` when that is CANary's
+    own short turn (:data:`src.collection.tx_gate.HOLDERS`), which is over in a moment."""
+    if not vehicle.passive:
+        return vehicle.state
+    return HELD if vehicle.quiet_reason == "short_turn" else "passive"
 
 
 class KeyCycleDetector:

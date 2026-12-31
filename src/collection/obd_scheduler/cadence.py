@@ -13,7 +13,7 @@ from collections.abc import Container, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.collection import capture_generation, capture_lifetime, tuning_profile
+from src.collection import capture_lifetime, tuning_profile
 from src.collection.obd_registry import PollTier
 from src.collection.obd_scheduler.requests import (
     PollRequest,
@@ -122,7 +122,6 @@ def note_attempt(index: int, request: PollRequest, state: PollRequestState, now:
     refuses a bare increment anywhere in the loop).
     """
     state.last_requested_at = now
-    state.sent_generation = capture_generation.current()
     state.requests_sent += 1
     if capture_lifetime.is_active() and tuning_profile.request_eligible(index, request):
         capture_lifetime.attempt(
@@ -149,14 +148,11 @@ def note_miss(  # noqa: PLR0913
 
     * ``timeout`` and ``negative_response`` are evidence about this request
       and set the back-off (unless ``back_off`` is False: a silent liveness
-      probe is the ECU still asleep, not evidence about this channel);
+      probe is the ECU still asleep, and a question something else cut off
+      (``tx_gate.Question.interrupted``) was never answered for that reason;
+      neither is evidence about this channel);
     * ``batch_failure`` and ``batch_unparsed`` are sends a batch swallowed;
       nobody is credited or penalised, so no back-off is set.
-
-    Neither is a request that something else interrupted: when the capture generation
-    moved between the send and the miss, the ECM's session was taken in between. A RAM
-    table read did that to SPEED, whose 30 s back-off then held up the reload that needs
-    a road speed (2026-12-29).
     """
     if kind == capture_lifetime.MISS_TIMEOUT:
         state.timeouts += 1
@@ -169,8 +165,6 @@ def note_miss(  # noqa: PLR0913
         raise ValueError(f"unknown miss kind {kind!r}")
     if nrc is not None:
         state.last_negative_response_code = nrc
-    if state.sent_generation not in (None, capture_generation.current()):
-        back_off = False
     backoff = 0.0
     selected = tuning_profile.request_eligible(index, request)
     if back_off:

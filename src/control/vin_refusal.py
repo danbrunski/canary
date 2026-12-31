@@ -47,8 +47,9 @@ def vin_refusal(
             "passive_armed",
             "passive armed: CANary is not transmitting; disarm it to read the VIN",
         )
-    owner = tx_gate.ecm_session_owner()
-    if owner != "can_diagnostics":
+    # A short turn is no reason: the loop that asks for the VIN resumes when it ends.
+    owner = next(iter(tx_gate.not_short_holders()), None)
+    if owner is not None:
         return vin_read.VinReadOutcome(
             None,
             "ecm_held",

@@ -59,7 +59,10 @@ def _dirty_everything() -> None:
     tx_gate.note_foreign_tester(tester_address=0xFC, module_address=0x10)
     private_traffic.hold("test", {0x7E0, 0x7E8})
     # Suppressed (passive), so the bus is never touched.
-    tx_gate.send(None, can.Message(arbitration_id=0x7DF, data=b"\x02\x01\x0c"), what="test")  # type: ignore[arg-type]
+    with tx_gate.Question(None, "test") as question:  # type: ignore[arg-type]
+        question.send(can.Message(arbitration_id=0x7DF, data=b"\x02\x01\x0c"))
+    tx_gate._questions.append(question)
+    tx_gate._line.append(tx_gate._Waiting("ram_tables", "test", time.monotonic()))
     bus_budget.set_override(5.0, source="test", ttl_seconds=600)
     tuning_profile.activate(
         CaptureProfile(
@@ -215,6 +218,7 @@ NOT_STATE: dict[tuple[str, str], str] = {
             ("obd_scheduler/spec.py", "_PID_IDS_BY_NAME"),
             ("pids.py", "PIDS_BY_NAME"),
             ("request_eligibility.py", "MATRIX"),
+            ("tx_gate.py", "HOLDERS"),
             ("tx_gate.py", "_TRUTHY"),
         ],
         _READ_ONLY_TABLE,
@@ -230,6 +234,7 @@ NOT_STATE: dict[tuple[str, str], str] = {
     ("hat_adc_process.py", "PROGRAM"): "frozen dataclass",
     ("reconnect.py", "DEFAULT_RECONNECT_POLICY"): "frozen dataclass",
     ("request_eligibility.py", "ELIGIBLE"): "frozen dataclass",
+    ("tx_gate.py", "_changed"): "a condition on the module's lock; the state is what it guards",
     ("request_eligibility.py", "_CONTINUOUS"): "frozen dataclass",
     ("request_eligibility.py", "_NO_MODE22"): "frozen dataclass",
     ("request_eligibility.py", "_MODE01_SIDE_ROW"): _READ_ONLY_TABLE,

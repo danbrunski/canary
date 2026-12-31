@@ -258,6 +258,21 @@ def test_a_lapsed_session_is_entered_again(rig: Rig) -> None:
     assert rig.job.store.data(rig.copies[0]["id"]) == CHIP
 
 
+def test_every_block_renews_the_turn(rig: Rig) -> None:
+    """A read longer than the turn's own limit must not have polling start under it."""
+    ends: list[float] = []
+
+    def note(_at: int, data: bytes) -> bytes:
+        until = tx_gate._claims["eeprom_read"].until
+        assert until is not None
+        ends.append(until)
+        return data
+
+    rig.bus.on_block = note
+    assert rig.run()["state"] == "done"
+    assert len(set(ends)) >= 2 * len(CHIP) // 32  # a block asked for twice renews once
+
+
 def test_a_lost_answer_is_asked_for_again(rig: Rig) -> None:
     lost: set[bytes] = set()
 
