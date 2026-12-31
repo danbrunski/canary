@@ -1115,7 +1115,7 @@ recomputes the rolling frame over the whole buffered window every tick.
 
   Size **M**, Pi and operator.
 
-- [~] **P02.9 Incremental rolling features on the live path.** Keep each
+- [x] **P02.9 Incremental rolling features on the live path.** Keep each
   channel's rolling mean/std/roc and gap state up to date incrementally, with
   constant work per new sample, instead of recomputing the buffered window
   every tick. The result must equal `compute_features` over the same window,
@@ -1254,8 +1254,20 @@ recomputes the rolling frame over the whole buffered window every tick.
     pattern `repo_bindings` uses. Reconcile goes ~400 → ~80 ms per detector
     on a quiet laptop (457/481 → 120/117 ms under load), with the aligned
     frame and report identical.
-  - **Owed:** the before/after per-tick time on the Pi.
-  - **2026-11-08 Pi "after" recorded; stays `[~]` (no matched "before").**
+  - The before/after per-tick time on the Pi: the 2026-12-31 bullet below.
+  - **2026-12-31, the matched Pi pair** (bench Pi 5, daemon stopped, the stored drive
+    `2026-10-27T173734` fed through each build's own live source, 200 ticks on a full
+    181-row buffer, two runs each). Feature build per tick, median:
+
+    | Build | Columns | Feature build | p95 |
+    |---|---|---|---|
+    | before P02.9 (`ef42e716~1`) | 344 | 229.0 / 229.8 ms | 318 ms |
+    | after it, before R27.3 (`c735096c~1`) | 371 | 178.5 / 179.8 ms | 191–194 ms |
+    | `d8109bb6` | 371 | 157.0 / 159.6 ms | 172–175 ms |
+
+    So −22 % with 27 more columns, and −31 % by now. The laptop's −37 to −43 % does not
+    carry over whole. The commits between are more than P02.9 alone.
+  - **2026-11-08 Pi "after" recorded; stayed `[~]` (no matched "before").**
     Daemon c4458e5b (includes `compute_features_last_row`), `ltft-gate` capture
     at ~78-84 req/s, full `/status` 20:05:08Z, `detectors.inference.stages`
     over the last 300 ticks: **`feature` median 325.5 ms (p95 404.8, max
