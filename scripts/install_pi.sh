@@ -488,6 +488,25 @@ systemctl enable canary-provision.service
 systemctl enable canary-firstboot.service
 systemctl enable --now canary-update.path
 
+# The Rust programs the config uses, on a Pi that has none yet: by default the
+# CAN receiver (docs/pi-setup.md). canary-update keeps them current. A failure
+# does not stop the install: the daemon then receives the bus itself.
+# CANARY_ACQUISITION_BUILD=0 skips this.
+if [[ "${CANARY_ACQUISITION_BUILD:-1}" == "1" ]]; then
+  CANARY_ACQUISITION_BIN_DIR="${CANARY_ACQUISITION_BIN_DIR:-${ROOT}/usr/local/lib/canary}"
+  # shellcheck source=lib/acquisition.sh
+  source "${CANARY_HOME}/scripts/lib/acquisition.sh"
+  if ACQUISITION_WANTED="$(acquisition_wanted "${CANARY_HOME}" "${CANARY_USER}" "${CANARY_CONFIG}")" \
+      && [[ "$(acquisition_stale_reason "${CANARY_HOME}" "${CANARY_USER}" "${ACQUISITION_WANTED}")" \
+        == *"not installed" ]]; then
+    if acquisition_install "${CANARY_HOME}" "${CANARY_USER}" "${CANARY_CONFIG}"; then
+      acquisition_run "${ACQUISITION_WANTED}" 0 || true
+    else
+      echo "WARNING: $(xargs <<<"${ACQUISITION_WANTED}") not built; see above" >&2
+    fi
+  fi
+fi
+
 # The hint is only worth printing when it is true: read hardware.gps.source
 # through the project's own config loader (not a grep, which a comment or a
 # nested key would fool), as the daemon's user, with the venv just installed.

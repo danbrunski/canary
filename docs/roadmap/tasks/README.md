@@ -41,8 +41,8 @@ whether rev 3.0's coprocessor link should share SPI0 with the CAN controller. Th
 were Python's garbage collector and are gone: 0 in an 18-minute drive on 2026-12-29,
 against 62 an hour before. Owed on the Pi: a two-hour memory check and two forced stalls.
 Frames lost during start-up went from 41,787 to 2,618 on the Pi, all before a capture can
-open (H10.5). A Rust process that receives and buffers CAN (H10.6) is off by default and on
-in the truck since 2026-12-30: a cold start with the engine running lost 1,240 frames, all
+open (H10.5). A Rust process that receives and buffers CAN (H10.6) is what a Pi uses by
+default since 2026-12-30. In the truck, a cold start with the engine running lost 1,240 frames, all
 before any program could listen, and nothing was dropped on the 24-minute drive after it. A
 second program, which reads the HAT's ADC (the TMAP included) at real-time priority, is built
 and off (H10.7-H10.9); it needs a rev 2.1 HAT, so its measurements (H10.10, H10.11) need the

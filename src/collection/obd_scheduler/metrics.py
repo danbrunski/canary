@@ -776,8 +776,8 @@ def _receive_metrics(stats: CanObdLoopStats) -> dict[str, Any]:
     ``frames_seen`` is compared against the kernel's ``can0.rx_packets`` over
     the same window, with the ``rx_dropped`` / ``rx_over_errors`` deltas: a
     received count alone never proves nothing was lost upstream, which is the
-    whole point of step 7 in ``docs/diagnostic-discovery.md``. With
-    ``hardware.can_receiver.mode: process`` this loop hears only diagnostic
+    whole point of step 7 in ``docs/diagnostic-discovery.md``. Where
+    ``canary-can-rx`` receives the bus this loop hears only diagnostic
     frames, and the comparison is ``telemetry_sinks.can_receive`` instead.
     ``discovery_frames_seen`` is the subset tapped while a support probe was
     outstanding -- the frames the old synchronous probe path silently ate.

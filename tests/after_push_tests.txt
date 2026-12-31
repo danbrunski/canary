@@ -789,6 +789,8 @@ tests/test_install_pi_script.py::test_a_fresh_install_puts_eth0_on_the_documente
 tests/test_install_pi_script.py::test_a_gnss_setting_the_link_cannot_carry_is_refused[env0-cannot carry a 100 ms GNSS rate] 0.5
 tests/test_install_pi_script.py::test_a_gnss_setting_the_link_cannot_carry_is_refused[env3-is not a 25-1000 ms measurement period] 0.5
 tests/test_install_pi_script.py::test_a_hat_gets_the_arm_i2c_bus_once 4.5
+tests/test_install_pi_script.py::test_a_new_pi_gets_the_can_receiver 2.0
+tests/test_install_pi_script.py::test_a_pi_that_cannot_build_the_receiver_is_still_installed 1.4
 tests/test_install_pi_script.py::test_a_pnpm_reporting_the_wrong_version_is_refused 1.8
 tests/test_install_pi_script.py::test_a_profile_edited_with_nmcli_is_kept 1.6
 tests/test_install_pi_script.py::test_a_rerun_never_renames 1.9
@@ -1553,8 +1555,10 @@ tests/test_update_canary_script.py::test_a_daemon_that_never_catches_up_does_not
 tests/test_update_canary_script.py::test_a_daemon_that_never_catches_up_does_not_keep_the_old_receiver[not-connected] 2.1
 tests/test_update_canary_script.py::test_a_daemon_that_never_catches_up_does_not_keep_the_old_receiver[older-daemon] 2.1
 tests/test_update_canary_script.py::test_a_failed_build_installs_nothing 0.5
+tests/test_update_canary_script.py::test_a_pi_that_cannot_build_the_default_receiver_goes_without 0.8
+tests/test_update_canary_script.py::test_a_pi_that_has_the_default_receiver_does_not_lose_it 1.6
 tests/test_update_canary_script.py::test_a_pi_that_uses_no_rust_program_builds_none 0.8
-tests/test_update_canary_script.py::test_a_receiver_the_config_dropped_is_stopped 0.7
+tests/test_update_canary_script.py::test_a_receiver_the_config_dropped_is_stopped_and_removed 1.6
 tests/test_update_canary_script.py::test_every_skip_is_printed_once_per_step 0.8
 tests/test_update_canary_script.py::test_full_forces_every_step 0.8
 tests/test_update_canary_script.py::test_hat_overlay_change_runs_install_pi[hardware/canary-hat-firmware/canary-hat-overlay.dts] 0.9
@@ -1566,6 +1570,7 @@ tests/test_update_canary_script.py::test_reports_the_memory_limits_when_enforced
 tests/test_update_canary_script.py::test_the_adc_reader_can_be_added_to_the_receiver 2.0
 tests/test_update_canary_script.py::test_the_old_receiver_runs_until_the_new_daemon_has_what_it_held 1.5
 tests/test_update_canary_script.py::test_the_receiver_is_built_once_and_then_left_running 2.3
+tests/test_update_canary_script.py::test_the_toolchain_comes_from_apt_when_there_is_none 0.8
 tests/test_update_canary_script.py::test_warns_when_the_memory_cgroup_file_is_absent 0.8
 tests/test_update_canary_script.py::test_without_a_rust_toolchain_the_update_stops_before_the_restart 0.6
 tests/test_usb_adc_firmware_filter.py::test_passband_tones_keep_the_designed_gain[20.0] 0.5

@@ -190,23 +190,30 @@ candump can0
 
 Stop with `Ctrl-C`. More details are in `docs/can-setup.md`.
 
-### CAN receiver (optional)
+### CAN receiver
 
-By default the daemon receives the bus itself: frames that arrive while it
-restarts are not recorded, and a stall of more than about four seconds loses
-some. `canary-can-rx` is a small Rust program that receives the bus in a process
-of its own and keeps the last five minutes for the daemon.
+`canary-can-rx` is a small Rust program that receives the bus in a process of
+its own and keeps the last five minutes for the daemon, so nothing is lost while
+the daemon stalls or restarts. A Pi on `can0` gets it by default:
+`install_pi.sh` builds it into `/usr/local/lib/canary/` and starts
+`canary-can-rx.service`, and `canary-update` does the same on a Pi that has none
+yet, then keeps it current.
 
-1. Install a Rust toolchain for the `canary` user (<https://rustup.rs>). The first
-   build also needs the network, for one library.
-2. In `/etc/canary/canary.yaml`, under `hardware:`, set
-   `can_receiver: {mode: process}`.
-3. Run `sudo canary-update`. It builds the program into `/usr/local/lib/canary/`
-   and starts `canary-can-rx.service`.
+Building needs a Rust toolchain. If the `canary` user has none (from
+<https://rustup.rs>), `cargo` is installed from apt: 170 MB to download and
+700 MB on disk. Raspberry Pi OS Trixie's is new enough; Bookworm's is not. The
+first build also downloads one library.
 
-`/status` then has `health.can_receiver`; `connected: true` is the check. The log
-is `journalctl -u canary-can-rx`. To go back, set `mode: daemon` and run
-`sudo canary-update` again: it stops the service.
+**If it cannot be built, the daemon receives the bus itself,** as it did before:
+frames that arrive while it restarts are not recorded, and a stall of more than
+about four seconds loses some. The install or update says so and carries on, and
+the next update tries again. Once a Pi has the receiver, a failed build fails
+the update instead.
+
+`/status` has `health.can_receiver` where it is in use; `connected: true` is the
+check. The log is `journalctl -u canary-can-rx`. In `/etc/canary/canary.yaml`,
+under `hardware:`, `can_receiver: {mode: daemon}` turns it off and
+`{mode: process}` insists on it; run `sudo canary-update` after either.
 
 ### ADC reader (optional, HAT rev 2.1)
 
@@ -215,9 +222,10 @@ gauge, the 12 V sense). By default a thread in the daemon reads them, and it is
 late whenever the daemon is busy. `canary-adc` reads them in a process of its
 own at real-time priority, and goes on while the daemon restarts.
 
-Follow the steps above with `hat_adc: {reader: process}` (beside `enabled: true`)
-instead of `can_receiver`. The service is `canary-adc`, its status is
-`health.hat_adc`, and `reader: thread` goes back. The daemon tells the program
+Under `hardware:`, set `hat_adc: {reader: process}` (beside `enabled: true`) and
+run `sudo canary-update`, which builds and starts it like the CAN receiver. The
+service is `canary-adc`, its status is `health.hat_adc`, and `reader: thread`
+goes back. The daemon tells the program
 how to read the chip, so its rates stay in `canary.yaml`.
 
 While `canary-adc` holds the chip, the bring-up command

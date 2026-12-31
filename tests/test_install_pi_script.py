@@ -226,6 +226,8 @@ def installer(tmp_path: Path) -> Installer:
         # The bundle build: off here, exercised against a scratch dashboard
         # below (src/ is this repo's, and its dist/ is not the test's to write).
         "CANARY_DASHBOARD_BUILD": "0",
+        # The Rust programs: off here, exercised with a fake cargo below.
+        "CANARY_ACQUISITION_BUILD": "0",
         # The laptop's own interfaces must not name the scratch Pi.
         "CANARY_NET_DIR": str(_fake_net_dir(tmp_path, eth0="88:a2:9e:1d:89:74")),
         # Nor its HAT, if it has one: no EEPROM unless a test writes one.
@@ -1336,3 +1338,50 @@ def test_the_installer_puts_canary_token_on_path_and_never_prints_the_token(
     token = (installer.root / "etc" / "canary" / "control.token").read_text().strip()
     assert token and token not in result.stdout
     assert "canary-token" in result.stdout
+
+
+# ---------------------------------------------------------------------------
+# The Rust CAN receiver a new Pi gets by default (H10.6)
+# ---------------------------------------------------------------------------
+_CARGO = """#!/bin/sh
+printf 'cargo %s\\n' "$*" >> "$SHIM_LOG"
+for last; do :; done
+mkdir -p "$(dirname "$last")/target/release"
+for program in canary-can-rx canary-adc; do
+  echo built > "$(dirname "$last")/target/release/$program"
+done
+"""
+
+
+def _receiver_run(installer: Installer) -> subprocess.CompletedProcess[str]:
+    # What was built is stamped with the clone's revision.
+    if not (installer.checkout / ".git").exists():
+        subprocess.run(["git", "init", "-q", str(installer.checkout)], check=True)
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        commit = ["commit", "-q", "--allow-empty", "-m", "clone"]
+        subprocess.run(["git", "-C", str(installer.checkout), *identity, *commit], check=True)
+    # No toolchain but the one a test adds.
+    path = f"{installer.env['PATH'].split(':')[0]}:/usr/bin:/bin"
+    return installer.run(CANARY_ACQUISITION_BUILD="1", PATH=path)
+
+
+def test_a_new_pi_gets_the_can_receiver(installer: Installer) -> None:
+    _write_exec(installer.checkout.parent / ".cargo" / "bin" / "cargo", _CARGO)
+    program = installer.root / "usr" / "local" / "lib" / "canary" / "canary-can-rx"
+
+    _receiver_run(installer)
+    assert program.read_text() == "built\n"
+    assert not program.with_name("canary-adc").exists(), "the config does not use it"
+    assert installer.calls("systemctl enable canary-can-rx.service")
+
+    # Keeping it current is canary-update's: it knows what the daemon still needs.
+    _receiver_run(installer)
+    assert not installer.calls("cargo ")
+
+
+def test_a_pi_that_cannot_build_the_receiver_is_still_installed(installer: Installer) -> None:
+    result = _receiver_run(installer)
+    assert installer.calls("apt-get install -y --no-install-recommends cargo")
+    assert "The daemon receives the CAN bus itself" in result.stderr
+    assert "CANary Pi install complete" in result.stdout
+    assert not installer.calls("systemctl enable canary-can-rx.service")

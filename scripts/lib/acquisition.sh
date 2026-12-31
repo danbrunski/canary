@@ -1,16 +1,24 @@
 # shellcheck shell=bash
 # The Rust acquisition programs (rust/canary_acq, H10) on a Pi: which ones the
 # config uses, building them, and running exactly those. Sourced by
-# scripts/update_canary.sh. A Pi whose config uses none needs no Rust.
+# scripts/update_canary.sh and scripts/install_pi.sh.
 
 ACQUISITION_BIN_DIR="${CANARY_ACQUISITION_BIN_DIR:-/usr/local/lib/canary}"
 ACQUISITION_PROGRAMS=(canary-can-rx canary-adc)
 #: What the installed programs were built from.
 ACQUISITION_STAMP="${ACQUISITION_BIN_DIR}/acquisition.rev"
 
-# acquisition_wanted <home> <user> <config>: one program per line.
+# acquisition_wanted <home> <user> <config> [--required]: one program per line;
+# with --required, not those the config only uses if they are there.
 acquisition_wanted() {
-  (cd "$1" && runuser -u "$2" -- "$1/.venv/bin/python" -m src.collection.acquisition_programs "$3")
+  (cd "$1" && runuser -u "$2" -- "$1/.venv/bin/python" \
+    -m src.collection.acquisition_programs "$3" "${@:4}")
+}
+
+# acquisition_cargo <user>: rustup's, or the system's.
+acquisition_cargo() {
+  # shellcheck disable=SC2016  # expanded by the user's own shell
+  runuser -u "$1" -- bash -lc 'PATH="$HOME/.cargo/bin:$PATH" command -v cargo' || true
 }
 
 # acquisition_source_rev <home> <user>: the last commit that changed them.
@@ -38,11 +46,14 @@ acquisition_stale_reason() {
 # install as root, so nothing the daemon's user can write is run by systemd.
 acquisition_build() {
   local home="$1" user="$2" program cargo
-  cargo="$(runuser -u "${user}" -- bash -lc 'PATH="$HOME/.cargo/bin:$PATH" command -v cargo' || true)"
+  cargo="$(acquisition_cargo "${user}")"
+  if [[ -z "${cargo}" ]] && command -v apt-get >/dev/null 2>&1; then
+    echo "Installing a Rust toolchain (cargo) from apt"
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cargo ca-certificates || true
+    cargo="$(acquisition_cargo "${user}")"
+  fi
   if [[ -z "${cargo}" ]]; then
-    echo "The config uses $(tr '\n' ' ' <<<"$3")but there is no Rust toolchain to build it with." >&2
-    echo "Install one as ${user} (https://rustup.rs), or use none of them:" >&2
-    echo "hardware.can_receiver.mode: daemon, hardware.hat_adc.reader: thread." >&2
+    echo "There is no Rust toolchain to build $(xargs <<<"$3") with: neither rustup's nor apt's." >&2
     return 1
   fi
   runuser -u "${user}" -- "${cargo}" build --release --locked -p canary_acq \
@@ -56,12 +67,29 @@ acquisition_build() {
   acquisition_source_rev "${home}" "${user}" >"${ACQUISITION_STAMP}"
 }
 
+# acquisition_install <home> <user> <config>: build ACQUISITION_WANTED. One that
+# was never installed, and that the config only uses if it is there, may fail:
+# ACQUISITION_WANTED is then empty and the daemon does the work itself.
+acquisition_install() {
+  local program required
+  acquisition_build "$1" "$2" "${ACQUISITION_WANTED}" && return 0
+  required="$(acquisition_wanted "$1" "$2" "$3" --required)" || return 1
+  for program in ${ACQUISITION_WANTED}; do
+    if grep -qx "${program}" <<<"${required}" || [[ -x "${ACQUISITION_BIN_DIR}/${program}" ]]; then
+      return 1
+    fi
+  done
+  echo "WARNING: could not build $(xargs <<<"${ACQUISITION_WANTED}"); going without." >&2
+  echo "The daemon receives the CAN bus itself. The next canary-update tries again." >&2
+  ACQUISITION_WANTED=""
+}
+
 #: The programs acquisition_run left on their old build, for acquisition_replace.
 ACQUISITION_OLD=""
 #: How long acquisition_replace waits for the daemon to catch up.
 ACQUISITION_HANDOVER_SECONDS="${CANARY_ACQUISITION_HANDOVER_SECONDS:-60}"
 
-# acquisition_run <wanted> <rebuilt 0|1>: run the wanted ones, stop the others.
+# acquisition_run <wanted> <rebuilt 0|1>: run the wanted ones, remove the others.
 # None that is running is restarted here, rebuilt or not: it holds everything
 # since the old daemon began to stop, and the new one is about to ask for it. On
 # 2026-12-30 that was 25 s of a drive, thrown away by a restart at this point.
@@ -76,8 +104,12 @@ acquisition_run() {
       else
         systemctl start "${program}.service" || return $?
       fi
-    elif systemctl is-enabled --quiet "${program}.service" 2>/dev/null; then
-      systemctl disable --now "${program}.service" || return $?
+    else
+      if systemctl is-enabled --quiet "${program}.service" 2>/dev/null; then
+        systemctl disable --now "${program}.service" || return $?
+      fi
+      # The daemon takes an installed program for one that runs (mode: auto).
+      rm -f "${ACQUISITION_BIN_DIR}/${program}"
     fi
   done
 }

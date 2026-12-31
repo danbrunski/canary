@@ -154,7 +154,11 @@ if [[ "$*" == *"pip check"* ]]; then
   exit "${SHIM_PIP_CHECK_EXIT:-0}"
 fi
 if [[ "$*" == *"acquisition_programs"* ]]; then
-  printf '%s' "${SHIM_ACQUISITION:-}"
+  if [[ "$*" == *"--required"* ]]; then
+    printf '%s' "${SHIM_ACQUISITION_REQUIRED-${SHIM_ACQUISITION:-}}"
+  else
+    printf '%s' "${SHIM_ACQUISITION:-}"
+  fi
 fi
 exit 0
 """
@@ -171,6 +175,16 @@ mkdir -p "${target}"
 for program in canary-can-rx canary-adc; do
   echo "built ${program} $(date +%N)" >"${target}/${program}"
 done
+"""
+)
+
+# apt-get: `install cargo` puts it where root and services have it on their PATH.
+_APT_SHIM = (
+    "#!/usr/bin/env bash\n"
+    + _LOG_PRELUDE
+    + """
+[[ -n "${SHIM_APT_CARGO:-}" ]] || exit 100
+cp "${SHIM_APT_CARGO}" "$(dirname "$0")/cargo"
 """
 )
 
@@ -273,6 +287,7 @@ def harness(tmp_path: Path) -> Harness:
     _write_exec(bin_dir / "runuser", _RUNUSER_SHIM)
     _write_exec(bin_dir / "curl", _CURL_SHIM)
     _write_exec(bin_dir / "pnpm", _PNPM_SHIM)
+    _write_exec(bin_dir / "apt-get", _APT_SHIM)
     # restart_canary.sh parses /status with `python3`; pin it to this interpreter.
     (bin_dir / "python3").symlink_to(sys.executable)
 
@@ -984,10 +999,14 @@ def test_the_adc_reader_can_be_added_to_the_receiver(harness: Harness) -> None:
     assert not harness.calls("systemctl disable --now canary-can-rx.service")
 
 
-def test_a_receiver_the_config_dropped_is_stopped(harness: Harness) -> None:
+def test_a_receiver_the_config_dropped_is_stopped_and_removed(harness: Harness) -> None:
+    """Removed, because ``mode: auto`` takes an installed receiver for a running one."""
+    _with_cargo(harness)
+    assert harness.run(**USES_CAN_RX).returncode == 0
     result = harness.run()
     assert result.returncode == 0, result.stdout + result.stderr
     assert harness.calls("systemctl disable --now canary-can-rx.service")
+    assert not (harness.tmp / "acquisition" / "canary-can-rx").exists()
 
 
 def test_without_a_rust_toolchain_the_update_stops_before_the_restart(harness: Harness) -> None:
@@ -1000,6 +1019,43 @@ def test_without_a_rust_toolchain_the_update_stops_before_the_restart(harness: H
     assert harness.head() != before
 
 
+def test_the_toolchain_comes_from_apt_when_there_is_none(harness: Harness) -> None:
+    cargo = harness.tmp / "apt" / "cargo"
+    _write_exec(cargo, _CARGO_SHIM)
+    result = harness.run(
+        PATH=f"{harness.bin_dir}:/usr/bin:/bin", SHIM_APT_CARGO=str(cargo), **USES_CAN_RX
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    # ca-certificates: Debian's cargo only recommends it, and cannot download without.
+    assert harness.calls("apt-get install -y --no-install-recommends cargo ca-certificates")
+    assert (harness.tmp / "acquisition" / "canary-can-rx").exists()
+    assert harness.calls("systemctl start canary-can-rx.service")
+
+
+#: ``can_receiver.mode: auto``, the default: wanted, and not required.
+BY_DEFAULT = {**USES_CAN_RX, "SHIM_ACQUISITION_REQUIRED": ""}
+
+
+def test_a_pi_that_cannot_build_the_default_receiver_goes_without(harness: Harness) -> None:
+    result = harness.run(PATH=f"{harness.bin_dir}:/usr/bin:/bin", **BY_DEFAULT)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "NOT built; the daemon receives CAN itself" in _summary(result.stdout)
+    assert harness.canary_restarts() == 1
+    assert not (harness.tmp / "acquisition" / "canary-can-rx").exists()
+    assert not harness.calls("systemctl start canary-can-rx.service")
+
+
+def test_a_pi_that_has_the_default_receiver_does_not_lose_it(harness: Harness) -> None:
+    """Going without is for a Pi that never had it. One that does would record
+    through an old build, or not at all: the update fails instead."""
+    _with_cargo(harness)
+    assert harness.run(**BY_DEFAULT).returncode == 0
+    harness.commit_upstream("rx", **{"rust/canary_acq/src/lib.rs": "// new\n"})
+    result = harness.run("--no-rollback", SHIM_CARGO_EXIT="101", **BY_DEFAULT)
+    assert result.returncode == EXIT_LEFT_BROKEN, result.stdout + result.stderr
+    assert (harness.tmp / "acquisition" / "canary-can-rx").exists()
+
+
 def test_a_failed_build_installs_nothing(harness: Harness) -> None:
     _with_cargo(harness)
     result = harness.run("--no-rollback", SHIM_CARGO_EXIT="101", **USES_CAN_RX)
@@ -1008,8 +1064,9 @@ def test_a_failed_build_installs_nothing(harness: Harness) -> None:
 
 
 def test_the_helper_and_the_config_name_the_same_programs() -> None:
-    from src.collection.acquisition_programs import PROGRAMS
+    from src.collection.acquisition_programs import INSTALLED, PROGRAMS
 
+    assert f"CANARY_ACQUISITION_BIN_DIR:-{INSTALLED}}}" in ACQUISITION_LIB.read_text()
     text = ACQUISITION_LIB.read_text()
     assert f"ACQUISITION_PROGRAMS=({' '.join(PROGRAMS)})" in text
     for program in PROGRAMS:

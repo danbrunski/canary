@@ -27,12 +27,12 @@ below), so the extra path buys nothing measurable.
 
 ## `canary-can-rx`: receiving in another process (H10.6)
 
-With `hardware.can_receiver.mode: process` none of the above runs. The Rust
-program `canary-can-rx` (`rust/canary_acq`) receives the bus and keeps the last
-five minutes; `src/collection/can_receiver.py` fetches frames from it on the
+On a Pi that has it (`hardware.can_receiver.mode: auto`, the default) none of the
+above runs. The Rust program `canary-can-rx` (`rust/canary_acq`) receives the bus
+and keeps the last five minutes; `src/collection/can_receiver.py` fetches frames from it on the
 event loop and turns them into the same records.
 
-| | `daemon` (default) | `process` |
+| | The daemon | `canary-can-rx` |
 |---|---|---|
 | A stall is survived for | about 4 s (the kernel's buffer) | 5 minutes |
 | Frames on the bus while the daemon restarts | not recorded | recorded, up to `backlog_seconds` (60) |

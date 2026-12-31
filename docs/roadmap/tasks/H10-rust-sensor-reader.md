@@ -4,10 +4,9 @@ Part of [H00](H00-hat-integration-README.md). Opened 2026-12-29 from the operato
 question: could CANary on the Pi send the TMAP's pressure to the ECM quickly enough
 to be useful?
 
-**Status 2026-12-29: Part A's stalls are fixed and confirmed on a drive. The Rust CAN receiver
-(H10.6) passed on the bench Pi: no frame lost across a cold start, an 8 s freeze, a restart and
-two key-offs. The Rust ADC reader (H10.7-H10.9) is built and tested at the desk; the bench Pi's
-HAT has no such ADC. Both are off by default and neither has run in the truck.** The ECM patch
+**Status 2026-12-30: Part A's stalls are fixed and confirmed on a drive. The Rust CAN receiver
+(H10.6) passed on the bench Pi and in the truck, and is what a Pi uses by default. The Rust ADC
+reader (H10.7-H10.9) is built, tested at the desk and off by default.** The ECM patch
 that would use the reading is separate and stays in [adaptive ECU control](../../skunkworks/adaptive-ecu-control.md).
 
 ## The short version
@@ -194,7 +193,10 @@ it hands data to Python. What helps is a separate process, or not creating the P
   - **The OBD loop's own socket** then receives diagnostic frames only (`0x700`-`0x7FF`), about
     1,700 fewer frames a second through Python. While the vehicle sleeps it listens to
     everything again, so waking does not depend on the receiver.
-  - **Off by default:** `hardware.can_receiver.mode: daemon | process`. In `process` mode a
+  - **On by default since 2026-12-30** (operator): `hardware.can_receiver.mode: auto` uses it
+    where it is installed, and `install_pi.sh` and `canary-update` install it, with `cargo` from
+    apt if need be (checked in a Debian Trixie container: Rust 1.85 builds it). A Pi that cannot
+    build it goes without. `daemon` and `process` decide it by hand. A
     missing receiver is named in `/status` (`health.can_receiver`) and retried. The daemon never
     goes back to reading the bus by itself.
   - **It records other senders' requests, as `daemon` mode does** (2026-12-30): the ad-hoc OBD

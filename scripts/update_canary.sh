@@ -408,7 +408,9 @@ decide_acquisition() {
 }
 
 run_install_pi() {
-  CANARY_HOME="${CANARY_HOME}" bash "${CANARY_HOME}/scripts/install_pi.sh"
+  # The Rust programs are a step of their own here, after this one.
+  CANARY_HOME="${CANARY_HOME}" CANARY_ACQUISITION_BUILD=0 \
+    bash "${CANARY_HOME}/scripts/install_pi.sh"
 }
 
 # apply_steps <from> <to> <label>: do the work <from> -> <to> needs, record one
@@ -463,8 +465,12 @@ apply_steps() {
   SUMMARY_STEPS+=("${label}acquisition programs: ${ACQUISITION_DECISION}")
   ACQUISITION_REBUILT=0
   if [[ "${ACQUISITION_DECISION}" == ran* ]]; then
-    acquisition_build "${CANARY_HOME}" "${CANARY_USER}" "${ACQUISITION_WANTED}" || return $?
-    ACQUISITION_REBUILT=1
+    acquisition_install "${CANARY_HOME}" "${CANARY_USER}" "${CONFIG_FILE}" || return $?
+    if [[ -n "${ACQUISITION_WANTED}" ]]; then
+      ACQUISITION_REBUILT=1
+    else
+      SUMMARY_STEPS+=("${label}acquisition programs: NOT built; the daemon receives CAN itself")
+    fi
   fi
 }
 

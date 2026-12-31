@@ -31,6 +31,11 @@ class CanBusConfig(StrictModel):
 class CanReceiverConfig(StrictModel):
     """Who takes the vehicle's broadcast frames off the bus (H10.6).
 
+    ``auto``: ``process`` where ``canary-can-rx`` is installed and the bus is
+    ``can0``, otherwise ``daemon``. On a Pi, ``install_pi.sh`` and
+    ``canary-update`` install it, so that is what a Pi gets unless it could not
+    be built. ``src.collection.acquisition_programs`` decides.
+
     ``daemon``: the daemon itself, on its own socket. Frames that arrive while
     it is stalled wait in the kernel for about four seconds, and those that
     arrive while it restarts are not recorded.
@@ -42,7 +47,7 @@ class CanReceiverConfig(StrictModel):
     so, and the daemon keeps trying: it never changes back by itself.
     """
 
-    mode: Literal["daemon", "process"] = "daemon"
+    mode: Literal["auto", "daemon", "process"] = "auto"
     socket: Path = Path("/run/canary/can-rx.sock")
     #: How old a frame a daemon that has just started still records: what was on
     #: the bus while it was starting. Far below ``session_gap_seconds``, so the

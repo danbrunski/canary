@@ -464,8 +464,34 @@ def _hardware(**changes: Any) -> HardwareConfig:
     return HardwareConfig.model_validate({**base, **changes})
 
 
-def test_the_daemon_reads_the_bus_itself_unless_told_otherwise() -> None:
-    assert _hardware().can_receiver.mode == "daemon"
+@pytest.fixture
+def installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Where the Rust programs would be on this machine: empty."""
+    directory = tmp_path / "installed"
+    directory.mkdir()
+    monkeypatch.setattr(acquisition_programs, "INSTALLED", directory)
+    return directory
+
+
+def _install(directory: Path) -> None:
+    program = directory / "canary-can-rx"
+    program.write_text("")
+    program.chmod(0o755)
+
+
+def test_by_default_the_receiver_takes_the_bus_where_it_is_installed(installed: Path) -> None:
+    uses = acquisition_programs.uses_can_receiver
+    assert _hardware().can_receiver.mode == "auto"
+    assert not uses(_hardware()), "a desk, or a Pi that could not build it"
+    assert uses(_hardware(can_receiver={"mode": "process"})), "asked for: its absence is an error"
+
+    _install(installed)
+    assert uses(_hardware())
+    assert not uses(_hardware(can_receiver={"mode": "daemon"}))
+    # Its service receives can0 and nothing else.
+    for bus in (("slcan", "/dev/ttyACM0"), ("virtual", "can0"), ("socketcan", "vcan0")):
+        can = {"interface": bus[0], "channel": bus[1], "bitrate": 500_000}
+        assert not uses(_hardware(can=can)), bus
 
 
 def test_the_receiver_needs_a_socketcan_interface() -> None:
@@ -484,19 +510,34 @@ def test_only_a_config_that_uses_the_receiver_asks_for_it(
     assert acquisition_programs.main([str(config)]) == 0
     assert capsys.readouterr().out == ""
     data = load_yaml(text)
-    data["hardware"]["can"]["interface"] = "socketcan"
-    data["hardware"]["can_receiver"] = {"mode": "process"}
-    config.write_text(yaml.safe_dump(data))
-    assert acquisition_programs.main([str(config)]) == 0
+    data["hardware"]["can"].update(interface="socketcan", channel="can0")
+    for mode, wanted, required in (
+        ("auto", "canary-can-rx\n", ""),
+        ("process", "canary-can-rx\n", "canary-can-rx\n"),
+        ("daemon", "", ""),
+    ):
+        data["hardware"]["can_receiver"] = {"mode": mode}
+        config.write_text(yaml.safe_dump(data))
+        assert acquisition_programs.main([str(config)]) == 0
+        assert capsys.readouterr().out == wanted, mode
+        assert acquisition_programs.main([str(config), "--required"]) == 0
+        assert capsys.readouterr().out == required, mode
+
+
+def test_a_new_pi_gets_the_receiver(capsys: pytest.CaptureFixture[str]) -> None:
+    assert acquisition_programs.main([str(EXAMPLE_YAML.with_name("canary.pi.example.yaml"))]) == 0
     assert capsys.readouterr().out == "canary-can-rx\n"
 
 
 @pytest.mark.parametrize("obd_source", ["canable", "disabled"])
-@pytest.mark.parametrize("mode", ["daemon", "process"])
+@pytest.mark.parametrize("mode", ["daemon", "process", "auto", "auto, installed"])
 async def test_exactly_one_collector_records_the_bus(
-    obd_source: str, mode: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    obd_source: str, mode: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, installed: Path
 ) -> None:
     recording: list[str] = []
+    mode, _, there = mode.partition(", ")
+    if there:
+        _install(installed)
 
     async def receiver(*_: Any, **__: Any) -> None:
         recording.append("receiver")
@@ -515,11 +556,14 @@ async def test_exactly_one_collector_records_the_bus(
     config = config.model_copy(
         update={
             "hardware": config.hardware.model_copy(
-                update={"can_receiver": CanReceiverConfig(mode=mode)}  # type: ignore[arg-type]
+                update={
+                    "can_receiver": CanReceiverConfig(mode=mode),  # type: ignore[arg-type]
+                    "can": _hardware().can,
+                }
             ),
             "collection": config.collection.model_copy(update={"obd_source": obd_source}),
         }
     )
     for start in collectors.default_collectors(config):
         await start(asyncio.Queue(), asyncio.Event())
-    assert recording == ["receiver" if mode == "process" else "daemon"]
+    assert recording == ["receiver" if mode == "process" or there else "daemon"]

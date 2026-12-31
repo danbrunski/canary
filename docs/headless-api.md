@@ -124,7 +124,8 @@ the holes in a recorded drive, save the full `/status` and run
 
 ### `/status.health.can_receiver` — the CAN receiver process (H10.6)
 
-Only with `hardware.can_receiver.mode: process`; both views carry it.
+Only where `canary-can-rx` receives the bus, the default on a Pi that has it
+(docs/pi-setup.md "CAN receiver"); both views carry it.
 
 ```json
 "can_receiver": {"connected": true, "link_up": true, "pending": 0, "expired_total": 0, "connections": 1, "error": null}

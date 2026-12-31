@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.collection import tuning_profile
+from src.collection.acquisition_programs import uses_can_receiver, wants_can_receiver
 from src.collection.can_collector import ReceiveStatsCallback, collect_can_from_config
 from src.collection.can_obd_collector import collect_can_obd_from_config
 from src.collection.can_receiver import collect_can_from_receiver
@@ -86,8 +87,8 @@ def default_collectors(
     path's cumulative counters — used by the two branches that run the
     standalone sniffer (OBD ``disabled``, and legacy ELM327 beside passive
     CAN); the ``canable`` branch's combined collector has its own loop.
-    With ``hardware.can_receiver.mode: process`` every branch takes the bus from
-    ``canary-can-rx`` instead (H10.6): the same counters then come from it, and
+    Where ``canary-can-rx`` receives the bus (``uses_can_receiver``) every branch
+    takes it from there instead (H10.6): the same counters then come from it, and
     ``can_receiver_state_callback`` gets the state of the connection.
     ``hat_adc_state_callback`` gets ``canary-adc``'s, when it reads the HAT's ADC
     (``hardware.hat_adc.reader: process``, H10.8).
@@ -127,7 +128,9 @@ def default_collectors(
         *_kline_collectors(config),
     ]
 
-    from_receiver = config.hardware.can_receiver.mode == "process"
+    from_receiver = uses_can_receiver(config.hardware)
+    if not from_receiver and wants_can_receiver(config.hardware):
+        log.warning("canary-can-rx is not installed: the daemon receives the CAN bus itself")
 
     async def can_receiver(queue: asyncio.Queue[TelemetryRecord], stop: asyncio.Event) -> None:
         await collect_can_from_receiver(
