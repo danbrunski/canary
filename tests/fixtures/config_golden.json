@@ -2065,17 +2065,17 @@
    "defaults": {
     "ok": {
      "backlog_seconds": 60.0,
-     "mode": "daemon",
+     "mode": "auto",
      "socket": "/run/canary/can-rx.sock"
     }
    },
-   "doc": "Who takes the vehicle's broadcast frames off the bus (H10.6).\n\n``daemon``: the daemon itself, on its own socket. Frames that arrive while\nit is stalled wait in the kernel for about four seconds, and those that\narrive while it restarts are not recorded.\n\n``process``: ``canary-can-rx`` (``rust/canary_acq``), a service of its own\nthat keeps the last five minutes and hands them over. The daemon still\nsends and receives its own OBD requests. If the service is not running no\nbroadcast frame is recorded, ``/status`` (``health.can_receiver``) says\nso, and the daemon keeps trying: it never changes back by itself.",
+   "doc": "Who takes the vehicle's broadcast frames off the bus (H10.6).\n\n``auto``: ``process`` where ``canary-can-rx`` is installed and the bus is\n``can0``, otherwise ``daemon``. On a Pi, ``install_pi.sh`` and\n``canary-update`` install it, so that is what a Pi gets unless it could not\nbe built. ``src.collection.acquisition_programs`` decides.\n\n``daemon``: the daemon itself, on its own socket. Frames that arrive while\nit is stalled wait in the kernel for about four seconds, and those that\narrive while it restarts are not recorded.\n\n``process``: ``canary-can-rx`` (``rust/canary_acq``), a service of its own\nthat keeps the last five minutes and hands them over. The daemon still\nsends and receives its own OBD requests. If the service is not running no\nbroadcast frame is recorded, ``/status`` (``health.can_receiver``) says\nso, and the daemon keeps trying: it never changes back by itself.",
    "fields": [
     {
      "alias": null,
-     "annotation": "Literal['daemon', 'process']",
+     "annotation": "Literal['auto', 'daemon', 'process']",
      "constraints": [],
-     "default": "daemon",
+     "default": "auto",
      "description": null,
      "exclude": null,
      "frozen": null,
@@ -4622,7 +4622,7 @@
      "constraints": [],
      "default": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "description": null,
@@ -9287,7 +9287,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
@@ -9814,7 +9814,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
@@ -10468,7 +10468,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
@@ -10878,7 +10878,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
@@ -11532,7 +11532,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
@@ -11956,7 +11956,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
@@ -12635,7 +12635,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
@@ -13553,7 +13553,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
@@ -14532,7 +14532,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
@@ -15447,7 +15447,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
@@ -16101,7 +16101,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
@@ -16534,7 +16534,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
@@ -17341,7 +17341,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
@@ -17909,7 +17909,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
@@ -18546,7 +18546,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
@@ -18953,7 +18953,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
@@ -19466,7 +19466,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/ttyUSB0",
@@ -20282,7 +20282,7 @@
      },
      "can_receiver": {
       "backlog_seconds": 60.0,
-      "mode": "daemon",
+      "mode": "auto",
       "socket": "/run/canary/can-rx.sock"
      },
      "elm327_port": "/dev/null",
@@ -23367,8 +23367,8 @@
    "AlertsConfig": "40d2a25efded30311c3a2781c21f2d566f7c0c729af3e365be5c783a60281588",
    "AutoTagConfig": "854532402701043c94e3fbcbeabfcb4c55bf4dbe98e490628def8a6eddbf6879",
    "CanBusConfig": "bd87c3879adcff6ddc4a06b2ed1ae7f1a20625abca1fa40bf2b60e631c36053f",
-   "CanReceiverConfig": "ae10b6ea11027933f25a57d81f544239893d3106aa2de4f430c18f6ca5c89c5f",
-   "CanaryConfig": "4a3b00cece035ca234db82bcf3b64d9fc359643717f087360c06939150a7681a",
+   "CanReceiverConfig": "ddfe454297bb13a5089a70e3d3be2ce9f7ddea9edebe6ff2f4b786ec230e798d",
+   "CanaryConfig": "c74b53e5babadaf13ebace9728fd1c0d1c63dc24d4b57c133fb0158f0fc35628",
    "CollectionConfig": "68761c8c1f58cf521444cf2ac6d7aeddb216f9fae1f877b56a6bd7c615bbb7cf",
    "CommitteesConfig": "9eb7046514943dd0444615e211830127965478958085f3db5e1691964eab8cbc",
    "CompanionConfig": "8002ff2c0312e9cc9801f7b06f1928332bfec8e3df86d0e4cebded3ea1f5f9f9",
@@ -23378,7 +23378,7 @@
    "EcuFlashConfig": "5a85d7a68bce701a91569aad9f13f479a0421898862b0826c6b74b6c71ff0d8b",
    "FusionConfig": "64ff6779ffadcdd5a69151de887585f0b81a3b618c5f33d405c487724e6848ec",
    "GpsConfig": "f6fb1ecdfeda60fd1f9e36aa57d14068fa3ae74bc973b69fcad0815d2f19e0d7",
-   "HardwareConfig": "6133343c32dac5e31ff3b6aceb00fca8c56fb59b308355f936070c6f9f01bdcd",
+   "HardwareConfig": "cde34dc240a3a119cdba2d88e7980a09f407c870b615e2b294b4bd2ddc970222",
    "HatAdcConfig": "3a5f5646f5f6599d4bf37e61a72bd2d9c1d270cf9bb8eb7c5c720809e854597c",
    "IdleShutdownConfig": "33e046fe129cb22c3f4b282f03b6ac639da3ce5cfde05a9c836a06059f853000",
    "ImuConfig": "63608cdc6cb108a5fec8255ce066c85c8eb29925e26bfa4433cbabf70d76a096",
@@ -23539,7 +23539,7 @@
     },
     "CanReceiverConfig": {
      "additionalProperties": false,
-     "description": "Who takes the vehicle's broadcast frames off the bus (H10.6).\n\n``daemon``: the daemon itself, on its own socket. Frames that arrive while\nit is stalled wait in the kernel for about four seconds, and those that\narrive while it restarts are not recorded.\n\n``process``: ``canary-can-rx`` (``rust/canary_acq``), a service of its own\nthat keeps the last five minutes and hands them over. The daemon still\nsends and receives its own OBD requests. If the service is not running no\nbroadcast frame is recorded, ``/status`` (``health.can_receiver``) says\nso, and the daemon keeps trying: it never changes back by itself.",
+     "description": "Who takes the vehicle's broadcast frames off the bus (H10.6).\n\n``auto``: ``process`` where ``canary-can-rx`` is installed and the bus is\n``can0``, otherwise ``daemon``. On a Pi, ``install_pi.sh`` and\n``canary-update`` install it, so that is what a Pi gets unless it could not\nbe built. ``src.collection.acquisition_programs`` decides.\n\n``daemon``: the daemon itself, on its own socket. Frames that arrive while\nit is stalled wait in the kernel for about four seconds, and those that\narrive while it restarts are not recorded.\n\n``process``: ``canary-can-rx`` (``rust/canary_acq``), a service of its own\nthat keeps the last five minutes and hands them over. The daemon still\nsends and receives its own OBD requests. If the service is not running no\nbroadcast frame is recorded, ``/status`` (``health.can_receiver``) says\nso, and the daemon keeps trying: it never changes back by itself.",
      "properties": {
       "backlog_seconds": {
        "default": 60.0,
@@ -23549,8 +23549,9 @@
        "type": "number"
       },
       "mode": {
-       "default": "daemon",
+       "default": "auto",
        "enum": [
+        "auto",
         "daemon",
         "process"
        ],
@@ -24425,7 +24426,7 @@
        "$ref": "#/$defs/CanReceiverConfig",
        "default": {
         "backlog_seconds": 60.0,
-        "mode": "daemon",
+        "mode": "auto",
         "socket": "/run/canary/can-rx.sock"
        }
       },
@@ -26476,7 +26477,7 @@
     },
     "CanReceiverConfig": {
      "additionalProperties": false,
-     "description": "Who takes the vehicle's broadcast frames off the bus (H10.6).\n\n``daemon``: the daemon itself, on its own socket. Frames that arrive while\nit is stalled wait in the kernel for about four seconds, and those that\narrive while it restarts are not recorded.\n\n``process``: ``canary-can-rx`` (``rust/canary_acq``), a service of its own\nthat keeps the last five minutes and hands them over. The daemon still\nsends and receives its own OBD requests. If the service is not running no\nbroadcast frame is recorded, ``/status`` (``health.can_receiver``) says\nso, and the daemon keeps trying: it never changes back by itself.",
+     "description": "Who takes the vehicle's broadcast frames off the bus (H10.6).\n\n``auto``: ``process`` where ``canary-can-rx`` is installed and the bus is\n``can0``, otherwise ``daemon``. On a Pi, ``install_pi.sh`` and\n``canary-update`` install it, so that is what a Pi gets unless it could not\nbe built. ``src.collection.acquisition_programs`` decides.\n\n``daemon``: the daemon itself, on its own socket. Frames that arrive while\nit is stalled wait in the kernel for about four seconds, and those that\narrive while it restarts are not recorded.\n\n``process``: ``canary-can-rx`` (``rust/canary_acq``), a service of its own\nthat keeps the last five minutes and hands them over. The daemon still\nsends and receives its own OBD requests. If the service is not running no\nbroadcast frame is recorded, ``/status`` (``health.can_receiver``) says\nso, and the daemon keeps trying: it never changes back by itself.",
      "properties": {
       "backlog_seconds": {
        "default": 60.0,
@@ -26486,8 +26487,9 @@
        "type": "number"
       },
       "mode": {
-       "default": "daemon",
+       "default": "auto",
        "enum": [
+        "auto",
         "daemon",
         "process"
        ],
@@ -27362,7 +27364,7 @@
        "$ref": "#/$defs/CanReceiverConfig",
        "default": {
         "backlog_seconds": 60.0,
-        "mode": "daemon",
+        "mode": "auto",
         "socket": "/run/canary/can-rx.sock"
        }
       },

@@ -342,7 +342,7 @@ Three things open the chip today besides the collector:
     | quiet | 40 | 0.05 ms | 0 | 0 |
     | busy | normal | 6.0 ms | 14 | 10 |
     | busy | 40 | 0.04 ms | 0 | 0 |
-- [ ] **H10.10 Parked runs (truck, key on, engine off).** The bus carries its normal ~1,500
+- [~] **H10.10 Parked runs (truck, key on, engine off).** The bus carries its normal ~1,500
   frames/s there. Ten minutes each with a `tuning` capture running:
 
   | Run | Reader | Shows |
@@ -357,6 +357,25 @@ Three things open the chip today besides the collector:
   Runs 2 to 4 need `reader: process`, then `systemctl edit canary-adc` with `--priority 0`, the
   unit as installed, and `--cpu 3`. Reserving core 3 also needs `isolcpus=3` at boot. Restart the
   daemon before each run: the counters in `health.hat_adc` start with it.
+
+  **First run, 2026-12-30** (`adf04c9a`, run 3 only, 8 minutes, two short `tuning` captures; the
+  truck has kept `reader: process` since). Runs 2 and 4 to 6 are still to do.
+  - **It starts on time:** of 241,226 bursts, 4 began more than 2 ms late, the latest 2.8 ms.
+  - **It then waits for SPI0:** 104 calls took over 2 ms and 22 over 20 ms (longest 68 ms), and
+    517 moments (0.2 %) were missed. 493 of those were in the first two minutes, where the stored
+    readings have one bad stretch, 20:36:24.9 to 20:36:26.1.
+  - **CAN stalled in the same second,** with gaps up to 266 ms, and `can0.rx_over_errors` went
+    from 0 to 8 between 20:34 and 20:41. So this is the overflow left open in H10.6, and it is
+    below both programs: more Rust or a higher priority in user space cannot fix it.
+  - **In a 20 s trace without a stall,** no message waited over 0.22 ms for the bus. The ADC held
+    it 11 % of the time (224 µs a burst, not the 75 µs assumed) and CAN 20 %.
+  - **Suspects.** The stretch began 27 s after the daemon started, as this morning's second
+    overflow did (26 s), and within 0.1 s of a login session being torn down. Closing a session
+    that held 944 MB of file cache did not reproduce it by itself. The SPI, CAN and Ethernet
+    interrupts are all handled on processor 0.
+  - **Next, on the bench Pi** (same CAN chip, no ADC): restart the daemon with `cpu0.sh` tracing
+    processor 0, find what holds it, then try moving those interrupts to another processor.
+    Scripts and data: `~/canary-data/2026-12-30-truck-adc/`.
 
 - [ ] **H10.11 One drive (truck)** of 30 minutes or more, with boost, on the simplest setup that
   passed. This also closes H08.10.
