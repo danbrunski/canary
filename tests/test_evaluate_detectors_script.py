@@ -543,7 +543,10 @@ def test_an_input_edited_mid_run_leaves_no_entry_under_either_key(
 
     monkeypatch.setattr(run_phase, "score_drives", edit_then_score)
     assert main([*argv, "--out", str(tmp_path / "r.json")]) == 0
-    assert "key inputs changed during the run: bindings" in capsys.readouterr().err
+    named = capsys.readouterr().err.partition("key inputs changed during the run: ")[2]
+    # Not the only name when another session edits ``src/`` in this tree mid-run:
+    # the code is a key input too (T01.28).
+    assert "bindings" in named.splitlines()[0].split(", ")
     scores = tmp_path / "cache" / "scores"
     assert not list(scores.rglob("*.pkl"))
     assert json.loads((tmp_path / "r.json").read_text())["drives"]

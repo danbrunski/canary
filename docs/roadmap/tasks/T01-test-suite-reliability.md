@@ -866,7 +866,7 @@ measurement in hand.
     text was not kept, so that this was the same error is an inference from
     the shared path and the same day. If it recurs with a different error,
     reopen it with the text and the load average.
-- [ ] **T01.28 `tests/test_evaluate_detectors_script.py::test_an_input_edited_mid_run_leaves_no_entry_under_either_key[2]`
+- [x] **T01.28 `tests/test_evaluate_detectors_script.py::test_an_input_edited_mid_run_leaves_no_entry_under_either_key[2]`
   failed once under load.**
   - **Seen** 2026-10-16 in one full `pytest -m slow` run on the laptop (13 min,
     566 passed), while several other agent sessions ran tests in parallel. Only
@@ -878,8 +878,14 @@ measurement in hand.
     `__reduce__`. A pickling fault would fail every run, not one in seven, and
     `tests/test_exceptions_pickle.py` round-trips that class. The test edits an
     input mid-run, so a timing-dependent race under load is the likelier cause.
-  - **Next time:** keep the failure text and the load average (`uptime`), and
-    run the `[2]` variant under `-n auto` alongside the rest of the slow tier.
+  - **Likely cause, found 2026-12-31:** not load. The run's key inputs include a hash of
+    every file under `src/`, and other sessions were editing this working tree. A source
+    edit during the test makes the message read "code, bindings", and the test wanted the
+    exact text "during the run: bindings". Reproduced by changing the code hash mid-run:
+    both variants fail with that text. Whether it was the October failure cannot be
+    checked, because its error text was not kept.
+  - **Fix:** the test looks for `bindings` among the names. It passes with the code hash
+    changing mid-run, and everything else it asserts is unchanged.
 - [x] **T01.29 `tests/test_background_chunk_publish.py::test_a_disk_that_keeps_failing_is_not_retried_on_every_record`
   failed under load: `assert 2 == 1`, a second write to a failing disk.**
   - **Seen** 2026-10-19 in the push gate for `b7a82cd` (a board-layout commit
@@ -1174,8 +1180,24 @@ measurement in hand.
   - **Same shape elsewhere, not changed:** the senders in
     `test_can_activity.py` and `test_control_can_activity.py` also join from
     their thread, against a capture window of 0.2-0.3 s. Neither has failed.
-- [ ] **T01.39 `tests/test_inference_scheduling.py::test_feature_builder_runs_in_spawned_process_without_blocking_loop`
+- [x] **T01.39 `tests/test_inference_scheduling.py::test_feature_builder_runs_in_spawned_process_without_blocking_loop`
   timed out once under load (2026-12-29).** In the after-push run on `ad83328e`
   (`TimeoutError`), at a load average of 24 on 12 cores with a second session's tests
   running. It passed serially (FLAKY UNDER LOAD). That commit does not touch this path.
+  - **Cause (2026-12-31):** the test gave a new process, which imports pandas first, 15 s
+    of wall clock, and the loop 1 s to turn once. Beside two burners per core (load 37)
+    the whole test took 11.2 s. Which of the two limits expired is not known; the log is gone.
+  - **Fix:** it waits with the shared 30 s hang guard (`tests/waits.py`), and "does not
+    block the loop" is now checked by order (the build is not finished when the loop turns)
+    and not by a clock. The file's other 5 s wait uses the guard too. 28 of 28 passed
+    three times beside the burners, at load 21 to 37.
   Log: `.git/ci-gate/after-push/logs/20261229T220120Z-ad83328.log`. Cause not looked at.
+- [x] **T01.40 Four cases of `tests/test_capture_request_ledger.py` failed on `main` for a
+  day and nothing said so (2026-12-31).** They are in the slow tier, which nothing runs
+  while CI is off, so `7401cabe` (knock-margin channels in the `tuning` capture) was
+  pushed green on 2026-12-30.
+  - **Cause:** the test pins how long one lost read leaves a hole, to 0.02 s. The new
+    channels moved the next read slot by 13 to 40 ms. Found by running one case on
+    `7401cabe~1` (passes) and `7401cabe` (fails). The recorder and the attribution are right.
+  - **Fix:** the pins allow 0.1 s, against 0.95 s between the sizes they tell apart, and
+    whether a hole counts as long is read from the hole and not from the pin.

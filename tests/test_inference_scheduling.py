@@ -405,7 +405,7 @@ class Harness:
     async def finish(self) -> None:
         inflight = self.pipeline.inflight
         if inflight is not None:
-            await asyncio.wait_for(inflight, timeout=5.0)
+            await settle(inflight)
 
     async def worker_started(self, calls: int) -> None:
         """Yield to the loop until the worker has begun its ``calls``-th
@@ -904,10 +904,11 @@ async def test_feature_builder_runs_in_spawned_process_without_blocking_loop(
     try:
         loop = asyncio.get_running_loop()
         future = loop.run_in_executor(executor, build_prepared_live_tick, prepared)
-        heartbeat = asyncio.Event()
-        loop.call_later(0.01, heartbeat.set)
-        await asyncio.wait_for(heartbeat.wait(), timeout=1.0)
-        actual = await asyncio.wait_for(future, timeout=15.0)
+        # The loop turns while the child is still starting: a build that ran on
+        # the loop would be finished by the time this line is reached.
+        await asyncio.sleep(0)
+        assert not future.done()
+        actual = await settle(future)
     finally:
         executor.shutdown(wait=True, cancel_futures=True)
 
