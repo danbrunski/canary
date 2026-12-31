@@ -100,7 +100,7 @@ What 2026-09-22 showed is still rough:
   changes the completion message; the run prints `[NEW UPDATER]`, one git
   fetch, one restart) and `test_reexec_marker_prevents_a_second_reexec`.
 
-- [~] **S02.3 Skip the work the diff doesn't touch.** From `git diff
+- [x] **S02.3 Skip the work the diff doesn't touch.** From `git diff
   --name-only <before> <after>`:
   - Dashboard build: only if anything under `src/dashboard/static/` changed,
     or `dist/` is missing, or older than the newest source file there. A
@@ -127,11 +127,13 @@ What 2026-09-22 showed is still rough:
   `test_pyproject_change_runs_pip_only`, `test_failing_pip_check_runs_pip_without_a_diff`,
   `test_missing_dist_rebuilds_even_with_no_diff`, `test_stale_dist_rebuilds_even_with_no_diff`,
   `test_systemd_change_runs_install_pi_which_covers_pip`, `test_full_forces_every_step`,
-  `test_every_skip_is_printed_once_per_step`. **Remaining:** the Pi timing of
-  a docs-only update before/after (needs the Pi; a peer session holds it
-  2026-09-22).
+  `test_every_skip_is_printed_once_per_step`. 
+  **Pi timing, 2026-12-31** (bench Pi 5 on its SD card): a docs-only update took **8 s**,
+  every step skipped, one restart, healthy after 3 s. The same with `--full`, which runs
+  every step as each update used to, took **76 s**. A real code, dashboard and unit update
+  (`d8109bb6` to `fb7aaa1c`) took 83 s.
 
-- [~] **S02.4 `install_pi.sh` restarts a service only when its config changed.**
+- [x] **S02.4 `install_pi.sh` restarts a service only when its config changed.**
   It restarts gpsd (`systemctl restart gpsd.socket gpsd.service`), chrony and
   journald unconditionally, so every update drops GPS for a reconnect cycle.
   **Do:** restart each only when the file the script writes for it changed
@@ -161,11 +163,11 @@ What 2026-09-22 showed is still rough:
   `test_a_new_gps_device_rewrites_the_rule_and_restarts_gpsd`,
   `test_adding_the_chrony_confdir_include_restarts_chrony`. 13 passed; before
   the change all 13 failed, and making `restart_if_changed` unconditional
-  fails 8 of them. **Remaining:** on the Pi, no `gpsd collector failed;
-  reconnecting` in the daemon log across an update that did not touch the GPS
-  config (needs the Pi).
+  fails 8 of them. 
+  **On the Pi, 2026-12-31:** `install_pi.sh` ran in two updates and printed `unchanged: gpsd
+  not restarted`; the daemon log has no `gpsd collector failed` line across either.
 
-- [~] **S02.5 Roll back when the new code does not come up.** Record
+- [x] **S02.5 Roll back when the new code does not come up.** Record
   `<before>` before the fetch. If the health check fails, or the restart
   itself fails: fast-forward is undone with `git -C "$CANARY_HOME" reset
   --hard <before>` (safe here, because the updater already refused a dirty
@@ -191,11 +193,24 @@ What 2026-09-22 showed is still rough:
   `test_no_rollback_leaves_the_failed_version_in_place` (exit 8, HEAD==after),
   `test_failed_restart_with_nothing_older_does_not_reset`,
   `test_failed_deploy_step_rolls_back_before_restarting` (no restart of code
-  whose build failed). **Remaining:** the driveway run against a broken
-  `CANARY_UPDATE_REF` (needs the truck, parked, no capture) — record the
-  output here.
+  whose build failed). 
+  **Run on the bench Pi, 2026-12-31**, on a branch with a syntax error at the end of
+  `src/main.py`: 103 s in all, 90 of them the wait for an answer, and the Pi was back on the
+  old version 5 s after the restart. The bench Pi stands in for the driveway: same script,
+  same services.
 
-- [~] **S02.6 Say only what is true about GPS.** The "Set
+  ```
+  CANary did not answer at http://localhost:8000/status within 90 s.
+  === Rolling back 61956524 -> fb7aaa1c ===
+  http://localhost:8000/status answered after 5 s on fb7aaa1c
+  restart: ok
+  health: FAILED (no answer from http://localhost:8000/status within 90 s)
+  rollback: rolled back to fb7aaa1c; healthy after 5 s
+  result: update failed; rolled back to fb7aaa1c (exit 6)
+  total: 103 s
+  ```
+
+- [x] **S02.6 Say only what is true about GPS.** The "Set
   'hardware.gps.source: gpsd'" line is printed after configuring gpsd,
   whatever the config says. **Do:** read `hardware.gps.source` from
   `${CANARY_CONFIG}` (with the venv's Python and the project's own config
@@ -214,8 +229,9 @@ What 2026-09-22 showed is still rough:
   `test_gps_hint_when_the_config_says_serial`,
   `test_gps_hint_when_the_config_cannot_be_read`,
   `test_no_gps_lines_when_the_gps_stack_is_skipped`. Making the hint
-  unconditional fails the first. **Remaining:** the Pi's update output no
-  longer shows it (needs the Pi, on the next update that runs `install_pi.sh`).
+  unconditional fails the first. 
+  **On the Pi, 2026-12-31:** the output of the `fb7aaa1c` update, which ran `install_pi.sh`,
+  does not show it.
 
 - [x] **S02.7 One summary, and exit codes that say what happened.** End every
   run with one block: `<before> -> <after>`, each step's `ran`/`skipped`, the

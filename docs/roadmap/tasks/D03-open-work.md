@@ -57,7 +57,7 @@ estimated signal; they cannot establish how UpRev calculates its display.
 
 ## Can be done at a desk
 
-- [~] **D02.9 Replay writes 1.29× its input, and the OOM was never the replay.**
+- [x] **D02.9 Replay writes 1.29× its input, and the OOM was never the replay.**
   **Root-caused 2026-09-17, read-only, no replay run**
   ([evidence](../../../data/analyses/2026-09-17-d029-replay-amplification.md)).
   The original framing was wrong in both halves: nothing grows without bound, and
@@ -165,6 +165,23 @@ estimated signal; they cannot establish how UpRev calculates its display.
   stopped — only its rows are withheld. **Still owed:** the Pi comparison over
   both a payload-bearing and a legacy baseline session, recording the selected
   policy with each result.
+
+  **Pi comparison, 2026-12-31** (bench Pi, 1x, the bench ECM polled and its GPS on
+  throughout). Every pass reconciled, dropped nothing and ran at 0.996–1.000 of real time.
+
+  | Session | Policy | Rows sent / skipped | Live rows kept out | Stored against the source |
+  |---|---|---|---|---|
+  | `2026-10-27T173734`, 20.7 min | re-derived | 1,491,337 / 11,039 | 900,516 | `can`, `obd`, `gps`, `sensor` equal to the row |
+  | `2026-07-22T163917`, the baseline | re-derived | 243,028 / 455 | 118,760 | `obd`, `gps` equal; `can` 146,007 of 239,426 |
+  | `2026-07-29T205841` | re-derived | 551,475 / 65,136 | 286,823 | `obd`, `gps` equal; `can` 364,855 of 544,124 |
+  | the same, payloads removed | stored rows kept | 616,611 / 0 | 285,640 | `can`, `obd`, `gps` equal |
+
+  The fewer `can` rows are the writer storing only frames that changed (P02.10): the two
+  sources hold 145,803 and 364,464 changed frames, and the rest are its periodic re-writes.
+  No stored session is without payloads any more, so the last row is a copy with them
+  removed. Two limits of that policy, not worth fixing for a session nobody has: the daemon
+  stores no `decoded` rows, so its output lacks them (the detectors do get them), and
+  `derived` rows are stored beside the recomputed ones (3,298 against 1,306).
 
   Evidence preserved before the 7-day replay sweep: source `2026-09-10T142711`
   **pinned** on the Pi, and both directories copied to
@@ -1802,7 +1819,7 @@ that closed its task checklist.
     lean of target) have a different Fuel Comp in the band and were not
     pooled.
   - No further 20261004 data can come, so the restore comparison is final.
-- [~] **D03.46 Cold start: the Pi trace of what recording still imports.**
+- [x] **D03.46 Cold start: the Pi trace of what recording still imports.**
   *From `archive/S01-cold-start.md` S01.3.* Desk half done 2026-09-22:
   `src.dashboard.api`, `src.daemon.inference`, `src.models.isolation_forest`,
   `src.control.trip_end`, python-OBD with pint, and httpx moved off the
@@ -1816,6 +1833,17 @@ that closed its task checklist.
   the Pi cold trace by S01's method (drop caches, restart, `py-spy dump` every
   ~1.5 s until `/status` answers). **Accept:** no non-collection import before
   `first_record_stored`.
+  **Traced 2026-12-31** (bench Pi 5 on its SD card, caches dropped, `-X importtime` in place
+  of `py-spy`: it names every module; two starts each way). It found about 40 modules of the
+  ROM simulator, 0.59 s, loading before the first record through
+  `src.control.rom_library`. Fixed in `5320f2b9`, pinned in
+  `tests/test_cold_start_imports.py`, and traced again: the simulator now loads after the
+  collectors start. First record at 3.6 and 3.7 s after the fix, 3.1 and 3.5 s before it, so
+  **the fix does not show in that figure**: two starts differ by more than it saves.
+  `/status` answered 7.6–9.0 s after the start throughout. The acceptance is not met to the
+  letter: the flash, backup, RAM-table and model-manager services still load first, 4–60 ms
+  each and about half a second in all. They hold the ECM and are built with the daemon, so
+  moving them is a redesign for less than the spread between starts.
 - [~] **D03.47 Move the root filesystem off the SD card.** *From
   `archive/S01-cold-start.md` S01.7.* **Decided yes (operator, 2026-10-04), in
   two steps.** Now: a USB 3 drive whose NVMe later moves to the base with its

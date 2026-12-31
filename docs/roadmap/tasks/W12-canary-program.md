@@ -349,8 +349,8 @@ the truck is the first real test of the whole program.
   drive without boost, then a normal one, against the last drives on `20261228-2`.
 - [x] **E4.** What is lost: UpRev's own software, its map switching, and its K-line data
   service. No capture uses the K-line service. Every other RAM channel is a variable of Nissan's
-  program, which ours leaves where it was. Two things assumed UpRev's program; both are fixed
-  (2026-12-30).
+  program, which ours leaves where it was. **Reading them is another matter, see E5.** Two things
+  assumed UpRev's program; both are fixed (2026-12-30).
   - [x] **UpRev's map-switch bytes are not polled from our ROM.** A memory channel can name the
     programs that have it (`calibration_ids` in `dids.yaml`), and a capture leaves it out on another
     known one (`memory_left_out`, a forced poll is refused `other_program`). The `twin` profile was
@@ -376,6 +376,28 @@ the truck is the first real test of the whole program.
     map.
   - [ ] After the first drive on our ROM, check that its session has a `ram_tables.jsonl` and
     names the right tune, and compare the fuel-target prediction with the commanded value.
+- [ ] **E5. RAM channels cannot be read during a capture on our ROM. Before E3.** Found on the
+  bench ECM (`bc186b9e…`, key on, engine off, 2026-12-31). Nissan's program answers a RAM read
+  (`0x23`) and a DID (`0x22`) in different sessions; UpRev's patched one answers both in `C0`,
+  which is where the poller asks:
+
+  | Session | `23` RAM | `22` DID | Mode 01 |
+  |---|---|---|---|
+  | `81` | `7F 23 80` | `7F 22 80` | answers |
+  | `C0` | **`7F 23 22`** | answers | `7F 01 80` |
+  | `FB` | answers | `7F 22 80` | `7F 01 80` |
+
+  So on the truck every `mem:` channel in a capture would be blank: the target ratio, ignition
+  timing, engine speed, and the knock margin the boosted drive (E2) is for. RAM tables and
+  backups are not affected; they already read in `FB`.
+  - [ ] Choose: change the session check in our ROM as UpRev did, which costs nothing per read but
+    is a new image and a bench flash; or have the poller switch session around each RAM window.
+    `FB`, RAM, `C0`, DID ran 22 rounds a second on the bench, so that costs two extra requests per
+    window. Recommended: the ROM, with F8's next version.
+  - [ ] `POST /control/memory-channels/verify` reports these refusals as `reads_unanswered`, "that is
+    the bus". Name the refusal and its code.
+  - [ ] **Accept:** a `tuning` capture on the bench ECM stores every RAM channel at its planned rate.
+
 - [x] **E5. The UpRev license does not hold up E2** (operator, 2026-12-30: "If it messes it up,
   then so be it. I intend to replace it with canary anyway"). UpRev says flashing its Back To
   Stock file clears the license; whether our program does the same, and whether flashing the

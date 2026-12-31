@@ -112,6 +112,26 @@ Fakes answer on time and never lose a session. On the bench ECM, with polling ru
 5. Run a flash rehearsal: polling stops before the kernel entry and resumes after. A real bench
    flash needs the operator's permission for that flash.
 
+**Shown 2026-12-31** (bench Pi and ECM, `bc186b9e…`, `default` profile polling, version `fb7aaa1c`):
+
+1. **Passed.** 30 rounds of one Target AFR cell (14.70 to 14.59) and back, 60 changes, all
+   `applied`, 0.7–1.7 s each, `quiet_reason: short_turn` during every one. On the bus the next
+   poll followed the last frame of a change by 0.03–0.31 s. 13 requests were backed off before,
+   during and after; a clean restart with no change has the same 13, PIDs this ECM never answers.
+2. **Not run:** it needs the key.
+3. **Passed.** A RAM table read asked for 0.6 s into a RAM channel check waited 6.2 s and
+   answered; a change waited 5.8 s and was applied; both checks completed. During an ECU backup
+   the read, the change and the check were each refused with `the ECM is in use: held by
+   rom_backup (the ECU backup) since 20:59:15 UTC`. The backup finished verified, 1,048,576 bytes
+   in 586 s, no retries, equal to the library's image.
+4. **Passed.** The format read took 0.55 s (`canary`). `/status` said `short_turn`, not
+   `format_read`: the holder's name shows in refusals, and `/status` gives the kind of turn.
+   Polling was fresh again 2 s later.
+5. **Not run:** the rehearsal's form restates the image and the ECU, which is the operator's to do.
+
+The checks in 3 verified no channel: the ECM refuses RAM reads in the session they use. That is
+this ROM and not the turns (W12.E5).
+
 ## Python, not a Rust service (asked 2026-12-29)
 
 - **The time goes on waiting for the ECM.** H10's Part B already judged the poller that way. A
