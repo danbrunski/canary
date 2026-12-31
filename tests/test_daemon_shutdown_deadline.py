@@ -72,6 +72,9 @@ def test_the_unit_deadline_is_the_one_in_the_unit_file() -> None:
         runtime.TRIP_END_SHUTDOWN_SECONDS + runtime.SHUTDOWN_TEARDOWN_RESERVE_SECONDS
         == runtime.UNIT_STOP_TIMEOUT_SECONDS
     )
+    # The default, control-group, kills the digest child at the same moment the
+    # daemon is asked to stop, so none of the deadline below is ever spent.
+    assert unit["Service"]["KillMode"] == "mixed"
     # What runs after the trip-end step: one inference join and the dashboard.
     assert runtime.SHUTDOWN_TEARDOWN_RESERVE_SECONDS >= DASHBOARD_SHUTDOWN_SECONDS + 2.0
 

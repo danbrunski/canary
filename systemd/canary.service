@@ -19,6 +19,11 @@ ExecStart=/bin/bash -c 'cd "$CANARY_HOME" && exec "$CANARY_HOME/.venv/bin/python
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30
+# Signal only the daemon at a stop: it settles or ends its own children, and
+# systemd kills whatever is left once it exits. The default signals every
+# process at once, which killed the trip-end digest before the daemon could
+# finish or record it (D03.6, measured 2026-12-31).
+KillMode=mixed
 
 # Bound the service tree's memory, because the failure mode without a bound is
 # far worse than a restart. Measured twice: on 2026-09-11 the trip-end digest

@@ -587,9 +587,10 @@ estimated signal; they cannot establish how UpRev calculates its display.
   (`plan_cycle` reports it, `_infeasible_logged` logs it once). The stall is
   D03.18's, tracked there.
 
-- [~] **D03.6 Trip-end digest isolation and memory-order fix landed; measured at
+- [x] **D03.6 Trip-end digest isolation and memory-order fix landed; measured at
   scale and budget revised 2026-09-22; the shutdown deadline landed 2026-09-25;
-  the Pi stop/restart check remains.** The original synchronous digest, not the replay, took the daemon
+  the Pi stop/restart check
+  passed 2026-12-31.** The original synchronous digest, not the replay, took the daemon
   to 7.7 GB and got it OOM-killed on 2026-09-11
   ([evidence](../../../data/analyses/2026-09-17-d029-replay-amplification.md)).
   The old trip-end hook ran `get_or_compute_digest` **synchronously on the
@@ -703,8 +704,24 @@ estimated signal; they cannot establish how UpRev calculates its display.
     digest spends a 1 s deadline, shutdown returns < 2.5 s, one child total,
     the edge session carries `interrupted_at_shutdown`; a fallback alone with
     1.5 s left writes `child_timed_out` < 3 s; `run_daemon` hands the fallback
-    `0 < timeout ≤ 20`; unit/constant parity. **Still owed:** the Pi
-    stop/restart check. `[~]` for that.
+    `0 < timeout ≤ 20`; unit/constant parity. ~~**Still owed:** the Pi
+    stop/restart check.~~
+  - **Pi stop/restart check, 2026-12-31** (bench Pi, `systemctl stop` 1.5 s and 3 s into the
+    digest of a 1.5 M-row drive). It found a defect the desk tests could not:
+    `systemctl stop` signalled every process of the service at once, so the digest child
+    died with the signal, the digest was recorded as `child_failed`, and none of the
+    deadline above was ever used. `systemd/canary.service` now has `KillMode=mixed`: only
+    the daemon is signalled, and systemd kills what is left once it exits.
+
+    | Stop during a digest | Took | Digest |
+    |---|---|---|
+    | as it was | 1.1 s | lost, `child_failed` |
+    | `KillMode=mixed`, 1.5 s in | 8.6 s | finished and stored |
+    | `KillMode=mixed`, 3 s in | 3.7 s | finished and stored |
+
+    No process was left over in any run, and a stop with no digest running took 5.9 s of
+    the 30 s limit. Pinned in
+    `test_the_unit_deadline_is_the_one_in_the_unit_file`.
 
 - [x] **D03.5 The Pi cannot pull from GitHub.** `git pull` on the Pi fails with
   "Please make sure you have the correct access rights" — no deploy key for
