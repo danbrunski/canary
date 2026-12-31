@@ -58,6 +58,15 @@ def is_tester_request(arbitration_id: int) -> bool:
     return arbitration_id == 0x7DF or 0x7E0 <= arbitration_id <= 0x7E7
 
 
+def tells_a_module_is_awake(arbitration_id: int, *, is_error: bool) -> bool:
+    """Whether a received frame shows that another module is talking.
+
+    An error frame is this host's own controller reporting. It does so when
+    *nobody* is there to acknowledge what it sends, so counting one would keep a
+    sender going on a bus that has gone to sleep (H10.12)."""
+    return not is_error and not is_tester_request(arbitration_id)
+
+
 class VehiclePower:
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -165,4 +174,5 @@ __all__ = [
     "VehiclePower",
     "classify_supply",
     "is_tester_request",
+    "tells_a_module_is_awake",
 ]

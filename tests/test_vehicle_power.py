@@ -225,9 +225,11 @@ class _ListenBus:
         self.lock = threading.Lock()
         self.shutdowns = 0
 
-    def push(self, arbitration_id: int, *, at: float | None = None) -> None:
+    def push(self, arbitration_id: int, *, at: float | None = None, error: bool = False) -> None:
         msg = can.Message(
-            arbitration_id=arbitration_id, timestamp=time.time() if at is None else at
+            arbitration_id=arbitration_id,
+            timestamp=time.time() if at is None else at,
+            is_error_frame=error,
         )
         with self.lock:
             self.frames.append(msg)
@@ -264,11 +266,12 @@ async def test_asleep_it_listens_records_frames_and_wakes_on_a_module(
     await asyncio.sleep(0.2)
     assert not waiting.done()
     bus.push(0x7DF)  # a tester's request is not a module waking
+    bus.push(0x004, error=True)  # nor is our own controller's complaint
     await asyncio.sleep(0.2)
     assert not waiting.done()
     bus.push(0x1F9)  # key on: the ECM broadcasts
     assert await asyncio.wait_for(waiting, timeout=5)
-    assert seen == [0x1F9, 0x7DF, 0x1F9]  # every frame recorded while asleep
+    assert seen == [0x1F9, 0x7DF, 0x004, 0x1F9]  # every frame recorded while asleep
     messages = [r.getMessage() for r in caplog.records]
     assert any("OBD polling sleeps" in m for m in messages)
     assert any("OBD polling resumes" in m for m in messages)
@@ -383,15 +386,17 @@ def test_the_probe_listens_for_a_module_before_asking() -> None:
     from src.collection.vehicle_probe import _hear_a_module
 
     class _Bus:
-        def __init__(self, frames: list[int]) -> None:
+        def __init__(self, frames: list[int], *, error: bool = False) -> None:
             self.frames = frames
+            self.error = error
 
         def recv(self, timeout: float) -> can.Message | None:
             if self.frames:
-                return can.Message(arbitration_id=self.frames.pop(0))
+                return can.Message(arbitration_id=self.frames.pop(0), is_error_frame=self.error)
             time.sleep(min(timeout, 0.01))
             return None
 
     assert _hear_a_module(_Bus([0x1F9]), 0.5)
     # Our own (or a scan tool's) request is not a module talking.
     assert not _hear_a_module(_Bus([0x7DF, 0x7E0]), 0.1)
+    assert not _hear_a_module(_Bus([0x004], error=True), 0.1)

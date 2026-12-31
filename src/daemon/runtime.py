@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.collection import tuning_profile, tx_gate
 from src.collection.capture_profiles import CaptureProfileStore
+from src.collection.measurement_feed import MEASUREMENT_FEED
 from src.collection.record_arming import RecordArmingGate
 from src.config import CanaryConfig
 from src.control.capture_autostart import autostart_state_path
@@ -559,7 +560,7 @@ async def run_daemon(
     # D02.9: collectors put through a closable door, so a runtime replay can
     # withhold live input for its duration; the barrier lets a replay boundary
     # wait for already-queued records to reach their sinks.
-    live_ingress = LiveIngress(queue)
+    live_ingress = LiveIngress(queue, note=MEASUREMENT_FEED.note)
     pipeline_barrier = PipelineBarrier(queue)
     arming_config = config.collection.record_arming
     # Task 8.6: config-gated, defaults off (RecordArmingConfig.enabled=False)
@@ -847,6 +848,8 @@ async def run_daemon(
             if live_source_ready is not None and not live_source_ready.done():
                 live_source_ready.set_result(None)
             stop_event.set()
+            # Before the drain, which can take longer than a permission lasts.
+            await asyncio.to_thread(MEASUREMENT_FEED.disarm, "daemon stopping")
             await tasks.wait_ended(Group.ON_STOP)
             # Bound the drain: if the drain task wedged, queue.join() would block
             # forever and the collector exception below would never reach

@@ -27,6 +27,7 @@ from src.collection.queueing import (
 )
 from src.telemetry import TelemetryRecord
 from tests.fakes import FakeClock
+from tests.waits import wait_until
 
 
 def _record() -> TelemetryRecord:
@@ -514,6 +515,30 @@ async def test_handoff_flushes_the_queue_drop_counters_tail_too(
 
 
 _CAN_PARSE_MESSAGE = "dropped malformed CAN frame"
+
+
+async def test_a_record_the_queue_chokes_on_does_not_end_the_drain(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """With more waiting than one batch, the drain that raised was the only one
+    there would ever have been: nothing more was recorded, and 0 were dropped."""
+
+    class Choking(asyncio.Queue[TelemetryRecord]):
+        def put_nowait(self, item: TelemetryRecord) -> None:
+            if item.timestamp.timestamp() in (1_778_000_005.0, 1_778_000_006.0):
+                raise RuntimeError("one bad record")
+            super().put_nowait(item)
+
+    queue = Choking()
+    handoff = threadsafe_enqueue(asyncio.get_running_loop(), queue, max_batch=10)
+    for i in range(30):
+        handoff(_can(i))
+    await wait_until(lambda: queue.qsize() == 28, what="all but the bad two")
+    handoff(_can(30))
+    await wait_until(lambda: queue.qsize() == 29, what="a record pushed later")
+    stats = handoff.stats()
+    assert (stats.accepted, stats.dropped) == (29, 2)
+    assert len(_lines(caplog, "a record could not be queued (logged once)")) == 1
 
 
 def test_can_frame_parse_error_storm_is_bounded_and_keeps_the_tail(

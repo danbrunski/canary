@@ -257,6 +257,25 @@ class HatAdcConfig(StrictModel):
         return self
 
 
+class MeasurementFeedConfig(StrictModel):
+    """Sending pressure ratio and charge temperature on the vehicle's CAN bus
+    (H10.12). ``src.collection.measurement_feed``.
+
+    ``enabled`` sends nothing. It lets the operator arm the feed (``POST
+    /control/measurement-feed``), and has ``canary-adc`` installed, the program
+    that does the sending. Arming is not a setting: it ends with the daemon.
+
+    ``source``: ``adc`` sends what ``canary-adc`` reads from the TMAP.
+    ``synthetic`` sends made-up values, marked as such in every frame, for a
+    bench whose HAT has no ADC. It is refused where there is one.
+    """
+
+    enabled: bool = False
+    source: Literal["adc", "synthetic"] = "adc"
+    #: Where ``canary-adc`` takes its orders for it.
+    socket: Path = Path("/run/canary/feed.sock")
+
+
 class UsbAdcConfig(StrictModel):
     """A USB serial ADC module reading analog sensors (first: the AEM fuel gauge).
 
@@ -337,6 +356,7 @@ class HardwareConfig(StrictModel):
     sensor_can: SensorCanConfig = SensorCanConfig()
     supply_voltage: SupplyVoltageConfig = SupplyVoltageConfig()
     hat_adc: HatAdcConfig = HatAdcConfig()
+    measurement_feed: MeasurementFeedConfig = MeasurementFeedConfig()
     usb_adc: UsbAdcConfig = UsbAdcConfig()
     kline: KlineConfig = KlineConfig()
 
@@ -346,5 +366,28 @@ class HardwareConfig(StrictModel):
             raise ValueError(
                 "hardware.can_receiver.mode: process receives a SocketCAN interface; "
                 f"hardware.can.interface is {self.can.interface!r}"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _feed_has_its_source(self) -> Self:
+        feed = self.measurement_feed
+        if not feed.enabled:
+            return self
+        if self.can.interface != "socketcan":
+            raise ValueError(
+                "hardware.measurement_feed sends on a SocketCAN interface; "
+                f"hardware.can.interface is {self.can.interface!r}"
+            )
+        reads = self.hat_adc.enabled and self.hat_adc.reader == "process"
+        if feed.source == "adc" and not reads:
+            raise ValueError(
+                "hardware.measurement_feed.source: adc sends what canary-adc reads: it needs "
+                "hardware.hat_adc.enabled with reader: process"
+            )
+        if feed.source == "synthetic" and self.hat_adc.enabled:
+            raise ValueError(
+                "hardware.measurement_feed.source: synthetic is for a bench without the ADC; "
+                "hardware.hat_adc is enabled"
             )
         return self

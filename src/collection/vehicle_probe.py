@@ -46,13 +46,16 @@ def _normalize_vin(vin: str) -> str | None:
 
 
 def _hear_a_module(bus: Any, seconds: float) -> bool:
-    """Whether any module (not a tester request) sends a frame within ``seconds``."""
-    from src.collection.vehicle_power import is_tester_request
+    """Whether any module sends a frame within ``seconds``. A tester request or
+    an error frame is not one."""
+    from src.collection.vehicle_power import tells_a_module_is_awake
 
     deadline = time.monotonic() + seconds
     while (remaining := deadline - time.monotonic()) > 0:
         msg = bus.recv(timeout=remaining)
-        if msg is not None and not is_tester_request(msg.arbitration_id):
+        if msg is not None and tells_a_module_is_awake(
+            msg.arbitration_id, is_error=msg.is_error_frame
+        ):
             return True
     return False
 

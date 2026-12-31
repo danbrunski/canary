@@ -125,34 +125,11 @@ pub struct Server<'a, R> {
 }
 
 impl<'a, R: Record> Server<'a, R> {
-    /// Listen on `path`. A socket file nobody answers on is a leftover and is
-    /// replaced; a live one belongs to another process, and is an error.
+    /// Serve on `path` ([`listen`]).
     pub fn bind(path: &Path, shared: &'a Shared<R>) -> io::Result<Self> {
-        if path.exists() {
-            if connect(path).is_ok() {
-                return Err(io::Error::new(
-                    io::ErrorKind::AddrInUse,
-                    format!("another process is serving {}", path.display()),
-                ));
-            }
-            std::fs::remove_file(path)?;
-        }
-        let listener = packet_socket()?;
-        let (address, length) = unix_address(path)?;
-        // SAFETY: a valid address of that length.
-        unsafe {
-            sys::check(libc::bind(
-                listener.as_raw_fd(),
-                ptr::addr_of!(address).cast(),
-                length,
-            ))?;
-            sys::check(libc::listen(listener.as_raw_fd(), 4))?;
-        }
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o660))?;
-        sys::set_nonblocking(listener.as_raw_fd())?;
         Ok(Server {
             shared,
-            listener,
+            listener: listen(path)?,
             path: path.to_owned(),
             client: None,
             newcomer: None,
@@ -209,38 +186,15 @@ impl<'a, R: Record> Server<'a, R> {
     }
 
     fn accept(&mut self) -> io::Result<()> {
-        // SAFETY: accepting on our own listener without wanting the address.
-        let accepted = sys::check(unsafe {
-            libc::accept4(
-                self.listener.as_raw_fd(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
-            )
-        });
-        match accepted {
-            Ok(fd) => {
-                self.newcomer = Some(Client {
-                    // SAFETY: a descriptor the kernel just gave us.
-                    socket: unsafe { OwnedFd::from_raw_fd(fd) },
-                    cursor: None,
-                    blocked: false,
-                    last_sent: Instant::now(),
-                });
-                Ok(())
-            }
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::WouldBlock
-                        | io::ErrorKind::Interrupted
-                        | io::ErrorKind::ConnectionAborted
-                ) =>
-            {
-                Ok(())
-            }
-            Err(error) => Err(error),
+        if let Some(socket) = accept(&self.listener)? {
+            self.newcomer = Some(Client {
+                socket,
+                cursor: None,
+                blocked: false,
+                last_sent: Instant::now(),
+            });
         }
+        Ok(())
     }
 
     fn hear_newcomer(&mut self, device: &mut impl Device) {
@@ -512,6 +466,62 @@ fn receive(fd: RawFd) -> Result<Option<Request>, Option<String>> {
     wire::decode_request(&packet[..length])
         .map(Some)
         .map_err(Some)
+}
+
+/// Listen on `path`. A socket file nobody answers on is a leftover and is
+/// replaced; a live one belongs to another process, and is an error.
+pub fn listen(path: &Path) -> io::Result<OwnedFd> {
+    if path.exists() {
+        if connect(path).is_ok() {
+            return Err(io::Error::new(
+                io::ErrorKind::AddrInUse,
+                format!("another process is serving {}", path.display()),
+            ));
+        }
+        std::fs::remove_file(path)?;
+    }
+    let listener = packet_socket()?;
+    let (address, length) = unix_address(path)?;
+    // SAFETY: a valid address of that length.
+    unsafe {
+        sys::check(libc::bind(
+            listener.as_raw_fd(),
+            ptr::addr_of!(address).cast(),
+            length,
+        ))?;
+        sys::check(libc::listen(listener.as_raw_fd(), 4))?;
+    }
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o660))?;
+    sys::set_nonblocking(listener.as_raw_fd())?;
+    Ok(listener)
+}
+
+/// The next connection waiting on `listener`, if there is one.
+pub fn accept(listener: &OwnedFd) -> io::Result<Option<OwnedFd>> {
+    // SAFETY: accepting on our own listener without wanting the address.
+    let accepted = sys::check(unsafe {
+        libc::accept4(
+            listener.as_raw_fd(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
+        )
+    });
+    match accepted {
+        // SAFETY: a descriptor the kernel just gave us.
+        Ok(fd) => Ok(Some(unsafe { OwnedFd::from_raw_fd(fd) })),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::WouldBlock
+                    | io::ErrorKind::Interrupted
+                    | io::ErrorKind::ConnectionAborted
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 fn packet_socket() -> io::Result<OwnedFd> {

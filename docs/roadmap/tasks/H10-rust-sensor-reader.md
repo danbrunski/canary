@@ -6,7 +6,8 @@ to be useful?
 
 **Status 2026-12-30: Part A's stalls are fixed and confirmed on a drive. The Rust CAN receiver
 (H10.6) passed on the bench Pi and in the truck, and is what a Pi uses by default. The Rust ADC
-reader (H10.7-H10.9) is built, tested at the desk and off by default.** The ECM patch
+reader (H10.7-H10.9) is built, tested at the desk and off by default.** Since 2026-12-31 that
+program can also send its readings on the bus (H10.12, off, never yet run on a real bus). The ECM patch
 that would use the reading is separate and stays in [adaptive ECU control](../../skunkworks/adaptive-ecu-control.md).
 
 ## The short version
@@ -406,18 +407,79 @@ real-time kernel makes sense. It needs no patch, since the option has been in ma
 
 After Part C passes.
 
-- [ ] **H10.12 Send from the Rust process.** Pressure ratio, charge temperature, a counter and a
+- [~] **H10.12 Send from the Rust process.** Pressure ratio, charge temperature, a counter and a
   status, every 10 ms, on an ID that no capture has ever shown on this truck. Off by default and
   armed by the operator.
-- [ ] **H10.13 Measure the age of each frame.** From the ADC timestamp to the kernel's own
+  - Built 2026-12-31. `canary-adc` sends, on its own real-time thread. The daemon
+    (`src/collection/measurement_feed.py`) gives it permission for 0.2 s at a time, so a daemon that
+    stalls, dies or restarts has stopped it. `POST /control/measurement-feed` arms it.
+  - **The ID is 0x6FF.** It is in none of the truck's 444,190,153 stored CAN rows, nor the bench
+    ECM's 37,910, nor the flash captures, nor among the IDs the ECM's program names. It loses
+    arbitration to every broadcast the vehicle sends below 0x700; only 0x794 has a higher number.
+    The layout and the evidence are in `data/platforms/nissan-xterra-n50/`, `measurement_feed.yaml`
+    and `can_ids.yaml`, and the loader refuses any known ID.
+  - **Only on a vehicle that was counted:** the 2008 truck and the bench ECM. The 2013 and new
+    profiles share the files but are refused, and told how to be added
+    (`python -m tools.count_can_ids`).
+  - **The barometer is the collector's own reading,** never the daemon's newest value, which during
+    a replay is the stored drive's. The feed also holds while a replay runs.
+  - **One frame can outlast a hold.** The controller repeats a frame that nobody acknowledges, and
+    SocketCAN cannot withdraw a single one. Resetting the interface would, along with the daemon's
+    own requests. So after key-off one frame may keep the bus busy, and arrive old when a module
+    wakes, marked `measured`. There can be two, back to back: a second frame is tried after 1 s
+    without an acknowledgment, or after `canary-adc` restarts. (Arming again does not add one: the
+    program remembers the frame that is waiting.) The rule for a listener: after 25 ms without a
+    frame, and at the very start, use nothing for the next 25 ms. `FeedReader`
+    (`src/vehicle/measurement_feed.py`) does so, and an ECM patch must.
+  - Tested at the desk (`tests/test_measurement_feed.py`, `rust/canary_acq/src` and
+    `rust/canary_acq/tests/feed.rs`): no new frame is handed over while passive, during a flash, a
+    repair or a replay, while anything else has the ECM, on a quiet bus, after a disarm or after a
+    restart. The controller's error frames do not count as a module talking. The Rust arithmetic
+    matches the daemon's converters. The status tells measured, stale, sensor fault and made-up
+    readings apart. Each half was tested against a stand-in for the other: the daemon with a fake
+    program, the program with a fake bus.
+  - By design it stops within about 10 ms of passive mode or a claim, 0.2 s if the daemon stalls just
+    then. Not measured.
+  - **Remaining:** a real bus. The development kernel has no CAN at all, so sending, hearing the
+    frame come back and the kernel's timestamp have never run. Bench steps are under H10.13.
+- [~] **H10.13 Measure the age of each frame.** From the ADC timestamp to the kernel's own
   timestamp for the sent frame. The bench ECM is enough to acknowledge frames, but its Pi has a
   rev 2.0 HAT with no such ADC, so use made-up readings there and the truck for the full path.
   **Accept:** 99.9 % under 20 ms and none over 50 ms.
+  - The tool is ready: `tools/feed_age.py`. It prints p50, p99, p99.9 and the maximum of the
+    age, its parts and the interval, and the verdict. **Not measured yet, on the bench or the truck.**
+  - **It judges a list of every 10 ms moment that was due, not the frames that arrived.** A moment is
+    good only when a `measured` reading under 20 ms old reached the bus (made up, on a bench). It
+    fails on a frame over 50 ms old or never seen on the bus, and on five moments in a row without a
+    usable frame. Nothing is due during a hold. It prints `NO VERDICT` when the records do not cover
+    the time asked for, one is missing, another node took the id, the wall clock was set during the
+    run, or the kernel gave a frame no timestamp.
+  - **Bench steps** (`canary-0750`, bench ECM powered, key on, nobody else using it, after the
+    update that brings this):
+    1. In `/etc/canary/canary.yaml`, under `hardware:`, set
+       `measurement_feed: {enabled: true, source: synthetic}`. Run `sudo canary-update`.
+    2. Check that nothing is sent yet: `timeout 5 candump can0,6FF:7FF` prints nothing.
+    3. Arm it (docs/headless-api.md, "Measurement feed"). `sending` is true and `candump`
+       shows 7-byte frames whose fifth byte is `04` (made up). `frame_refused` here means that the
+       profile is not `5n1an08w28c539868`.
+    4. In `/home/canary/canary`, as `canary`, with the daemon working normally:
+       `.venv/bin/python -m tools.feed_age --frame data/platforms/nissan-xterra-n50/measurement_feed.yaml --seconds 600`.
+       Then again with dashboards open and a session export running. A ROM read is no load test: the
+       feed holds. Exit 0 is a pass, 1 a fail, 2 no verdict.
+    5. With it armed, switch passive mode on: `candump` goes quiet at once, and starts again when
+       it is switched off. Restart the daemon: quiet, and `armed` is false.
+    6. Switch the ECM's power off with it armed. `holding` becomes `bus_quiet`. If `in_flight` stays
+       true, one frame is waiting: `candump -t a can0,6FF:7FF` across the next power-on shows it.
+       The new ones that follow must be 10 ms apart.
+  - **Truck:** the same with `source: adc` and `hat_adc.reader: process`, key on and then on a drive.
+    **Let each run end before the key goes off:** the last frame can wait for the next key-on, and is
+    then honestly hours late, which fails the run. Afterwards key off with the feed armed, no run
+    going, and check that the bus still goes to sleep.
 
 Nothing in the ECM listens yet, so these frames change nothing on the truck. When a patch does
-listen, it must cope alone: on a missed deadline it uses a boost table in flash (rpm × load),
-never the stock vacuum estimate, which would run about 8 % lean once the fuel tables are tuned
-around measured pressure.
+listen, it must cope alone: it uses nothing for 25 ms after a silence, and on a missed deadline
+it uses a boost table in flash (rpm × load), never the stock vacuum estimate, which would run about
+8 % lean once the fuel tables are tuned around measured pressure.
 
 ## Part E — SPI0 and the rev 3.0 design
 

@@ -317,6 +317,7 @@ Control endpoints:
 | `DELETE /control/network/wifi/{id}` | forget a saved network; `{wifi}`. 404 unknown id, 409 when the id is not a WiFi client profile (the wired profile, an access-point profile and anything else are refused by what NetworkManager says they *are*, not by name) |
 | `network.wifi_changed` on `/ws/control` | every `add`, `connect`, `forget` and `order`, done or refused, and the control ledger entry it leaves: `{op, ssid` (add) or `id`/`ids`, `ok`, `join`/`hidden` (add)`}`, plus `error` and `detail` when it failed (`result` is `ok` or `failed`). Never a passphrase |
 | `GET /control/passive` / `POST /control/passive` | inspect / arm the CAN transmit gate (receive-only mode) — see [Passive mode](#passive-mode) |
+| `GET /control/measurement-feed` / `POST /control/measurement-feed` | inspect / arm sending pressure ratio and charge temperature on the bus — `{armed}` — see [Measurement feed](#measurement-feed) |
 | `POST /control/trigger_poll` | force specific channels due on the OBD scheduler's next tick — `{channels}` — instead of waiting out their tier cadence |
 | `POST /control/can_activity` | capture N seconds (capped at 30) of raw CAN traffic — `{seconds, ids?}` — per-id frame rate + which byte positions changed |
 | `GET /control/obd_discovery` / `POST /control/obd_discovery/reset` | cached OBD support-discovery state per vehicle / invalidate it so the collector re-walks the Mode 01 / Mode 06 support groups on its next budget slots — see [docs/diagnostic-discovery.md](diagnostic-discovery.md); live progress is `/status.obd_scheduler.discovery` |
@@ -335,10 +336,10 @@ Control endpoints:
 | `POST /control/rom/library?filename=<name>` | ROM library upload (W08.3): raw `application/octet-stream`, 2 MiB cap (413). Accepts a plain image of the vehicle's exact size (1,048,576 bytes on the Xterra) or an `.OsirisROM`; UpRev's backup `.bin` and anything else are refused by name (422). Stored per vehicle under `daemon.rom_library_dir`, content-addressed by the plain image's sha256; the same image again keeps one entry and adds the source. Returns the entry plus `created`. See [ROM library and ECU backup](#rom-library-and-ecu-backup-w08). |
 | `GET /control/rom/library` / `GET /control/rom/library/{sha}` | entries newest first (`{entries, count}`) / the full W08.2 description of one image plus its `entry` |
 | `POST /control/rom/library/{sha}/edits/export` | ROM Editor export (W10 Part E): body `{label, edits}` as the preview's. The edits applied with both checksum words recomputed, written and re-verified, stored as a new library entry (`source: "rom_editor_export"`) whose source record carries `export_meta`: `parent_sha256`, `parent`, `spec_sha256`, `spec_yaml`, `rom_map` (`profile`, `file`, `sha256`), `calibration_id`, `checksums` (`parent` and `written` words), `cells`, `image_sha256`. Returns `{entry, created, provenance}`; the image downloads through `GET .../download` like any entry. 400 `export_refused` (`kind`, `reason`, `message`): `calibration_not_mapped` (the map does not describe the image's calibration), `parent_checksum_failed` (the parent's own words are wrong), `table_not_verified` (an edited table is only inferred), and every preview refusal. 404 unknown sha, 409 no map, 422 body. Nothing here flashes. |
-| `POST /control/rom/library/{sha}/canary-rom` | CANary's own ROM (W12) with this tune's tables, stored as a new library entry (`source: "canary_rom"`, whose source record carries `made_from`: `tables_sha256`, `program_sha256`). Returns the entry plus `created`. Sends nothing to the ECM: flash it with `POST /control/ecu/flash`. The program in it is the maker's, so CANary does not ship one: it comes from an image already in the library, a read of an ECM that was never tuned or any CANary ROM, and is checked against the recorded hash. A CANary ROM made by another version of CANary (`other_receiver`) is made again the same way, with its own tables and the current receiver. 422 names the refusal: `no_program` (no such image), `already_canary` (and current), `no_recipe` (no CANary ROM for this calibration), `no_slot_tables`, `tuned_checksum` |
+| `POST /control/rom/library/{sha}/canary-rom` | CANary's own ROM (W12) with this tune's tables, stored as a new library entry (`source: "canary_rom"`, whose source record carries `made_from`: `tables_sha256`, `program_sha256`). The entry's `note` says what the ROM does not keep of the tune, when that is something. The tune may be in UpRev's format or the factory's (an ECM that was never patched). Returns the entry plus `created`. Sends nothing to the ECM: flash it with `POST /control/ecu/flash`. The program in it is the maker's, so CANary does not ship one: it comes from an image already in the library, a read of an ECM that was never tuned or any CANary ROM, and is checked against the recorded hash. Nothing else of that image is used. A CANary ROM made by another version of CANary (`other_receiver`) is made again the same way, with its own tables and the current receiver. 422 names the refusal: `no_program` (no such image), `already_canary` (and current), `no_rom_map` (no ROM map here names the image's calibration, such as the bench ECM's `1ZS02C`), `no_recipe` (a map does, but there is no CANary ROM for it), `not_the_factory_program` (a tune that reads its tables from flash, with a program other than Nissan's), `table_not_from_slot`, `uncovered_table`, `blank_slot` (a patched tune whose Map 1 is not what its engine reads, or is empty), `edits_not_read` (a factory-format image with values in Map 1, which its program never reads), `wrong_calibration` (the id is right and the settings are another kind of vehicle's), `different_boot`, `unexpected_value`, `tuned_checksum` |
 | `GET /control/rom/library/{sha}/download` | the plain image, `application/octet-stream`, `Content-Disposition: attachment; filename="<label>-<sha8>.bin"` (no `.OsirisROM` export) |
 | `PATCH /control/rom/library/{sha}` / `DELETE /control/rom/library/{sha}` | set the label (`{"label": str \| null}`, the only editable field) / remove the entry |
-| `GET /control/rom/library/{sha}/tables` | every mapped table in every map slot: raw cells, decoded cells where a decode is declared, axes, confidence and evidence (W08.4) |
+| `GET /control/rom/library/{sha}/tables` | every mapped table in every map slot (an image with Nissan's own program has none: its tables are listed once, `slot: null`, where that program reads them): raw cells, decoded cells where a decode is declared, axes, confidence and evidence (W08.4) |
 | `GET /control/rom/library/{sha}/trace` | the ROM Editor's live-overlay inputs for one library image (ROM Maps merged into the editor, 2026-10-26), read-only: `{sha256, map_slot, afr_scale, recorded_revision, matches_recorded_revision, live, warnings, tables[]}`. `afr_scale` is the AFR the ECM states at λ = 1 (its tables' numerator / 128), not the fuel's stoich (M01.3); the same number is still sent as the deprecated `afr_stoich`. `map_slot` is the slot the trace definitions are written for (the overlay places nothing in another slot); `matches_recorded_revision` is true only when the flash history's running revision names this image's plain sha256; `live` is the vehicle's verified RPM / BFS / commanded-AFR providers; each `tables[]` entry is a `rom_viewer.yaml` kind with its `trace` (X/Y channels, `axis_mapping`, `axis_units`, `stored_decode`, `request_channel`, `out_of_range`) or `null`. The image's own cells and axes stay on `/tables`; the editor joins the two by `kind` and slot. 404 for an image not in the library, 409 when the vehicle has no `rom_viewer.yaml`, 422 `map_slot_mismatch` when its `rom_targets.yaml` and `fuel_comp_fit.yaml` name different map slots |
 | `GET /control/rom/compare?a=<sha>&b=<sha>` | changed byte ranges a -> b merged with a 16-byte gap, each labelled with the regions and tables it overlaps; table ranges carry per-cell old/new values, decoded where declared (W08.5) |
 | `POST /control/rom/library/{sha}/edits/preview` | ROM Editor preview (W09.2): body `{label, edits}`, `edits` being E08.1 edit dicts on the tables `rom_map.yaml` marks `editable` (the 2008: the fuel chain and timing trims), a slotted copy only in the slot the profile's `fuel_comp_fit.yaml` declares (slot 1 when none). A vehicle without a simulator previews from its map alone; `spec_yaml` is null unless every edited table is verified (`export` says why). Returns the edit spec (JSON, YAML, sha256), the candidate's sha256, its E08.1 provenance (cells old -> new, changed ranges, reach), the edited tables' after values and `levers` (which lever the edit pulls and what blocks a number per output, E09.14b). Runs in the thread pool, never deferred; nothing is stored. 404 unknown sha, 409 no map, 400 `edit_refused`, 422 body. See [ROM Editor](#rom-editor-preview-and-simulate-w09). |
@@ -530,7 +531,7 @@ the plain image).
                "algorithm": "be32_sum_xor"},
   "revision_match": {"revision": "ZS44A-20260920", "status": "matched", "reference": null},
   "map_reason": null, "map_profile": "nissan-xterra-2008",
-  "canary_rom": false, "other_receiver": false,
+  "canary_rom": false, "other_receiver": false, "note": null,
   "extent": {"verdict": "no_sign", "summary": "nothing points past 0x0FFFFF: ...", "...": "..."},
   "read_meta": null
 }
@@ -540,6 +541,9 @@ the plain image).
 `canary_rom` is `true` for CANary's own ROM, `false` when one can be made with this
 tune's tables (`POST .../canary-rom`), `null` when CANary has none for this calibration.
 `other_receiver` is `true` for a CANary ROM whose receiver is another version's.
+`note` says what the image does not keep of the tune it came from (a CANary ROM made from a
+factory tune has one Timing Main table, not two), else `null`. A tune exported from it and a
+ROM made from it again have it too.
 `revision_match.status` is `matched` (a flashed revision's `image_sha256` in
 `tune_revisions.yaml`), `reference` (a never-flashed known image, e.g. the
 UpRev base, named in `reference`), `unrecognised`, or `unknown` when the flash
@@ -1072,11 +1076,13 @@ the plant was not qualified in), and only an `unsupported` entry's withhold one
 (`paired_scenarios.withholds`, 2026-12-27). A 16 x 16 table with six points measured about 370 KB of JSON on
 the synthetic image; the form's 224-point grid about 705 KB (W09.6; 757 KB on
 the synthetic image), because 224 of the 256 cells are visited and each carries
-six outputs. An edit the simulator does not follow (`maf_transfer_curve`,
-`intake_cam_target`, W12.F4) is not simulated: `caveats` starts with one
+six outputs. An edit the simulator does not follow (`intake_cam_target`,
+W12.F4) is not simulated: `caveats` starts with one
 `not simulated: ...` sentence per such table, naming the outputs it may move, and each of
 those outputs is `unsupported` with no candidate value, even beside an edit that is
-simulated. The route's body and the dashboard's payload are always this whole
+simulated. A base whose MAF curve is not the one the plant was fitted through needs that
+curve too: it is looked for in the ROM library, and with no tune there that has it the
+job's result is `refused` with `plant_maf_curve_not_found` (E09.8). The route's body and the dashboard's payload are always this whole
 body; the MCP tool `simulate_rom_edit` cuts it in the tool layer by `detail`
 (`headline`, the default, `summary`, `cells` or `full`) and states what it
 dropped in the result (docs/mcp-server.md).
@@ -1540,6 +1546,63 @@ own (never a second handle beside it, and never inside a Mode 22 window). Refusa
 take the request within 5 s. `check` is the check-digit verdict; `held_by` names
 a profile that already has this VIN. The VIN is never saved by this call.
 
+## Measurement feed
+
+With `hardware.measurement_feed.enabled`, `canary-adc` can send pressure ratio and
+charge temperature on the vehicle's CAN bus every 10 ms (H10.12). It is off until
+the operator arms it, and off again after a restart of the daemon. There is no MCP
+tool for it. No module listens to these frames yet.
+
+```bash
+curl -sX POST http://canary.local:8000/control/measurement-feed \
+  -H "Authorization: Bearer $CANARY_CONTROL_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"armed": true}'
+```
+
+`GET` answers the same object:
+
+```json
+{"measurement_feed": {
+  "armed": true, "sending": true, "holding": null, "armed_at": "2026-12-31T18:00:00+00:00",
+  "can_id": "0x6FF", "source": "adc",
+  "scale_status": {"pressure": "manufacturer", "temperature": "provisional"},
+  "in_flight": false, "id_in_use": false, "realtime": true,
+  "sent": 6000, "unconfirmed": 0, "held_back": 0, "missed": 0, "refused": 0, "lapses": 0,
+  "error": null
+}}
+```
+
+- **Armed is not sending.** It holds in [passive mode](#passive-mode) (`holding:
+  "passive"`), while anything else has the ECM, such as a flash, a repair or another
+  tester (`"ecm_session:ecu_flash"`), during a replay (`"replay"`), and when no
+  other module has been heard for 0.3 s (`"bus_quiet"`). It resumes by itself.
+- **A hold cannot take back the frame already with the CAN controller.** If no
+  module acknowledges it, as at key-off, the controller repeats it until one does.
+  So one frame may keep a bus busy that was going to sleep, and may arrive much later,
+  old, with status `measured` and a good checksum. `in_flight: true` while holding
+  means one is waiting. Only a reset of the CAN interface would drop it, and that
+  would drop the daemon's own requests too.
+- **A listener must therefore use nothing for 25 ms after a silence of 25 ms**
+  (`silence_ms`), nor at the start. There can be two such frames, back to back.
+  The status says how old the reading was when the frame was handed
+  to the controller, not when it arrives.
+- **It ends by itself** when `canary-adc` goes away, or when another node sends on
+  the same id. `last_end` says why. Arm it again.
+- `POST` answers 409 with an `error` code when it cannot be armed: `not_enabled`,
+  `already_armed`, `program_unavailable`, `program_refused`, `frame_refused`,
+  `no_vehicle_data`, `sensor_not_on_adc`, `bad_calibration`, or `replay` (the daemon
+  was started on a stored session).
+- **Only on a vehicle whose CAN ids were counted.** `can_ids.yaml` names those
+  profiles under `counted_on`. Any other gets `frame_refused`, and the text says how
+  to add it (`python -m tools.count_can_ids`).
+- `held_back` counts moments skipped because the frame before was still waiting for
+  the bus. `missed` counts moments the program was too late for. `unconfirmed` frames
+  were never seen on the bus.
+
+The id and the bytes are in the vehicle's `measurement_feed.yaml`. A status byte in
+every frame says whether the values are `measured`, `stale`, a `sensor_fault` or
+`synthetic` (made up by a bench).
+
 ## Passive mode
 
 CANary's broadcast capture path is a pure sniffer, but the OBD side actively
@@ -1591,6 +1654,38 @@ shows the countdown (`null` when no TTL is set).
 polling. That is the mode working, not a fault — `GET /status` reports
 `passive.enabled` plus a `suppressed_frames` counter so it is distinguishable
 from a real bus problem.
+
+### Whose turn it is on the ECM (R31)
+
+The ECM answers one question at a time, so CANary's own modules take turns, and OBD
+polling pauses for each. `/status.passive` says why CANary is not asking:
+
+| `quiet_reason` | What it is |
+| --- | --- |
+| `null` | nothing: CANary is polling |
+| `passive_switch` | the operator's switch (`enabled` is true) |
+| `other_tester` | another tester has the ECM (`foreign_tester` says who) |
+| `long_turn` | an ECU backup, a flash, a flash still to be repaired, an EEPROM read, or CANary's own K-line reader |
+| `short_turn` | a RAM table read or change, a RAM channel check or a read of the ECU's format |
+
+`turn` is the holder with `kind`, `why`, `since`, `held_seconds` and `expected_seconds`,
+or `null`. `turns_waiting` lists who is next. `ecm_session_owner` and
+`ecm_session_claims` name the holder as before. `vehicle_state.quiet_reason` carries the
+same reason beside `vehicle_state.passive`.
+
+A turn starts when the question in flight has been answered or has timed out. Short turns
+queue, for up to 10 s. While a longer one has the ECM a new caller is refused at once, by
+name: `the ECM is in use: held by rom_backup (the ECU backup) since 20:14:03 UTC`.
+
+A RAM table change needs a road speed under 2 s old, and a turn stops polling. A vehicle
+that broadcasts its speed still has one; one that only polls it does not. So a change waits
+for other turns first (up to 10 s), then for a new road speed (up to 3 s), and only then
+asks for its turn. `POST /control/ecu/ram-tables` answers after that wait.
+If someone takes the ECM in between, the change is refused by that holder's name.
+
+`POST /control/obd_request` takes no turn. During anyone else's it sends nothing and says so
+(`sent: false`). A turn waits for its answer like for any other question in flight, so one with
+a 10 s timeout can hold the next turn up that long.
 
 Two interactions worth knowing:
 
@@ -1657,38 +1752,6 @@ curl -sX POST http://canary.local:8000/control/can_activity \
 `ids` (a list of arbitration ids) restricts the capture — useful for a
 tighter follow-up window once a first wide capture has narrowed the
 candidates. MCP equivalent: `can_activity(seconds, ids)`.
-### Whose turn it is on the ECM (R31)
-
-The ECM answers one question at a time, so CANary's own modules take turns, and OBD
-polling pauses for each. `/status.passive` says why CANary is not asking:
-
-| `quiet_reason` | What it is |
-| --- | --- |
-| `null` | nothing: CANary is polling |
-| `passive_switch` | the operator's switch (`enabled` is true) |
-| `other_tester` | another tester has the ECM (`foreign_tester` says who) |
-| `long_turn` | an ECU backup, a flash, a flash still to be repaired, an EEPROM read, or CANary's own K-line reader |
-| `short_turn` | a RAM table read or change, a RAM channel check or a read of the ECU's format |
-
-`turn` is the holder with `kind`, `why`, `since`, `held_seconds` and `expected_seconds`,
-or `null`. `turns_waiting` lists who is next. `ecm_session_owner` and
-`ecm_session_claims` name the holder as before. `vehicle_state.quiet_reason` carries the
-same reason beside `vehicle_state.passive`.
-
-A turn starts when the question in flight has been answered or has timed out. Short turns
-queue, for up to 10 s. While a longer one has the ECM a new caller is refused at once, by
-name: `the ECM is in use: held by rom_backup (the ECU backup) since 20:14:03 UTC`.
-
-A RAM table change needs a road speed under 2 s old, and a turn stops polling. A vehicle
-that broadcasts its speed still has one; one that only polls it does not. So a change waits
-for other turns first (up to 10 s), then for a new road speed (up to 3 s), and only then
-asks for its turn. `POST /control/ecu/ram-tables` answers after that wait.
-If someone takes the ECM in between, the change is refused by that holder's name.
-
-`POST /control/obd_request` takes no turn. During anyone else's it sends nothing and says so
-(`sent: false`). A turn waits for its answer like for any other question in flight, so one with
-a 10 s timeout can hold the next turn up that long.
-
 
 ## Ad-hoc OBD/UDS requests
 
@@ -1762,6 +1825,7 @@ Response shape:
     "service": "0x09", "identifier": "0x0004", "identifier_bytes": null,
     "request_hex": "0904", "request_id": "0x7DF", "response_id": null,
     "identifier_echoed": null,
+    "sent": true, "not_sent_because": null,
     "responded": true, "responder_id": "0x7E8",
     "raw_hex": "...", "decoded": {"ascii": "..."},
     "negative_response_code": null, "negative_response": null
@@ -1830,7 +1894,6 @@ StartCommunication, the recorded requests in order (waiting through
 is sent after a module's refusal too.
 
 **Read codes.** The reply is
-    "sent": true, "not_sent_because": null,
 
 ```json
 {"read_codes": {"kind": "read_codes", "module": "SRS", "address": "0x58", "ok": true,

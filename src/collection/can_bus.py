@@ -26,7 +26,7 @@ import can
 from src.collection import private_traffic
 from src.collection.frame_time import frame_arrival
 from src.collection.queueing import flush_dropped_can_frame_log, log_dropped_can_frame
-from src.collection.vehicle_power import VehiclePower, is_tester_request
+from src.collection.vehicle_power import VehiclePower, tells_a_module_is_awake
 from src.config import CanBusConfig
 from src.telemetry import CanFrameKind, TelemetryRecord
 
@@ -209,10 +209,10 @@ def broadcast_tap(power: VehiclePower, push: Callable[[TelemetryRecord], object]
 
     Private traffic is skipped (W08.7: acquired while an exchange in this
     process held its id, the ECU backup's flash read; not telemetry). Any other
-    frame that is not a tester request tells ``power`` the bus is awake, because
-    another module talking is the only evidence of that (the OBD collector
-    sleeps while none is, ``vehicle_power``); a tester request says nothing
-    about the modules. Then the frame's record is handed to ``push``.
+    frame that another module sent tells ``power`` the bus is awake (the OBD
+    collector sleeps while none is, ``vehicle_power``); a tester request or an
+    error frame says nothing about the modules. Then the frame's record is
+    handed to ``push``.
 
     The passive sniffer (``can_collector.CanReader``) and the CAN-OBD
     collector's ``on_frame`` both build their tap here, so the two cannot
@@ -222,7 +222,7 @@ def broadcast_tap(power: VehiclePower, push: Callable[[TelemetryRecord], object]
     def tap(msg: can.Message) -> None:
         if private_traffic.exclude(msg):
             return
-        if not is_tester_request(msg.arbitration_id):
+        if tells_a_module_is_awake(msg.arbitration_id, is_error=msg.is_error_frame):
             power.note_bus_frame()
         push(frame_to_record(msg))
 

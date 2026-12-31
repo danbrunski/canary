@@ -1,4 +1,4 @@
-//! Receiving from SocketCAN. Nothing here can transmit.
+//! Receiving from SocketCAN. Nothing here can transmit (`can_send.rs` does).
 
 use std::ffi::CString;
 use std::io;
@@ -48,7 +48,7 @@ const RECEIVE_BUFFER_BYTES: libc::c_int = 3 * 1024 * 1024;
 /// Frames taken per system call.
 const BATCH: usize = 64;
 /// `struct can_frame`: id, length, three bytes of padding, eight of data.
-const CAN_FRAME_BYTES: usize = 16;
+pub(crate) const CAN_FRAME_BYTES: usize = 16;
 /// Room for one `SCM_TIMESTAMPNS` (32 bytes on 64-bit Linux) and one
 /// `SCM_PRIORITY` (24).
 const CONTROL_BYTES: usize = 64;
@@ -56,8 +56,10 @@ const CONTROL_BYTES: usize = 64;
 /// The socket priority the daemon's OBD loop sends with (`POLLING_PRIORITY` in
 /// `src/collection/can_bus.py`). The loop records its own exchanges as decoded
 /// readings, so its requests are left out here. Every other frame this host
-/// sends is recorded: an ad-hoc request, or another program's.
-const POLLING_PRIORITY: u32 = 4;
+/// sends is recorded: an ad-hoc request, or another program's. The measurement
+/// feed (`can_send.rs`) sends with it too: what it sends is made from readings
+/// that are stored already.
+pub(crate) const POLLING_PRIORITY: u32 = 4;
 /// `SO_RCVPRIORITY` (Linux 6.14): each frame comes with its sender's
 /// `SO_PRIORITY`, in a control message of that type.
 const SO_RCVPRIORITY: libc::c_int = 82;
@@ -77,6 +79,38 @@ pub struct Taken {
     pub own: usize,
 }
 
+/// A CAN_RAW socket on `interface`, prepared before it is bound: from then on
+/// it hears the bus.
+pub(crate) fn raw_socket(
+    interface: &str,
+    prepare: impl FnOnce(RawFd) -> io::Result<()>,
+) -> io::Result<OwnedFd> {
+    let name = CString::new(interface).map_err(io::Error::other)?;
+    // SAFETY: a C string and plain calls; the descriptor is owned at once.
+    unsafe {
+        let index = libc::if_nametoindex(name.as_ptr());
+        if index == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let fd = sys::check(libc::socket(
+            libc::PF_CAN,
+            libc::SOCK_RAW | libc::SOCK_CLOEXEC,
+            libc::CAN_RAW,
+        ))?;
+        let socket = OwnedFd::from_raw_fd(fd);
+        prepare(fd)?;
+        let mut address: libc::sockaddr_can = mem::zeroed();
+        address.can_family = libc::AF_CAN as libc::sa_family_t;
+        address.can_ifindex = index as libc::c_int;
+        sys::check(libc::bind(
+            fd,
+            ptr::addr_of!(address).cast(),
+            mem::size_of::<libc::sockaddr_can>() as libc::socklen_t,
+        ))?;
+        Ok(socket)
+    }
+}
+
 pub struct Receiver {
     socket: OwnedFd,
     buffers: Box<Buffers>,
@@ -85,36 +119,14 @@ pub struct Receiver {
 impl Receiver {
     /// Open `interface` (`can0`), error frames included.
     pub fn open(interface: &str) -> io::Result<Self> {
-        let name = CString::new(interface).map_err(io::Error::other)?;
-        // SAFETY: a C string and plain calls; the descriptor is owned at once.
-        let socket = unsafe {
-            let index = libc::if_nametoindex(name.as_ptr());
-            if index == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            let fd = sys::check(libc::socket(
-                libc::PF_CAN,
-                libc::SOCK_RAW | libc::SOCK_CLOEXEC,
-                libc::CAN_RAW,
-            ))?;
-            let socket = OwnedFd::from_raw_fd(fd);
+        Self::on(raw_socket(interface, |fd| {
             sys::set_option(
                 fd,
                 libc::SOL_CAN_RAW,
                 libc::CAN_RAW_ERR_FILTER,
                 &libc::CAN_ERR_MASK,
-            )?;
-            let mut address: libc::sockaddr_can = mem::zeroed();
-            address.can_family = libc::AF_CAN as libc::sa_family_t;
-            address.can_ifindex = index as libc::c_int;
-            sys::check(libc::bind(
-                fd,
-                ptr::addr_of!(address).cast(),
-                mem::size_of::<libc::sockaddr_can>() as libc::socklen_t,
-            ))?;
-            socket
-        };
-        Self::on(socket)
+            )
+        })?)
     }
 
     /// Receive on an open datagram socket carrying `struct can_frame`s. The
@@ -225,7 +237,7 @@ fn from_the_obd_loop(priority: Option<u32>) -> bool {
     priority.unwrap_or(POLLING_PRIORITY) == POLLING_PRIORITY
 }
 
-fn kernel_stamp(header: &libc::msghdr) -> Option<i64> {
+pub(crate) fn kernel_stamp(header: &libc::msghdr) -> Option<i64> {
     control::<libc::timespec>(header, libc::SCM_TIMESTAMPNS).map(|time| sys::timespec_ns(&time))
 }
 

@@ -8,8 +8,9 @@ ACQUISITION_PROGRAMS=(canary-can-rx canary-adc)
 #: What the installed programs were built from.
 ACQUISITION_STAMP="${ACQUISITION_BIN_DIR}/acquisition.rev"
 
-# acquisition_wanted <home> <user> <config> [--required]: one program per line;
-# with --required, not those the config only uses if they are there.
+# acquisition_wanted <home> <user> <config> [--required|--recording]: one program
+# per line; with --required, not those the config only uses if they are there;
+# with --recording, only those that hold records for the daemon.
 acquisition_wanted() {
   (cd "$1" && runuser -u "$2" -- "$1/.venv/bin/python" \
     -m src.collection.acquisition_programs "$3" "${@:4}")
@@ -128,14 +129,16 @@ sys.exit(not (state.get("connected") and state.get("pending") == 0))
 ' "$2"
 }
 
-# acquisition_replace <status url>: put the new build in place of each program
-# acquisition_run left alone. Call it once the new daemon answers. A daemon that
-# cannot talk to the old build never catches up, so the wait has an end.
+# acquisition_replace <status url> <recording>: put the new build in place of each
+# program acquisition_run left alone. Call it once the new daemon answers. It waits
+# for the daemon to take what the <recording> ones hold. A daemon that cannot talk
+# to the old build never catches up, so the wait has an end.
 acquisition_replace() {
-  local program deadline
+  # An updater from before <recording> passes none: wait for them all.
+  local program deadline recording="${2-${ACQUISITION_OLD// /$'\n'}}"
   for program in ${ACQUISITION_OLD}; do
     deadline=$((SECONDS + ACQUISITION_HANDOVER_SECONDS))
-    until acquisition_caught_up "$1" "${program}"; do
+    while grep -qx "${program}" <<<"${recording}" && ! acquisition_caught_up "$1" "${program}"; do
       if ((SECONDS >= deadline)); then
         echo "WARNING: the daemon did not take everything ${program} held; replacing it anyway" >&2
         break

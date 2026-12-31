@@ -523,7 +523,10 @@ wait_healthy() {
 # Not fatal: the daemon is up, and it keeps asking for a program that is not.
 replace_acquisition() {
   [[ -r "${ACQUISITION_LIB}" ]] || return 0
-  acquisition_replace "${STATUS_URL}" \
+  local recording
+  recording="$(acquisition_wanted "${CANARY_HOME}" "${CANARY_USER}" "${CONFIG_FILE}" --recording)" \
+    || recording="${ACQUISITION_WANTED}"
+  acquisition_replace "${STATUS_URL}" "${recording}" \
     || echo "WARNING: an acquisition program did not restart; see /status health" >&2
 }
 

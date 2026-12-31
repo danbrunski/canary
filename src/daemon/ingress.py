@@ -15,6 +15,11 @@ source, so the replay's output holds the replay and nothing else, and an
 operator can see how much live telemetry the replay displaced rather than
 finding a silent gap. The replay itself puts straight onto the queue.
 
+``note`` sees each live record as it arrives, withheld or not. That is where a
+caller finds what a collector really read: once a record is on the queue, a
+replay's look the same. It comes second: the record has been forwarded by then,
+and nothing that ``note`` raises reaches the collector.
+
 Collectors only ever call ``put_nowait`` (``queueing.put_nowait_or_drop``,
 ``ThreadHandoff``) and read ``qsize``/``maxsize``/``full``/``empty``; those
 forward. Reading from an ingress is a wiring bug, so ``get`` and friends
@@ -27,6 +32,7 @@ import asyncio
 import logging
 import threading
 from collections import Counter
+from collections.abc import Callable
 from typing import Any
 
 from src.telemetry import TelemetryRecord
@@ -37,9 +43,16 @@ log = logging.getLogger(__name__)
 class LiveIngress(asyncio.Queue[TelemetryRecord]):
     """A write-only, closable view of the telemetry queue for live collectors."""
 
-    def __init__(self, target: asyncio.Queue[TelemetryRecord]) -> None:
+    def __init__(
+        self,
+        target: asyncio.Queue[TelemetryRecord],
+        *,
+        note: Callable[[TelemetryRecord], None] | None = None,
+    ) -> None:
         super().__init__(maxsize=target.maxsize)
         self._target = target
+        self._note = note
+        self._note_failed = False
         self._lock = threading.Lock()
         self._closed_reason: str | None = None
         self._withheld: Counter[str] = Counter()
@@ -78,19 +91,36 @@ class LiveIngress(asyncio.Queue[TelemetryRecord]):
 
     # --- what collectors call ---------------------------------------------
 
-    def put_nowait(self, item: TelemetryRecord) -> None:
+    def _withhold(self, item: TelemetryRecord) -> bool:
         with self._lock:
-            if self._closed_reason is not None:
-                self._withheld[str(item.source)] += 1
-                return
-        self._target.put_nowait(item)
+            if self._closed_reason is None:
+                return False
+            self._withheld[str(item.source)] += 1
+            return True
+
+    def _tell(self, item: TelemetryRecord) -> None:
+        if self._note is None:
+            return
+        try:
+            self._note(item)
+        except Exception:
+            if not self._note_failed:
+                self._note_failed = True
+                log.exception("a listener on the live records failed (logged once)")
+
+    def put_nowait(self, item: TelemetryRecord) -> None:
+        try:
+            if not self._withhold(item):
+                self._target.put_nowait(item)
+        finally:
+            self._tell(item)
 
     async def put(self, item: TelemetryRecord) -> None:
-        with self._lock:
-            if self._closed_reason is not None:
-                self._withheld[str(item.source)] += 1
-                return
-        await self._target.put(item)
+        try:
+            if not self._withhold(item):
+                await self._target.put(item)
+        finally:
+            self._tell(item)
 
     def qsize(self) -> int:
         return self._target.qsize()

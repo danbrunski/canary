@@ -455,8 +455,16 @@ def test_the_daemon_reads_the_adc_itself_unless_told_otherwise() -> None:
             {"hat_adc": {"reader": "process"}, "supply_voltage": {"enabled": True}},
             "canary-adc\n",
         ),
+        (
+            {
+                "can": {"interface": "socketcan", "channel": "can0", "bitrate": 500_000},
+                "can_receiver": {"mode": "daemon"},
+                "measurement_feed": {"enabled": True, "source": "synthetic"},
+            },
+            "canary-adc\n",
+        ),
     ],
-    ids=["unused", "thread", "sensors", "supply-only"],
+    ids=["unused", "thread", "sensors", "supply-only", "feed-only"],
 )
 def test_only_a_config_that_uses_the_program_asks_for_it(
     hardware: dict[str, Any], programs: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -467,3 +475,7 @@ def test_only_a_config_that_uses_the_program_asks_for_it(
     config.write_text(yaml.safe_dump(data))
     assert acquisition_programs.main([str(config)]) == 0
     assert capsys.readouterr().out == programs
+    # What only sends the measurement feed keeps nothing for the daemon.
+    recording = "" if "measurement_feed" in hardware else programs
+    assert acquisition_programs.main(["--recording", str(config)]) == 0
+    assert capsys.readouterr().out == recording

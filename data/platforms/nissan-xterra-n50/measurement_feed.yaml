@@ -1,0 +1,65 @@
+schema_version: 1
+# H10.12: the frame canary-adc sends every 10 ms while the operator has armed it:
+# manifold over barometric pressure, and charge temperature. Schema and refusals:
+# src/vehicle/measurement_feed.py. Off unless hardware.measurement_feed.enabled.
+#
+# No module listens to it. What a listener must do is under `reader`.
+
+frame:
+  id: 0x6FF
+  length: 7
+  period_ms: 10
+  evidence: >-
+    Not among the 444,228,063 stored frames, the flash captures or the ECM's
+    program (can_ids.yaml). It is the lowest-priority id outside the diagnostic
+    range: every ECM broadcast but 0x794 has a lower number and wins arbitration
+    against it, and so does every other module's. No choice below 0x700 would
+    lose to 0x794, which reports the lowest stored trouble code. Any frame of
+    any id can still hold the bus for the rest of a frame already begun, here
+    at most 0.26 ms, and a hundred a second add 2.1 to 2.6 % to the bus load.
+
+# Two-byte fields are big-endian: value = raw * scale + offset. The scales are
+# powers of two (1/8192 and 1/128), so an ECM can use them without dividing.
+pressure_ratio: {byte: 0, scale: 0.0001220703125, offset: 0.0}
+charge_temp_c: {byte: 2, scale: 0.0078125, offset: -64.0}
+# A two-byte field holds this when there is no reading. It is never a value.
+no_reading: 0xFFFF
+
+status:
+  byte: 4
+  # Said of the moment the frame was handed to the CAN controller, not of when it
+  # is heard (`reader`).
+  # Both values were read from the sensors, no longer ago than `stale_after_ms`.
+  measured: 1
+  # They were read, but longer ago. The last values are still sent.
+  stale: 2
+  # At least one could not be read and holds no_reading. The other may be good.
+  sensor_fault: 3
+  # Made up by a bench that has no sensor.
+  synthetic: 4
+
+# Counts the 10 ms moments, 0 to 255 and round again. A moment without a frame
+# is a gap in it.
+counter: {byte: 5}
+# CRC-8 SAE J1850 (polynomial 0x1D, start 0xFF, inverted) over the id, as two
+# bytes, and bytes 0 to 5.
+checksum: {byte: 6}
+
+# The ECM recomputes the correction this is for about every 20 ms (H10).
+stale_after_ms: 20
+# The barometer is the ECM's own (PID 0x33, 1 kPa steps, asked every 1 to 15 s).
+# 1 kPa is about 100 m of climb.
+baro_stale_after_s: 120
+
+# Longer than two periods, so that one missing frame is no silence.
+silence_ms: 25
+
+reader: >-
+  Use the values only when the checksum is right, the status is `measured` and the
+  counter has moved. After more than `silence_ms` without a frame, and at the very
+  start, use nothing for the next `silence_ms`: the controller repeats a frame that
+  nobody acknowledged until a module does, CANary cannot take it back, and there can
+  be two. They arrive back to back when a module wakes, can be hours old, and still
+  say `measured`. Anything else, `synthetic` included, and silence for a few periods,
+  is no measurement: fall back to a table held in flash. FeedReader in
+  src/vehicle/measurement_feed.py does this.

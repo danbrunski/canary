@@ -4,6 +4,9 @@ Description=CANary ADC reader: reads the HAT's analog sensors on time, whatever 
 # builds the program, and enables or disables this unit to match the config.
 # The daemon tells it which device to read and how, so there is nothing to set
 # here. Until a daemon has connected it leaves the chip alone.
+# It also holds the measurement feed (H10.12, `hardware.measurement_feed`), which
+# sends on the vehicle's CAN bus. Only the daemon can start that, a fraction of a
+# second at a time, and only once the operator has armed it.
 # No dependency on canary.service in either direction: outliving the daemon is
 # the point.
 After=systemd-tmpfiles-setup.service

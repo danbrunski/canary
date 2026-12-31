@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use canary_acq::adc::{Adc, Burst, Setup, Timing};
+use canary_acq::adc::{Adc, Burst, Newest, Setup, Timing};
 use canary_acq::ads8688a::{Ads8688a, Fault};
 use canary_acq::server::{connect, Server, Shared};
 use canary_acq::spi::{Bus, Frame};
@@ -168,6 +168,7 @@ impl Drop for Chip {
 
 struct Running {
     path: PathBuf,
+    newest: Arc<Newest>,
     bench: Arc<Bench>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -175,9 +176,10 @@ struct Running {
 
 fn serve() -> Running {
     let (path, stop) = (socket_path(), Arc::new(AtomicBool::new(false)));
-    let bench = Arc::new(Bench::default());
+    let (bench, newest) = (Arc::new(Bench::default()), Arc::new(Newest::default()));
     let thread = {
         let (path, stop, bench) = (path.clone(), stop.clone(), bench.clone());
+        let newest = newest.clone();
         thread::spawn(move || {
             let shared = Shared::new(100_000);
             let mut server = Server::bind(&path, &shared).unwrap();
@@ -193,7 +195,7 @@ fn serve() -> Running {
                     selected: 0,
                 })
             };
-            let mut adc = Adc::new(&shared, Timing::default(), open);
+            let mut adc = Adc::new(&shared, Timing::default(), open).leaving_newest_in(newest);
             server
                 .run(&mut adc, Duration::from_millis(2), &stop)
                 .unwrap();
@@ -202,6 +204,7 @@ fn serve() -> Running {
     wait_for(|| connect(&path).is_ok());
     Running {
         path,
+        newest,
         bench,
         stop,
         thread: Some(thread),
@@ -290,6 +293,19 @@ fn readings_go_on_while_the_daemon_is_restarted() {
     // This machine may be busy, so not every one.
     let (last, first) = (before[before.len() - 1].slot, after[0].slot);
     assert!(first - last < 40, "{last} then {first}");
+}
+
+/// The feed's thread takes each reading from there (`feed.rs`): without it every
+/// frame on the vehicle's bus is a sensor fault.
+#[test]
+fn each_reading_is_left_for_the_measurement_feed_as_it_is_taken() {
+    let running = serve();
+    assert_eq!(running.newest.get(), None);
+    let daemon = subscribed(&running, &setup(&[0, 1, 4]));
+    take(&daemon, |seen| seen.len() >= 5);
+    let first = running.newest.get().expect("a reading");
+    assert_eq!(first.codes, [7, 1007, 0, 0, 4007, 0, 0, 0]);
+    wait_for(|| running.newest.get().is_some_and(|b| b.slot > first.slot));
 }
 
 #[test]

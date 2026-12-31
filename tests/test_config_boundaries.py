@@ -414,7 +414,7 @@ def test_every_model_resolves_its_annotations_in_the_module_that_owns_it() -> No
         and issubclass(value, BaseModel)
         and value.__module__.startswith(f"{FACADE}.")
     }
-    assert len(models) == 41  # +CanReceiverConfig (H10.6, 2026-12-29)
+    assert len(models) == 42  # +MeasurementFeedConfig (H10.12, 2026-12-31)
     for name, cls in models.items():
         assert cls.__pydantic_complete__, name
         typing.get_type_hints(cls)

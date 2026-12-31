@@ -232,6 +232,19 @@ While `canary-adc` holds the chip, the bring-up command
 (`python -m src.collection.hat_adc_collector`) is refused: stop the service
 first. In this mode the sensor supply stays on when the daemon stops.
 
+### Measurement feed (experiment, off)
+
+`canary-adc` can also send pressure ratio and charge temperature on the vehicle's
+CAN bus every 10 ms (H10.12). No module listens to it yet. Under `hardware:`, set
+`measurement_feed: {enabled: true}` beside `hat_adc: {enabled: true, reader:
+process}`. A bench HAT without the ADC sends made-up readings instead, marked as
+such: `measurement_feed: {enabled: true, source: synthetic}`, with `hat_adc` off.
+Then run `sudo canary-update`.
+
+That alone sends nothing. `POST /control/measurement-feed` arms it
+([headless API](headless-api.md#measurement-feed)), until it is disarmed or the
+daemon restarts.
+
 ## 5. Build The Dashboard
 
 `install_pi.sh` builds the browser dashboard (`pnpm install --frozen-lockfile

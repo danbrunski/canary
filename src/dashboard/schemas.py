@@ -329,6 +329,15 @@ class PassiveModeRequest(StrictModel):
     ttl_seconds: float | None = Field(default=None, gt=0.0, le=3600.0)
 
 
+class MeasurementFeedRequest(StrictModel):
+    """Arm or disarm the measurement feed on the vehicle's bus (H10.12).
+
+    See src/collection/measurement_feed.py. Arming does not survive a restart
+    of the daemon."""
+
+    armed: bool
+
+
 class BusBudgetRequest(StrictModel):
     """Override the OBD request-rate budget for a bounded capture.
 

@@ -38,6 +38,7 @@ from src.collection import (
 )
 from src.collection.kline.actions import KLINE_ACTIONS
 from src.collection.kline.sessions import MODULE_SESSIONS
+from src.collection.measurement_feed import MEASUREMENT_FEED
 from src.collection.vehicle_power import VEHICLE_POWER
 from src.vehicle.profiles import record_resolution
 
@@ -54,6 +55,7 @@ COVERED_MODULES: frozenset[str] = frozenset(
         "hat_revision.py",
         "kline/actions.py",
         "kline/sessions.py",
+        "measurement_feed.py",
         "private_traffic.py",
         "queueing.py",
         "tuning_profile.py",
@@ -75,6 +77,7 @@ COVERED_GLOBALS: frozenset[tuple[str, str]] = frozenset(
         ("hat_revision.py", "_fitted"),
         ("kline/actions.py", "KLINE_ACTIONS"),
         ("kline/sessions.py", "MODULE_SESSIONS"),
+        ("measurement_feed.py", "MEASUREMENT_FEED"),
         ("private_traffic.py", "_dropped"),
         ("queueing.py", "_CAN_FRAME_DROP_LOGS"),
         ("queueing.py", "_UNATTRIBUTED_QUEUE_DROPS"),
@@ -95,6 +98,8 @@ def reset_process_state_for_tests() -> None:
     Order matters: disarming the gate bumps the capture generation and marks
     the capture ledger, so those two are reset last.
     """
+    # A test's feed must not go on sending into the next one's.
+    MEASUREMENT_FEED.reset()
     # Persistence off first, so the disarm below does not delete a state
     # file another test (or the daemon it started) wrote (D03.30).
     tx_gate.configure_persistence(None)

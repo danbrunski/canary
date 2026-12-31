@@ -1,9 +1,10 @@
 //! Reading the ADC on time.
 //!
 //! One thread does nothing but wait for each burst's moment and read the chip.
-//! Once it is running it takes no lock, allocates nothing and writes nothing
+//! Once it is running it waits for no lock, allocates nothing and writes nothing
 //! anywhere: a burst goes into a queue of fixed size, and [`Adc::pump`], on the
-//! serving thread, moves it on from there.
+//! serving thread, moves it on from there. The newest one is also left in
+//! [`Newest`], for the measurement feed (`feed.rs`).
 //!
 //! The daemon says how to read ([`Setup`]), so `canary.yaml` stays the one place
 //! that decides it. Reading then goes on whether or not a daemon is connected.
@@ -11,7 +12,7 @@
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, TryLockError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -54,6 +55,31 @@ pub struct Burst {
     pub inputs: u8,
     /// The range code they were read on.
     pub range: u8,
+}
+
+/// The newest burst, for a reader that cannot wait for a batch.
+#[derive(Default)]
+pub struct Newest(Mutex<Option<Burst>>);
+
+impl Newest {
+    /// Never waits: a reader is copying the one before for a moment, and the
+    /// next burst replaces this one 2 ms later.
+    fn put(&self, burst: Burst) {
+        match self.0.try_lock() {
+            Ok(mut newest) => *newest = Some(burst),
+            Err(TryLockError::Poisoned(newest)) => *newest.into_inner() = Some(burst),
+            Err(TryLockError::WouldBlock) => {}
+        }
+    }
+
+    pub fn get(&self) -> Option<Burst> {
+        *self.0.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    /// Leave `burst` there (the tests' ADC).
+    pub fn set(&self, burst: Option<Burst>) {
+        *self.0.lock().unwrap_or_else(|error| error.into_inner()) = burst;
+    }
 }
 
 impl Record for Burst {
@@ -144,6 +170,29 @@ pub struct Timing {
     pub processor: Option<usize>,
 }
 
+impl Timing {
+    /// Put the calling thread on it. Returns whether it is at real-time
+    /// priority; what could not be had is said, with `what` the thread does.
+    pub fn apply(self, what: &str) -> bool {
+        sys::set_exact_wakeups();
+        if let Some(processor) = self.processor {
+            if let Err(error) = sys::pin_to(processor) {
+                eprintln!("{what} is not kept on processor {processor}: {error}");
+            }
+        }
+        let Some(priority) = self.priority else {
+            return false;
+        };
+        match sys::set_realtime(priority) {
+            Ok(()) => true,
+            Err(error) => {
+                eprintln!("{what} is not at real-time priority: {error}");
+                false
+            }
+        }
+    }
+}
+
 /// What the timing thread tells the serving thread besides bursts.
 #[derive(Default)]
 struct Link {
@@ -168,6 +217,7 @@ pub struct Adc<'a, F> {
     shared: &'a Shared<Burst>,
     open: F,
     timing: Timing,
+    newest: Arc<Newest>,
     setup: Option<Setup>,
     running: Option<Running>,
     retry_at: Instant,
@@ -186,6 +236,7 @@ where
             shared,
             open,
             timing,
+            newest: Arc::default(),
             setup: None,
             running: None,
             retry_at: Instant::now(),
@@ -194,13 +245,20 @@ where
         }
     }
 
+    /// Also leave each burst in `newest`.
+    pub fn leaving_newest_in(mut self, newest: Arc<Newest>) -> Self {
+        self.newest = newest;
+        self
+    }
+
     fn start(&mut self, setup: Setup) -> io::Result<()> {
         let link = Arc::new(Link::default());
         let (sender, bursts) = sync_channel(QUEUE);
         let (open, timing, its_link) = (self.open.clone(), self.timing, link.clone());
+        let newest = self.newest.clone();
         let thread = thread::Builder::new()
             .name("adc-timing".into())
-            .spawn(move || read_until_stopped(open, &setup, timing, &its_link, &sender))?;
+            .spawn(move || read_until_stopped(open, &setup, timing, &its_link, &newest, &sender))?;
         self.running = Some(Running {
             link,
             bursts,
@@ -322,31 +380,23 @@ fn read_until_stopped<B: Bus>(
     setup: &Setup,
     timing: Timing,
     link: &Link,
+    newest: &Newest,
     bursts: &SyncSender<Burst>,
 ) -> Result<(), String> {
     let bus = open(setup).map_err(|error| format!("{}: {error}", setup.device))?;
     let mut chip = Ads8688a::new(bus, &setup.inputs, setup.range)?;
     chip.configure().map_err(|fault| fault.to_string())?;
-    sys::set_exact_wakeups();
-    if let Some(processor) = timing.processor {
-        if let Err(error) = sys::pin_to(processor) {
-            eprintln!("the ADC is not kept on processor {processor}: {error}");
-        }
-    }
-    if let Some(priority) = timing.priority {
-        match sys::set_realtime(priority) {
-            Ok(()) => link.realtime.store(true, Ordering::Relaxed),
-            Err(error) => eprintln!("the ADC is not read at real-time priority: {error}"),
-        }
-    }
+    link.realtime
+        .store(timing.apply("reading the ADC"), Ordering::Relaxed);
     link.up.store(true, Ordering::Relaxed);
-    read_on_time(&mut chip, setup, link, bursts)
+    read_on_time(&mut chip, setup, link, newest, bursts)
 }
 
 fn read_on_time<B: Bus>(
     chip: &mut Ads8688a<B>,
     setup: &Setup,
     link: &Link,
+    newest: &Newest,
     bursts: &SyncSender<Burst>,
 ) -> Result<(), String> {
     let (period, inputs) = (setup.period_ns(), setup.input_bits());
@@ -377,6 +427,7 @@ fn read_on_time<B: Bus>(
                     inputs,
                     range: setup.range,
                 };
+                newest.put(burst);
                 // Fails only when the queue is full, and never waits.
                 if bursts.try_send(burst).is_err() {
                     link.dropped.fetch_add(1, Ordering::Relaxed);
@@ -397,11 +448,11 @@ fn read_on_time<B: Bus>(
 
 /// The slot after `slot`. When whole ones have been missed, the latest one that
 /// has begun: a train of late bursts would hold the CAN controller's bus.
-fn next_slot(slot: i64, now: i64, period: i64) -> i64 {
+pub(crate) fn next_slot(slot: i64, now: i64, period: i64) -> i64 {
     (slot + 1).max(now / period)
 }
 
-fn microseconds(nanoseconds: i64) -> u32 {
+pub(crate) fn microseconds(nanoseconds: i64) -> u32 {
     u32::try_from(nanoseconds / 1000).unwrap_or(u32::MAX)
 }
 

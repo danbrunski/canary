@@ -1,0 +1,60 @@
+schema_version: 1
+# Every arbitration id known on this generation's vehicle bus: what has been
+# heard, what the ECM's program names, and what testers use. Its reader is
+# src/vehicle/measurement_feed.py, which refuses to send on any of them. Add an
+# id here when a capture shows a new one.
+#
+# The bus is 500 kbit/s with 11-bit ids. Count a vehicle with
+# tools/count_can_ids.py. Besides the recordings below, the candump logs of the
+# UpRev flashes and of 2026-10-04 were looked through.
+
+# The profiles whose own recordings are in here. Sending is refused on any other
+# vehicle of this generation: it may have modules, and ids, that these two lack.
+counted_on:
+  nissan-xterra-2008: >-
+    2026-12-31: 444,190,153 CAN rows in 462 recordings, 2026-05-18 to 12-31, at key
+    on, idle and on drives.
+  5n1an08w28c539868: >-
+    2026-12-31: 37,910 CAN rows in one recording of the bench ECM alone, 2026-12-29.
+    Nine ids and the controller's errors, all of them among the truck's.
+
+broadcast:
+  ids: [0x002, 0x1F9, 0x215, 0x216, 0x231, 0x233, 0x23D, 0x23E, 0x280, 0x284, 0x285,
+        0x29E, 0x2A0, 0x2A5, 0x2D1, 0x2DE, 0x342, 0x354, 0x358, 0x35D, 0x385, 0x512,
+        0x551, 0x590, 0x5C5, 0x60D, 0x625, 0x682, 0x6F7, 0x794]
+  evidence: >-
+    Heard in 99 to 454 recordings each. 0x342, 0x512 and 0x682 only a few times
+    per key-on.
+
+firmware:
+  ids: [0x232, 0x234, 0x236, 0x251, 0x253, 0x254, 0x255, 0x2A8, 0x54C, 0x611]
+  evidence: >-
+    Never heard. The 2008's ECM program has builders or handlers for them
+    (docs/ecu-firmware-analysis.md, "The CAN frames the ECM builds and reads"):
+    0x251 to 0x255 are the automatic transmission's, which another vehicle of
+    this generation has.
+
+error_classes:
+  ids: [0x004, 0x040, 0x100, 0x204]
+  evidence: >-
+    Not ids: the CAN controller's own error frames, which SocketCAN numbers by
+    class. 0x004 (receive buffer or error limit) 16,447 rows in 193 recordings,
+    0x204 (the same with error counters) 3,313 in 24, 0x040 (bus off) 2,449 in 16,
+    0x100 (restarted) 11 in 2. Recordings before late 2026 do not mark them as
+    errors.
+
+once:
+  ids: [0x000, 0x23F, 0x557, 0x600, 0x602]
+  evidence: >-
+    Unexplained: 0x602 20 rows in 18 recordings, 0x600 4 in 3, the others one row
+    each.
+
+# Everything a tester, a module's diagnostics or a flash kernel uses. The whole
+# range is reserved, seen or not.
+diagnostic:
+  first: 0x700
+  last: 0x7FF
+  evidence: >-
+    ECM 0x7E0/0x7E8, functional 0x7DF, BCM 0x745/0x765, 0x740 to 0x77F from
+    module scans, and the flash loader's 0x742, 0x743, 0x762 and 0x763. The
+    daemon's own OBD socket receives this range and nothing else.

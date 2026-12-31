@@ -321,8 +321,8 @@ class HandoffStats:
 
     ``accepted + dropped`` equals every record ever pushed, so C03-style loss
     attribution can reconcile against the producer's own count. ``dropped``
-    is loss *before* the asyncio queue (buffer full, or pushed after
-    :meth:`ThreadHandoff.close`); queue-full drops are the ``on_drop``
+    is loss *before* the asyncio queue (buffer full, pushed after
+    :meth:`ThreadHandoff.close`, or an error on the way in); queue-full drops are the ``on_drop``
     callback's to count, they are a different cause.
     """
 
@@ -445,6 +445,7 @@ class ThreadHandoff:
         self._buffer: deque[TelemetryRecord] = deque()
         self._scheduled = False
         self._closed = False
+        self._put_failed = False
         self._accepted = 0
         self._dropped = 0
         self._high_water = 0
@@ -495,7 +496,7 @@ class ThreadHandoff:
             self._buffer.clear()
             self._scheduled = False
         for record in pending:
-            put_nowait_or_drop(self._queue, record, on_drop=self._on_drop)
+            self._put(record)
         # Last chance for this handoff: a burst that ended with the producer is
         # summarized here or never. close() is once per lifetime, so forcing
         # past the interval cannot amplify anything.
@@ -538,7 +539,7 @@ class ThreadHandoff:
             self._scheduled = remaining > 0
             self._drains += 1
         for record in batch:
-            put_nowait_or_drop(self._queue, record, on_drop=self._on_drop)
+            self._put(record)
         if remaining:
             self._loop.call_soon(self._drain)
         else:
@@ -546,6 +547,22 @@ class ThreadHandoff:
             # One drain callback per loop turn, so this needs no hot-path guard
             # and covers the ingest-queue counter's tail too.
             self._flush_drop_logs()
+
+    def _put(self, record: TelemetryRecord) -> None:
+        """One record onto the queue. Whatever the queue or ``on_drop`` raises
+        costs that record and is counted. It must not end the drain: the rest of
+        the batch would be lost, and with more waiting no drain would run again."""
+        try:
+            put_nowait_or_drop(self._queue, record, on_drop=self._on_drop)
+        except Exception:
+            with self._lock:
+                self._accepted -= 1
+                self._dropped += 1
+            if not self._put_failed:
+                self._put_failed = True
+                log.exception(
+                    "a record could not be queued (logged once)", extra=self._drop_log_extra()
+                )
 
     def _log_drop(self, record: TelemetryRecord) -> None:
         self._drop_log.record(

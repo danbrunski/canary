@@ -13,16 +13,23 @@ from fastapi import APIRouter, HTTPException
 
 from src.collection import bus_budget, tx_gate
 from src.collection.discovery import registry_snapshot, reset_discovery
+from src.collection.measurement_feed import (
+    MEASUREMENT_FEED,
+    FeedRefusedError,
+    order_for,
+)
 from src.control.can_activity import CanActivityBusError, capture_can_activity
 from src.control.obd_request import AdHocRequestBusError, execute_ad_hoc_request
 from src.dashboard.app_context import AppContext
 from src.dashboard.schemas import (
     BusBudgetRequest,
     CanActivityRequest,
+    MeasurementFeedRequest,
     ObdRequestRequest,
     PassiveModeRequest,
     TriggerPollRequest,
 )
+from src.vehicle_state import running_replay_id
 
 
 def build_router(ctx: AppContext) -> APIRouter:
@@ -115,6 +122,30 @@ def build_router(ctx: AppContext) -> APIRouter:
         )
         payload = {"passive": tx_gate.snapshot(), "previous_enabled": previous}
         publish_control_event("passive", "ok", payload)
+        return payload
+
+    @router.get("/control/measurement-feed")
+    def get_control_measurement_feed() -> dict[str, Any]:
+        return {"measurement_feed": MEASUREMENT_FEED.snapshot()}
+
+    @router.post("/control/measurement-feed")
+    def post_control_measurement_feed(request: MeasurementFeedRequest) -> dict[str, Any]:
+        """Arm or disarm sending pressure ratio and charge temperature on the
+        bus (H10.12). There is no MCP tool for it: the operator arms it."""
+        if request.armed:
+            try:
+                MEASUREMENT_FEED.arm(
+                    order_for(config),
+                    replaying=lambda: running_replay_id(ctx.replay_controller) is not None,
+                )
+            except FeedRefusedError as exc:
+                raise HTTPException(
+                    status_code=409, detail={"error": exc.reason, "message": exc.detail}
+                ) from exc
+        else:
+            MEASUREMENT_FEED.disarm("disarmed by the operator")
+        payload = {"measurement_feed": MEASUREMENT_FEED.snapshot()}
+        publish_control_event("measurement_feed", "ok", payload)
         return payload
 
     @router.get("/control/bus-budget")

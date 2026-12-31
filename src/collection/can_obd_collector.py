@@ -65,7 +65,7 @@ from src.collection.vehicle_power import (
     VEHICLE_POWER,
     VehiclePower,
     classify_supply,
-    is_tester_request,
+    tells_a_module_is_awake,
 )
 from src.config import CanBusConfig, VehicleConfig
 from src.session import SessionPaths
@@ -114,7 +114,7 @@ async def listen_until_awake(
     within milliseconds."""
 
     def wakes(msg: can.Message) -> bool:
-        if is_tester_request(msg.arbitration_id):
+        if not tells_a_module_is_awake(msg.arbitration_id, is_error=msg.is_error_frame):
             return False
         return slept_at is None or msg.timestamp > slept_at
 

@@ -7,7 +7,9 @@ remove the others::
 
 prints one program per line, each also the name of its systemd service. With
 ``--required`` it leaves out what the config only uses if it is there: a Pi
-where that cannot be built goes without.
+where that cannot be built goes without. With ``--recording`` it prints only those
+that hold records for the daemon, which are not replaced before it has taken them.
+``canary-adc`` holds none where only the measurement feed uses it.
 """
 
 from __future__ import annotations
@@ -41,27 +43,33 @@ def uses_can_receiver(hardware: HardwareConfig) -> bool:
     return wants_can_receiver(hardware) and os.access(INSTALLED / "canary-can-rx", os.X_OK)
 
 
-def programs_for(config: CanaryConfig, *, required: bool = False) -> tuple[str, ...]:
+def programs_for(
+    config: CanaryConfig, *, required: bool = False, recording: bool = False
+) -> tuple[str, ...]:
     hardware = config.hardware
+    reads_adc = hardware.hat_adc.reader == "process" and (
+        hardware.hat_adc.enabled or hardware.supply_voltage.enabled
+    )
     wanted = {
         "canary-can-rx": hardware.can_receiver.mode == "process"
         or (not required and wants_can_receiver(hardware)),
-        "canary-adc": hardware.hat_adc.reader == "process"
-        and (hardware.hat_adc.enabled or hardware.supply_voltage.enabled),
+        "canary-adc": reads_adc or (hardware.measurement_feed.enabled and not recording),
     }
     return tuple(name for name in PROGRAMS if wanted[name])
 
 
 def main(argv: list[str]) -> int:
-    required = "--required" in argv
-    paths = [argument for argument in argv if argument != "--required"]
+    required, recording = "--required" in argv, "--recording" in argv
+    paths = [argument for argument in argv if argument not in ("--required", "--recording")]
     if len(paths) != 1:
         print(
-            "usage: python -m src.collection.acquisition_programs [--required] <canary.yaml>",
+            "usage: python -m src.collection.acquisition_programs "
+            "[--required | --recording] <canary.yaml>",
             file=sys.stderr,
         )
         return 2
-    for name in programs_for(CanaryConfig.from_yaml(Path(paths[0])), required=required):
+    config = CanaryConfig.from_yaml(Path(paths[0]))
+    for name in programs_for(config, required=required, recording=recording):
         print(name)
     return 0
 

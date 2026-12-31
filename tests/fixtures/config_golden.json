@@ -4536,6 +4536,10 @@
      [
       "_receiver_needs_socketcan",
       "after"
+     ],
+     [
+      "_feed_has_its_source",
+      "after"
      ]
     ]
    },
@@ -4749,6 +4753,24 @@
     },
     {
      "alias": null,
+     "annotation": "MeasurementFeedConfig",
+     "constraints": [],
+     "default": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
+     },
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "measurement_feed",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    },
+    {
+     "alias": null,
      "annotation": "UsbAdcConfig",
      "constraints": [],
      "default": {
@@ -4793,6 +4815,7 @@
     }
    ],
    "methods": [
+    "_feed_has_its_source",
     "_receiver_needs_socketcan"
    ],
    "model_config": {
@@ -6249,6 +6272,75 @@
    "mro": [
     "LSTMAutoencoderConfig",
     "_SequenceTrainingConfig"
+   ],
+   "private": {}
+  },
+  "MeasurementFeedConfig": {
+   "decorators": {
+    "computed_fields": [],
+    "field_serializers": [],
+    "field_validators": [],
+    "model_serializers": [],
+    "model_validators": []
+   },
+   "defaults": {
+    "ok": {
+     "enabled": false,
+     "socket": "/run/canary/feed.sock",
+     "source": "adc"
+    }
+   },
+   "doc": "Sending pressure ratio and charge temperature on the vehicle's CAN bus\n(H10.12). ``src.collection.measurement_feed``.\n\n``enabled`` sends nothing. It lets the operator arm the feed (``POST\n/control/measurement-feed``), and has ``canary-adc`` installed, the program\nthat does the sending. Arming is not a setting: it ends with the daemon.\n\n``source``: ``adc`` sends what ``canary-adc`` reads from the TMAP.\n``synthetic`` sends made-up values, marked as such in every frame, for a\nbench whose HAT has no ADC. It is refused where there is one.",
+   "fields": [
+    {
+     "alias": null,
+     "annotation": "bool",
+     "constraints": [],
+     "default": false,
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "enabled",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    },
+    {
+     "alias": null,
+     "annotation": "Literal['adc', 'synthetic']",
+     "constraints": [],
+     "default": "adc",
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "source",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    },
+    {
+     "alias": null,
+     "annotation": "Path",
+     "constraints": [],
+     "default": "/run/canary/feed.sock",
+     "description": null,
+     "exclude": null,
+     "frozen": null,
+     "json_schema_extra": null,
+     "name": "socket",
+     "serialization_alias": null,
+     "title": null,
+     "validation_alias": null
+    }
+   ],
+   "methods": [],
+   "model_config": {
+    "extra": "forbid"
+   },
+   "mro": [
+    "MeasurementFeedConfig"
    ],
    "private": {}
   },
@@ -9335,6 +9427,11 @@
       "sniff": true,
       "tty": "/dev/ttyAMA0"
      },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
+     },
      "power_board": "none",
      "sensor_can": {
       "bitrate": 500000,
@@ -9862,6 +9959,11 @@
       "sniff": true,
       "tty": "/dev/ttyAMA0"
      },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
+     },
      "power_board": "none",
      "sensor_can": {
       "bitrate": 500000,
@@ -10224,6 +10326,7 @@
      "hat_revision",
      "imu",
      "kline",
+     "measurement_feed",
      "power_board",
      "sensor_can",
      "supply_voltage",
@@ -10515,6 +10618,11 @@
       "pullup_gpio": null,
       "sniff": true,
       "tty": "/dev/ttyAMA0"
+     },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
      },
      "power_board": "none",
      "sensor_can": {
@@ -10926,6 +11034,11 @@
       "sniff": true,
       "tty": "/dev/ttyAMA0"
      },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
+     },
      "power_board": "none",
      "sensor_can": {
       "bitrate": 500000,
@@ -11288,6 +11401,7 @@
      "hat_revision",
      "imu",
      "kline",
+     "measurement_feed",
      "power_board",
      "sensor_can",
      "supply_voltage",
@@ -11579,6 +11693,11 @@
       "pullup_gpio": null,
       "sniff": true,
       "tty": "/dev/ttyAMA0"
+     },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
      },
      "power_board": "none",
      "sensor_can": {
@@ -12003,6 +12122,11 @@
       "pullup_gpio": null,
       "sniff": true,
       "tty": "/dev/ttyAMA0"
+     },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
      },
      "power_board": "none",
      "sensor_can": {
@@ -12682,6 +12806,11 @@
       "pullup_gpio": null,
       "sniff": true,
       "tty": "/dev/ttyAMA0"
+     },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
      },
      "power_board": "none",
      "sensor_can": {
@@ -13600,6 +13729,11 @@
       "pullup_gpio": null,
       "sniff": true,
       "tty": "/dev/ttyAMA0"
+     },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
      },
      "power_board": "none",
      "sensor_can": {
@@ -14580,6 +14714,11 @@
       "sniff": true,
       "tty": "/dev/ttyAMA0"
      },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
+     },
      "power_board": "none",
      "sensor_can": {
       "bitrate": 500000,
@@ -15495,6 +15634,11 @@
       "sniff": true,
       "tty": "/dev/ttyAMA0"
      },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
+     },
      "power_board": "none",
      "sensor_can": {
       "bitrate": 500000,
@@ -15857,6 +16001,7 @@
      "hat_revision",
      "imu",
      "kline",
+     "measurement_feed",
      "power_board",
      "sensor_can",
      "supply_voltage",
@@ -16148,6 +16293,11 @@
       "pullup_gpio": null,
       "sniff": true,
       "tty": "/dev/ttyAMA0"
+     },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
      },
      "power_board": "none",
      "sensor_can": {
@@ -16581,6 +16731,11 @@
       "pullup_gpio": null,
       "sniff": true,
       "tty": "/dev/ttyAMA0"
+     },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
      },
      "power_board": "none",
      "sensor_can": {
@@ -17088,6 +17243,7 @@
      "hat_revision",
      "imu",
      "kline",
+     "measurement_feed",
      "power_board",
      "sensor_can",
      "supply_voltage",
@@ -17388,6 +17544,11 @@
       "pullup_gpio": null,
       "sniff": true,
       "tty": "/dev/ttyAMA0"
+     },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
      },
      "power_board": "none",
      "sensor_can": {
@@ -17957,6 +18118,11 @@
       "sniff": true,
       "tty": "/dev/ttyAMA0"
      },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
+     },
      "power_board": "none",
      "sensor_can": {
       "bitrate": 500000,
@@ -18302,6 +18468,7 @@
      "hat_revision",
      "imu",
      "kline",
+     "measurement_feed",
      "power_board",
      "sensor_can",
      "supply_voltage",
@@ -18593,6 +18760,11 @@
       "pullup_gpio": null,
       "sniff": true,
       "tty": "/dev/ttyAMA0"
+     },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
      },
      "power_board": "none",
      "sensor_can": {
@@ -19000,6 +19172,11 @@
       "pullup_gpio": null,
       "sniff": true,
       "tty": "/dev/ttyAMA0"
+     },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
      },
      "power_board": "none",
      "sensor_can": {
@@ -19513,6 +19690,11 @@
       "pullup_gpio": null,
       "sniff": true,
       "tty": "/dev/ttyAMA0"
+     },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
      },
      "power_board": "none",
      "sensor_can": {
@@ -20329,6 +20511,11 @@
       "pullup_gpio": null,
       "sniff": true,
       "tty": "/dev/ttyAMA0"
+     },
+     "measurement_feed": {
+      "enabled": false,
+      "socket": "/run/canary/feed.sock",
+      "source": "adc"
      },
      "power_board": "none",
      "sensor_can": {
@@ -22921,6 +23108,7 @@
        "hat_revision",
        "imu",
        "kline",
+       "measurement_feed",
        "power_board",
        "sensor_can",
        "supply_voltage",
@@ -23368,7 +23556,7 @@
    "AutoTagConfig": "854532402701043c94e3fbcbeabfcb4c55bf4dbe98e490628def8a6eddbf6879",
    "CanBusConfig": "bd87c3879adcff6ddc4a06b2ed1ae7f1a20625abca1fa40bf2b60e631c36053f",
    "CanReceiverConfig": "ddfe454297bb13a5089a70e3d3be2ce9f7ddea9edebe6ff2f4b786ec230e798d",
-   "CanaryConfig": "c74b53e5babadaf13ebace9728fd1c0d1c63dc24d4b57c133fb0158f0fc35628",
+   "CanaryConfig": "b8f829ccf0e3577174182ca042394589af768070f8d48de932e4bb9f89345093",
    "CollectionConfig": "68761c8c1f58cf521444cf2ac6d7aeddb216f9fae1f877b56a6bd7c615bbb7cf",
    "CommitteesConfig": "9eb7046514943dd0444615e211830127965478958085f3db5e1691964eab8cbc",
    "CompanionConfig": "8002ff2c0312e9cc9801f7b06f1928332bfec8e3df86d0e4cebded3ea1f5f9f9",
@@ -23378,7 +23566,7 @@
    "EcuFlashConfig": "5a85d7a68bce701a91569aad9f13f479a0421898862b0826c6b74b6c71ff0d8b",
    "FusionConfig": "64ff6779ffadcdd5a69151de887585f0b81a3b618c5f33d405c487724e6848ec",
    "GpsConfig": "f6fb1ecdfeda60fd1f9e36aa57d14068fa3ae74bc973b69fcad0815d2f19e0d7",
-   "HardwareConfig": "cde34dc240a3a119cdba2d88e7980a09f407c870b615e2b294b4bd2ddc970222",
+   "HardwareConfig": "e68b0b63053593fdaddb0946ccb3f0a7b048cb789b344a5c45a39cbf69655435",
    "HatAdcConfig": "3a5f5646f5f6599d4bf37e61a72bd2d9c1d270cf9bb8eb7c5c720809e854597c",
    "IdleShutdownConfig": "33e046fe129cb22c3f4b282f03b6ac639da3ce5cfde05a9c836a06059f853000",
    "ImuConfig": "63608cdc6cb108a5fec8255ce066c85c8eb29925e26bfa4433cbabf70d76a096",
@@ -23386,6 +23574,7 @@
    "KlineConfig": "d0ed19891944fbb7578f60b062e3d5a723c1b190518fcfa0ac07b31a2d02b4dc",
    "LLMAssistConfig": "1a94ebd77f540053c65afc6cc8fa6c41c10e0ae0e4d3ca4ec2387489a4b8dc15",
    "LSTMAutoencoderConfig": "8dddb0a4aeea2e856980d3343356db19b40879e3f5a05726f919aa9d3940dad2",
+   "MeasurementFeedConfig": "6788d8066dfebe86efbfcc64fac4efc829b3d8abee2b52c856302d7d3d79bb8e",
    "ModelsConfig": "f522d5aa269c7f08244ff4b59305cdcb66996ac85677256cc8039e16e65eb996",
    "NonvolatileWriteConfig": "210819703ba391ed9707fff6f338186327c25bad9ad9058702c1a0d477f4a3bc",
    "NotificationsConfig": "aa613d551cdd1dc5d66c7afedcbe8d76d38029658aac6c17298ee1819154d66d",
@@ -24499,6 +24688,14 @@
         "tty": "/dev/ttyAMA0"
        }
       },
+      "measurement_feed": {
+       "$ref": "#/$defs/MeasurementFeedConfig",
+       "default": {
+        "enabled": false,
+        "socket": "/run/canary/feed.sock",
+        "source": "adc"
+       }
+      },
       "power_board": {
        "default": "none",
        "enum": [
@@ -25095,6 +25292,34 @@
       "threshold_k"
      ],
      "title": "LSTMAutoencoderConfig",
+     "type": "object"
+    },
+    "MeasurementFeedConfig": {
+     "additionalProperties": false,
+     "description": "Sending pressure ratio and charge temperature on the vehicle's CAN bus\n(H10.12). ``src.collection.measurement_feed``.\n\n``enabled`` sends nothing. It lets the operator arm the feed (``POST\n/control/measurement-feed``), and has ``canary-adc`` installed, the program\nthat does the sending. Arming is not a setting: it ends with the daemon.\n\n``source``: ``adc`` sends what ``canary-adc`` reads from the TMAP.\n``synthetic`` sends made-up values, marked as such in every frame, for a\nbench whose HAT has no ADC. It is refused where there is one.",
+     "properties": {
+      "enabled": {
+       "default": false,
+       "title": "Enabled",
+       "type": "boolean"
+      },
+      "socket": {
+       "default": "/run/canary/feed.sock",
+       "format": "path",
+       "title": "Socket",
+       "type": "string"
+      },
+      "source": {
+       "default": "adc",
+       "enum": [
+        "adc",
+        "synthetic"
+       ],
+       "title": "Source",
+       "type": "string"
+      }
+     },
+     "title": "MeasurementFeedConfig",
      "type": "object"
     },
     "ModelsConfig": {
@@ -27437,6 +27662,14 @@
         "tty": "/dev/ttyAMA0"
        }
       },
+      "measurement_feed": {
+       "$ref": "#/$defs/MeasurementFeedConfig",
+       "default": {
+        "enabled": false,
+        "socket": "/run/canary/feed.sock",
+        "source": "adc"
+       }
+      },
       "power_board": {
        "default": "none",
        "enum": [
@@ -28033,6 +28266,34 @@
       "threshold_k"
      ],
      "title": "LSTMAutoencoderConfig",
+     "type": "object"
+    },
+    "MeasurementFeedConfig": {
+     "additionalProperties": false,
+     "description": "Sending pressure ratio and charge temperature on the vehicle's CAN bus\n(H10.12). ``src.collection.measurement_feed``.\n\n``enabled`` sends nothing. It lets the operator arm the feed (``POST\n/control/measurement-feed``), and has ``canary-adc`` installed, the program\nthat does the sending. Arming is not a setting: it ends with the daemon.\n\n``source``: ``adc`` sends what ``canary-adc`` reads from the TMAP.\n``synthetic`` sends made-up values, marked as such in every frame, for a\nbench whose HAT has no ADC. It is refused where there is one.",
+     "properties": {
+      "enabled": {
+       "default": false,
+       "title": "Enabled",
+       "type": "boolean"
+      },
+      "socket": {
+       "default": "/run/canary/feed.sock",
+       "format": "path",
+       "title": "Socket",
+       "type": "string"
+      },
+      "source": {
+       "default": "adc",
+       "enum": [
+        "adc",
+        "synthetic"
+       ],
+       "title": "Source",
+       "type": "string"
+      }
+     },
+     "title": "MeasurementFeedConfig",
      "type": "object"
     },
     "ModelsConfig": {
@@ -30088,6 +30349,18 @@
      "msg": "Field required",
      "type": "missing"
     },
+    {
+     "loc": [
+      "zz_typo"
+     ],
+     "msg": "Extra inputs are not permitted",
+     "type": "extra_forbidden"
+    }
+   ]
+  },
+  "class:MeasurementFeedConfig": {
+   "error": "ValidationError",
+   "errors": [
     {
      "loc": [
       "zz_typo"

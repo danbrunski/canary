@@ -949,7 +949,7 @@ def test_section_matches_the_golden(section: str, captured: dict[str, Any]) -> N
 
 def test_the_golden_covers_every_model_the_package_exports(captured: dict[str, Any]) -> None:
     assert set(captured["classes"]) == set(_golden()["classes"])
-    assert len(captured["classes"]) == 41  # +CanReceiverConfig (H10.6, 2026-12-29)
+    assert len(captured["classes"]) == 42  # +MeasurementFeedConfig (H10.12, 2026-12-31)
 
 
 def test_a_fresh_interpreter_loads_nothing_new_for_import_src_config(

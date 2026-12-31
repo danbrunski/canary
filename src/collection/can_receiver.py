@@ -28,7 +28,7 @@ from src.collection.can_bus import FrameTap
 from src.collection.can_collector import CanReceiveStats, ReceiveStatsCallback
 from src.collection.queueing import HandoffStats
 from src.collection.reconnect import DEFAULT_RECONNECT_POLICY, ReconnectPolicy
-from src.collection.vehicle_power import VEHICLE_POWER, VehiclePower, is_tester_request
+from src.collection.vehicle_power import VEHICLE_POWER, VehiclePower, tells_a_module_is_awake
 from src.config import CanReceiverConfig
 from src.telemetry import CanFrameKind, TelemetryRecord
 
@@ -51,7 +51,7 @@ def records_from(
 ) -> list[TelemetryRecord]:
     """The packet's frames as records, by the rules of ``can_bus.broadcast_tap``.
 
-    Private traffic is left out, and any frame but a tester's request says the
+    Private traffic is left out, and a frame that another module sent says the
     bus is awake: at the moment the frame arrived, not now, because a backlog
     can be a minute old. The receiver's stamp is used as it is. The 5 s limit in
     ``frame_time`` is for a driver's stamp that may be stale or absent, and it
@@ -66,7 +66,7 @@ def records_from(
         can_id = word & (_EXTENDED_ID if word & _EFF else _STANDARD_ID)
         if private_traffic.exclude_frame(can_id, at):
             continue
-        if not is_tester_request(can_id):
+        if tells_a_module_is_awake(can_id, is_error=bool(word & _ERR)):
             heard = at
         kind: CanFrameKind | None = "error" if word & _ERR else "remote" if word & _RTR else None
         payload = b"" if word & _RTR else data[:length]
@@ -78,10 +78,14 @@ def records_from(
 
 def wake_tap(power: VehiclePower) -> FrameTap:
     """What the OBD loop does with the frames on its own socket while the
-    receiver records the bus: note that a module is talking, store nothing."""
+    receiver records the bus: note that a module is talking, store nothing.
+
+    The measurement feed's frames are this host's (``private_traffic``). Taking
+    one for a module would keep the feed going on a bus that has gone to sleep."""
 
     def tap(msg: can.Message) -> None:
-        if not is_tester_request(msg.arbitration_id):
+        awake = tells_a_module_is_awake(msg.arbitration_id, is_error=msg.is_error_frame)
+        if awake and not private_traffic.exclude(msg):
             power.note_bus_frame()
 
     return tap

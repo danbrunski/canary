@@ -156,6 +156,8 @@ fi
 if [[ "$*" == *"acquisition_programs"* ]]; then
   if [[ "$*" == *"--required"* ]]; then
     printf '%s' "${SHIM_ACQUISITION_REQUIRED-${SHIM_ACQUISITION:-}}"
+  elif [[ "$*" == *"--recording"* ]]; then
+    printf '%s' "${SHIM_ACQUISITION_RECORDING-${SHIM_ACQUISITION:-}}"
   else
     printf '%s' "${SHIM_ACQUISITION:-}"
   fi
@@ -979,6 +981,19 @@ def test_a_daemon_that_never_catches_up_does_not_keep_the_old_receiver(
     assert result.returncode == 0, result.stdout + result.stderr
     assert "did not take everything canary-can-rx held" in result.stderr
     assert harness.calls("systemctl restart canary-can-rx.service")
+
+
+def test_an_adc_program_with_nothing_to_hand_over_is_replaced_at_once(harness: Harness) -> None:
+    """H10.12: on a bench it only sends the measurement feed, so no reader of the
+    ADC ever reports that it has caught up."""
+    _with_cargo(harness)
+    uses = {"SHIM_ACQUISITION": "canary-adc\n", "SHIM_ACQUISITION_RECORDING": ""}
+    assert harness.run(**uses).returncode == 0
+    harness.commit_upstream("adc", **{"rust/canary_acq/src/lib.rs": "// new\n"})
+    result = harness.run(SHIM_STATUS_JSON='{"health": {}}', **uses)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "canary-adc: now running the new build" in result.stdout
+    assert "did not take everything" not in result.stderr
 
 
 def test_the_adc_reader_can_be_added_to_the_receiver(harness: Harness) -> None:

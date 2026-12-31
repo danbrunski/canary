@@ -819,6 +819,22 @@
       "auth": "control",
       "body": false,
       "method": "GET",
+      "path": "/control/measurement-feed",
+      "query": [],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": true,
+      "method": "POST",
+      "path": "/control/measurement-feed",
+      "query": [],
+      "status_code": null
+    },
+    {
+      "auth": "control",
+      "body": false,
+      "method": "GET",
       "path": "/control/memory-channels",
       "query": [],
       "status_code": null
