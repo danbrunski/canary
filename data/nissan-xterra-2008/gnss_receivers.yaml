@@ -1,0 +1,98 @@
+# The GPS receivers this truck has carried and how late each one's speed is.
+#
+# Schema and reader: src/vehicle/gnss_receivers.py. Used by the tire
+# measurement (src/analysis/rolling_circumference.py, M01.11), which takes the
+# delay off GPS speed before pairing it with engine speed. A date no entry
+# covers has no declared delay: the drive must then settle its own or it is
+# refused.
+#
+# speed_delay.seconds must be the median of drive_fits_s (the loader checks).
+# A fit is the delay at which engine speed through the gear best predicts GPS
+# speed over one drive (fit_gps_delay). A drive is listed when it, its first
+# half and its second half all fit within 0.3 s of one another, with 100 or more
+# usable fixes. The fits do not use the tires' circumference or its scatter.
+schema_version: 1
+
+receivers:
+  - id: usb_pre_hat
+    description: The USB GPS receiver used before the CANary-HAT, 2-5 fixes stored a second
+    # First stored session on this rig.
+    fitted_from: 2026-07-18T00:00:00Z
+    # The HAT went in on 2026-09-23. The record does not settle which receiver
+    # that day's drives from 14:29Z on used (H04 calls them HAT drives; they
+    # hold no HAT channel, and few, irregular fixes), so they are left out of
+    # both periods. None has enough steady cruise to measure the tires.
+    fitted_until: 2026-09-23T14:00:00Z
+    speed_delay:
+      seconds: 1.55
+      drive_fits_s:
+          2026-07-18T215941: 1.35
+          2026-07-18T222019: 1.6
+          2026-07-19T000112: 2.1
+          2026-07-19T202721: 1.75
+          2026-07-26T164436: 1.55
+          2026-07-27T152444: 1.75
+          2026-07-27T225711: 1.5
+          2026-07-28T164657: 1.6
+          2026-07-30T210101: 1.4
+          2026-08-03T163440: 1.75
+          _tuning-2026-08-05T142720: 1.4
+          _capture-tuning-did-2026-08-06T003148: 1.45
+          _capture-tuning-did-2026-08-06T145004: 1.65
+          2026-08-06T162657: 1.7
+          _capture-tuning-did-2026-08-07T005351: 1.5
+          _capture-tuning-hybrid-research-2026-08-07T170918: 1.9
+          _capture-tuning-hybrid-research-2026-08-07T210613: 1.75
+          _capture-fuel-did-research-2026-08-11T002443: 1.5
+          _capture-tuning-did-2026-09-11T003700: 1.4
+          _capture-tuning-did-2026-09-17T172808: 1.55
+          _capture-tuning-hybrid-research-2026-09-17T191712: 1.5
+          _capture-tuning-hybrid-research-2026-09-17T201000: 1.5
+          _capture-tuning-hybrid-research-2026-09-17T224717: 1.5
+          _capture-fuel-target-research-2026-09-18T140241: 1.35
+          _capture-fuel-pw-research-2026-09-18T140805: 1.25
+          _capture-fuel-pw-research-2026-09-18T200809: 1.7
+          _capture-fuel-pw-research-2026-09-18T212740: 1.85
+          2026-09-20T152758: 1.35
+          2026-09-20T175050: 1.65
+          2026-09-20T211925: 1.35
+          2026-09-20T221835: 1.3
+          2026-09-20T225007: 2.1
+          2026-09-20T225927: 1.8
+          2026-09-20T233842: 1.4
+          _capture-fuel-target-research-2026-09-21T195844: 1.4
+          _capture-tuning-2026-09-21T232153: 1.75
+          _capture-tuning-2026-09-22T235224: 2.2
+      evidence: >-
+        Measured 2026-12-31 (M01.11). 37 of the 64 drives with 100 or more usable
+        fixes agree with their own halves; median 1.55 s, 10th-90th percentile
+        1.35-1.87 s, range 1.25-2.2 s. Independently, cross-correlated
+        derivatives of 0x2D1 and GPS speed gave 1.7 s on 2026-09-20T175050
+        (data/analyses/2026-12-10-m01-11-wheel-slip.md).
+
+  - id: hat_rev_2_0
+    description: The MAX-M10M on the CANary-HAT rev 2.0, through gpsd at 1 Hz, 10 Hz by 2026-10-27
+    fitted_from: 2026-09-24T00:00:00Z
+    # The rev 2.1 HAT replaced it on 2026-11-20. No drive since has had a GPS fix,
+    # so rev 2.1 has no measured delay and is not declared here.
+    fitted_until: 2026-11-20T00:00:00Z
+    speed_delay:
+      seconds: 0.5
+      drive_fits_s:
+          2026-10-04T194342: 0.5
+          _capture-ram-study-2026-10-04T204557: 0.5
+          2026-10-08T172943: 0.55
+          2026-10-10T022015: 0.4
+          2026-10-10T024445: 0.5
+          2026-10-10T134622: 0.5
+          2026-10-10T141532: 0.45
+          2026-10-10T145212: 0.45
+          2026-10-10T153117: 0.5
+          2026-10-27T173734: 0.45
+          _capture-ltft-gate-2026-11-08T201601: 0.35
+      evidence: >-
+        Measured 2026-12-31 (M01.11). 11 of the 12 drives with 100 or more usable
+        fixes agree with their own halves; median 0.5 s, 10th-90th percentile
+        0.40-0.50 s, range 0.35-0.55 s, at 1 Hz and 10 Hz alike. The twelfth,
+        _capture-tuning-2026-11-12T034249, fits 0.45 s over one half and 2.25 s over the
+        other; why is not known (HDOP 1.6 and 9 satellites where the fit draws).

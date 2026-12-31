@@ -307,6 +307,22 @@ def test_ties_and_duplicate_stamps_are_deterministic(tmp_path: Path) -> None:
     assert later.pairs["b"].tolist() == [2000.0, 1000.0]
 
 
+def test_a_stated_delay_moves_only_the_late_side(tmp_path: Path) -> None:
+    """M01.11: SPEED received 2 s late pairs with the RPM of its own instant,
+    and the pairs carry the corrected time and the delay that was taken off."""
+    records = _obd("RPM", [1000.0 + i for i in range(10)])
+    records += _obd("SPEED", [50.0 + i for i in range(8)], offset_s=2.0)
+    session = _session(tmp_path, records)
+    late = align_pairs(session, "obd:RPM", "obd:SPEED", policy=STRICT, b_delay_s=2.0, **CATALOGS)
+    assert (late.pairs["a"] - late.pairs["b"]).unique().tolist() == [950.0]
+    assert late.n_pairs == 8
+    assert (late.pairs["timestamp_a"] == late.pairs["timestamp_b"]).all()
+    assert late.b_delay_s == 2.0
+    plain = align_pairs(session, "obd:RPM", "obd:SPEED", policy=STRICT, **CATALOGS)
+    assert (plain.pairs["a"] - plain.pairs["b"]).unique().tolist() == [952.0]
+    assert plain.b_delay_s == 0.0
+
+
 def test_unmatched_values_are_never_carried_forward_into_pairs(tmp_path: Path) -> None:
     """A stale neighbour is not a pair; every pair is inside tolerance."""
     rng = np.random.default_rng(11)

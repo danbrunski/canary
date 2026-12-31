@@ -3777,6 +3777,37 @@ that closed its task checklist.
     depth and `worn_since_baseline_mm` will, at the first read after deploy,
     and cannot be computed offline (the Pi's ledger and sidecars are not here).
     Compare before and after on the Pi before quoting a wear rate across it.
+  - [x] **GPS delay taken off; method version 2 (2026-12-31, M01.11).** GPS
+    speed is received late: 1.55 s on the USB receiver, 0.5 s on the HAT rev 2.0.
+    Each receiver's delay is declared with its dates in
+    `data/nissan-xterra-2008/gnss_receivers.yaml` and removed before pairing,
+    which took the drive-to-drive σ from 0.204 % to 0.139 % over the same 46
+    drives. No force or grade gate was added: none reduced the scatter (numbers
+    in M01.11).
+    **Existing sidecars are version 1 and are not trended with version 2:** run
+    `scripts/backfill_rolling_circumference.py` on the Pi, parked, after the
+    deploy. Until then `/control/tires` says how many drives it left out.
+  - [x] **One 10 Hz drive no longer outweighs the rest (2026-12-31).**
+    `_capture-ltft-gate-2026-11-08T201601` reads 1 % small on every wheel speed,
+    cause unknown. The tires did not change: the drives either side read 2.5521
+    m (10-27) and 2.5528 ± 0.0069 m (11-12, one drive) against its 2.5310. Its 15,867 pairs are 0.1 s apart, so its standard error (0.007 %)
+    is far too small and 1/SE² followed it. Each drive now weighs 1/(SE² + τ²),
+    τ being how far drives differ beyond their own errors (`_between_drives_pct`
+    in `src/control/tires.py`, Paule and Mandel's estimate, 0.15 % below 5
+    drives). Last ten stored drives:
+
+    | GPS delay | weight | with 11-08 | without | effective drives, with |
+    |---|---|---|---|---|
+    | not taken off | 1/SE² | 2.5342 ± 0.0058 m | 2.5548 | 1.3 |
+    | not taken off | 1/(SE² + τ²) | 2.5533 ± 0.0022 m | 2.5556 | 9.5 |
+    | taken off | 1/SE² | 2.5365 ± 0.0042 m | 2.5564 | 1.6 |
+    | **taken off** | **1/(SE² + τ²), shipped** | **2.5531 ± 0.0018 m** | **2.5565** | **9.1** |
+
+    The one drive moved the trend by 20 mm of circumference (3.2 mm of tread);
+    it now moves it by 3.5 mm (0.6 mm), about a seventh of its own distance. It is
+    still in the trend: weighting does not remove a wrong drive. `current` gains `between_drives_pct`. Tests:
+    `test_one_10_hz_drive_cannot_outweigh_the_rest` (precise and noisy others),
+    `test_drives_are_weighted_by_inverse_variance` (13 : 10 to the exact mean).
 
   **Remaining (operator):**
   - one gauge reading on the driven (rear) tires, recorded from the card,

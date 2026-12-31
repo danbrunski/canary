@@ -25,14 +25,17 @@ Rules:
   and an earlier gauge reading stops applying.
 - A ``pressure_changed`` event since the baseline is named in ``caveats``.
   About 6 psi moves the circumference as much as ~0.8 mm of tread.
-- Drives measured by a different method version are never combined.
-- Uncertainty comes from the drives themselves (their scatter / √n). The
-  Xterra's drives on the Pi scattered by 0.43 % (≈1.7 mm of tread) per drive
-  (2026-10-04, 9 drives; one +1 % outlier).
+- Drives measured by a different method version are never combined. Ones left
+  by an older version are counted in ``caveats`` with the script that measures
+  them again (2 since 2026-12-31, M01.11: the GPS delay is taken off).
+- Uncertainty comes from the drives themselves (their scatter / √n).
 - Every aggregate over drives (the baseline, the current figure, the drives
-  since the gauge reading) is weighted by each drive's own 1/SE², never equally
-  (D03.35 b). The SE is the one the drive's sidecar carries, the standard error
-  of its median (``se_pct``, 1.2533 σ/√n over its steady-cruise pairs). A drive
+  since the gauge reading) weighs a drive by 1/(SE² + τ²), never equally (D03.35
+  b). The SE is the one the drive's sidecar carries, the standard error of its
+  median (``se_pct``, 1.2533 σ/√n over its steady-cruise pairs). τ is how far
+  drives differ beyond their SEs. Without it a drive with many fixes outweighs
+  the rest on an SE that says nothing about how drives differ: one at 10 Hz,
+  SE 0.007 % and 1 % off, was most of the trend of ten (2026-12-31). A drive
   whose sidecar has no usable SE (missing, not a number, not finite, not > 0) is
   refused by name (``no_usable_se``) and listed under ``refused_drives``: it is
   not trended and never given an equal weight in its place.
@@ -42,7 +45,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +64,8 @@ BASELINE_WINDOW_DAYS = 21
 #: ones nearest the reading).
 MIN_BASELINE_DRIVES = 3
 BASELINE_DRIVES = 5
+#: Fewest drives that measure how far drives differ from one another.
+MIN_SCATTER_DRIVES = 5
 #: Per-drive scatter used when too few drives exist to measure it (2026-09).
 DEFAULT_DRIVE_SCATTER_PCT = 0.15
 #: How the drives are combined, stated on the readout.
@@ -79,7 +84,7 @@ def tire_status(
     events = [e for e in ledger.records() if e.tires is not None]
     reset = _latest(events, ("rotated", "replaced"))
     series_start = reset.occurred_at if reset is not None else None
-    found, refused = _drives(storage_path)
+    found, refused, older = _drives(storage_path)
     drives = [d for d in found if series_start is None or d["date"] >= series_start]
     refused = [d for d in refused if series_start is None or d["date"] >= series_start]
     out: dict[str, Any] = {
@@ -93,6 +98,25 @@ def tire_status(
         "estimate": None,
         "caveats": [],
     }
+    older = [d for d in older if series_start is None or d >= series_start]
+    if older:
+        out["caveats"].append(
+            f"{len(older)} drive(s) measured by an older method are left out: measure them "
+            "again with scripts/backfill_rolling_circumference.py, parked"
+        )
+    for receiver, delays in _mixed_delays(drives).items():
+        out["caveats"].append(
+            f"drives on GPS receiver {receiver} were measured at different delays "
+            f"({', '.join(f'{d:g}' for d in delays)} s): its declaration changed, so run "
+            "scripts/backfill_rolling_circumference.py, parked"
+        )
+    contradicted = [d["session"] for d in drives if d["contradicts_delay"]]
+    if contradicted:
+        out["caveats"].append(
+            f"{len(contradicted)} drive(s) fit a GPS delay far from the one declared for their "
+            "receiver, so their circumference may be wrong: check gnss_receivers.yaml: "
+            + ", ".join(contradicted)
+        )
     if refused:
         out["caveats"].append(
             f"{len(refused)} drive(s) refused as {NO_USABLE_SE} (the sidecar carries no usable "
@@ -103,8 +127,9 @@ def tire_status(
         out["caveats"].append("no drive since the series start has a steady-cruise measurement")
         return out
     scatter_pct = _scatter_pct(drives)
+    between_pct = _between_drives_pct(drives)
     recent = drives[-CURRENT_DRIVES:]
-    current = _weighted(recent, scatter_pct)
+    current = _weighted(recent, scatter_pct, between_pct)
     out["current"] = {
         "circumference_m": round(current.value_m, 5),
         "uncertainty_m": round(current.se_m, 5),
@@ -112,6 +137,7 @@ def tire_status(
         "effective_drives": round(current.effective_drives, 2),
         "weighting": WEIGHTING,
         "drive_scatter_pct": round(scatter_pct, 3),
+        "between_drives_pct": round(between_pct, 3),
         "through": recent[-1]["date"].isoformat(),
     }
     measured = _latest(
@@ -146,7 +172,7 @@ def tire_status(
             f"{BASELINE_WINDOW_DAYS} days; {MIN_BASELINE_DRIVES} fix its circumference"
         )
         return out
-    base = _weighted(near, scatter_pct)
+    base = _weighted(near, scatter_pct, between_pct)
     base_m, base_se_m = base.value_m, base.se_m
     baseline.update({"status": "fixed", "circumference_m": round(base_m, 5)})
     # Wear is read only from drives after the reading. The latest drives
@@ -167,7 +193,7 @@ def tire_status(
             "no measured drive since the gauge reading yet: the estimate is the reading itself"
         )
     else:
-        after = _weighted(since, scatter_pct)
+        after = _weighted(since, scatter_pct, between_pct)
         since_m, since_se_m = after.value_m, after.se_m
         worn_mm = (base_m - since_m) / (2.0 * math.pi) * 1000.0
         worn_se_mm = math.hypot(base_se_m, since_se_m) / (2.0 * math.pi) * 1000.0
@@ -193,23 +219,28 @@ def tire_status(
     return out
 
 
-def _drives(storage_path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Every session's tire measurement, oldest first, and the measured drives
-    refused for want of a usable SE (:data:`NO_USABLE_SE`), oldest first."""
+def _drives(
+    storage_path: Path,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[date]]:
+    """Every session's tire measurement, oldest first; the measured drives
+    refused for want of a usable SE (:data:`NO_USABLE_SE`), oldest first; and
+    the dates of the drives another method version measured."""
     found: list[dict[str, Any]] = []
     refused: list[dict[str, Any]] = []
+    older: list[date] = []
     if not storage_path.is_dir():
-        return found, refused
+        return found, refused, older
     for session_dir in storage_path.iterdir():
         if not session_dir.is_dir() or not is_session_dir_name(session_dir.name):
             continue
         block = read_rolling_circumference(session_dir)
         if not isinstance(block, dict) or not block.get("available"):
             continue
-        if block.get("method_version") != METHOD_VERSION:
-            continue
         started = session_started_at(session_dir.name)
         if started is None or not isinstance(block.get("median_m"), (int, float)):
+            continue
+        if block.get("method_version") != METHOD_VERSION:
+            older.append(started.date())
             continue
         drive: dict[str, Any] = {
             "session": session_dir.name,
@@ -218,6 +249,11 @@ def _drives(storage_path: Path) -> tuple[list[dict[str, Any]], list[dict[str, An
             "median_m": float(block["median_m"]),
             "n_pairs": int(block.get("n_pairs") or 0),
             "se_pct": block.get("se_pct"),
+            "gps_receiver": block.get("gps_receiver"),
+            "gps_delay_s": block.get("gps_delay_s"),
+            "contradicts_delay": bool(
+                (block.get("gps_delay_fit") or {}).get("contradicts_declared")
+            ),
         }
         se_m = _se_m(drive["median_m"], drive["se_pct"])
         if se_m is None:
@@ -225,7 +261,17 @@ def _drives(storage_path: Path) -> tuple[list[dict[str, Any]], list[dict[str, An
             continue
         drive["se_m"] = se_m
         found.append(drive)
-    return sorted(found, key=_started), sorted(refused, key=_started)
+    return sorted(found, key=_started), sorted(refused, key=_started), older
+
+
+def _mixed_delays(drives: list[dict[str, Any]]) -> dict[str, list[float]]:
+    """Receivers whose drives did not all have the same delay taken off: one
+    receiver has one, so some were measured before its declaration changed."""
+    seen: dict[str, set[float]] = {}
+    for drive in drives:
+        if drive["gps_receiver"] is not None:
+            seen.setdefault(drive["gps_receiver"], set()).add(drive["gps_delay_s"])
+    return {receiver: sorted(delays) for receiver, delays in seen.items() if len(delays) > 1}
 
 
 def _started(drive: dict[str, Any]) -> datetime:
@@ -255,19 +301,18 @@ class _Weighted:
     effective_drives: float
 
 
-def _weighted(drives: list[dict[str, Any]], scatter_pct: float) -> _Weighted:
-    """The circumference of ``drives`` weighted by 1/SE² (D03.35 b), and its
-    uncertainty. Every drive here carries a usable SE (``_drives`` refuses the
-    rest by name); a drive without one cannot reach this function, so none is
-    ever weighted equally in its place.
+def _weighted(drives: list[dict[str, Any]], scatter_pct: float, between_pct: float) -> _Weighted:
+    """The circumference of ``drives`` weighted by 1/(SE² + τ²) (D03.35 b), τ being
+    ``between_pct`` of it, and its uncertainty. Every drive here carries a
+    usable SE (``_drives`` refuses the rest by name); a drive without one cannot
+    reach this function, so none is ever weighted equally in its place.
 
     The uncertainty is the larger of two: the weights' own, 1/√Σw, and the
-    drive-to-drive scatter over the effective number of drives. The first
-    alone would be the pairs' sampling error and ignore that drives scatter
-    by more than their SE says (0.15 % against an SE of 0.03-0.10 %,
-    2026-10-03); the second is what the trend used before weighting."""
+    drive-to-drive scatter over the effective number of drives, which is what
+    the trend used before weighting."""
     values = np.asarray([d["median_m"] for d in drives], dtype=float)
-    weights = 1.0 / np.square(np.asarray([d["se_m"] for d in drives], dtype=float))
+    se_m = np.asarray([d["se_m"] for d in drives], dtype=float)
+    weights = 1.0 / (np.square(se_m) + np.square(values * between_pct / 100.0))
     total = float(weights.sum())
     value = float((weights * values).sum() / total)
     n_eff = total * total / float(np.square(weights).sum())
@@ -279,9 +324,38 @@ def _weighted(drives: list[dict[str, Any]], scatter_pct: float) -> _Weighted:
 def _scatter_pct(drives: list[dict[str, Any]]) -> float:
     """Drive-to-drive σ of the medians, % (the measured floor when too few)."""
     values = np.asarray([d["median_m"] for d in drives], dtype=float)
-    if len(values) < 5:
+    if len(values) < MIN_SCATTER_DRIVES:
         return DEFAULT_DRIVE_SCATTER_PCT
     return max(float(values.std(ddof=1) / np.median(values) * 100.0), 0.01)
+
+
+def _between_drives_pct(drives: list[dict[str, Any]]) -> float:
+    """How far drives differ beyond their own standard errors (τ), % of the
+    circumference; the default when too few drives exist to say.
+
+    The τ at which their weighted squares about the weighted mean come to n − 1
+    (Paule and Mandel's estimate): 0 when the SEs explain the differences taken
+    together. One precise drive among noisy ones can then still lead (nine at an
+    SE of 0.3 % and one at 0.007 %, 0.3 % off, give 0); at the stored drives'
+    SEs that takes an offset of about 0.1 % or less."""
+    if len(drives) < MIN_SCATTER_DRIVES:
+        return DEFAULT_DRIVE_SCATTER_PCT
+    values = np.asarray([d["median_m"] for d in drives], dtype=float)
+    variances = np.square(np.asarray([d["se_m"] for d in drives], dtype=float))
+
+    def excess(tau: float) -> float:
+        weights = 1.0 / (variances + tau * tau)
+        mean = float((weights * values).sum() / weights.sum())
+        return float((weights * np.square(values - mean)).sum()) - (len(values) - 1)
+
+    if excess(0.0) <= 0.0:
+        return 0.0
+    # The spread itself is always enough; excess() falls as τ grows.
+    low, high = 0.0, float(np.ptp(values)) * math.sqrt(len(values))
+    for _ in range(60):
+        middle = (low + high) / 2.0
+        low, high = (middle, high) if excess(middle) > 0.0 else (low, middle)
+    return high / float(np.median(values)) * 100.0
 
 
 def _latest(events: list[VehicleEvent], actions: tuple[str, ...]) -> VehicleEvent | None:

@@ -214,6 +214,10 @@ class AlignedPairs:
     ``timestamp`` on that side is the reference instant, its separation 0, and
     its index names the stored row, which may therefore appear in several
     pairs. Sessions stored every frame never produce a held pair.
+
+    ``b_delay_s`` is the receipt delay the caller stated for ``b``: that many
+    seconds were taken off its clock before pairing, so ``timestamp_b`` is the
+    corrected instant, not the stored one.
     """
 
     a: str
@@ -228,6 +232,7 @@ class AlignedPairs:
     unmatched_a: int
     unmatched_b: int
     n_held: int = 0
+    b_delay_s: float = 0.0
     #: Engineering unit each side arrived in (the long frame's ``unit``),
     #: ``""`` when the source declared none.
     unit_a: str = ""
@@ -450,6 +455,7 @@ def align_pairs(
     b: str,
     *,
     policy: PairingPolicy,
+    b_delay_s: float = 0.0,
     bindings_path: Path = BINDINGS_YAML,
     dids_path: Path = DIDS_YAML,
     grid: object = None,
@@ -465,6 +471,11 @@ def align_pairs(
     takes its nearest unused partner. Samples with no partner are counted,
     not invented.
 
+    ``b_delay_s`` is for a ``b`` whose stored time is when it was *received*,
+    a known while after the instant it describes (GPS speed is 0.4-2 s late,
+    M01.11): its clock is moved back by that much first, so the pairs are the
+    same physical instant. Measure it; the default assumes none.
+
     Refuses (:class:`ComparisonRefusedError`) when either side's timestamp
     provenance cannot support the tolerance asked for — see
     :func:`src.signals.pairing.check_clock_support`.
@@ -476,6 +487,8 @@ def align_pairs(
     side_a, side_b = _side(long, a), _side(long, b)
     _refuse_if_absent(a, side_a)
     _refuse_if_absent(b, side_b)
+    if b_delay_s:
+        side_b = side_b.assign(timestamp=side_b["timestamp"] - pd.Timedelta(seconds=b_delay_s))
     times_a, times_b = to_seconds(side_a["timestamp"]), to_seconds(side_b["timestamp"])
     basis_a = weakest_basis(side_a[TIMESTAMP_BASIS_COLUMN])
     basis_b = weakest_basis(side_b[TIMESTAMP_BASIS_COLUMN])
@@ -525,6 +538,7 @@ def align_pairs(
         unmatched_a=unmatched_a,
         unmatched_b=unmatched_b,
         n_held=n_held,
+        b_delay_s=b_delay_s,
         unit_a=_side_unit(side_a),
         unit_b=_side_unit(side_b),
     )

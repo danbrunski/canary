@@ -896,14 +896,15 @@ them; absolute and "corrected" figures do not.
       prerequisite detail and each run's `flags.squat_slope` carry the label
       (`test_dyno_workbench` asserts it).
 
-- [~] **M01.11 (Question) Driven-wheel slip under full throttle is not
+- [x] **M01.11 (Question) Driven-wheel slip under full throttle is not
   bounded.** *Answered 2026-12-10 from data on disk
   (`data/analyses/2026-12-10-m01-11-wheel-slip.md`). 0x2D1 follows the
   driven wheels. 0x6F7_A stays within ±0.1 %/kN of GPS ground speed. WOT
   slip is +1.9 % in 2nd and +1.2 % in 3rd against 0x6F7_A (+0.8…+2.2 % and
   +0.5…+1.4 % against GPS). Dyno power reads high by it; the two-gear inertia
   fit does not. The dyno now states the slip as a band on hub power (option
-  (c), 2026-12-10); the rolling-circumference gate is owed (last box).*
+  (c), 2026-12-10). The rolling circumference got no force gate: none helped,
+  and what did help was taking the GPS delay off (last box, 2026-12-31).*
   `decoded:VEHICLE_SPEED_2D1` is described in `data/bindings.yaml`
   as a vehicle speed of unknown wheel origin. It reads 0.932 × GPS while
   0x6F7 reads 0.9203 ×, consistent with different wheels, and both ratios
@@ -1057,11 +1058,102 @@ them; absolute and "corrected" figures do not.
     - **Still owed, not done here:** the 0x6F7_A/C finding in
       `data/bindings.yaml`. Option (b), a ground-referenced `v` beside hub
       power, would belong with H07.12.
-  - [~] The same effect is in `rolling_circumference.py` (it measures the
+  - [x] The same effect is in `rolling_circumference.py` (it measures the
     driven tires including slip): about 0.3–0.5 % at flat cruise and more
     with grade and headwind, the same size as the 0.15–0.43 % drive-to-drive
     scatter in the tread-depth estimate. Gate on grade and tractive effort.
-    - *Measured 2026-12-10; the gate is not implemented.* With the module's
+    - *Closed 2026-12-31: no force or grade gate and no force correction
+      shipped, because none earned it. The GPS delay did, and is taken off.*
+      Every stored drive with 50 or more steady pairs, 2026-07-26 to 11-12: 46
+      as it was. Figures are σ of the drive medians about a straight line in
+      time, from the shipped module (the force and grade rows select from its
+      pairs). `2026-11-08T201601` is left out: it reads 1 % low on every wheel
+      speed, so it is not slip. Each row compares the same drives, before →
+      after.
+
+      | variant | drives | pairs kept | drive-to-drive σ |
+      |---|---|---|---|
+      | as it was (paired at GPS receipt) | 46 | 100 % | 0.204 % |
+      | \|F\| < 1 kN | 19 | 19 % | 0.137 → 0.259 % |
+      | \|F\| < 1.5 kN | 30 | 43 % | 0.180 → 0.159 % |
+      | matched force, 1–2 kN | 30 | 48 % | 0.151 → 0.167 % |
+      | grade < 1 % / < 2 % | 27 / 38 | 33 / 62 % | 0.132 → 0.185 / 0.179 → 0.199 % |
+      | fixed −0.14 %/kN | 46 | 100 % | 0.204 → 0.168 % |
+      | each drive's own delay fit, never refused | 50 | 112 % | 0.204 → 0.141 % |
+      | own fit, only where the drive settles it (no receiver declared) | 37 | 102 % | 0.204 → 0.126 % |
+      | **receiver's declared delay (shipped): 1.55 s USB, 0.5 s HAT** | **48** | **111 %** | **0.204 → 0.139 %** |
+      | shipped, then \|F\| < 1 / < 1.5 kN | 27 / 34 | 24 / 50 % | 0.121 → 0.244 / 0.129 → 0.189 % |
+      | shipped, then grade < 2 % | 41 | 68 % | 0.131 → 0.134 % |
+      | shipped, then fixed −0.14 %/kN | 48 | 111 % | 0.139 → 0.128 % |
+      | control: 1.7 s more than declared | 46 | 103 % | 0.206 → 0.208 % |
+
+      The "shipped, then" rows start from the shipped drives.
+      - **Delay.** It belongs to the receiver, so it is declared once per
+        receiver, dated, in `data/nissan-xterra-2008/gnss_receivers.yaml`.
+        Better than before in over 99 % of bootstrap resamples of the drives.
+      - **Where the values come from.** The median of the drives' own fits, over
+        drives whose two halves and whole agree within 0.3 s: USB 1.55 s (37 of
+        64 drives; 10th–90th percentile 1.35–1.87 s), HAT rev 2.0 0.5 s (11 of
+        12; 0.40–0.50 s). They were not chosen on the scatter above. The loader
+        refuses a value that is not the median of the fits listed with it.
+      - **Declared against per-drive fit: no less scatter** (0.139 against
+        0.141 % over the same 46 drives, better in 52 % of resamples). What it
+        gains is drives. Left to itself a drive must settle its own delay, and
+        12 of these cannot. `2026-11-12T034249` is one: 2.05 s over the
+        drive, 0.45 and 2.25 s over its halves. Its own fit read it 0.24 %
+        smaller than the declared delay does.
+      - **The exact USB value is not settled by the scatter.** On the USB drives
+        1.2, 1.4, 1.55, 1.65, 1.9 and 2.2 s give 0.146, 0.131, 0.146, 0.116,
+        0.121 and 0.136 %. The jumps are drives with 60–110 pairs, whose medians
+        move by their own error. Over the 28 with 150 or more pairs, 1.4 to 1.9 s
+        give 0.109–0.120 % (plain σ). So 1.65 s was not taken for its 0.116.
+      - **The control is weaker than it looks.** 1.7 s too long is no better
+        than no correction over all drives, but it does improve the USB drives
+        alone (0.213 → 0.181 %; the declared delay gives 0.146). Why is not established.
+      - **Why the force correction looked good first.** A late GPS speed
+        reads as force on a ramp. Across drives the slope is −0.199 ± 0.039
+        %/kN before the delay is off and −0.054 ± 0.035 after.
+      - **Why it was not shipped.** What it still gives (0.139 → 0.128 %) came
+        in 84 % of resamples, on the best of several variants. It would need
+        `ECM_TORQUE_ARBITRATED`, whose scale on the supercharged engine nobody
+        has checked. Try it again once supercharged drives have GPS.
+      - **Not tested: any drive since 2026-12-25.** Every one has 0 satellites,
+        so none has a GPS speed. The rev 2.1 HAT (2026-11-20) is therefore not
+        declared: its first drives must settle their own delay or are refused.
+        Declare it once three or more drives agree with their halves.
+      - **Code.** `src/vehicle/gnss_receivers.py` (the dated file),
+        `rolling_circumference.py` (`declared_receiver`, `fit_gps_delay`),
+        `align_pairs(b_delay_s=)`. Each result carries `gps_delay_s`,
+        `gps_delay_basis` (`receiver`, `drive_fit` or `immaterial`),
+        `gps_receiver`, and `gps_delay_fit`: the drive's own fit and how far it
+        is from the declared delay, reported and never acted on. With no
+        receiver declared, a drive whose halves disagree is refused
+        (`gps_delay_unresolved`) unless each of their delays gives the same
+        circumference within 0.05 %; one with too few fixes to fit is
+        `gps_delay_too_few_fixes`. That 0.05 % compares fits with each other and
+        does not bound the error: a cruise whose speed drifts steadily was
+        accepted up to 0.14 % off (simulated). A drive that contradicts its
+        receiver's declared delay by over 1 s is named by `/control/tires`. `METHOD_VERSION` 2: `/control/tires` never
+        trends a version 1 sidecar and says how many it left out.
+        `scripts/backfill_rolling_circumference.py` measures those again, and any
+        whose receiver or declared delay has changed.
+      - **Tests.** `tests/test_tire_wear.py`
+        `test_a_late_gps_speed_does_not_change_the_tires` (known 2.559 m at 0,
+        0.45 and 1.6 s late; 1.6 s read 1.2 % large before),
+        `test_a_delay_that_steps_mid_drive_is_refused_without_a_receiver`,
+        `test_a_declared_receivers_delay_stands_when_the_drive_is_ambiguous`,
+        `test_a_declared_delay_is_what_gets_taken_off`,
+        `test_a_wrong_declared_delay_is_named`,
+        `test_a_noisy_near_constant_cruise_is_not_passed_off_as_a_fit`,
+        `test_an_unmoving_rpm_is_not_a_fitted_delay_of_zero`,
+        `test_a_drive_with_no_usable_fix_has_its_own_reason`,
+        `test_a_gps_delay_past_the_search_is_refused_by_name`,
+        `test_a_drive_is_measured_at_the_delay_of_the_receiver_fitted_that_day`,
+        `test_a_changed_declaration_makes_a_sidecar_stale`,
+        `test_drives_of_an_older_method_are_named_not_trended`;
+        `tests/test_gnss_receivers.py`; `tests/test_analysis_compare.py`
+        `test_a_stated_delay_moves_only_the_late_side`.
+    - *Measured 2026-12-10.* With the module's
       own steady-pair rule, `C` falls **0.14 ± 0.02 % per kN** of
       same-instant axle force (HAT drives) and 0.33 ± 0.07 (USB drive),
       receiver lag applied. At the module's own same-instant pairing it is
@@ -1071,13 +1163,7 @@ them; absolute and "corrected" figures do not.
         size of the scatter, as estimated.
       - A per-drive extrapolation to F = 0 *widened* the scatter (s.d.
         0.18 → 0.34 % over four drives).
-      - **Remaining:** gate pairs on |F| (or compare drives at matched
-        force), or correct with a fixed per-vehicle slope held as profile
-        data. Gate grade from GPS altitude, which is vehicle-agnostic.
-        Tractive force needs a profile-declared torque channel
-        (`ECM_TORQUE_ARBITRATED` here). Also noted: the module's same-instant
-        pairing ignores the GPS lag, worth up to ~0.2 % per pair on the USB
-        receiver and ~0.02 % on the HAT.
+      - The options left open that day were tried 2026-12-31, above.
   - [x] **Why `detect_pulls` flags most WOT windows `dip` (checked
     2026-12-10; real slope collapses, not sampling artifacts; nothing
     changed).** `PullDetection()` defaults on `decoded:ECM_RPM`, reproduced:

@@ -7,6 +7,9 @@ digest: the drives the digest refused (the long ones) are the measurement's
 best input, and it reads only two channels (rpm and GPS speed), so the digest's
 budgets do not apply to it.
 
+A sidecar is measured again when its method version is old, or when the profile's
+``gnss_receivers.yaml`` now declares another GPS receiver or delay for its date.
+
 A digest written while the measurement was a digest field (2026-10-03) already
 holds one; it is copied out rather than measured again.
 
@@ -25,7 +28,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from src.analysis.rolling_circumference import (
-    METHOD_VERSION,
+    declared_receiver,
+    is_current,
     measure_session,
     write_rolling_circumference,
 )
@@ -46,10 +50,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _current(block: object) -> bool:
-    return isinstance(block, dict) and block.get("method_version") == METHOD_VERSION
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     base = CanaryConfig.from_yaml(args.config)
@@ -59,11 +59,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     for session_dir in sorted(p for p in root.iterdir() if p.is_dir()):
         if not is_session_dir_name(session_dir.name):
             continue
-        if not args.force and _current(read_rolling_circumference(session_dir)):
+        receiver = declared_receiver(session_dir, config)
+        if not args.force and is_current(read_rolling_circumference(session_dir), receiver):
             counts["current"] += 1
             continue
         held = (read_digest(session_dir) or {}).get("rolling_circumference")
-        if not args.force and _current(held):
+        if not args.force and is_current(held, receiver):
             block = dict(held)  # type: ignore[arg-type]
             counts["from_digest"] += 1
         else:
