@@ -253,9 +253,7 @@ def test_a_drive_with_no_usable_fix_has_its_own_reason(tmp_path: Path) -> None:
     assert declared["reason"] != "gps_delay_too_few_fixes"
 
 
-def test_a_drive_is_measured_at_the_delay_of_the_receiver_fitted_that_day(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_drive_is_measured_at_the_delay_of_the_receiver_fitted_that_day(tmp_path: Path) -> None:
     """``measure_session`` finds the receiver by the session's own start time."""
     from src.analysis.rolling_circumference import declared_receiver, measure_session
     from tests.configs import isolated_config
@@ -270,7 +268,7 @@ def test_a_drive_is_measured_at_the_delay_of_the_receiver_fitted_that_day(
     )
     profile = tmp_path / "profile"
     profile.mkdir()
-    monkeypatch.setattr("src.vehicle.profiles.profile_dir", lambda _config: profile)
+    config.daemon.afr_calibration = profile / "afr_calibration.yaml"  # names the folder
     (profile / GNSS_RECEIVERS_FILENAME).write_text(
         json.dumps({"schema_version": 1, "receivers": [_receiver(1.6).model_dump(mode="json")]})
     )
