@@ -45,9 +45,9 @@ from src.analysis.load_scale import (
     spec_edits,
 )
 from src.analysis.rom_edit_spec import parse_edit_spec
-from src.analysis.rom_editor import editor_slot
 from src.analysis.rom_image import load_image, sha256_hex
 from src.analysis.rom_map import RomMap, load_rom_map
+from src.analysis.rom_slots import editor_slot
 from src.paths import REPO_ROOT
 from src.signals.pairing import PairingPolicy
 

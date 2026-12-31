@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from src.analysis.ecu_application import coverage_report, load_application_model
 from src.analysis.fuel_comp_inputs import FUEL_COMP_FILE
-from src.analysis.rom_editor import declared_slot
+from src.analysis.rom_slots import declared_slot
 from src.analysis.rom_targets import Definition, TargetEditor, sha256
 from src.analysis.rom_trace import (
     load_viewer_definition,

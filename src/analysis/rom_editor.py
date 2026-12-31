@@ -105,7 +105,7 @@ from pydantic import (
 
 from src.analysis.canary_program import map_of_image
 from src.analysis.ecu_application import ApplicationModelRefusalError
-from src.analysis.fuel_comp_inputs import FUEL_COMP_FILE, load_fuel_comp_declaration
+from src.analysis.fuel_comp_inputs import FUEL_COMP_FILE
 from src.analysis.fuel_plant import FuelPlantRefusalError, plant_qualification
 from src.analysis.paired_scenarios import LearnedState, PairedScenario, SimKit
 from src.analysis.rom_edit_spec import (
@@ -136,6 +136,7 @@ from src.analysis.rom_sim_base import (
     on_its_engine,
     with_plant_curve,
 )
+from src.analysis.rom_slots import SIM_SLOT, declared_slot, editor_slot, with_sim_slot
 from src.analysis.sim_cells import (
     CellTable,
     Grid,
@@ -180,11 +181,6 @@ from src.yaml_load import load_yaml
 TOOL_VERSION = "1"
 TOOL = "rom_editor"
 
-#: The slot the editor edits on a vehicle that declares none (no
-#: ``fuel_comp_fit.yaml``, so it cannot simulate: a design reads the
-#: declaration): the one the ECM runs after a cold boot. A vehicle that declares
-#: a ``map_slot`` edits and simulates that one (:func:`editor_slot`).
-SIM_SLOT = 1
 SLOT_SOURCE: Literal["default_slot"] = "default_slot"
 #: Grid cells and draws a simulate request may ask for (W09.6 measures them).
 MAX_GRID_POINTS = 1024
@@ -320,31 +316,6 @@ def sim_base(revision_match: Mapping[str, Any], *, kit_reason: str | None = None
 
 
 # -- the edit spec --------------------------------------------------------------------------
-
-
-def declared_slot(profile_dir: Path) -> int | None:
-    """The map slot the vehicle's ``fuel_comp_fit.yaml`` declares the ECM runs,
-    or None when it declares none."""
-    profile_dir = Path(profile_dir)
-    if not (profile_dir / FUEL_COMP_FILE).is_file():
-        return None
-    return load_fuel_comp_declaration(profile_dir).program.map_slot
-
-
-def editor_slot(profile_dir: Path) -> int:
-    """The slot the editor edits, previews and simulates: the declared one
-    (:func:`declared_slot`, the slot ``tools/rom_sim.py`` runs too), else
-    :data:`SIM_SLOT` on a vehicle that declares none and so cannot simulate."""
-    declared = declared_slot(profile_dir)
-    return SIM_SLOT if declared is None else declared
-
-
-def with_sim_slot(tables: list[dict[str, Any]], slot: int) -> list[dict[str, Any]]:
-    """``tables`` (:func:`~src.analysis.rom_image.table_values` entries), each
-    carrying ``sim_slot``: the slot this vehicle's editor edits and simulator
-    runs (:func:`editor_slot`). The page compares a copy's ``slot`` with it, so
-    it never holds a slot of its own to disagree with the server's."""
-    return [{**table, "sim_slot": slot} for table in tables]
 
 
 def _editable(spec: EditSpec, rom_map: RomMap, slot: int) -> None:

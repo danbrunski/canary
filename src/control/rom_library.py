@@ -47,7 +47,6 @@ from typing import Any, Literal
 
 from src.analysis.canary_program import CanaryProgram, map_for_layout, maps_of, programs_under
 from src.analysis.ecm_receiver import receiver_version
-from src.analysis.rom_editor import editor_slot, with_sim_slot
 from src.analysis.rom_extent import ExtentSpec, read_extent
 from src.analysis.rom_image import (
     ImageFormatError,
@@ -64,6 +63,7 @@ from src.analysis.rom_image import (
     tables_payload,
 )
 from src.analysis.rom_map import ROM_MAP_FILE, RomMap, load_rom_map
+from src.analysis.rom_slots import editor_slot, with_sim_slot
 from src.atomic_write import atomic_write_bytes, atomic_write_text
 from src.vehicle.tune_revisions import TuneRevisionRegistry, load_tune_revisions
 

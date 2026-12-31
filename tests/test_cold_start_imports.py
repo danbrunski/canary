@@ -134,6 +134,11 @@ _MOVED_OFF_THE_RECORDING_PATH = {
     # when a trip ends.
     "src.control.trip_end": "runtime.handle_trip_end_off_loop",
     "src.analysis.digest": "runtime.handle_trip_end_off_loop",
+    # The ROM simulator: the ROM library took two small helpers from the editor
+    # (D03.46, found on the bench Pi). They are in src.analysis.rom_slots now.
+    "src.analysis.rom_editor": "server._build_app",
+    "src.analysis.paired_scenarios": "server._build_app",
+    "src.analysis.twin_runner": "server._build_app",
     # The preprocessing package used to import every submodule eagerly.
     "src.preprocessing.anomaly_injection": "first use",
     # ...and the IF loader, via build_components' model managers, pulled in
