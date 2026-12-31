@@ -5,13 +5,13 @@ send: when the ADC reading in the frame was taken (or, on a bench, made up) and
 the kernel's own time for the frame being on the bus, or why there was none. This
 fetches those notes and lists every moment that was due. A moment is good when a
 usable reading (``measured``) under 20 ms old reached the bus. It passes when
-99.9 % are good, no frame was over 50 ms old or never got through, and the bus was
-never without a usable reading for over 50 ms.
+99.9 % are good, no frame was over 50 ms old or never got through, and the next usable
+reading was never more than 50 ms overdue: 60 ms from one to the next.
 
 While the feed holds (passive mode, a flash, a quiet bus) no frame is due. When
-the notes do not account for all of the time asked for, or the clock was set during
-the run, there is no verdict. So end the run before the key goes off: the last frame
-then may honestly arrive hours late.
+the notes do not account for all of the time asked for, it held for most of it, or the
+clock was set during the run, there is no verdict. So end the run before the key goes
+off: the last frame then may honestly arrive hours late.
 
 On a Pi, with the feed armed (``POST /control/measurement-feed``)::
 
@@ -228,6 +228,25 @@ def _unresolved(records: Sequence[Sent]) -> int:
     return left + (waiting.outcome is Outcome.HELD or waiting.wait_us > NEVER_MS * 1e3)
 
 
+def _silences(stretch: range, usable: set[int], at: dict[int, float], period: float) -> int:
+    """Times in ``stretch`` that the next usable frame was over ``NEVER_MS`` overdue.
+
+    Five moments in a row without one is that by itself, and is all there is to
+    see at an edge. Fewer, and then a late frame, shows only in ``at``."""
+    runs = [
+        moments
+        for is_usable, run in groupby(stretch, usable.__contains__)
+        if not is_usable and len(moments := list(run)) * period >= NEVER_MS
+    ]
+    long = {moments[-1] for moments in runs}
+    heard = [slot for slot in stretch if slot in usable]
+    late = sum(
+        at[b] - at[a] > NEVER_MS + period and long.isdisjoint(range(a, b))
+        for a, b in pairwise(heard)
+    )
+    return len(runs) + late
+
+
 def report(records: Sequence[Sent], layout: FeedFrame, seconds: float) -> Report:
     """The verdict on ``seconds``, from every moment that was due in them.
     :class:`MeasurementError` when these records cannot give one."""
@@ -248,6 +267,11 @@ def report(records: Sequence[Sent], layout: FeedFrame, seconds: float) -> Report
             f"the records cover {covered:.1f} s of {seconds:g}: the feed was disarmed, ended or "
             "was still holding, or there were none"
         )
+    if (due_seconds := len(due) * period / 1e3) < seconds / 2:
+        raise MeasurementError(
+            f"frames were due for only {due_seconds:.1f} s of {seconds:g}: the feed held for "
+            "the rest (`holding` in GET /control/measurement-feed says why)"
+        )
 
     frames = sorted((r for r in records if r.outcome is Outcome.ON_THE_BUS), key=lambda r: r.slot)
     status = {frame.slot: layout.read(_data(frame, layout)).status for frame in frames}
@@ -262,12 +286,7 @@ def report(records: Sequence[Sent], layout: FeedFrame, seconds: float) -> Report
     age = {f.slot: f.age_ns / 1e6 for f in frames if f.age_ns >= 0}
     usable = {slot for slot in age if status[slot] == wanted and age[slot] <= NEVER_MS}
     good = sum(slot in usable and age[slot] < WANTED_MS for slot in due)
-    # Five moments in a row without one leave 60 ms between two frames.
-    silences = sum(
-        not is_usable and len(list(run)) * period >= NEVER_MS
-        for stretch in stretches
-        for is_usable, run in groupby(stretch, usable.__contains__)
-    )
+    silences = sum(_silences(stretch, usable, at, period) for stretch in stretches)
 
     known = {record.slot: record.outcome for record in records}
     without = Counter(known[slot] for slot in due if known.get(slot) in WITHOUT)
@@ -315,7 +334,7 @@ def report(records: Sequence[Sent], layout: FeedFrame, seconds: float) -> Report
         f"{'PASS' if passed else 'FAIL'}: at {100 * good / len(due):.3f} % of the moments a "
         f"usable reading under {WANTED_MS:g} ms old reached the bus (wanted "
         f"{100 * WANTED_SHARE:g} %); {over} frames over {NEVER_MS:g} ms or lost, {silences} "
-        f"silences over {NEVER_MS:g} ms (wanted none)",
+        f"times the next was over {NEVER_MS:g} ms overdue (wanted none)",
     ]
     if len(due) < 10_000:
         lines.append(f"  only {len(due)} moments: 99.9 % of that is little evidence")

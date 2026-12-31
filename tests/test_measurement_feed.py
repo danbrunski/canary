@@ -971,13 +971,19 @@ def test_a_moment_without_a_frame_never_improves_the_verdict(outcome: Outcome | 
     # A silence is not, however many good frames there are around it.
     quiet: dict[int, Outcome | None] = dict.fromkeys(range(100, 106), outcome)
     silent = _judge(_run([2.0] * 8_000, without=quiet))
-    assert not silent.passed and "1 silences over 50 ms" in silent.text
+    assert not silent.passed and "1 times the next was over 50 ms overdue" in silent.text
 
 
 def test_a_silence_is_five_moments_in_a_row() -> None:
     for length, passed in ((4, True), (5, False)):
         run = _run([2.0] * 8_000, without=dict.fromkeys(range(100, 100 + length)))
         assert _judge(run).passed is passed, length
+    # Four and then a late one is as long, whatever the age of that one.
+    for waited_ms, passed in ((8, True), (18, False)):
+        run = _run([2.0] * 8_000, without=dict.fromkeys(range(100, 104)))
+        after = next(i for i, record in enumerate(run) if record.slot == 104)
+        run[after] = replace(run[after], age_ns=19_000_000, wait_us=waited_ms * 1_000)
+        assert _judge(run).passed is passed, waited_ms
     # One frame that came late is judged by its age.
     late = _run([2.0] * 8_000, without=dict.fromkeys(range(101, 105), Outcome.HELD_BACK))
     late[100] = replace(late[100], age_ns=44_000_000, wait_us=43_000)
@@ -1007,7 +1013,7 @@ def test_a_frame_without_a_usable_reading_is_not_a_good_one(status: str) -> None
     for slot in range(100, 106):
         records[slot] = replace(records[slot], data=_frame(slot, status))
     part = _judge(records)
-    assert not part.passed and "1 silences over 50 ms" in part.text
+    assert not part.passed and "1 times the next was over 50 ms overdue" in part.text
 
 
 @pytest.mark.parametrize("at", ["the start", "the end", "before a hold", "after a hold"])
@@ -1024,7 +1030,7 @@ def test_a_silence_counts_wherever_it_is(at: str, outcome: Outcome | None) -> No
             Outcome.LAPSED
         )
     result = _judge(_run([2.0] * 10_000, without=missing))
-    assert not result.passed and "1 silences over 50 ms" in result.text
+    assert not result.passed and "1 times the next was over 50 ms overdue" in result.text
 
 
 def test_a_run_that_ended_early_is_no_verdict() -> None:
@@ -1036,7 +1042,8 @@ def test_a_run_that_ended_early_is_no_verdict() -> None:
             _judge(records, 12)
     # Held for the rest of it is no better: nothing says that it would go on.
     resumed = _run([2.0] * 1_200, without={300: Outcome.HELD, **dict.fromkeys(range(301, 1_199))})
-    assert _judge(resumed, 12).passed
+    with pytest.raises(feed_age.MeasurementError, match=r"due for only 3\.0 s of 12"):
+        _judge(resumed, 12)
     taken = _run([2.0] * 1_300, without={700: Outcome.ID_TAKEN})
     with pytest.raises(feed_age.MeasurementError, match="another node"):
         _judge(taken, 12)

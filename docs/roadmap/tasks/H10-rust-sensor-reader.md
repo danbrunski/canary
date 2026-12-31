@@ -450,9 +450,9 @@ After Part C passes.
     age, its parts and the interval, and the verdict. **Not measured yet, on the bench or the truck.**
   - **It judges a list of every 10 ms moment that was due, not the frames that arrived.** A moment is
     good only when a `measured` reading under 20 ms old reached the bus (made up, on a bench). It
-    fails on a frame over 50 ms old or never seen on the bus, and on five moments in a row without a
-    usable frame. Nothing is due during a hold. It prints `NO VERDICT` when the records do not cover
-    the time asked for, one is missing, another node took the id, the wall clock was set during the
+    fails on a frame over 50 ms old or never seen on the bus, and when the next usable frame is over
+    50 ms overdue. Nothing is due during a hold. It prints `NO VERDICT` when the records do not cover
+    the time asked for, the feed held for over half of it, one is missing, another node took the id, the wall clock was set during the
     run, or the kernel gave a frame no timestamp.
   - **Bench steps** (`canary-0750`, bench ECM powered, key on, nobody else using it, after the
     update that brings this):
