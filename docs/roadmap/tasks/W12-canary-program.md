@@ -316,7 +316,16 @@ the truck is the first real test of the whole program.
   rewrote `/etc/canary/canary.env` and dropped lines added by hand. On the bench Pi that
   was the `PYTHONPATH` its `ecu_flash.entry_provider` needs: the daemon would not start and
   the update rolled back. The installer now rewrites only its own five lines.
-- [ ] **E1.** The way back first: the current UpRev image, stored and verified.
+- [x] **E1.** The way back first: the current UpRev image, stored and verified. Done 2026-12-30,
+  through CANary, key on and engine off:
+  - ROM: `a9a02423fdf7…`, tune 20261228-2, read in 9 min 47 s with no retry. 64 blocks read twice and
+    the checksums agree, and it is byte for byte the image on record for that flash.
+  - EEPROM: two reads, identical. `monitor_counters` fails: 10 of the 14 counters the ECM answers are
+    in the records, the four for the oxygen sensors are not. On the bench ECM those were zero, which
+    the check leaves out, so the rule was never proven for them. This ECM answers no VIN and its
+    EEPROM holds none.
+    - [ ] Ask the truck's ECM for Mode 09 PID 08 once and settle what those four are.
+  - Both are in the truck Pi's library and in `~/canary-data/truck-ecu-way-back-20261230/`.
   A copy of the truck's EEPROM too (W14.D2): the image does not hold it.
 - [ ] **E2.** Flash, six sectors. Expect the learned trims to be cleared. With F in the
   image, so the truck's program is flashed once.
