@@ -564,7 +564,7 @@ describe("files and the E08.7 line", () => {
     expect(line).toMatch(
       /reproduced in the test suite through the CLI path \(tools\/rom_sim\.py\)/,
     );
-    expect(line).toMatch(/not been run through this page on real images yet \(W09\.6/);
+    expect(line).toMatch(/run through the function this page calls \(W09\.6/);
     expect(line).toMatch(/post-flash truck drives \(item 5\) is still owed/);
     // It must not claim more than that.
     expect(line).not.toMatch(/not yet reproduced|unvalidated/);

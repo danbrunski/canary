@@ -452,14 +452,15 @@ After Part C passes.
     program, the program with a fake bus.
   - By design it stops within about 10 ms of passive mode or a claim, 0.2 s if the daemon stalls just
     then. Not measured.
-  - **Remaining:** a real bus. The development kernel has no CAN at all, so sending, hearing the
-    frame come back and the kernel's timestamp have never run. Bench steps are under H10.13.
+  - **On a real bus, 2026-12-31** (bench Pi and ECM, made-up readings, version `fb7aaa1c`): nothing
+    sent until armed; then 500 frames in 5 s, 7 bytes, the fifth `04`; none in the 5 s after
+    passive mode went on, with `holding: passive`; none after a daemon restart, and `armed` false.
 - [~] **H10.13 Measure the age of each frame.** From the ADC timestamp to the kernel's own
   timestamp for the sent frame. The bench ECM is enough to acknowledge frames, but its Pi has a
   rev 2.0 HAT with no such ADC, so use made-up readings there and the truck for the full path.
   **Accept:** 99.9 % under 20 ms and none over 50 ms.
   - The tool is ready: `tools/feed_age.py`. It prints p50, p99, p99.9 and the maximum of the
-    age, its parts and the interval, and the verdict. **Not measured yet, on the bench or the truck.**
+    age, its parts and the interval, and the verdict. Measured on the bench, below; not on the truck.
   - **It judges a list of every 10 ms moment that was due, not the frames that arrived.** A moment is
     good only when a `measured` reading under 20 ms old reached the bus (made up, on a bench). It
     fails on a frame over 50 ms old or never seen on the bus, and when the next usable frame is over
@@ -483,6 +484,16 @@ After Part C passes.
     6. Switch the ECM's power off with it armed. `holding` becomes `bus_quiet`. If `in_flight` stays
        true, one frame is waiting: `candump -t a can0,6FF:7FF` across the next power-on shows it.
        The new ones that follow must be 10 ms apart.
+  - **Bench result, 2026-12-31: passed, idle and under load.** Steps 1 to 5; 601 s each. The load was
+    `/status`, `/anomalies` and three more routes twice a second, with a digest, a `tar` and a copy
+    of a 1.5 M-row drive running over and over (load average 3.7).
+
+    | | Moments due | Good | Age on the bus, p50 / p99.9 / max | Interval off 10 ms, max |
+    |---|---|---|---|---|
+    | idle | 60,156 | 100.000 % | 1.4 / 2.9 / 5.6 ms | 4.1 ms |
+    | loaded | 60,152 | 100.000 % | 1.5 / 4.5 / 6.5 ms | 5.1 ms |
+
+    The bench bus is quieter than the truck's, and a made-up reading skips the ADC and SPI0.
   - **Truck:** the same with `source: adc` and `hat_adc.reader: process`, key on and then on a drive.
     **Let each run end before the key goes off:** the last frame can wait for the next key-on, and is
     then honestly hours late, which fails the run. Afterwards key off with the feed armed, no run

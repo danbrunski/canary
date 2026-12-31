@@ -266,7 +266,7 @@ export function SimForm({
             <NumberInput
               spec={{
                 ...DRAWS_FIELD,
-                hint: `${drawsStated} of at most ${MAX_DRAWS.toLocaleString("en-US")} (draws_too_many); the cost on the Pi is not yet measured`,
+                hint: `${drawsStated} of at most ${MAX_DRAWS.toLocaleString("en-US")} (draws_too_many); the cost is estimated below`,
               }}
               values={values}
               remembered={remembered}

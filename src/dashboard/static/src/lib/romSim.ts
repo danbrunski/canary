@@ -899,12 +899,12 @@ export function resultFileName(label: string): string {
  *  items 1-4 (no-op control, K +5 %, the Fuel Comp restore on the real images,
  *  Target AFR +4 counts) pass in the test suite through `tools/rom_sim.py`;
  *  item 5, scoring the post-flash truck drives against a prediction written
- *  before them, is still owed. W09.6 is where they are first run through this
- *  page. Flip this when E08.7's box is ticked. */
+ *  before them, is still owed. W09.6 ran the first two and the last on a real image
+ *  through `rom_editor.simulate_edits`, which this page calls. Flip this when E08.7's box is ticked. */
 export const KNOWN_ANSWERS_REPRODUCED = false;
 
 export const KNOWN_ANSWERS_LINE =
-  "E08.7's known answers 1–4 (a no-op candidate, K +5 % per point, the Fuel Comp restore on the real images, a Target AFR +4 edit) are reproduced in the test suite through the CLI path (tools/rom_sim.py). They have not been run through this page on real images yet (W09.6 does that first), and scoring against post-flash truck drives (item 5) is still owed: E08.7 is partly done in the E08 roadmap (state of 2026-10-15).";
+  "E08.7's known answers 1–4 (a no-op candidate, K +5 % per point, the Fuel Comp restore on the real images, a Target AFR +4 edit) are reproduced in the test suite through the CLI path (tools/rom_sim.py). On a real image, the no-op, K +5 % and Target AFR +4 edits also run through the function this page calls (W09.6; the AFR edit's pulse and λ figures differ from E07.6's), and scoring against post-flash truck drives (item 5) is still owed: E08.7 is partly done in the E08 roadmap (state of 2026-10-15).";
 
 export function knownAnswersLine(): string {
   return KNOWN_ANSWERS_REPRODUCED

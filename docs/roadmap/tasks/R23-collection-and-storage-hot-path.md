@@ -217,7 +217,7 @@ session-name parser.
     sessions-ordered-by-name ratchet: none of the new code lists a directory
     into `sorted`/`min`/`max`, so no count changes.
 
-- [~] **R23.3 The OBD loop re-derives eligibility for every request on every
+- [x] **R23.3 The OBD loop re-derives eligibility for every request on every
   tick.** `_loop_request_verdict` (`can_obd_loop.py`),
   `obd_scheduler/selection._count_active_requests`, `_tick_controller`, the
   priority key in `_select_next_due_request`, `cadence.note_attempt` and both
@@ -227,8 +227,11 @@ session-name parser.
   Measured 3–5 µs per verdict; with 40–60 planned requests that is
   0.2–0.3 ms per tick on the laptop against a ~10 ms request slot. The share
   of the loop thread on the Pi is an estimate.
-  - [~] Measure with `scripts/sustained_validation.py` under a focused
-    profile, before and after. **Open: the Pi run.** Laptop numbers only
+  - [x] Measure with `scripts/sustained_validation.py` under a focused
+    profile, before and after. **On the bench Pi 5, 2026-12-31**, daemon stopped,
+    `tuning-did`, `3448bb38` against its parent, five runs each, alternated: user CPU
+    **1.68 -> 1.49 s** for a run (medians; 1.65-2.00 and 1.44-1.50), with the same 1,446
+    attempts every time, about 0.13 ms less per attempt. Laptop
     (2026-12-26): a scratch script builds the Xterra plan (every saved
     profile's union, 133 requests, 38 selected by `tuning`) and times the
     loop's own functions and 30 s of `run_can_obd_loop` against the scripted

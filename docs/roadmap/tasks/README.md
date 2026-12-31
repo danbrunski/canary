@@ -37,14 +37,16 @@ built.
 **Built 2026-12-31: R31, one owner for the ECM link.**
 [`R31-shared-ecm-link.md`](R31-shared-ecm-link.md) replaces the claims that RAM tables, the ROM
 backup, flashing and verification each made on the ECM with one module that grants turns and
-says whose turn it is. Proven on fakes; its steps on the bench ECM are owed.
+says whose turn it is. Three of its five bench steps passed on 2026-12-31; a key cycle with a
+reload waiting and a flash rehearsal are owed.
 
 **Status 2026-12-30: H10, a Rust sensor reader and the daemon's stalls.**
 [`H10-rust-sensor-reader.md`](H10-rust-sensor-reader.md) plans three things: stopping
 the daemon's ~270 ms stalls, a separate Rust process that reads the TMAP on time, and
 whether rev 3.0's coprocessor link should share SPI0 with the CAN controller. The stalls
 were Python's garbage collector and are gone: 0 in an 18-minute drive on 2026-12-29,
-against 62 an hour before. Owed on the Pi: a two-hour memory check and two forced stalls.
+against 62 an hour before. Forced stalls passed on the bench Pi
+on 2026-12-31; a two-hour memory check is owed.
 Frames lost during start-up went from 41,787 to 2,618 on the Pi, all before a capture can
 open (H10.5). A Rust process that receives and buffers CAN (H10.6) is what a Pi uses by
 default since 2026-12-30. In the truck, a cold start with the engine running lost 1,240 frames, all
@@ -317,9 +319,10 @@ unchanged.
 starts on a cold boot: startup timing in `/status`, torch and the other heavy
 imports off the path to recording, a shorter VIN probe against a sleeping ECU,
 a cheaper retention tick, a key-on check, and the operator's NVMe decision.
-[`S02-pi-updater.md`](S02-pi-updater.md) covers `canary-update`: tests first,
+[`S02-pi-updater.md`](archive/S02-pi-updater.md) covers `canary-update`: tests first,
 re-exec after self-update, skipping unchanged steps, no gratuitous gpsd/chrony
-restarts, rollback on a failed health check, and a summary with exit codes.
+restarts, rollback on a failed health check, and a summary with exit codes. *Done and archived
+2026-12-31, after its Pi steps ran on the bench Pi.*
 
 **Status 2026-09-22 — six checklists finished and archived.** W01, W03, W04,
 W06, W07 and B01 have every box ticked and moved to [`archive/`](archive/).

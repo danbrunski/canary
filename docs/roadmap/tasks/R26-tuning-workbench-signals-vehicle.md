@@ -22,7 +22,7 @@ The cross-cutting copies found here (`_aware`, `_iso`,
 `model_validate(load_yaml(…))`, the bin rule, time-lookup leftovers) are in
 [R24](archive/R24-shared-primitives.md).
 
-- [~] **R26.1 The workbench reads each session once per channel.**
+- [x] **R26.1 The workbench reads each session once per channel.**
   `workbench._read_optional` loops
   `for spec in dict.fromkeys(specs): read_channels(session, [spec], …)`, one
   scan of the parquet chunks per spec, so that one unresolvable name does not
@@ -32,9 +32,10 @@ The cross-cutting copies found here (`_aware`, `_iso`,
   per session (five reads, then seven, then one for baro: about thirteen
   scans per session, times the sessions selected), in the workbench child
   behind the heaviest dashboard page.
-  - [~] Time `trim_surface` on one 20-minute tuning session with
-    `SharedSessionRead.disk_reads` counting. Laptop done; the Pi figure is not
-    measured (needs the Pi, and no analysis runs on it while it collects).
+  - [x] Time `trim_surface` on one 20-minute tuning session with
+    `SharedSessionRead.disk_reads` counting. **Bench Pi 5, 2026-12-31, the same session:
+    1 scan, 2.3 s the first time and 1.5 s after, 312 MB peak**, with the same result as the
+    laptop byte for byte. The laptop, both ways:
     Session `_capture-tuning-2026-11-12T034249` (20.7 min, 1.78 M rows, 34.5 MB),
     scans counted by wrapping `channels.read_session`, one process, laptop
     under other sessions' load (so seconds are indicative, scans are exact):

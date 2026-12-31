@@ -74,12 +74,12 @@ describe("the caveat block", () => {
     expect(caveats).toHaveTextContent(/Parameter uncertainty only/);
   });
 
-  it("says what E08.7 has shown: items 1-4 in the suite, not on this page, the truck scoring owed", () => {
+  it("says what E08.7 has shown: items 1-4 in the suite, three through this page's function, the truck scoring owed", () => {
     show();
     const caveats = screen.getByRole("region", { name: "Read this first" });
     expect(caveats).toHaveTextContent(/known answers 1–4/);
     expect(caveats).toHaveTextContent(/reproduced in the test suite through the CLI path/);
-    expect(caveats).toHaveTextContent(/not been run through this page on real images yet/);
+    expect(caveats).toHaveTextContent(/run through the function this page calls/);
     expect(caveats).toHaveTextContent(/post-flash truck drives \(item 5\) is still owed/);
   });
 

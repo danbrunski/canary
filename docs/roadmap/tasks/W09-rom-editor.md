@@ -735,7 +735,7 @@ W09.6 is the orchestrator's own, on the ROM machine.
     `tests/test_rom_editor_private_rom.py -m slow`: 9 passed, 1 xfailed, the
     existing strict xfail).
 
-- [~] **W09.6 — Real-ROM acceptance (on the machine with the images).** *Laptop half done and re-verified 2026-11-11; open: the Pi measurement and the Pi browser walkthrough (both Pi steps); see the 2026-11-11 bullet below.*
+- [x] **W09.6 — Real-ROM acceptance (on the machine with the images).** *Laptop half done and re-verified 2026-11-11; the Pi measurement and the browser walkthrough done 2026-12-31 on the bench Pi (below). Older "still open (Pi)" notes in this item are answered there.*
   - `tests/test_rom_editor_private_rom.py`, skipping by name when the images
     are absent, as `tests/test_fuel_comp_restore_private_rom.py` does. Through
     `rom_editor.simulate_edits` on ZS44A-20261004 (a matched revision):
@@ -754,6 +754,23 @@ W09.6 is the orchestrator's own, on the ROM machine.
     Fuel Comp grid (16 × 16) at 200 and at 1,000 draws. Record both here. If
     the Pi exceeds `DIGEST_TIMEOUT_SECONDS` or the child's address-space
     ceiling at 1,000 draws, lower `MAX_DRAWS` to what passed, and note it.
+    **Pi measured 2026-12-31** (bench Pi 5, daemon collecting beside it, Fuel Comp 1,000–1,800 rpm
+    x 20–30 % +2 % on ZS44A-20261004, the 16 x 14 form grid, a spawn child under the 4,031 MB
+    ceiling):
+
+    | Draws | Pi 5 | Peak RSS | Laptop, busy |
+    |---|---|---|---|
+    | 200 | 3.3 s | 192 MB | 9.1 s |
+    | 1,000 | 9.4 s (twice) | 272 MB | 20.1 s |
+
+    The results are identical on both machines. `MAX_DRAWS` stays at 2,000: the cap itself was not run.
+  - **Browser walkthrough done 2026-12-31**, a real Chromium against a second, bus-free daemon on
+    the bench Pi (`scripts/canary_desk.py`, profile `nissan-xterra-2008`): ZS44A-20261004 opened
+    (`matched`), rows 3-4 x columns 3-4 scaled +2 % nearest, previewed (4 changed cells), the spec
+    downloaded, 200 draws simulated in 5.8 s, screenshots looked at. The suggested load edges end
+    at 117.2 %, so Run waits for **Trim load edges to 0-100 %**, as designed. The edited cells read
+    `CL`: at light load the ECM is in closed loop. Two texts said things that are no longer true
+    (the Pi's cost, the known answers on real images) and were corrected.
   - Browser walkthrough on the Pi dashboard: pick the 10-04 image, scale the
     light-load Fuel Comp region +2 %, preview, download the spec, simulate,
     and screenshot the result. `pnpm e2e` gets `romEditor.spec.ts` with the
@@ -1845,8 +1862,9 @@ W09.6 is the orchestrator's own, on the ROM machine.
   - **Remaining:** the overlay against a real library image and live trace
     channels (the truck or the Pi with a capture polling `mem:ECM_FUEL_TARGET_MAP_X_TRACE`
     and `mem:ECM_ENGINE_SPEED_RAM`): the tests and the e2e use fixtures shaped
-    like `/tables` and `/trace`, not a real image's payload. A look at the
-    heat colouring on a real image in both themes belongs with W09.6.
+    like `/tables` and `/trace`, not a real image's payload. The bench ECM cannot stand in: its
+    ROM does not answer those channels (W12.E5). *The heat colouring was looked at on
+    ZS44A-20261004 in both themes, 2026-12-31: every cell reads.*
 
 - [x] **W09.13 — Simulate's timing block costs 0.4 ms per (point, draw), and the
   page's time estimate is 4-15x under (found by W09.6's re-run, 2026-11-11).**

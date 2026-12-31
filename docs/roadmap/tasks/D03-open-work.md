@@ -27,8 +27,8 @@ records why the validation harness could not have caught either.
 emission counters landed in `c15f66a`; compact status and explicit tag refusals
 in `3d45680`; service memory limits in `2dfa0aa`; trip-end digest isolation and
 refusal sidecars in `dcde580`. These are implementation progress, not evidence
-that tomorrow's Pi is running them. D02.9 and D03.6 remain partial for the
-specific gaps below. D03.8–D03.13 capture the missing fuel-workflow experiments,
+that tomorrow's Pi is running them. (D02.9 and D03.6 were partial then; both
+closed on the bench Pi on 2026-12-31.) D03.8–D03.13 capture the missing fuel-workflow experiments,
 live verification, and review follow-ups. Today's recordings already support
 the first calibration analysis; a new drive is not its prerequisite.
 
@@ -45,13 +45,8 @@ estimated signal; they cannot establish how UpRev calculates its display.
 - Never widen a queue or relax a threshold to make a contract pass — stop at
   the first failure, name the constraint, fix its source.
 - No bus-budget raises; no rate default raised without sustained evidence.
-- Verify the deployed SHA and effective service limits before using the new
-  digest protections. D03.6 now isolates automatic trip-end computation and
-  refuses oversized sessions; it has not fixed the raw-resolution memory cost
-  or isolated the on-demand HTTP computation. Keep bulk analysis on the laptop.
-- Replay still admits live sensor rows (D02.9). Do not use a parked replay as
-  a detector baseline until input isolation is established; engine-off alone
-  does not silence the GPS receiver.
+- Keep bulk analysis on the laptop. The daemon's own digests run in a bounded
+  child process (D03.6), but they still use the Pi's CPU and storage.
 
 ---
 
