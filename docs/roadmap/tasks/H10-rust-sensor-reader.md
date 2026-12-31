@@ -111,7 +111,7 @@ proven on the Pi.** H10.1 does that.
   A second drive the same day (`_capture-tuning-2026-12-29T234505`, cold start) had 0 stalls in
   the 18 minutes after the freeze, and 33 in the minute before it (H10.5).
   **Owed (Pi):** memory flat over two hours, and after a model swap and a profile change.
-- [~] **H10.3 A CAN socket buffer that outlasts a stall, and a counter.** Built 2026-12-29. Every
+- [x] **H10.3 A CAN socket buffer that outlasts a stall, and a counter.** Built 2026-12-29. Every
   CAN socket asks for 3 MiB (1.5 until H10.5; the kernel grants double, about 4 s of this bus) through one
   constructor, `can_bus.open_bus`, and a test refuses a bus built anywhere else.
   `systemd/sysctl-canary.conf` raises the kernel's limit; `install_pi.sh` installs it, and
@@ -126,7 +126,19 @@ proven on the Pi.** H10.1 does that.
   three starts. Startup itself loses frames, which nothing reported before: 2,700 and 4,739 on a
   warm restart, 35,757 on a cold boot (H10.5). A capture that opens before startup ends therefore
   fails its verdict.
-  **Owed (Pi):** a forced 500 ms stall loses no frames, and a forced 5 s stall is counted.
+  **Forced stalls, 2026-12-31** (bench Pi and ECM, about 700 frames/s on the bus, the daemon
+  stopped with `SIGSTOP`):
+
+  | Stall | The daemon's own socket (`mode: daemon`) | `canary-can-rx` (the default) |
+  |---|---|---|
+  | 0.5 s | 0 lost, no gap over 60 ms in the recording | not run |
+  | 5 s | 0 lost, no gap over 60 ms | 0 lost, no gap over 10 ms |
+  | 30 s | 13,963 lost, all counted | 0 lost, no gap over 10 ms |
+
+  The bench bus is quieter than the truck's, so 5 s fitted in the buffer here and it took 30 s to
+  overflow. After the 30 s stall the frames that were still in the daemon's own buffer were recorded
+  at the time they were read, because `frame_arrival` does not trust a stamp over 5 s old. That is its
+  rule, and it touches only the mode that is no longer the default.
 - [x] **H10.4 A tracked stall counter.** `python -m tools.daemon_stalls <sessions…>` (method:
   `src/analysis/daemon_stalls.py`). It reproduces the baseline: 268 stalls, 228 over 200 ms,
   56.9 s of CAN silence. It refuses a session that cannot show a stall instead of reporting 0,

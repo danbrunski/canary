@@ -121,7 +121,7 @@ not measured.
   - Pinned by `tests/test_control_classification.py`,
     `tests/test_storage_catalog.py`.
 
-- [~] **R27.3 `prepare_tick` rebuilds a whole-buffer DataFrame on the event
+- [x] **R27.3 `prepare_tick` rebuilds a whole-buffer DataFrame on the event
   loop every second.** `LiveFeatureSource.prepare_tick` does
   `pd.DataFrame(list(self._buffer))` over up to ~181 dicts of
   `{value, __gap, __arrived}` per channel, and `daemon/inference._snapshot`
@@ -131,9 +131,12 @@ not measured.
   worker, 0.17 ms, so the build is the cost and not the IPC.
   `docs/sustained-validation.md` already records the feature stage holding
   the loop 40–60 ms per tick. See R23 for the other things on that loop.
-  - [~] Measure on the Pi first, with the truck's real channel count.
-    *Laptop only, 2026-11-12; the Pi measurement is owed* (no Pi access from
-    this run). Real column sets, from stored sessions driven through
+  - [x] Measure on the Pi first, with the truck's real channel count.
+    *Pi, 2026-12-31* (bench Pi 5, daemon stopped, `2026-10-27T173734`, 200 ticks on a full
+    buffer of 181 × 371, two runs each): `prepare_tick` **25.5 / 25.6 ms → 1.15 / 1.14 ms**
+    median, p95 26.8–27.4 → 1.5–1.7 ms. The worker's feature build is 178.5 / 179.8 →
+    157.0 / 159.6 ms over the same span of commits (`c735096c~1` against `d8109bb6`).
+    *Laptop, 2026-11-12.* Real column sets, from stored sessions driven through
     `LiveFeatureSource` (`observe` + 1 Hz `prepare_tick`, 400 ticks, buffer
     full at 181 rows): `2026-11-11T173212` 284 columns, `2026-10-27T173734`
     308, `_tuning-2026-08-05T142720` 197. None reached the review's 452; a
@@ -145,8 +148,7 @@ not measured.
     10.46 ms at 197 / 308 / 452 columns; now `append` + `rows()` on the loop
     0.17 / 0.20 / 0.25 ms, pickling `WideRows` 0.31 / 0.33 / 0.37 ms (141 /
     218 / 318 KB), and unpickle + `frame()` + `to_datetime` in the worker
-    1.87 / 1.96 / 2.09 ms. To do on the Pi: the same `prepare_tick` median
-    on a full buffer with the truck's live channel set.
+    1.87 / 1.96 / 2.09 ms.
   - [x] Keep the ring buffer columnar (a float block, two bool blocks, a
     column list that grows when a channel first appears) and build the frame
     from the blocks, or ship the blocks and build in the worker.

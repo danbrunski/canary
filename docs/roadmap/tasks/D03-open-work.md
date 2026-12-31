@@ -921,7 +921,7 @@ promote unverified bindings or to change a tune.
   moot. 0x1110 is commanded EVAP purge, ×0.5 % from the ECM's own PID 0x2E
   arithmetic, D03.36; it is not VVT duty.)*
 
-- [~] **D03.11 Verify the evening fixes through a real drive and stop.**
+- [x] **D03.11 Verify the evening fixes through a real drive and stop.**
   **Before departure:** record the Pi checkout SHA and running build; ensure it
   includes `7ebfa85`, `c15f66a`, `3d45680`, `2dfa0aa` and `dcde580` (or their
   descendants). Verify effective `MemoryMax`, `MemorySwapMax`, service PID and
@@ -973,8 +973,9 @@ promote unverified bindings or to change a tune.
     `2026-09-23T150658` (1,142 s). Its `computed_at` is 15:26:05Z, which is
     the session end, so the GPS trip-end path wrote it; it was not read on
     demand.
-  - **Still open:** the 409 on tag-without-capture, through the control
-    surface. A parked Pi is enough to check it; no drive is needed.
+  - **The last clause, 2026-12-31 on the bench Pi** (`d8109bb6`):
+    `POST /control/captures/current/tags {"label": "brake_pressed"}` with no capture
+    answers 409 in 13 ms: "no active capture window, so the tag was not recorded".
 
 - [ ] **D03.12 Follow up the secondary DID candidates if drive time remains.**
   Use short, focused profiles after D03.8, with provisional raw decodes and
@@ -3159,7 +3160,7 @@ that closed its task checklist.
     `gps:speed` is one of them (2026-10-26 08:02). I didn't establish which
     detector it is.
 
-- [~] **D03.30 Passive mode does not survive a daemon restart.** On 2026-09-24
+- [x] **D03.30 Passive mode does not survive a daemon restart.** On 2026-09-24
   the operator had a scan tool connected with CANary passive (armed through
   `/control/passive`, TTL 1800 s). A deploy restart at 16:53:24Z came up with
   passive off, and CANary sent Mode 01 for ~13 s (0x7E8 answers
@@ -3196,8 +3197,10 @@ that closed its task checklist.
     `test_a_state_file_that_cannot_be_read_fails_safe`,
     `test_a_failed_write_does_not_claim_the_arm_survives`),
     `tests/test_main.py::test_main_restores_passive_before_the_vin_probe`.
-    **Pi owed:** one real `restart_canary.sh` with passive armed, confirming no
-    0x7DF/0x7E0 frame between unit start and the first `/status`.
+    **On the Pi, 2026-12-31** (bench Pi and ECM, `d8109bb6`, `candump` on 0x7DF and
+    0x7E0 throughout): passive armed for 1,800 s, `restart_canary.sh`, first `/status`
+    after 9.7 s. **0 frames** from arming to that status and 0 in the 5 s after. It read
+    `restored:control` with 1,784 s left. Polling came back at the disarm.
   - [x] `scripts/restart_canary.sh` names an armed passive mode in its output,
     the way it names an active capture.
     *Done 2026-09-25.* Named, never refused: a persisted arm prints `note:
