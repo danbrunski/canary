@@ -758,8 +758,9 @@ def _plant_curve(kit: SimKit, base: PairSide, candidate: PairSide) -> tuple[int,
             PLANT_CURVE_NOT_FOUND,
             f"the base ROM's MAF curve is not the one plant {kit.plant.plant_version} was fitted "
             "through, so what it reports at a grid point's airflow takes that curve too, and no "
-            f"ROM on this machine holds it (sha256 {wanted[:12]}...). Add a tune with the "
-            "original curve to the ROM library, or simulate from a base that has it",
+            f"ROM at hand holds it (sha256 {wanted[:12]}...). Add a tune with the original curve "
+            "to the ROM library (on the command line, a recorded tune in a --rom-dir or "
+            "$CANARY_ROM_DIRS directory), or simulate from a base that has it",
         )
     return found
 

@@ -44,17 +44,21 @@ from src.analysis.sim_report import render_report
 from src.paths import REPO_ROOT
 from src.session import is_synthetic_session
 from src.vehicle.tune_revisions import load_tune_revisions
-from tests.rom_fixtures import PROFILE, encrypted_backup_lookalike
+from src.yaml_load import load_yaml
+from tests.rom_fixtures import PROFILE, encrypted_backup_lookalike, load_byte_image
 from tests.sim_builders import (
     CLI_BASE,
     CLI_LEARNED,
     GRID_ARGS,
     cli_profile_args,
     cli_run_args,
+    with_maf_curve,
+    write_fitted_through,
 )
 from tests.sim_builders import grid_design as grid_design  # noqa: F401 - fixture
 from tests.sim_builders import spec_run as spec_run  # noqa: F401 - fixture
 from tests.sim_builders import world as world  # noqa: F401 - fixture
+from tests.twin_builders import MAF_CURVE
 from tools import rom_sim
 
 #: The tests that run against the committed Xterra slice name that vehicle; the
@@ -1119,6 +1123,93 @@ def test_the_revision_route_finds_its_image_in_the_rom_dirs_or_the_environment(
         "--edits",
         world["spec"],
     )
+
+
+@pytest.fixture(scope="module")
+def recurved(world: dict[str, Any], tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    """A flashed MAF curve edit as the base: the curve the plant was fitted through is only
+    in the tune flashed before it, ``original.bin`` in the ROM directory."""
+    root = tmp_path_factory.mktemp("recurved")
+    profile, roms = root / "profile", root / "roms"
+    shutil.copytree(world["profile"], profile)
+    roms.mkdir()
+    kit = world["kit"]
+    # Any tune with the curve will do; the resolver reads only one whose load-byte tables are.
+    original = with_maf_curve(load_byte_image(), kit)
+    edited = with_maf_curve(world["image"], kit, [round(1.05 * v) for v in MAF_CURVE])
+    write_fitted_through(profile, kit, original)
+    (roms / "original.bin").write_bytes(original)
+    (root / "base.bin").write_bytes(edited)
+    sha = hashlib.sha256(edited).hexdigest()
+    path = profile / "tune_revisions.yaml"
+    registry = load_yaml(path.read_text())
+    at = next(i for i, r in enumerate(registry["revisions"]) if r["revision"] == CLI_BASE)
+    recorded = registry["revisions"][at]
+    recorded |= {
+        "image_sha256": hashlib.sha256(original).hexdigest(),
+        "rom_file": "original.bin",
+    }
+    registry["revisions"].insert(
+        at + 1,
+        {
+            "revision": "SYNTH-recurved",
+            "calibration_id": recorded["calibration_id"],
+            "flashed_at": "2026-10-09T01:00:00Z",
+            "flashed_at_precision": "exact",
+            "image_sha256": sha,
+            "notes": "synthetic: the MAF curve 5 % up",
+        },
+    )
+    path.write_text(yaml.safe_dump(registry, sort_keys=False))
+    spec = root / "k.yaml"
+    edit = {"table": "k_constant", "slot": 1, "all": True, "scale": 1.05, "rounding": "nearest"}
+    spec.write_text(
+        yaml.safe_dump(
+            {
+                "schema_version": 1,
+                "base": {"file": "base.bin", "sha256": sha},
+                "label": "K on an edited MAF curve",
+                "edits": [edit],
+            }
+        )
+    )
+    return {"root": root, "profile": profile, "sha": sha, "spec": spec, "roms": roms}
+
+
+def test_a_run_on_an_edited_maf_curve_finds_the_plants_in_a_recorded_tune(
+    recurved: dict[str, Any],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """E09.8: what the base reports at a grid point takes the curve the plant was fitted
+    through. With the tune that has it in ``--rom-dir`` the run is made; without it, refused,
+    and the message names the flag."""
+    monkeypatch.delenv("CANARY_ROM_DIRS", raising=False)
+    prof = cli_profile_args(recurved)
+    code, payload, _ = _cli(
+        capsys,
+        *("design", "grid", *prof, "--base-revision", "SYNTH-recurved", *GRID_ARGS),
+        *("--out", tmp_path / "designs"),
+    )
+    assert code == 0, payload
+    (design,) = (tmp_path / "designs").iterdir()
+    edits = ("--edits", recurved["spec"])
+    refused = _refused(
+        capsys,
+        "plant_maf_curve_not_found",
+        *cli_run_args(recurved, design, tmp_path / "refused", *edits),
+    )
+    assert "--rom-dir" in refused["message"] and "ROM library" in refused["message"]
+    out = tmp_path / "run"
+    code, payload, _ = _cli(
+        capsys, *cli_run_args(recurved, design, out, *edits, "--rom-dir", recurved["roms"])
+    )
+    assert code == 0, payload
+    result = json.loads((out / "result.json").read_text())
+    cells = [c for c in result["cell_table"]["cells"] if c["n_points"]]
+    assert any(c["outputs"]["base_fuel_schedule"]["status"] == "changed" for c in cells)
+    assert "the airflow at a grid point is the plant's" in json.dumps(result)
 
 
 # -- the clean process ----------------------------------------------------------------------

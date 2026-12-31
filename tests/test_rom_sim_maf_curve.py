@@ -544,6 +544,19 @@ def test_the_command_line_finds_it_in_the_recorded_tunes(made_up: Tune) -> None:
     assert world("lost", "edited").kit_for(base).plant_maf_curve is None
 
 
+def test_whose_airflow_a_point_states_is_in_the_scenarios_hash(made_up: Tune) -> None:
+    """Equal numbers, another meaning: on an edited base they give other results."""
+    kit, image = made_up.kit, made_up.image
+
+    def digest(point: OperatingPoint) -> str:
+        scenario = paired_scenario(kit, image, image, point)
+        return scenario.scenario_hash(kit.contract, kit.contract_sha256)
+
+    # Alone, and beside another source that is not the default.
+    for point in (WOT, dataclasses.replace(WOT, map_kpa_source="plant_model")):
+        assert digest(_plants(point)) != digest(point)
+
+
 def test_a_grid_design_says_its_airflow_is_the_plants() -> None:
     points = MonteCarloDesign.from_sim_design(design_grid()).points
     assert points and {p.point.maf_gps_source for p in points} == {"plant_model"}

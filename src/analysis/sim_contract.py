@@ -562,7 +562,7 @@ class PlantFit(ParameterFit):
     """The scale a plant version is fitted by (E09.8). It is fitted on the
     airflow the ECM reported, so it carries the error of the MAF curve that
     reported it: that curve is named by its bytes, and a run whose base ROM
-    holds another says so (``paired_scenarios.plant_curve_statement``)."""
+    holds another says so (``paired_scenarios.plant_curve_statements``)."""
 
     plant_versions: list[str] = Field(min_length=1)
     #: sha256 of ``maf_transfer_curve`` on the ROMs the recordings ran.

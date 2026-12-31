@@ -616,6 +616,11 @@ def test_the_plants_scale_names_the_maf_curve_it_was_fitted_through(kit: Any) ->
     with pytest.raises(ValidationError, match="undeclared plant versions"):
         SimContract.model_validate(raw)
     raw = _raw()
+    dropped = _sub(raw, "fuel_delivery")["parameter_fits"].pop()["plant_versions"]
+    with pytest.raises(ValidationError, match="no parameter fit for plant versions") as unfitted:
+        SimContract.model_validate(raw)
+    assert all(version in str(unfitted.value) for version in dropped)
+    raw = _raw()
     del _sub(raw, "fuel_delivery")["parameter_fits"][0]["maf_curve_sha256"]
     with pytest.raises(ValidationError, match="maf_curve_sha256"):
         SimContract.model_validate(raw)
