@@ -1,11 +1,11 @@
-"""What a simulation says of an injector, MAF curve or cam target edit (W13.C4, W12.F4).
+"""What a simulation says of an injector or cam target edit (W13.C4, W12.F4).
 
 The injector words are simulated, and the known answers are the ECM's own arithmetic:
 the fuel-pressure word is ``pressure byte x flow scaler >> 8`` and multiplies every
 pulse after the base fuel schedule, before the dead time is added; the dead time adds
 the same counts at every load. Neither moves the base fuel schedule or target phi. The
-MAF curve and the cam target are not simulated: the result names every output they may
-move and gives none of them a number.
+cam target is not simulated: the result names every output it may move and gives none of
+them a number. The MAF curve is simulated (E09.8), in ``tests/test_rom_sim_maf_curve.py``.
 """
 
 from __future__ import annotations
@@ -42,7 +42,6 @@ SCALER: dict[str, Any] = {
     "rounding": "nearest",
 }
 DEAD: dict[str, Any] = {"table": "injector_dead_time_base", "all": True, "add_raw": 5}
-MAF: dict[str, Any] = {"table": "maf_transfer_curve", "cells": [[30, 0]], "set_raw": 30000}
 CAM: dict[str, Any] = {"table": "intake_cam_target", "cells": [[3, 3]], "add_raw": -2}
 TRIM: dict[str, Any] = {"table": "timing_trim_b", "slot": 1, "cells": [[9, 6]], "set_raw": 41}
 #: Rows either side of where this tune starts enriching: both loops are visited.
@@ -200,17 +199,15 @@ def test_the_check_still_refuses_an_output_that_moves_when_the_edit_cannot_reach
 
 
 @pytest.mark.parametrize("extra", [(), (FC_EDIT,)], ids=["alone", "with_fuel_comp"])
-@pytest.mark.parametrize("edit", [MAF, CAM], ids=["maf", "cam"])
-def test_a_maf_curve_or_cam_edit_is_said_to_be_not_simulated(
+def test_a_cam_edit_is_said_to_be_not_simulated(
     tune: Tune,
     monkeypatch: pytest.MonkeyPatch,
-    edit: dict[str, Any],
     extra: tuple[dict[str, Any], ...],
 ) -> None:
-    out, result = tune.simulate(monkeypatch, edit, *extra)
+    out, result = tune.simulate(monkeypatch, CAM, *extra)
     said = [c for c in out["caveats"] if c.startswith(NOT_SIMULATED_PREFIX)]
     assert said == out["caveats"][:1] == out["cells"]["caveats"][:1]
-    assert f"({edit['table']})" in said[0] and "not 'no change'" in said[0]
+    assert "(intake_cam_target)" in said[0] and "not 'no change'" in said[0]
     for words in (*OUTPUT_WORDS.values(), "ignition timing"):
         assert words in said[0]
     # Per output: no number, no zero, and never a status that reads as "no change".
@@ -229,9 +226,9 @@ def test_a_maf_curve_or_cam_edit_is_said_to_be_not_simulated(
 def test_only_the_edit_with_no_number_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
     tune = Tune(*build_kit_and_image())
     others = [SCALER, FC_EDIT, {"table": "k_constant", "slot": 1, "all": True, "add_raw": 100}]
-    out, _ = tune.simulate(monkeypatch, *others, MAF)
+    out, _ = tune.simulate(monkeypatch, *others, CAM)
     said = [c for c in out["caveats"] if c.startswith(NOT_SIMULATED_PREFIX)]
-    assert len(said) == 1 and "(maf_transfer_curve)" in said[0]
+    assert len(said) == 1 and "(intake_cam_target)" in said[0]
     out, _ = tune.simulate(monkeypatch, *others)
     assert not any(c.startswith(NOT_SIMULATED_PREFIX) for c in out["caveats"])
 

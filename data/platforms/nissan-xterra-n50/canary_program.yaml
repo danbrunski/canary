@@ -46,6 +46,11 @@ calibration:
         count, reaches this: 180 km/h. The truck does not have that cut today, and the
         operator does not want it (2026-12-29). 255 is 510 km/h, so it never starts.
 
+# Above the program (0x0E0000 up) this ROM is blank but for two words. They hold the same in
+# every image read so far, factory ones included; what they mean is not known. Written from
+# here, so nothing up there is ever taken from the image that supplied the program.
+end_words: {0x0FFF80: 0x01FFFFFF, 0x0FFF84: 0x4E4855F9}
+
 # The tuned image keeps these in map slot 1, where Nissan's program never looks.
 # Each goes back to every address the factory program reads it from.
 slot: 0x0E0000
@@ -55,7 +60,20 @@ slot_ram: 0xFFFFB040
 tables:
   - {id: rev_limiter_block, slot_offset: 0x000, size: 16, factory: [0x9270]}
   - {id: speed_limiter_block, slot_offset: 0x010, size: 16, factory: [0x9366]}
-  - {id: timing_trim_a, slot_offset: 0x020, size: 256, factory: [0x9739, 0x9839]}
+  - id: timing_trim_a
+    slot_offset: 0x020
+    size: 256
+    factory: [0x9739, 0x9839]
+    # FUN_0004e6d8 on coolant 0xFFFF1079: 0x9739 at or below cal 0x8CCD (106 counts, 56 degC),
+    # 0x9839 above 0x8CCC (110, 60 degC), a blend between. Nissan's 1ZS44A has 9 cells 2 to 4
+    # counts higher in the cold table (2,000 and 2,400 rpm, load 88 to 120).
+    one_copy:
+      keep: 0x9839
+      other_name: cold engine
+      why: >-
+        Nissan's program has a second Timing Main table for a cold engine (coolant at or
+        below 56 °C). This ROM has one Timing Main table, the warm engine's, and uses it at
+        every temperature.
   - {id: timing_trim_b, slot_offset: 0x120, size: 256, factory: [0x9939]}
   - {id: fuel_targets, slot_offset: 0x220, size: 64, factory: [0xA169]}
   - {id: engine_torque_map, slot_offset: 0x260, size: 512, factory: [0xB8F4, 0xF91A]}

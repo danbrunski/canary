@@ -2,7 +2,7 @@
 
 The prediction of record (``data/analyses/2026-10-04-fuel-comp-restore-
 prediction.md``, preserved verbatim in ``plant_interventions.yaml``,
-:class:`~src.analysis.plant_validation.PredictedBand`) states, per band of the
+:class:`~src.analysis.plant_validation_schema.PredictedBand`) states, per band of the
 Fuel Comp load byte ``0xFFFF118A`` and rpm, how much the restored image
 changes the Fuel Comp multiplier. This module recomputes that change from the
 two images' own bytes at input points of a recorded pre-flash drive, and says
@@ -66,7 +66,7 @@ import pandas as pd
 from src.analysis.channels import TIMESTAMP_BASIS_COLUMN
 from src.analysis.fuel_comp_inputs import FuelCompDeclaration, FuelCompInputError, rpm_word
 from src.analysis.fuel_comp_rom import FuelCompCalibration
-from src.analysis.plant_validation import Boundary, InterventionCase, PredictedBand
+from src.analysis.plant_validation_schema import Boundary, InterventionCase, PredictedBand
 from src.decode.ecm_lookup import lookup_2d
 from src.refusal import ReasonedRefusal
 from src.signals.pairing import to_seconds
@@ -542,7 +542,7 @@ def reproduce(
 ) -> Reproduction:
     """The case's written bands against both images' multipliers at ``points``.
 
-    ``boundary`` is :func:`~src.analysis.plant_validation.resolve_boundary`'s
+    ``boundary`` is :func:`~src.analysis.plant_validation_schema.resolve_boundary`'s
     for ``case`` (the registry's flash and images); ``old`` and ``new`` must
     be the case's base and candidate images by plain sha256."""
     for label, calibration, expected in (

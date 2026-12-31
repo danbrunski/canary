@@ -45,7 +45,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from src.analysis.canary_program import CanaryProgram, maps_of, programs_under
+from src.analysis.canary_program import CanaryProgram, map_for_layout, maps_of, programs_under
 from src.analysis.ecm_receiver import receiver_version
 from src.analysis.rom_editor import editor_slot, with_sim_slot
 from src.analysis.rom_extent import ExtentSpec, read_extent
@@ -226,7 +226,8 @@ class RomLibrary:
         for profile, rom_map in maps:
             calibration_id = read_calibration_id(image, rom_map)
             if map_applies(calibration_id, rom_map) is None:
-                found.append(MapMatch(profile, rom_map, calibration_id, None))
+                layout = map_for_layout(image, rom_map, self.profiles_root)
+                found.append(MapMatch(profile, layout, calibration_id, None))
         if len(found) > 1:
             files = ", ".join(str(m.profile_dir / ROM_MAP_FILE) for m in found)
             raise RomMapLookupError(
@@ -388,6 +389,7 @@ class RomLibrary:
         export_meta: dict[str, Any] | None = None,
         made_from: dict[str, str] | None = None,
         label: str | None = None,
+        note: str | None = None,
     ) -> tuple[dict[str, Any], bool]:
         """Store a plain image (deduplicated by sha256) and record its source.
 
@@ -395,6 +397,8 @@ class RomLibrary:
         without one, any non-empty image (an ECU read is the recipe's range). An export
         (``rom_editor_export``) must carry ``export_meta`` naming this image,
         and nothing else may. ``made_from`` names the images a ``canary_rom`` was built from.
+        ``note`` is what the image does not keep of the tune it came from; an export has its
+        parent's.
         """
         if not image:
             raise RomLibraryError("the image is empty")
@@ -417,8 +421,13 @@ class RomLibrary:
         }
         if export_meta is not None:
             record["export_meta"] = export_meta
+            parent = str(export_meta.get("parent_sha256"))
+            if valid_sha(parent) and self._meta(parent).exists():
+                note = _note(self._read_meta(parent))
         if made_from is not None:
             record["made_from"] = made_from
+        if note is not None:
+            record["note"] = note
         with self._lock:
             self.root.mkdir(parents=True, exist_ok=True)
             meta_path = self._meta(sha)
@@ -517,6 +526,7 @@ class RomLibrary:
             "map_reason": reason,
             "canary_rom": self.canary_rom(calibration_id),
             "other_receiver": self.other_receiver(calibration_id, image),
+            "note": _note(meta),
             # The profile whose map describes the image (its data directory's
             # name), or null when none does.
             "map_profile": match.profile_dir.name if reason is None else None,
@@ -624,9 +634,23 @@ class RomLibrary:
     def compare(self, a: str, b: str) -> dict[str, Any]:
         """Byte ranges between two images, labelled with ``a``'s map when it
         describes both (images of two calibrations come back unlabelled with
-        the reason)."""
-        image_a = self.image(a)
-        return compare_images(image_a, self.image(b), self.map_for(image_a).rom_map)
+        the reason). Of a factory-format image and a patched one with the same
+        calibration, the patched one's map names what both have."""
+        image_a, image_b = self.image(a), self.image(b)
+        rom_map, other = self.map_for(image_a).rom_map, self.map_for(image_b).rom_map
+        if (
+            rom_map is not None
+            and other is not None
+            and rom_map.map_slots is None
+            and rom_map.calibration_ids == other.calibration_ids
+        ):
+            rom_map = other
+        return compare_images(image_a, image_b, rom_map)
+
+
+def _note(meta: dict[str, Any]) -> str | None:
+    """The newest: one image can be made from tunes that lost different cells."""
+    return next((r["note"] for r in reversed(meta.get("sources") or []) if r.get("note")), None)
 
 
 def _clean_label(label: str | None) -> str | None:

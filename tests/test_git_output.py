@@ -57,7 +57,7 @@ def test_a_failing_command_is_none_unless_the_caller_requires_it(repo: Path) -> 
 
 def test_bytes_are_returned_as_stored_so_a_caller_can_hash_them(repo: Path) -> None:
     """Text mode translates ``\\r\\n``; a caller verifying a sha256 of a committed file must
-    not get that (``plant_validation.verify_prediction_of_record`` is one)."""
+    not get that (``plant_validation_schema.verify_prediction_of_record`` is one)."""
     assert git_output("show", "HEAD:crlf.txt", repo=repo, text=False) == b"a\r\nb\r\n"
     assert git_output("show", "HEAD:no-such-file", repo=repo, text=False) is None
     with pytest.raises(GitError):

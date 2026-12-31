@@ -111,7 +111,7 @@ def _old_window_means(
 def _old_steady(
     rpm_s: Series, maf_s: Series, t: np.ndarray, rpm: np.ndarray, maf: np.ndarray
 ) -> np.ndarray:
-    """The inline block of plant_validation.ecu_output_reads (two channels), with
+    """The inline block of plant_validation_ecu.ecu_output_reads (two channels), with
     the spans and read counts of a plant's steady rule."""
     rmin, rmax, rn = _old_window(rpm_s, t, 2.0, 0.0)
     mmin, mmax, mn = _old_window(maf_s, t, 2.0, 0.0)

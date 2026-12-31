@@ -558,6 +558,17 @@ class ParameterFit(StrictModel):
     evidence: str = Field(min_length=1)
 
 
+class PlantFit(ParameterFit):
+    """The scale a plant version is fitted by (E09.8). It is fitted on the
+    airflow the ECM reported, so it carries the error of the MAF curve that
+    reported it: that curve is named by its bytes, and a run whose base ROM
+    holds another says so (``paired_scenarios.plant_curve_statement``)."""
+
+    plant_versions: list[str] = Field(min_length=1)
+    #: sha256 of ``maf_transfer_curve`` on the ROMs the recordings ran.
+    maf_curve_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class InternalModel(StrictModel):
     """A quantity another stage owns that this stage's implementation computes
     for itself instead of reading from the owner. Declared, never silent: the
@@ -633,6 +644,8 @@ class Subsystem(StrictModel):
     required_measurements: list[RequiredMeasurement] = Field(default_factory=list)
     validations: list[ValidationRecord] = Field(default_factory=list)
     internal_models: list[InternalModel] = Field(default_factory=list)
+    #: The scale each plant version is fitted by, and the error it carries.
+    parameter_fits: list[PlantFit] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _declared(self) -> Subsystem:
@@ -878,6 +891,16 @@ class SimContract(StrictModel):
             )
         return found
 
+    def plant_fit(self, plant_version: str) -> PlantFit:
+        """The fit behind a plant version's scale. Every declared version has one."""
+        fits = (f for sub in self.subsystems for f in sub.parameter_fits)
+        found = next((f for f in fits if plant_version in f.plant_versions), None)
+        if found is None:
+            raise SimulationRefusalError(
+                "plant_fit_undeclared", f"the contract records no fit of plant {plant_version!r}"
+            )
+        return found
+
     def by_manifest_node(self) -> dict[str, Quantity]:
         return {q.manifest_node: q for q in self.quantities if q.manifest_node is not None}
 
@@ -1078,6 +1101,7 @@ def _check_subsystems(contract: SimContract, by_id: dict[str, Quantity]) -> None
             if stray_modes:
                 raise ValueError(f"subsystem {sub.id}: internal model in undeclared {stray_modes}")
             _check_internal_model(contract, sub, im, by_id)
+        _check_plant_fits(contract, sub, by_id)
 
 
 def _check_mode_plant_versions(contract: SimContract) -> None:
@@ -1137,33 +1161,52 @@ def _check_internal_model(
             f"subsystem {sub.id}: internal model of {im.quantity} is declared reconciled but "
             f"does not hold its owner's invariants {sorted(owner_invariants - set(im.invariants))}"
         )
-    hardware = {h.id: h for h in contract.hardware_configurations}
     for fit in im.parameter_fits:
-        names = [*fit.identified_from, *(b.quantity for b in fit.bounds)]
-        stray = sorted({n for n in names if n not in by_id})
-        if stray:
-            raise ValueError(f"fit of {fit.parameter}: names undeclared quantities {stray}")
-        for name in fit.fitted_on:
-            built_on = recording_hardware(contract, name)
-            if built_on not in fit.hardware_configurations:
+        _check_fit(contract, fit, by_id)
+
+
+def _check_plant_fits(contract: SimContract, sub: Subsystem, by_id: dict[str, Quantity]) -> None:
+    declared = sub.implementation.plant_versions if sub.implementation is not None else []
+    fitted = [v for fit in sub.parameter_fits for v in fit.plant_versions]
+    _unique(f"{sub.id} fitted plant version", fitted)
+    stray = sorted(set(fitted) - set(declared))
+    if stray:
+        raise ValueError(f"subsystem {sub.id}: a fit names undeclared plant versions {stray}")
+    unfitted = sorted(set(declared) - set(fitted))
+    if fitted and unfitted:
+        raise ValueError(f"subsystem {sub.id}: no parameter fit for plant versions {unfitted}")
+    for fit in sub.parameter_fits:
+        _check_fit(contract, fit, by_id)
+
+
+def _check_fit(contract: SimContract, fit: ParameterFit, by_id: dict[str, Quantity]) -> None:
+    """The quantities, recordings, hardware and unresolved errors a fit names."""
+    hardware = {h.id: h for h in contract.hardware_configurations}
+    names = [*fit.identified_from, *(b.quantity for b in fit.bounds)]
+    stray = sorted({n for n in names if n not in by_id})
+    if stray:
+        raise ValueError(f"fit of {fit.parameter}: names undeclared quantities {stray}")
+    for name in fit.fitted_on:
+        built_on = recording_hardware(contract, name)
+        if built_on not in fit.hardware_configurations:
+            raise ValueError(
+                f"fit of {fit.parameter}: {name} was recorded on {built_on or 'no declared'} "
+                f"hardware, not {fit.hardware_configurations}; a fit never pools two builds"
+            )
+    for hw_id in fit.hardware_configurations:
+        if hw_id not in hardware:
+            raise ValueError(f"fit of {fit.parameter}: undeclared hardware {hw_id!r}")
+        params = {p.id: p for p in hardware[hw_id].parameters}
+        for name in fit.inherits:
+            if name not in params:
                 raise ValueError(
-                    f"fit of {fit.parameter}: {name} was recorded on {built_on or 'no declared'} "
-                    f"hardware, not {fit.hardware_configurations}; a fit never pools two builds"
+                    f"fit of {fit.parameter}: inherits {name!r}, which {hw_id} does not declare"
                 )
-        for hw_id in fit.hardware_configurations:
-            if hw_id not in hardware:
-                raise ValueError(f"fit of {fit.parameter}: undeclared hardware {hw_id!r}")
-            params = {p.id: p for p in hardware[hw_id].parameters}
-            for name in fit.inherits:
-                if name not in params:
-                    raise ValueError(
-                        f"fit of {fit.parameter}: inherits {name!r}, which {hw_id} does not declare"
-                    )
-                if params[name].status == "known":
-                    raise ValueError(
-                        f"fit of {fit.parameter}: inherits {name!r}, a known parameter; name the "
-                        "unresolved errors the fit carries"
-                    )
+            if params[name].status == "known":
+                raise ValueError(
+                    f"fit of {fit.parameter}: inherits {name!r}, a known parameter; name the "
+                    "unresolved errors the fit carries"
+                )
 
 
 def _check_cycles(mode: Mode, by_id: dict[str, Quantity], computed: set[str]) -> None:

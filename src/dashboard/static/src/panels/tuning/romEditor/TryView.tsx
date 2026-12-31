@@ -205,6 +205,7 @@ export function TryView({
       />
       <Panel title="Try this tune" count={title}>
         <div className="space-y-3 text-sm">
+          {entry.note && <p>{entry.note}</p>}
           {body}
           <Notice notice={asking.notice} />
         </div>

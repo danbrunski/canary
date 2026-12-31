@@ -1,6 +1,6 @@
 """Any tune as the base of a simulation (W13.C).
 
-The simulator models one program and reads each table where that program keeps it. Two
+The simulator models one program and reads each table where that program keeps it. Three
 things about a base are settled here, before it runs:
 
 * **CANary's own ROM** runs the same Nissan code on the same tables, kept at other
@@ -12,11 +12,17 @@ things about a base are settled here, before it runs:
   fuel plant describes it. A flashed tune ran on the engine of its day. One with no flash
   on record can only be run on the engine in the vehicle now, and the result says that is
   what was taken.
+* **The MAF curve the plant was fitted through** (:func:`with_plant_curve`, E09.8). A tune
+  with another curve reports other airflow, and what it reports at a grid point takes both
+  curves. The repo names the plant's by its hash and holds no ROM bytes, so the cells come
+  from a ROM this machine has.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import hashlib
+import struct
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -25,11 +31,12 @@ from src.analysis.canary_program import (
     CanaryProgram,
     ProgramBuildError,
     factory_program,
+    is_factory_format,
     map_of_image,
     programs_under,
 )
 from src.analysis.ecu_program import running_identity
-from src.analysis.paired_scenarios import SimKit
+from src.analysis.paired_scenarios import MAF_CURVE_TABLE, SimKit
 from src.analysis.rom_edit_spec import BaseImage, BaseRef, EditSpec
 from src.analysis.rom_map import RomMap
 from src.analysis.sim_contract import SimulationRefusalError
@@ -82,7 +89,16 @@ class ModeledBase:
 
 def modeled_base(base: BaseImage, kit: SimKit, profile_dir: Path, *, slot: int) -> ModeledBase:
     """``base`` as the kit's simulator can read it. Refused (:data:`SIM_OTHER_PROGRAM`)
-    when it is a ROM of CANary's own whose program is not the recorded one."""
+    when it is a ROM of CANary's own whose program is not the recorded one, and for a
+    tune in the factory format: that has the calibration id the simulator models, and
+    no table in the map slot the simulator reads."""
+    if any(is_factory_format(base.image, p) for p in programs_under(Path(profile_dir).parent)):
+        raise SimulationRefusalError(
+            SIM_OTHER_PROGRAM,
+            "this image has Nissan's own program, which reads its tables from the calibration, "
+            "and the simulator reads them from a map slot. Make a CANary ROM from it: that can "
+            "be simulated",
+        )
     own = map_of_image(base.image, profile_dir)
     if own.calibration_ids == kit.rom_map.calibration_ids:
         return ModeledBase(base, kit, kit.rom_map, slot)
@@ -156,10 +172,43 @@ def on_its_engine(
     return replace(modeled, kit=replace(kit, build_of_image=builds)), said
 
 
+def with_plant_curve(kit: SimKit, base_image: bytes, images: Iterable[bytes]) -> SimKit:
+    """``kit`` with the cells of the MAF curve its plant was fitted through, from the first
+    of ``images`` that holds them. ``base_image`` is the base as the simulator reads it: when
+    it has that curve itself, nothing is looked for and ``images`` is never read. Finding none
+    is no refusal here: a run refuses when one of its points needs the curve."""
+    wanted = kit.contract.plant_fit(kit.plant.plant_version).maf_curve_sha256
+    table = kit.rom_map.table(MAF_CURVE_TABLE)
+    at = kit.rom_map.table_address(table, None)
+
+    def held(image: bytes) -> bytes | None:
+        raw = image[at : at + table.size]
+        return raw if hashlib.sha256(raw).hexdigest() == wanted else None
+
+    if held(base_image) is not None:
+        return kit
+    found = next((raw for image in images if (raw := held(image)) is not None), None)
+    if found is None:
+        return kit
+    return replace(kit, plant_maf_curve=struct.unpack(f">{len(found) // 2}H", found))
+
+
+def library_images(root: Path) -> Iterator[bytes]:
+    """Every plain image in a ROM library's directory, read as it is asked for. One that
+    cannot be read is passed over: another may hold what is looked for."""
+    for path in sorted(root.glob("*.bin")):
+        try:
+            yield path.read_bytes()
+        except OSError:
+            continue
+
+
 __all__ = [
     "SIMULATED_LAYOUT",
     "SIM_OTHER_PROGRAM",
     "ModeledBase",
+    "library_images",
     "modeled_base",
     "on_its_engine",
+    "with_plant_curve",
 ]

@@ -98,6 +98,7 @@ def base_image() -> bytes:
     struct.pack_into(">I", image, R.start_up_hook.address, R.start_up_hook.was)
     image[R.service.map_byte] = 0xFF
     image[R.service.entry : R.service.entry + 24] = b"\x51" + bytes(23)
+    image[0x0E0000:] = RECIPE.above_program
     return bytes(image)
 
 

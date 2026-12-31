@@ -585,6 +585,42 @@ def test_the_fuel_plants_own_map_is_a_declared_exception(kit: Any) -> None:
     assert err.value.reason == "plant_version_undeclared"
 
 
+def test_the_plants_scale_names_the_maf_curve_it_was_fitted_through(kit: Any) -> None:
+    """E09.8: the scale is fitted on the airflow the ECM reported, so it carries
+    that ROM's MAF curve error. The contract says so for every plant version,
+    and each statement is checked against the frozen fit, never only typed."""
+    contract, _, _ = kit
+    sub = contract.subsystem("fuel_delivery")
+    assert [f.plant_versions for f in sub.parameter_fits] == [
+        ["fuel-mv-1", "fuel-mv-2", "fuel-mv-3"],
+        ["fuel-mv-4"],
+    ]
+    for fit in sub.parameter_fits:
+        assert fit.parameter == "stoich_air_per_open_ms" and fit.kind == "log_fit"
+        assert "maf_transfer_bias" in fit.inherits and "mass_air_flow" in fit.identified_from
+    wrong: list[tuple[dict[str, Any], str]] = [
+        ({"parameter": "volumetric_efficiency"}, "has no frozen volumetric_efficiency"),
+        ({"fitted_on": ["_capture-tuning-2026-09-21T223734"]}, "other recordings"),
+    ]
+    for change, said in wrong:
+        raw = _raw()
+        _sub(raw, "fuel_delivery")["parameter_fits"][0].update(change)
+        problems = check_internal_models(SimContract.model_validate(raw), PROFILE)
+        assert problems and any(said in p for p in problems), problems
+    raw = _raw()
+    _sub(raw, "fuel_delivery")["parameter_fits"][1]["plant_versions"] = ["fuel-mv-1"]
+    with pytest.raises(ValidationError, match="fuel-mv-1"):
+        SimContract.model_validate(raw)
+    raw = _raw()
+    _sub(raw, "fuel_delivery")["parameter_fits"][1]["plant_versions"] = ["fuel-mv-9"]
+    with pytest.raises(ValidationError, match="undeclared plant versions"):
+        SimContract.model_validate(raw)
+    raw = _raw()
+    del _sub(raw, "fuel_delivery")["parameter_fits"][0]["maf_curve_sha256"]
+    with pytest.raises(ValidationError, match="maf_curve_sha256"):
+        SimContract.model_validate(raw)
+
+
 def test_a_reconciliation_is_held_by_the_plant_not_stated(kit: Any) -> None:
     """The contract cannot call a version's MAP reconciled unless that version
     enforces the owner's invariant, nor declare fit bounds other than the

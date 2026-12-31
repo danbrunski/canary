@@ -708,21 +708,10 @@ def test_the_real_base_image_reconstructs_fill_bytes_on_the_augmented_slice(
 
 def test_design_points_run_through_the_paired_comparison_unchanged() -> None:
     """The contract and E07.6's guards accept a design's points as they are."""
-    from src.analysis.ecu_application import program_sha256
-    from src.analysis.paired_scenarios import load_kit, run_paired
-    from tests.sim_builders import LEARNED, paired_identity, paired_image
+    from src.analysis.paired_scenarios import run_paired
+    from tests.sim_builders import LEARNED, build_kit_and_image, paired_identity
 
-    kit = load_kit(PROFILE)
-    image = paired_image(kit.model, kit.plant)
-    identity = kit.model.program.identity.model_copy(
-        update={"sha256": program_sha256(image, kit.model)}
-    )
-    kit = dataclasses.replace(
-        kit,
-        model=kit.model.model_copy(
-            update={"program": kit.model.program.model_copy(update={"identity": identity})}
-        ),
-    )
+    kit, image = build_kit_and_image()
     grid = build_grid_design(
         [4000, 6000],
         [50, 75, 100],

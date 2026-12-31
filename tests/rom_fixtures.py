@@ -57,6 +57,15 @@ BENCH_CONVERSION_TUNE = (
     / "20261226-4"
     / "ZS44A-Tuned-20261226-4.OsirisROM"
 )
+#: The tune the CANary ROM proven on the bench ECM was built from, and that ROM (W12.F3b).
+PROVEN_TUNE = (
+    Path.home()
+    / "canary-data"
+    / "rom-candidates"
+    / "20261229-1-threshold"
+    / "ZS44A-Tuned-20261229-1.OsirisROM"
+)
+PROVEN_CANARY_ROM_SHA256_PREFIX = "bc186b9efe25"
 #: sha256 of the 2026-10-04 ECU read (docs/skunkworks/uprev-backup-20261004.md),
 #: equal to the decoded 20260920 file.
 ECU_READ_20261004_SHA256 = "a46baa248f16db8d5ed9854913e614dd7d77b7579bb6c36bddb792741531be50"
@@ -196,6 +205,14 @@ def bench_conversion_tune() -> bytes | None:
     if not BENCH_CONVERSION_TUNE.exists():
         return None
     return Container.parse(BENCH_CONVERSION_TUNE.read_bytes()).decoded()
+
+
+@functools.cache
+def proven_tune() -> bytes | None:
+    """The decoded tune behind :data:`PROVEN_CANARY_ROM_SHA256_PREFIX`, or ``None``."""
+    if not PROVEN_TUNE.exists():
+        return None
+    return Container.parse(PROVEN_TUNE.read_bytes()).decoded()
 
 
 @functools.cache

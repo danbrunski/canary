@@ -1,7 +1,7 @@
 """Make a CANary ROM that starts from a tune in the ROM library (W13.B1).
 
-A tune written for another tuner's program cannot be tried in the ECM's RAM: that takes
-CANary's own ROM (W12). This builds one around the tune's own tables, with
+A tune written for another program, another tuner's or Nissan's own, cannot be tried in the
+ECM's RAM: that takes CANary's own ROM (W12). This builds one around the tune's own tables, with
 :mod:`src.analysis.canary_program`, and stores it beside the original.
 
 The program in it is Nissan's, so it is never in the repository. It comes from an image
@@ -55,6 +55,9 @@ def make_canary_rom(library: RomLibrary, sha: str) -> tuple[dict[str, Any], bool
         "rom_map": match.rom_map,
         "code": load_receiver_code(RECEIVER_DIR),
     }
+    entry = library.entry(sha)
+    # What an image this one comes from did not keep, this one does not have either.
+    note = entry["note"]
     if match.calibration_id == spec.calibration.calibration_id.value:
         program_sha = sha
         image = with_current_receiver(tuned, spec, checksums, **parts)
@@ -64,13 +67,14 @@ def make_canary_rom(library: RomLibrary, sha: str) -> tuple[dict[str, Any], bool
         program_sha, program = _program(library, spec)
         built = build_image(program, tuned, spec, checksums)
         image = with_receiver(built.image, spec, checksums, **parts)
-    entry = library.entry(sha)
+        note = " ".join(built.notes) or None
     name = entry.get("label") or Path(entry.get("filename") or sha[:12]).stem
     return library.add_image(
         image,
         source="canary_rom",
         label=f"{str(name).removesuffix(_SUFFIX)}{_SUFFIX}",
         made_from={"tables_sha256": sha, "program_sha256": program_sha},
+        note=note,
     )
 
 

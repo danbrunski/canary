@@ -1,4 +1,4 @@
-"""The module splits of R25.9 and the shared helpers of R25.11 keep every public name.
+"""The module splits of R25.6 and R25.9 and the shared helpers of R25.11, pinned.
 
 A move changes no behaviour, so these are the claims a move can break: an old import path
 still gives the same object (``is``), a moved name is not left behind as a second copy, and
@@ -16,6 +16,9 @@ from src.analysis import (
     artifact_lineage,
     derived_definitions,
     lineage_recheck,
+    plant_validation,
+    plant_validation_ecu,
+    plant_validation_schema,
     target_phi,
     target_phi_definition,
     target_phi_stream,
@@ -108,3 +111,71 @@ def test_the_shared_validators_keep_the_wording_their_callers_pin() -> None:
         ecm_lookup.require_word("K", -1)
     assert ecm_lookup.require_byte("K", 255.0) == 255
     assert ecm_lookup.require_word("K", 65535) == 65535
+
+
+# -- R25.6: plant_validation is three modules and one scoring rule -------------------------
+
+#: Imports run down this list only: each may import the ones before it.
+PLANT_VALIDATION = (plant_validation_schema, plant_validation, plant_validation_ecu)
+
+
+def _tree(module: object) -> ast.Module:
+    name = getattr(module, "__name__")  # noqa: B009
+    return ast.parse((REPO_ROOT / f"{name.replace('.', '/')}.py").read_text())
+
+
+def _defined(module: object) -> set[str]:
+    out: set[str] = set()
+    for n in _tree(module).body:
+        if isinstance(n, ast.ClassDef | ast.FunctionDef):
+            out.add(n.name)
+        elif isinstance(n, ast.Assign | ast.AnnAssign):
+            targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+            out.update(t.id for t in targets if isinstance(t, ast.Name))
+    return out - {"__all__"}
+
+
+def test_each_plant_validation_name_has_one_home_and_no_re_export() -> None:
+    seen: set[str] = set()
+    for module in PLANT_VALIDATION:
+        defined = _defined(module)
+        assert set(module.__all__) <= defined, f"{module.__name__} re-exports a name"
+        assert not defined & seen, f"{module.__name__} defines a second copy"
+        seen |= defined
+    # What moved is gone from the old path, so a stale caller fails at once.
+    for name in ("load_interventions", "resolve_boundary", "InterventionFile", "EcuAmendment"):
+        assert not hasattr(plant_validation, name), f"plant_validation.{name} came back"
+    for name in plant_validation_ecu.__all__:
+        assert not hasattr(plant_validation, name), f"plant_validation.{name} came back"
+
+
+def test_the_plant_validation_modules_import_one_way() -> None:
+    for i, module in enumerate(PLANT_VALIDATION):
+        imported: set[str] = set()
+        for n in ast.walk(_tree(module)):
+            if isinstance(n, ast.ImportFrom) and n.module:
+                # ``from src.analysis import x`` names the module in the alias.
+                imported |= {n.module, *(f"{n.module}.{a.name}" for a in n.names)}
+            elif isinstance(n, ast.Import):
+                imported |= {a.name for a in n.names}
+        later = {m.__name__ for m in PLANT_VALIDATION[i:]}
+        assert not imported & later, f"{module.__name__} imports {sorted(imported & later)}"
+
+
+def test_both_verdicts_take_their_seal_from_one_mixin() -> None:
+    sealed = plant_validation_schema.Sealed
+    for cls in (plant_validation.InterventionVerdict, plant_validation_ecu.EcuOutputVerdict):
+        assert issubclass(cls, sealed)
+        assert not {"_digest", "_mint", "verify"} & set(vars(cls)), cls.__name__
+
+
+def test_only_score_effect_reads_an_effect_tests_bounds() -> None:
+    """The rule was written three times with two answers (no signed pair failed the lambda and
+    trim tests and passed the ECU ones). A second reader of the bounds is a second rule."""
+    bounds = {"direction_agreement", "within_uncertainty"}
+    readers: set[str] = set()
+    for path in sorted((REPO_ROOT / "src").rglob("*.py")):
+        for top in ast.parse(path.read_text()).body:
+            if any(isinstance(n, ast.Attribute) and n.attr in bounds for n in ast.walk(top)):
+                readers.add(f"{path.name}:{getattr(top, 'name', top.lineno)}")
+    assert readers == {"plant_validation.py:score_effect"}

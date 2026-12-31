@@ -1193,6 +1193,8 @@ def check_internal_models(contract: SimContract, profile_dir: Path | None = None
     for sub in contract.subsystems:
         if sub.implementation is None:
             continue
+        if profile_dir is not None:
+            problems += _check_plant_fits(sub, profile_dir)
         module = importlib.import_module(sub.implementation.module)
         in_code = set(getattr(module, "COMPUTES_INTERNALLY", ()))
         mine = set(sub.computes)
@@ -1236,6 +1238,28 @@ def check_internal_models(contract: SimContract, profile_dir: Path | None = None
                             f"{sub.id}: {version} fit of {name}: contract bounds "
                             f"{stated.get(name)}, frozen fit {frozen.get(name)}"
                         )
+    return problems
+
+
+def _check_plant_fits(sub: Subsystem, profile_dir: Path) -> list[str]:
+    """Each plant fit the contract records is the frozen baseline's: the same
+    parameter, recordings and hardware, carrying only errors the plant's own
+    declaration lumps into that parameter."""
+    problems: list[str] = []
+    for fit in sub.parameter_fits:
+        for version in fit.plant_versions:
+            plant, _ = load_fuel_plant(profile_dir, version)
+            frozen = plant.baseline
+            if frozen is None or fit.parameter not in frozen.values:
+                problems.append(f"{sub.id}: {version} has no frozen {fit.parameter}")
+                continue
+            if sorted(fit.fitted_on) != sorted(frozen.fitted_on):
+                problems.append(f"{sub.id}: {version} fit of {fit.parameter}: other recordings")
+            if fit.hardware_configurations != [frozen.hardware_configuration]:
+                problems.append(f"{sub.id}: {version} fit of {fit.parameter}: other hardware")
+            lumped = plant.registry.get(fit.parameter).components
+            for name in sorted(set(fit.inherits) - set(lumped)):
+                problems.append(f"{sub.id}: {version}'s {fit.parameter} does not carry {name}")
     return problems
 
 

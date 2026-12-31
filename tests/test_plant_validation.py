@@ -39,17 +39,23 @@ from src.analysis.fuel_plant import (
 )
 from src.analysis.fuel_plant_eval import evaluate, identify
 from src.analysis.plant_validation import (
-    Boundary,
-    InterventionCase,
-    InterventionFile,
+    UNSIGNED_PCT,
+    Band,
     build_case_samples,
     evaluate_intervention,
     inventory_session,
-    load_interventions,
     match_pairs,
+    score_effect,
+    split_by_boundary,
+    trim_effect_test,
+)
+from src.analysis.plant_validation_schema import (
+    Boundary,
+    InterventionCase,
+    InterventionFile,
+    load_interventions,
     prediction_order,
     resolve_boundary,
-    split_by_boundary,
     verify_prediction_of_record,
 )
 from src.vehicle.tune_revisions import TuneRevision, TuneRevisionRegistry, load_tune_revisions
@@ -485,6 +491,122 @@ def test_a_reversed_change_fails_and_relearning_reads_are_not_tested(
         assert test["exclusions"]["ltft_relearning"] == test["post_reads"]
         assert test["outcome"] == "insufficient_evidence"
     assert report["verdict"] == "insufficient_evidence"
+
+
+# -- a prediction of no change (operator, 2026-12-31) ----------------------------------
+
+
+def _no_change(load: np.ndarray, rpm: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    zero = np.where(np.isfinite(load), 0.0, np.nan)
+    return zero, zero.copy()
+
+
+def _trim_at_reset(frame: pd.DataFrame) -> pd.DataFrame:
+    """The same total trim with LTFT already at its reset value, so the flash's
+    reset predicts no STFT move and a no-change prediction is one for trim too."""
+    return frame.assign(stft_pct=frame["stft_pct"] + frame["ltft_pct"], ltft_pct=0.0)
+
+
+def test_a_flash_that_changed_the_maf_curve_is_refused_by_name(synthetic: dict[str, Any]) -> None:
+    """The plant's air is the airflow the ROM reports, and the two ROMs report the
+    same air as different numbers (E09.8)."""
+    syn = synthetic
+    curves = syn["case"].maf_curves.model_copy(update={"candidate": "c" * 64})
+    with pytest.raises(FuelPlantRefusalError) as err:
+        evaluate_intervention(
+            syn["case"].model_copy(update={"maf_curves": curves}),
+            syn["boundary"],
+            syn["profile"],
+            syn["delay"],
+            [*syn["pre"], _post(syn)],
+            sessions_root=syn["root"],
+            predictor=_no_change,
+        )
+    assert err.value.reason == "maf_curves_differ"
+
+
+@pytest.mark.parametrize(("true_change", "outcome"), [(None, "pass"), (4.0, "fail")])
+def test_a_no_change_lambda_prediction_is_judged_on_within_uncertainty_alone(
+    synthetic: dict[str, Any], true_change: float | None, outcome: str
+) -> None:
+    syn = synthetic
+    change: Change | None = (
+        None if true_change is None else lambda f, r: np.full(len(f), true_change)
+    )
+    report, _ = evaluate_intervention(
+        syn["case"],
+        syn["boundary"],
+        syn["profile"],
+        syn["delay"],
+        [*syn["pre"], _post(syn, change=change)],
+        sessions_root=syn["root"],
+        predictor=_no_change,
+    )
+    test = report["effect_tests"]["lambda_open_loop"]
+    assert test["outcome"] == outcome, test
+    assert test["n_pairs"] >= syn["case"].acceptance.min_pairs
+    assert test["direction_agreement"] is None
+    bound = syn["case"].acceptance.within_uncertainty
+    assert (test["within_uncertainty"] >= bound) is (outcome == "pass")
+    assert test["reason"] == (
+        f"direction_not_applicable: no pair of {test['n_pairs']} predicts a change"
+        if outcome == "pass"
+        else "direction_not_applicable; within uncertainty "
+        f"{test['within_uncertainty']:.2f} (>= {bound})"
+    )
+
+
+@pytest.mark.parametrize(("true_change", "outcome"), [(None, "pass"), (4.0, "fail")])
+def test_a_no_change_trim_prediction_is_judged_on_within_uncertainty_alone(
+    synthetic: dict[str, Any], true_change: float | None, outcome: str
+) -> None:
+    syn = synthetic
+    case = syn["case"]
+    change: Change | None = (
+        None if true_change is None else lambda f, r: np.full(len(f), true_change)
+    )
+    pre = pd.concat([_trim_at_reset(f) for f in syn["pre"]], ignore_index=True)
+    test = trim_effect_test(pre, _post(syn, change=change), case, _no_change)
+    assert test["outcome"] == outcome, test
+    assert test["n_pairs"] >= case.acceptance.min_pairs
+    # The trim prediction reaches "no change" as float noise, not as 0.
+    predicted = test["predicted_stft_change_pct"]
+    assert max(abs(v) for v in predicted.values()) <= UNSIGNED_PCT
+    assert test["direction_agreement"] is None
+    assert test["reason"].startswith(
+        f"direction_not_applicable: no pair of {test['n_pairs']}"
+        if outcome == "pass"
+        else "direction_not_applicable; within uncertainty"
+    )
+
+
+def test_one_rule_scores_signed_unsigned_and_short_sets_of_pairs() -> None:
+    acc = load_interventions(PROFILE).case(CASE_ID).acceptance
+    n = acc.min_pairs
+    zero, noise = np.zeros(n), np.full(n, 1e-15)
+    held = score_effect(zero, noise, Band(noise, noise, 0.0), acc)
+    # Noise in the band's edges does not push a met no-change prediction outside.
+    assert (held.outcome, held.direction, held.within) == ("pass", None, 1.0)
+    assert not held.signed.any()
+    # Only noise is "no change": a prediction of a millionth of a percent has a sign.
+    small = np.full(n, 1e-6)
+    assert score_effect(zero, small, Band(small, small, 0.1), acc).signed.all()
+    # One signed pair is a direction again, judged on the signed pairs only.
+    mid = zero.copy()
+    mid[0] = 2.0
+    wrong = score_effect(-mid, mid, Band(mid - 5.0, mid + 5.0, 0.1), acc)
+    assert (wrong.outcome, wrong.direction, wrong.within) == ("fail", 0.0, 1.0)
+    assert wrong.reason == (
+        f"direction agreement 0.00 (>= {acc.direction_agreement}), within uncertainty "
+        f"1.00 (>= {acc.within_uncertainty})"
+    )
+    named = score_effect(-mid, mid, Band(mid, mid, 0.1), acc, name_signed_count=True)
+    assert named.reason is not None and " over 1 signed pairs (>= " in named.reason
+    # Too few pairs and no floor come before any direction.
+    short = score_effect(zero[1:], zero[1:], Band(zero[1:], zero[1:], 0.1), acc)
+    assert (short.outcome, short.reason) == ("insufficient_evidence", f"{n - 1} pairs < {n}")
+    nofloor = score_effect(zero, zero, Band(zero, zero, None), acc)
+    assert nofloor.reason == "condition-matched noise floor unavailable"
 
 
 def test_a_plant_fitted_per_rom_cannot_count(synthetic: dict[str, Any]) -> None:

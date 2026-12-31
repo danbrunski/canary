@@ -46,7 +46,7 @@ from src.analysis.sim_montecarlo import load_sim_kit
 from src.paths import REPO_ROOT
 from src.vehicle.tune_revisions import load_tune_revisions
 from tests.rom_fixtures import PROFILE
-from tests.sim_builders import FC_EDIT, K_EDIT, build_kit_and_image
+from tests.sim_builders import FC_EDIT, K_EDIT, build_kit_and_image, write_fitted_through
 from tools import rom_sim
 
 STATIC = REPO_ROOT / "src" / "dashboard" / "static"
@@ -69,9 +69,15 @@ FT_EDIT: dict[str, Any] = {
     "set_raw": 151,
 }
 #: What the page can send, by name. The timing trims became editable with
-#: E09.7 (their preview); the MAF curve cannot be edited through the page.
+#: E09.7 (their preview).
 TRIM_EDIT: dict[str, Any] = {"table": "timing_trim_a", "slot": 1, "cells": [[0, 0]], "add_raw": -1}
+MAF_EDIT: dict[str, Any] = {
+    "table": "maf_transfer_curve",
+    "cells": [[30, 0]],
+    "add_raw": 100,
+}
 PAGE_EDITS: dict[str, list[dict[str, Any]]] = {
+    "maf_curve": [MAF_EDIT],
     "fuel_comp": [FC_EDIT],
     "k": [K_EDIT],
     "fuel_targets": [FT_EDIT],
@@ -95,6 +101,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     old = kit.model.program.identity.sha256
     assert program_sha256(image, kit.model) == old and old != real_sha
     (profile / "ecu_application_model.yaml").write_text(real.replace(real_sha, old, 1))
+    write_fitted_through(profile, kit, image)
     sha = sha256_hex(image)
     (profile / "tune_revisions.yaml").write_text(REGISTRY.format(revision=REVISION, sha=sha))
     registry = load_tune_revisions(profile / "tune_revisions.yaml")

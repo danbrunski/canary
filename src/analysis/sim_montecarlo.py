@@ -89,7 +89,7 @@ from src.analysis.paired_scenarios import (
     load_kit,
     output_reasons,
     pair_loop,
-    pair_side,
+    pair_sides,
     plant_assumption_lines,
     plant_parameters,
     plant_rail_kpa,
@@ -713,7 +713,7 @@ def _pulses(
     combination with no phi word takes a placeholder whose words are unused)."""
     return stated_pulse(
         side.ecu,
-        [stated_sample(kit, p, p.conditioned[FILL_BYTE]) for p in points],
+        [stated_sample(kit, side, p, p.conditioned[FILL_BYTE]) for p in points],
         bfs=[e["base_fuel_schedule"] if e["target_phi_word"] is not None else 0 for e in ecus],
         phi_q14=[e["target_phi_word"] if e["target_phi_word"] is not None else 0 for e in ecus],
         stft_pct=stft_pct,
@@ -739,9 +739,8 @@ def _build_cache(
     every combination (``twin_runner.stated_pulse``), the loop through
     ``pair_loop`` and the reasons through ``output_reasons``; the assembled
     result is still re-checked against ``run_paired`` on every run."""
-    base_side = pair_side(kit, base_image, template.base, learned["base"]["ltft_pct"], "base")
-    cand_side = pair_side(
-        kit, candidate_image, template.candidate, learned["candidate"]["ltft_pct"], "candidate"
+    base_side, cand_side = pair_sides(
+        kit, template, base_image, candidate_image, learned, [p.point for p in design.points]
     )
     stfts = (learned["base"]["stft_pct"], learned["candidate"]["stft_pct"])
     qualification = plant_qualification(kit.plant)

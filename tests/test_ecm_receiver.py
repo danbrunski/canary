@@ -8,6 +8,7 @@ dispatcher and skips where the operator's ROMs are absent.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import random
 import shutil
 import struct
@@ -61,7 +62,7 @@ from tests.receiver_builders import (
     offset_of,
     patched,
 )
-from tests.rom_fixtures import bench_conversion_tune, bench_ecu_image
+from tests.rom_fixtures import bench_conversion_tune, bench_ecu_image, operator_image
 from tests.sh2_interpreter import Sh2
 
 
@@ -511,6 +512,56 @@ def test_the_factory_start_up_fills_the_live_tables(real: tuple[bytes, bytes]) -
     cpu = start_factory(image)
     live = bytes(cpu.ram[R.live + k] for k in range(R.size))
     assert live == flashed_window(base)
+
+
+TRIM_LOOKUP, COOLANT, LOAD_X = 0x04E6D8, 0xFFFF1079, 0xFFFF103E
+HIGH_DET, PEDAL, TRIMS = 0xFFFF283F, 0xFFFF2841, (0xFFFF1777, 0xFFFF177A)
+
+
+def test_a_rom_made_from_nissans_own_runs_nissans_tables() -> None:
+    """W13.B3's known answer, in the real program: start-up fills the live tables with the
+    factory copies, and the factory's timing lookup then gives what it gives in Nissan's ROM,
+    except below 56 degC, where Nissan's reads the cold table this ROM does not have."""
+    nissan = operator_image("nissan")
+    if nissan is None:
+        pytest.skip("Nissan's unpatched ROM is not on this machine")
+    image = patched(build_image(nissan, nissan, RECIPE, ROM_MAP.checksums).image)
+    ours, theirs = start_factory(image), start_factory(nissan)
+    for table in R.tables:
+        copy = TABLES.get(f"{table.id}_calibration", TABLES[table.id]).offset
+        assert copy is not None
+        size = TABLES[table.id].size
+        live = bytes(ours.ram[R.live + table.offset + k] for k in range(size))
+        assert live == nissan[copy : copy + size], table.id
+
+    rpm_axis = nissan[TABLES["timing_trim_rpm_axis"].offset :][:16]
+    load_axis = nissan[TABLES["timing_trim_load_axis"].offset :][:16]
+
+    def differ(coolant: int, high_det: int) -> list[tuple[int, int, int]]:
+        found = []
+        for row, col in itertools.product(range(16), range(16)):
+            trims = []
+            for cpu in (theirs, ours):
+                cpu.store(R.rpm.address, 2, rpm_axis[row] * 4)
+                for at, value in (
+                    (LOAD_X, load_axis[col]),
+                    (COOLANT, coolant),
+                    (HIGH_DET, high_det),
+                    (PEDAL, 0),
+                ):
+                    cpu.store(at, 1, value)
+                cpu.call(TRIM_LOOKUP)
+                trims.append([cpu.load(at, 1) & 0x7F for at in TRIMS])
+            if trims[0] != trims[1]:
+                found.append((row, col, trims[0][0] - trims[1][0]))
+        return found
+
+    assert differ(coolant=130, high_det=0) == []
+    assert differ(coolant=130, high_det=0x40) == []
+    cold = differ(coolant=90, high_det=0)
+    assert len(cold) == 9
+    assert {row for row, _, _ in cold} == {5, 6}
+    assert {less for *_, less in cold} == {2, 3, 4}
 
 
 def test_the_factory_dispatcher_carries_a_change_from_request_to_reply(

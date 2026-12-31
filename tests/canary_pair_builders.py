@@ -131,7 +131,7 @@ def made_up_pair(data: Path) -> Pair:
     cal_id = RECIPE.calibration.calibration_id
     for at in cal_id.addresses:
         tuned[at : at + len(cal_id.was)] = cal_id.was.encode()
-    factory[RECIPE.slot :] = b"\xff" * (len(factory) - RECIPE.slot)
+    factory[PROGRAM.stop :] = RECIPE.above_program
 
     profile = data / PROFILE.name
     shutil.copytree(PROFILE, profile, ignore=shutil.ignore_patterns("_candidates", "_prior"))

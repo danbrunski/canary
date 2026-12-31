@@ -197,15 +197,31 @@ def test_an_unmapped_byte_is_not_mapped(world: World) -> None:
     assert all("not_mapped" in {b.code for b in o.blockers} for o in result.outputs)
 
 
-def test_a_maf_curve_edit_is_a_named_lever_the_airflow_node_blocks(world: World) -> None:
-    """F01.8 mapped the MAF curve 0xE27E and the airflow node cites it, so an
-    edit to it is its own lever. It reaches the fuel outputs through
-    airflow_qa, which no twin computes yet (E09.8), and is never "not mapped"."""
+def test_a_maf_curve_edit_is_a_named_lever_a_run_computes(world: World) -> None:
+    """An edit to the MAF curve 0xE27E is its own lever, and both ECU outputs
+    get a number: the curve lookup is computed, and the airflow filters after
+    it settle (E09.8)."""
     result = world.classify(world.candidate("maf_transfer_curve", slot=None))
     assert [e.lever for e in result.levers] == ["maf_transfer_curve"]
     assert not any(TEXT_NOT_MAPPED in m for m in result.messages)
     bfs = next(o for o in result.outputs if o.output == "base_fuel_schedule_word")
     assert bfs.reached
+    for output in ECU_RUNNER_OUTPUTS.values():
+        assert next(o for o in result.outputs if o.output == output).number
+        assert f"-> {output}: a number can be given" in _joined(result)
+    # The four after them say what a Fuel Comp edit's do, and never "unmodelled".
+    fuel_comp = world.classify(world.candidate("fuel_compensation"))
+    for output in SIMULATED_OUTPUTS:
+        assert _blockers(result, output) == _blockers(fuel_comp, output)
+
+
+def test_an_edit_to_the_airflow_filters_after_the_curve_still_blocks(world: World) -> None:
+    """The control: only the curve lookup is computed. A byte the stateful
+    filters read (their average weight, 0x8A68) still gives no number."""
+    image = bytearray(world.image)
+    image[0x8A68] ^= 0x01
+    result = world.classify(bytes(image))
+    bfs = next(o for o in result.outputs if o.output == "base_fuel_schedule_word")
     assert any(b.code == "unmodelled" and b.node == "airflow_qa" for b in bfs.blockers)
     assert not any(o.number for o in result.outputs)
 

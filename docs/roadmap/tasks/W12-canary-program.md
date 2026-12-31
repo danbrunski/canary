@@ -483,7 +483,8 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
 
   Scripts and output: `~/canary-data/bench-ecu/w12-ecm-limits-20261230/`.
 - [x] **F4. CANary's side.** The three show and edit in the ROM Editor and go through W13's steps
-  like the others (on the bench ECM through the page, W13.D2). The simulator does not carry a MAF curve edit through to airflow (E09.8).
+  like the others (on the bench ECM through the page, W13.D2). A MAF curve edit is
+  simulated since 2026-12-31 (E09.8); a cam target edit is still named as not simulated.
   For each of the three, simulate the edit or say it is not simulated; never show "no change".
   - [x] The simulator half (2026-12-29). The scaler is simulated (W13.C4). A cam target or MAF
     curve edit, alone or beside a Fuel Comp edit, gives no number for any output, and the result

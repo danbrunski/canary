@@ -1,6 +1,6 @@
 # E07.4 -- interventions the frozen fuel plant is tested across.
 #
-# Schema: src/analysis/plant_validation.py (InterventionFile); run with
+# Schema: src/analysis/plant_validation_schema.py (InterventionFile); run with
 #   .venv/bin/python -m tools.plant_validation case
 # The flash time and both images are read from tune_revisions.yaml and must
 # agree with what is restated here (resolve_boundary refuses otherwise). The
@@ -14,6 +14,10 @@ cases:
     candidate_revision: ZS44A-20261004
     base_image_sha256: a46baa248f16db8d5ed9854913e614dd7d77b7579bb6c36bddb792741531be50
     candidate_image_sha256: 5587f7e1e6dbd0fcb9ffe0c857cc0cafebbe11bf306636c0f3265b903254d253
+    # sha256 of rom_map's maf_transfer_curve in each: the factory curve in both.
+    maf_curves:
+      base: 9aedb38d23e859bf86123b3763ac0868328c2f6ecf75e3880ad2106e2d64d144
+      candidate: 9aedb38d23e859bf86123b3763ac0868328c2f6ecf75e3880ad2106e2d64d144
     # The prediction's bands are in raw counts of the throttle-model fill byte.
     load_input: 'mem:ECM_FUEL_COMP_X_INPUT'
     load_input_pair_tolerance_s: 0.1

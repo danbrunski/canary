@@ -24,7 +24,7 @@
 # refuses a blocker that names a resolved node and an unresolved node that no
 # blocker names). target_phi consumes these blockers; it does not restate them.
 schema_version: 1
-model_version: 6
+model_version: 7
 name: ecm_application_model
 
 program:
@@ -528,6 +528,8 @@ ram:
   # -- E05.2: the airflow pipeline and BFS formation (0x03BB40, 0x03C62C, 0x03CC3C)
   - {address: 0xFFFF102C, width: 16, signed: false, name: maf_ad, units: raw_counts, confidence: inferred,
      meaning: 'MAF sensor A/D word the hot-wire correction 0x03BEFC starts from (name inferred).'}
+  - {address: 0xFFFF2118, width: 16, signed: false, name: maf_corrected_reading, units: raw_counts, confidence: code,
+     meaning: 'MAF reading the curve is looked up at: maf_ad less the after-start hot-wire term, 0 once warm. The term is computed in 0x03BEFC, part of airflow_qa: noted here, not drawn as an edge, which would close a loop.'}
   - {address: 0xFFFF1054, width: 16, signed: false, name: maf_curve_airflow, units: raw_counts, confidence: code,
      meaning: 'Curve 0xE27E at the corrected MAF word: airflow before any filter.'}
   - {address: 0xFFFF2104, width: 16, signed: false, name: maf_curve_airflow_copy, units: raw_counts, confidence: code,
@@ -789,17 +791,46 @@ nodes:
   # (0x0208D6 -> 0x020A3C). At the 20 MHz Pphi the SCI baud rates imply, a
   # tick is 1.024 ms: BFS every 4.096 ms, Fuel Comp and the fill coefficient
   # every 10.24 ms. Pphi itself is inferred (no crystal constant in the code).
+  # The curve lookup at the head of 0x03BB40, split from the filters after it
+  # (E09.8): it has no state, so an edit to the curve is computed at a steady
+  # point, while airflow_qa stays decoded but stateful.
+  - id: maf_curve_lookup
+    function: 0x03BB40
+    span: [0x03BB4E, 0x03BB62]
+    kind: computation
+    writes: [0xFFFF1054]
+    reads: [0xFFFF2118]
+    arithmetic: >-
+      0xFFFF1054 = 0x026C44 on the 64 words at 0xE27E with input (reading &
+      0xFFF) << 4: entry 63 from 0x3F00 up, else interpolated from entry
+      input >> 8 with the low byte as the fraction (0x027244 -> 0x026F10).
+      reading = 0xFFFF2118, the MAF A/D word once warm. Entry i sits at
+      reading 16 i.
+    rounding: truncate toward the first operand
+    saturation: 'entry 63 from reading 1008 up'
+    rom:
+      - {rom_map: maf_transfer_curve, role: 'the MAF curve: 0xFFFF1054 = curve at 0xFFFF2118 << 4 (F01.8)'}
+    outside_schedule: 'Group 0x20 (table 0x021874) entry 4, just before 0x03C62C.'
+    confidence: code
+    twin: implemented
+    implemented_by: src.decode.air_charge.maf_curve_word
+    evidence:
+      - 'listing 0x03BB4E-0x03BB62, 0x026C44 (compare 0x3F00, entry at +0x7E), 0x027244 (index and fraction split at bit 8)'
+      - 'vehicle: DID 0x1209 against this curve at DID 0x1204, median ratio 1.0000 below 8 g/s and 1.007 at 16-200 g/s, where the purge term adds (278 steady pairs, F01.8)'
+      - 'a paired run does not read the sensor: it inverts the stated airflow through the base curve and re-applies the candidate''s (src.decode.air_charge.reread_airflow, E09.8)'
+
   - id: airflow_qa
     function: 0x03BB40
     kind: computation
-    writes: [0xFFFF1054, 0xFFFF2104, 0xFFFF20A8, 0xFFFF20AC, 0xFFFF20E2, 0xFFFF2100, 0xFFFF1056, 0xFFFF3F70]
-    reads: [0xFFFF102C, 0xFFFF2104, 0xFFFF20A8, 0xFFFF20AC, 0xFFFF273E, 0xFFFF283B, 0xFFFF283C, 0xFFFF2824]
+    writes: [0xFFFF2104, 0xFFFF20A8, 0xFFFF20AC, 0xFFFF20E2, 0xFFFF2100, 0xFFFF1056, 0xFFFF3F70]
+    reads: [0xFFFF102C, 0xFFFF1054, 0xFFFF2104, 0xFFFF20A8, 0xFFFF20AC, 0xFFFF273E, 0xFFFF283B, 0xFFFF283C, 0xFFFF2824]
+    depends_on: [maf_curve_lookup]
     arithmetic: >-
       0x03BEFC: corrected = 0xFFFF102C minus an after-start hot-wire term
       (w4054 x 0x14F / (last corrected + 0x50)); w4054 starts at 0x180000,
       decays by 0xFF3C / 0x10000 per run and is zeroed once warm (0x03BBF2), so
-      corrected = 0xFFFF102C in warm running. 0xFFFF1054 = the 16-bit curve
-      0xE27E at (corrected & 0xFFF) << 4, copied to 0xFFFF2104 (0x03BB78).
+      corrected = 0xFFFF102C in warm running. 0xFFFF1054, the curve at the
+      corrected word (maf_curve_lookup), is copied to 0xFFFF2104 (0x03BB78).
       0x03BB98: 0xFFFF20A8 = (cal 0x86D9 x new + (256 - cal 0x86D9) x old)
       >> 8, nudged one count toward the input when it stalls, while
       0xFFFF283B bit 6 is set, else a copy. 0x03BFC0, with 0xFFFF283C bit 3
@@ -826,7 +857,6 @@ nodes:
       - {when: '0xFFFF283B bit 6 clear', then: '0xFFFF20A8 copies 0xFFFF2104 (no low-pass)'}
       - {when: '0xFFFF283C bit 3 set, no MAF fault or hold', then: 'the lead path with residue (state words not catalogued)'}
     rom:
-      - {rom_map: maf_transfer_curve, role: 'the MAF curve: 0xFFFF1054 = curve at 0xFFFF2118 << 4 (F01.8)'}
       - {offset: 0x83E9, width: 8, value: 149, role: 'PID 0x10 / DID 0x1209 report scale'}
       - {offset: 0x89B3, width: 8, value: 1, role: '0xFFFF1056 filter setting'}
       - {offset: 0x8A68, width: 8, value: 128, role: 'non-transient airflow average weight'}

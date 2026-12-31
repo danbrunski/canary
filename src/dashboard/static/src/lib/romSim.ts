@@ -790,7 +790,7 @@ export const SIM_BLOCK_TEXT: Record<string, string> = {
   sim_kit_undeclared:
     "This vehicle declares no simulator (no sim_kit.yaml), so edits can be previewed from the ROM map but not simulated, and what they reach is not traced.",
   sim_other_program:
-    "This image says it is CANary's own ROM, but its program is not the one that ROM is built with, so the simulator does not know it. Edits can be previewed but not simulated, and what they reach is not traced.",
+    "The simulator does not model this image's program. Edits can be previewed but not simulated, and what they reach is not traced. If this is a factory ROM, make a CANary ROM from it: that can be simulated.",
   preview_refused:
     "The last preview was refused, so these edits cannot run. Fix or remove the edit that was refused, then preview again.",
 };

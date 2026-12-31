@@ -16,14 +16,19 @@ prescribed rpm and airflow):
   stated throttle-model fill byte, through each image's own K, Fuel Comp and
   axes (:mod:`src.analysis.paired_steady`, the manifest's implemented
   ``base_fuel_schedule``), so a Fuel Comp, K or axis edit is computed rather
-  than conditioned on;
+  than conditioned on. A point's airflow is the *base* ROM's report: it goes
+  back through the base's MAF curve to the sensor reading and out through the
+  candidate's, so a curve edit moves the airflow the candidate works with and
+  everything after it (E09.8);
 * the Target AFR lookup (the twin's decoded kernel, :mod:`src.analysis.target_phi`)
   at the load input X computed from that BFS by the ECM's own formula;
 * the injector pulse word (the decoded chain, :mod:`src.analysis.injector_pulse`)
   with each image's own pulse-chain calibration, at the stated trims in open
   loop and at the trim's fixed point in closed loop (the candidate holds the
   base's metered open time while its target phi is unchanged);
-* delivered lambda and fuel per event from the frozen E07.3 plant.
+* delivered lambda and fuel per event from the frozen E07.3 plant, on the
+  point's own airflow under both ROMs: a MAF curve edit changes what the ECM
+  believes, never the air.
 
 What it makes impossible rather than documented:
 
@@ -67,6 +72,7 @@ from typing import Any, Literal, cast
 import numpy as np
 import pandas as pd
 
+from src.analysis.air_charge_twin import maf_curve_sha256
 from src.analysis.ecu_application import ApplicationModel
 from src.analysis.fuel_plant import (
     DELAY_PARAMETER,
@@ -167,7 +173,9 @@ from src.vehicle.tune_revisions import load_tune_revisions
 #: ROM's rev cut carries ``fuel_cut:rev_limiter``, the plant's outputs name an
 #: engine the plant was not identified on, the minimum pulse is read from the
 #: image, and a timing-only change leaves the steady answer supported (E09.5).
-TOOL_VERSION = "6"
+#: 7: a MAF curve edit is computed instead of named as not simulated, and each
+#: point says the true airflow beside what each ROM reports (E09.8).
+TOOL_VERSION = "7"
 
 #: Outputs the slice computes per point, in order.
 OUTPUTS: tuple[str, ...] = (
@@ -201,6 +209,10 @@ class SimKit(TwinKit):
     #: The plant declaration's file, ``<profile>/<file>``: where each working
     #: assumption a result names comes from (E08.10).
     plant_file: str = PLANT_FILE
+    #: The cells of the MAF curve the plant was fitted through, where a ROM on
+    #: this machine holds it (:func:`~src.analysis.rom_sim_base.with_plant_curve`).
+    #: Read only when neither ROM of a pair does; checked against the contract's hash.
+    plant_maf_curve: tuple[int, ...] | None = None
 
 
 def _plant_declaration(
@@ -265,6 +277,8 @@ def kit_for_plant(kit: SimKit, profile_dir: Path, plant_version: str | None) -> 
 
 
 MapSource = Literal["stated", "measured", "plant_model"]
+#: Whose number a point's airflow is (:attr:`OperatingPoint.maf_gps_source`).
+MafSource = Literal["base_report", "plant_model"]
 RailSource = Literal["stated", "measured", "working_assumption"]
 BatterySource = Literal["stated", "measured", "unmeasured"]
 #: The rail sources a grid environment may state: a grid has no rail read (a
@@ -298,6 +312,38 @@ INJECTOR_EDIT_STATEMENT = (
     "the plant's injector (flow, latency) stays the hardware configuration's. New "
     "injectors are a new hardware configuration (engine_sim_contract.yaml), never an edit"
 )
+#: The rom_map table of the MAF curve, an edit to which is computed (E09.8).
+MAF_CURVE_TABLE = "maf_transfer_curve"
+#: What a result states when the change reaches it.
+MAF_CURVE_EDIT_STATEMENT = (
+    "MAF curve edited: the air through the engine is the same under both ROMs; only the "
+    "airflow the ECM works out from the sensor changes. Each point's sensor reading is found "
+    "from its airflow and read through the candidate's curve, and the plant burns the point's "
+    "own air on both sides. In open loop the fuel follows the airflow the ECM reports, so "
+    "lambda moves the other way; in closed loop the trim takes the change back and lambda "
+    "holds. This takes the sensor and its housing as unchanged: a curve written for another "
+    "housing puts the reported airflow right, and is not what is simulated"
+)
+#: What a result states when the base ROM's curve is not the one the plant's
+#: scale was fitted through (the contract's ``parameter_fits``), and the points'
+#: airflow is the plant's own (:attr:`OperatingPoint.maf_gps_source`).
+PLANT_CURVE_CONVERTED_STATEMENT = (
+    "the base ROM's MAF curve is not the one plant {plant} was fitted through: the airflow at a "
+    "grid point is the plant's, so it is read through the plant's curve to the sensor reading "
+    "and out through the base ROM's, and that is what the base ROM is taken to report. This "
+    "takes the base's curve as a change of calibration on the sensor and housing the plant was "
+    "fitted on. If it corrects for another housing, the base ROM reports the right airflow and "
+    "these results are wrong"
+)
+#: The same, where the points' airflow is the base ROM's report.
+PLANT_CURVE_STATEMENT = (
+    "the base ROM's MAF curve is not the one plant {plant} was fitted through, and the points' "
+    "airflow is what the base ROM reports: the plant burns that number as if its own curve had "
+    "reported it, so absolute lambda and fuel are off by the difference between the two curves. "
+    "The change from one ROM to the other at a stated manifold pressure is not"
+)
+#: The refusal where a point needs the plant's curve and no ROM at hand holds it.
+PLANT_CURVE_NOT_FOUND = "plant_maf_curve_not_found"
 #: What a result states when the change moves an output's timing only.
 TIMING_ONLY_STATEMENT = (
     "steady: the change alters when {output} settles, never where; how late the ECM delivers "
@@ -346,6 +392,8 @@ class OperatingPoint:
     """One prescribed steady point. Every value is stated, none read from a recording."""
 
     rpm: float
+    #: The airflow the plant burns under both ROMs, whatever each reports for
+    #: it (E09.8). :attr:`maf_gps_source` says whose number it is.
     maf_gps: float
     baro_kpa: float
     iat_c: float
@@ -377,15 +425,26 @@ class OperatingPoint:
     #: stand-in. Only the absolute pulse (its dead time) reads it, so that
     #: output alone is unsupported (``battery_voltage_unmeasured``).
     battery_v_source: BatterySource = "stated"
+    #: Whose number ``maf_gps`` is. ``base_report``: what the base ROM reports
+    #: (a drive's read, a stated reading). ``plant_model``: worked out from a
+    #: manifold pressure by the plant's model, so it is what the MAF curve the
+    #: plant was fitted through would report; what the base reports for the
+    #: same air is another number when its curve is another (:func:`pair_sides`).
+    maf_gps_source: MafSource = "base_report"
+
+    @property
+    def sources(self) -> tuple[str, str, str, str]:
+        return (
+            self.map_kpa_source,
+            self.rail_kpa_source,
+            self.battery_v_source,
+            self.maf_gps_source,
+        )
 
     @property
     def sources_stated(self) -> bool:
         """Every source is the default (the point predates them, E07.6)."""
-        return (self.map_kpa_source, self.rail_kpa_source, self.battery_v_source) == (
-            "stated",
-            "stated",
-            "stated",
-        )
+        return self.sources == ("stated", "stated", "stated", "base_report")
 
 
 @dataclass(frozen=True)
@@ -487,9 +546,7 @@ class PairedScenario:
             "candidate_events": list(self.candidate_events),
         }
         if not all(p.sources_stated for p in self.points):
-            payload["boundary_sources"] = [
-                [p.map_kpa_source, p.rail_kpa_source, p.battery_v_source] for p in self.points
-            ]
+            payload["boundary_sources"] = [list(p.sources) for p in self.points]
         # compact=False: scenario_sha256 in stored result.json and synthetic session names
         return sha256_json(payload, compact=False)
 
@@ -580,6 +637,12 @@ class PairSide:
     ecu: ResolvedEcu
     reasons: tuple[str, ...]
     ltft_pct: float
+    #: The base ROM's MAF curve, which every point's airflow is stated through
+    #: (:func:`pair_side`); ``None`` where its calibration did not resolve.
+    stated_curve: tuple[int, ...] | None
+    #: The curve a ``plant_model`` point's airflow is stated through, set by
+    #: :func:`pair_sides`. ``None``: such a point has no sensor reading.
+    plant_curve: tuple[int, ...] | None = field(default=None, kw_only=True)
     #: Where this ROM's rev limiter can start cutting (``rev_limiter_cut_rpm``).
     rev_cut_rpm: float | None = None
     #: This ROM's torque cap, as a throttle ceiling (:mod:`src.analysis.torque_cap`).
@@ -593,11 +656,20 @@ _SIDE_CALIBRATIONS: tuple[str, ...] = ("target_table", "pulse_chain", "air_charg
 
 
 def pair_side(
-    kit: SimKit, image: bytes, identity: EcuIdentity, ltft_pct: float, label: str
+    kit: SimKit,
+    image: bytes,
+    identity: EcuIdentity,
+    ltft_pct: float,
+    label: str,
+    *,
+    base: PairSide | None,
 ) -> PairSide:
     """One ROM by the twin runner's own constructor
     (:func:`~src.analysis.twin_runner.resolve_image`); a refusal is named
-    ``<label>_<calibration>:<reason>``, the paired result's name for it."""
+    ``<label>_<calibration>:<reason>``, the paired result's name for it.
+
+    ``base`` is the pair's base side, whose MAF curve the points' airflow is
+    stated through; ``None`` when this side is the base."""
     assert identity.slot is not None
     ecu = resolve_image(
         kit, image, image_sha256=identity.image_sha256, slot=identity.slot, rom_levers=True
@@ -610,6 +682,7 @@ def pair_side(
         ecu,
         reasons,
         ltft_pct,
+        base.stated_curve if base is not None else None if ecu.air is None else ecu.air.maf_curve,
         rev_cut_rpm=rev_limiter_cut_rpm(image, kit.rom_map, kit.model, identity.slot),
         cap=torque_cap(image, kit.rom_map, kit.model, identity.slot),
         plant_reasons=() if build is None else (f"{label}_{build}",),
@@ -644,13 +717,65 @@ def rpm_word(rpm: float, contract: SimContract) -> int:
     return int(round(rpm / _rpm_quantum(contract)))
 
 
-def stated_sample(kit: SimKit, point: OperatingPoint, load_byte: float) -> StatedSample:
-    """A prescribed point as the twin runner's stated-input source: the
-    values each stage reads, at the stated fill byte."""
+def pair_sides(
+    kit: SimKit,
+    scenario: PairedScenario,
+    base_image: bytes,
+    candidate_image: bytes,
+    learned: Mapping[str, Any],
+    points: Sequence[OperatingPoint],
+) -> tuple[PairSide, PairSide]:
+    """Both ROMs of a pair, with the MAF curves their points' airflow is stated
+    through: the one constructor both entry points use."""
+    base = pair_side(kit, base_image, scenario.base, learned["base"]["ltft_pct"], "base", base=None)
+    candidate = pair_side(
+        kit,
+        candidate_image,
+        scenario.candidate,
+        learned["candidate"]["ltft_pct"],
+        "candidate",
+        base=base,
+    )
+    if not any(p.maf_gps_source == "plant_model" for p in points):
+        return base, candidate
+    curve = _plant_curve(kit, base, candidate)
+    return replace(base, plant_curve=curve), replace(candidate, plant_curve=curve)
+
+
+def _plant_curve(kit: SimKit, base: PairSide, candidate: PairSide) -> tuple[int, ...] | None:
+    """The MAF curve the plant was fitted through, from the first ROM that holds
+    it: known by its hash in the contract, never by which ROM it came from.
+    ``None`` where the base's calibration did not resolve: it computes nothing."""
+    if base.ecu.air is None:
+        return None
+    wanted = kit.contract.plant_fit(kit.plant.plant_version).maf_curve_sha256
+    held = [side.ecu.air.maf_curve for side in (base, candidate) if side.ecu.air is not None]
+    if kit.plant_maf_curve is not None:
+        held.append(kit.plant_maf_curve)
+    found = next((c for c in held if maf_curve_sha256(c) == wanted), None)
+    if found is None:
+        raise SimulationRefusalError(
+            PLANT_CURVE_NOT_FOUND,
+            f"the base ROM's MAF curve is not the one plant {kit.plant.plant_version} was fitted "
+            "through, so what it reports at a grid point's airflow takes that curve too, and no "
+            f"ROM on this machine holds it (sha256 {wanted[:12]}...). Add a tune with the "
+            "original curve to the ROM library, or simulate from a base that has it",
+        )
+    return found
+
+
+def stated_sample(
+    kit: SimKit, side: PairSide, point: OperatingPoint, load_byte: float
+) -> StatedSample:
+    """A prescribed point as the twin runner's stated-input source for one
+    ROM: the values each stage reads, at the stated fill byte."""
     return StatedSample(
         rpm=point.rpm,
         rpm_word=rpm_word(point.rpm, kit.contract),
         maf_gps=point.maf_gps,
+        maf_curve=(
+            side.plant_curve if point.maf_gps_source == "plant_model" else side.stated_curve
+        ),
         load_byte=int(load_byte),
         flag=point.pedal_flag,
         battery_v=point.battery_v,
@@ -699,11 +824,12 @@ def ecu_chain(
     if load is None:
         out["reasons"].append(f"conditioning_missing:{FILL_BYTE}")
         return out
-    ecu = stated_ecu(stages, kit, side.ecu, stated_sample(kit, point, load))
+    ecu = stated_ecu(stages, kit, side.ecu, stated_sample(kit, side, point, load))
     if ecu.bfs is not None:
         out["base_fuel_schedule"] = ecu.bfs.word
         out["bfs_interval"] = (ecu.bfs.lo, ecu.bfs.hi)
         out["fuel_comp"] = ecu.bfs.fuel_comp
+        out["maf_reported_gps"] = ecu.bfs.maf_gps
     if ecu.x is not None:
         out["load_input_x"] = ecu.x
     if ecu.refused is not None:
@@ -809,7 +935,7 @@ def _point_pulse(
         return None
     return stated_pulse(
         side.ecu,
-        [stated_sample(kit, point, point.conditioned[FILL_BYTE])],
+        [stated_sample(kit, side, point, point.conditioned[FILL_BYTE])],
         bfs=[ecu["base_fuel_schedule"]],
         phi_q14=[ecu["target_phi_word"]],
         stft_pct=stft_pct,
@@ -1038,6 +1164,22 @@ def _plant_regime(phi: float | None, kit: SimKit) -> str | None:
 PLANT_OUTPUTS: frozenset[str] = frozenset({"delivered_lambda", "fuel_per_event_g"})
 
 
+def plant_curve_statements(
+    kit: SimKit, base: PairSide, points: Sequence[OperatingPoint]
+) -> list[str]:
+    """What a run states where the plant's scale was fitted through another MAF
+    curve than the base ROM's, per meaning its points' airflow has."""
+    fitted = kit.contract.plant_fit(kit.plant.plant_version).maf_curve_sha256
+    if base.ecu.air is None or maf_curve_sha256(base.ecu.air.maf_curve) == fitted:
+        return []
+    said: dict[MafSource, str] = {
+        "plant_model": PLANT_CURVE_CONVERTED_STATEMENT,
+        "base_report": PLANT_CURVE_STATEMENT,
+    }
+    has = {p.maf_gps_source for p in points}
+    return [text.format(plant=kit.plant.plant_version) for s, text in said.items() if s in has]
+
+
 def _regime(point: OperatingPoint, kit: SimKit) -> str | None:
     """A regime no part of the slice models (cold: wall wetting and the cold
     enrichment states). Closed loop is modelled at the trim's fixed point."""
@@ -1051,7 +1193,7 @@ def _steady_assumptions(coverage: SteadyCoverage) -> list[str]:
         "steady BFS: the airflow and fill filters have settled and the transient term is 0 "
         f"(absorbing {sorted(coverage.absorbed)}); the engine runs past the start branch, "
         "with no MAF fault and the normal (adding) fill-filter form",
-        "the ECU's MAF reading is the prescribed airflow (PID 0x10 word); a MAF transfer "
+        "the prescribed airflow is a MAF report (PID 0x10 word), not the true air: a MAF transfer "
         "error stays lumped in the plant's identified scale, as in identification",
     ]
 
@@ -1249,7 +1391,7 @@ def unsimulated_edits(
     output that may move and gets no number because of it. Two kinds: bytes no
     model node reads (the cam target), which could move anything, and a table
     read by a node the run does not compute and the steady fixed point does not
-    absorb (the MAF curve), which could move what is downstream of that node.
+    absorb (a fill time constant), which could move what is downstream of that node.
     Read from the run's own gate, so an edit is named exactly when it withholds
     a number."""
     gate = {r for r, _ in gated}
@@ -1490,6 +1632,8 @@ def rom_gate(
     injector = sorted({w for r in report.ranges for w in r.what if w in INJECTOR_LEVER_TABLES})
     if injector:
         assumptions.append(INJECTOR_EDIT_STATEMENT.format(tables=", ".join(injector)))
+    if any(MAF_CURVE_TABLE in r.what for r in report.ranges):
+        assumptions.append(MAF_CURVE_EDIT_STATEMENT)
     gated.extend(twin_gate(report, coverage, assumptions, kit.model))
     if unknown_changed:
         gated.append(("rom:unknown_bytes_changed", None))
@@ -1594,7 +1738,6 @@ def run_paired(
     report = compare_scenario_roms(kit, scenario, base_image, candidate_image)
     qualification = plant_qualification(kit.plant)
     learned = learned_state(scenario, resets)
-    base_ltft = learned["base"]["ltft_pct"]
     cand_ltft = learned["candidate"]["ltft_pct"]
     stft = learned["candidate"]["stft_pct"]
     scenario_sha = scenario.scenario_hash(kit.contract, kit.contract_sha256)
@@ -1659,9 +1802,8 @@ def run_paired(
     withheld = {name: bool(scope.keep(name, gate)) for name in OUTPUTS}
 
     stages = stage_order(kit.model)
-    base_side = pair_side(kit, base_image, scenario.base, base_ltft, "base")
-    cand_side = pair_side(kit, candidate_image, scenario.candidate, cand_ltft, "candidate")
-    sides = (base_side, cand_side)
+    sides = pair_sides(kit, scenario, base_image, candidate_image, learned, scenario.points)
+    base_side, cand_side = sides
     stfts = (scenario.learned.stft_pct, stft)
     s_val = s_lo = s_hi = math.nan
     baseline = kit.plant.baseline
@@ -1729,6 +1871,13 @@ def run_paired(
             )
         record: dict[str, Any] = {
             "index": index,
+            # The plant burns the point's airflow under both ROMs; each ROM
+            # reports its own curve's number for it, and fuels to that.
+            "airflow_gps": {
+                "plant_burns": point.maf_gps,
+                "base_reports": b.get("maf_reported_gps"),
+                "candidate_reports": c.get("maf_reported_gps"),
+            },
             "load_input_x": {"base": b.get("load_input_x"), "candidate": c.get("load_input_x")},
             "loop": pair.loop or "open_loop",
             "outputs": outputs,
@@ -1754,6 +1903,7 @@ def run_paired(
     cap_moved = cap_statement(base_side.cap, cand_side.cap)
     if cap_moved is not None:
         assumptions.append(cap_moved)
+    assumptions.extend(plant_curve_statements(kit, base_side, scenario.points))
     assumptions.extend(plant_assumption_lines(kit, scenario.points, drawn=overrides))
     n = max(len(scenario.points), 1)
     unresolved = set(gate)
@@ -1864,6 +2014,11 @@ __all__ = [
     "Hold",
     "INJECTOR_EDIT_STATEMENT",
     "INJECTOR_LEVER_TABLES",
+    "MAF_CURVE_EDIT_STATEMENT",
+    "MAF_CURVE_TABLE",
+    "PLANT_CURVE_CONVERTED_STATEMENT",
+    "PLANT_CURVE_NOT_FOUND",
+    "PLANT_CURVE_STATEMENT",
     "SHORT_PULSE_BELOW_PLANT_FLOOR",
     "SHORT_PULSE_UNDECODED",
     "GateReason",

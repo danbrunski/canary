@@ -1,5 +1,7 @@
 # W13 — One tuning workflow: edit, simulate, try, keep
 
+> Archived 2026-12-31: every item is done.
+
 Opened 2026-12-29. The operator's words, in order:
 
 - "The intent is that the RAM tables are something like a temporary tune, and if the user is
@@ -67,8 +69,39 @@ tables", "PROM" or "live id".
   byte, and a ROM built from it is identical to one built from the bench read.
 - [x] **B2. Flash it** from the same page (`whole_image`), saying that it replaces UpRev's
   program and which stored image is the way back.
-- [ ] **B3.** A tune in the factory format (an ECM that was never patched) as the starting
-  point. `build_image` refuses it today: it expects UpRev's map slot.
+- [x] **B3.** A tune in the factory format (an ECM that was never patched) as the starting
+  point. Done 2026-12-31, same button. Its tables are taken from the calibration, where Nissan's
+  program reads them, and its own program is used, so the library needs no other image. Not
+  flashed.
+  - Known answer, on Nissan's own `1ZS44A` (`ZS44A Back To Stock`): every table reads back equal.
+    In the interpreter, the ECM's start-up fills RAM with those values, and Nissan's timing lookup
+    gives the same at all 256 cells with a warm engine, both tables
+    (`test_a_rom_made_from_nissans_own_runs_nissans_tables`).
+  - **One thing is not kept.** Nissan's program has a second Timing Main table, `0x9739`, for
+    coolant at or below 56 °C, blended into `0x9839` up to 60 °C. Our receiver has one table for
+    both, and gets the warm one. In Nissan's ROM 9 cells differ (2,000 and 2,400 rpm, load 88 to
+    120): cold timing there is 2 to 4 counts lower. The page says so on the ROM it made, on tunes
+    edited from it, and when it is made again. UpRev's base ROM has one table too, but filled from
+    the cold one.
+  - The 180 km/h cut is taken out here too, as in every CANary ROM.
+  - **The ROM Editor shows and edits the tables such an image really uses**, where Nissan's program
+    reads them, the cold timing table included. It used to offer Map 1, which is blank there. The
+    simulator refuses it (`sim_other_program`) and says to make the CANary ROM, which can be simulated.
+  - Refused by name: another program (`not_the_factory_program`), and values in Map 1 of a factory
+    image (`edits_not_read`). The button answers `no_rom_map` for the bench ECM's `1ZS02C`, which no
+    map here names. `wrong_calibration` is the builder's own check for an automatic's settings
+    under the right id.
+  - **A build takes the boot blocks and the program from the donor image, and nothing else.** Both
+    are checked by hash. The bytes above the program used to come along unchecked: a factory image
+    with a Map 1 edit in the library changed the next ROM built from the truck's tune. They are now
+    written from the recipe, and a CANary ROM made that way comes out clean when made again
+    (`test_an_edited_factory_rom_in_the_library_changes_no_other_build`,
+    `test_a_canary_rom_with_leftovers_comes_out_clean`).
+  - A patched tune is refused when a table pointer still names flash (`table_not_from_slot`) or Map 1
+    is empty (`blank_slot`): the slot is then not what that engine runs.
+  - From an UpRev tune nothing changed: the ROM proven on the bench ECM, `bc186b9efe25…`, comes out
+    byte for byte (a test), and so does every other UpRev-format tune found on the laptop
+    (22 different results, counted by the independent check).
 
 ## C. The simulator
 

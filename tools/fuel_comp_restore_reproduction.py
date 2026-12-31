@@ -54,7 +54,7 @@ from src.analysis.fuel_comp_rom import (
 from src.analysis.fuel_comp_samples import session_samples
 from src.analysis.fuel_plant import FuelPlantRefusalError
 from src.analysis.lambda_delivery import load_lambda_delivery
-from src.analysis.plant_validation import load_interventions, resolve_boundary
+from src.analysis.plant_validation_schema import load_interventions, resolve_boundary
 from src.analysis.rom_map import load_rom_map
 from src.signals.afr import load_afr_calibration
 from src.vehicle.tune_revisions import load_tune_revisions

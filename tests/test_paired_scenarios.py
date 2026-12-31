@@ -29,7 +29,8 @@ from src.analysis.paired_scenarios import (
     run_paired,
 )
 from src.analysis.paired_steady import steady_coverage
-from src.analysis.plant_validation import EcuOutputVerdict, InterventionVerdict
+from src.analysis.plant_validation import InterventionVerdict
+from src.analysis.plant_validation_ecu import EcuOutputVerdict
 from src.analysis.rom_effects import CellEdit, make_candidate
 from src.analysis.sim_contract import (
     CONTRACT_FILE,
@@ -102,7 +103,7 @@ def test_the_negative_control_rom_reproduces_the_baseline_exactly(
     assert wot["base_fuel_schedule"]["status"] == "supported"
     lo, hi = wot["base_fuel_schedule"]["interval"]["base"]
     assert lo <= wot["base_fuel_schedule"]["base"] <= hi
-    assert result.provenance["tool_version"] == TOOL_VERSION == "6"
+    assert result.provenance["tool_version"] == TOOL_VERSION == "7"
     again = run_paired(kit, paired_scenario(kit, image, bytes(image)), image, bytes(image))
     assert again.to_dict() == result.to_dict()
 
@@ -167,7 +168,7 @@ def test_a_fuel_comp_edit_is_computed_through_steady_bfs(
     # Open loop: more base fuel through the same plant, lambda down by ~2.3 %.
     assert lam["relative_delta"] == pytest.approx(-0.0228, abs=0.002)
     assert any("absorbed" in a and "manifold_fill_filter" in a for a in result.assumptions)
-    assert any("MAF reading is the prescribed airflow" in a for a in result.assumptions)
+    assert any("the prescribed airflow is a MAF report" in a for a in result.assumptions)
     assert not any(r.startswith("conditioned_on_changed_path") for r in result.unresolved)
     # Ignition reads the moved X through trims the slice does not compute:
     # traced, unevaluable: the ranking says it is not in the numbers.

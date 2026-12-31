@@ -44,7 +44,15 @@ def _cold_cache() -> None:
 def test_the_simulators_kit_is_the_runners_kit_and_a_contract() -> None:
     assert issubclass(SimKit, TwinKit)
     own = [f.name for f in dataclasses.fields(SimKit) if f.name not in _names(TwinKit)]
-    assert own == ["contract", "contract_sha256", "build_of_image", "plant_file"]
+    assert own == [
+        "contract",
+        "contract_sha256",
+        "build_of_image",
+        "plant_file",
+        "plant_maf_curve",
+    ]
+    # Never from the profile: cells of a ROM, which the repo does not hold.
+    assert load_kit(PROFILE).plant_maf_curve is None
     # Nothing re-declares a TwinKit field, and the bridging protocol is gone.
     assert not hasattr(twin_runner, "RunnerKit")
     assert not hasattr(paired_scenarios, "RunnerKit")
@@ -167,17 +175,16 @@ def test_a_run_does_not_change_the_models_every_caller_shares() -> None:
     kit model in place would change the next request's answer."""
     from tests.sim_builders import WOT, build_kit_and_image, mc_template
 
+    names = ("contract", "model", "rom_map", "twin", "viewer", "plant")
+    shared = load_kit(PROFILE)
+    loaded = {name: getattr(shared, name).model_dump(mode="json") for name in names}
     kit, image = build_kit_and_image()
-    before = {
-        name: getattr(kit, name).model_dump(mode="json")
-        for name in ("contract", "model", "rom_map", "twin", "viewer", "plant")
-    }
+    before = {name: getattr(kit, name).model_dump(mode="json") for name in names}
     scenario = mc_template(kit, image, bytes(image), points=(WOT,))
     paired_scenarios.run_paired(kit, scenario, image, bytes(image))
     fresh = load_kit(PROFILE)
     for name, dumped in before.items():
-        if name != "model":  # the builder re-stamps the model's program identity on a copy
-            assert getattr(fresh, name).model_dump(mode="json") == dumped, name
+        assert getattr(fresh, name).model_dump(mode="json") == loaded[name], name
         assert getattr(kit, name).model_dump(mode="json") == dumped, name
 
 

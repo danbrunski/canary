@@ -42,7 +42,7 @@ computed output.
 |---|---|---|---|
 | Fuel Comp, Fuel Targets, K | yes | BFS, φ, pulse, λ | plant unqualified (E07.3); closed loop unsupported (E09.10) |
 | Timing trims A/B | CLI only | none | base timing table unmapped; chain untraced (E09.7); no torque plant *(2026-10-17: CLI + API; reaches `ignition_timing_deg` (Δ, ECU side, E09.7); page too (editable trim grids, HI DET / knock state inputs, per-cell Δ° grid); torque stage built, not validated (E07.5 stage 4: H07.10/H07.5/H07.12/H07.8/N01.2 and spark sweeps owed))* |
-| MAF curve `0xE27E` | yes (F01.8) | none | mapped as `maf_transfer_curve` (axis and decode verified, 2026-11-12); airflow pipeline unmodelled (E09.8) |
+| MAF curve `0xE27E` | yes (F01.8) | BFS, X, φ, pulse, λ, ignition timing *(2026-12-31, E09.8)* | as Fuel Comp's: plant unqualified; closed loop |
 | Injector scaler `0x9254`, dead time, short pulse | no | none | constants not mapped as tables (E09.9) |
 | Load Point Scaler | yes | X | not editable on the page |
 | Cam target map `0xA579`, rev limiter words, cold tables | no | none | unmapped; no consumer |
@@ -1074,7 +1074,7 @@ Pi; E09.13 Light. Items marked **listing** need the firmware session
       idle and at steady cruise (the hypothesized `mem:ECM_TIMING_RATE_*`,
       `…_CHARGE_*`, `…_LOAD_CURVE` channels; in no profile).
 
-- [ ] **E09.8 — The MAF curve, mapped and modelled.** **listing**
+- [x] **E09.8 — The MAF curve, mapped and modelled.** **listing**
   Add `0xE27E` (the MAF transfer curve the airflow pipeline reads) to
   `rom_map.yaml` with its axis and decode, from the listing. Route it
   through the airflow word: a design point's airflow is inverted through
@@ -1085,12 +1085,77 @@ Pi; E09.13 Light. Items marked **listing** need the firmware session
   **Accept:** a flat +5 % curve edit moves BFS +5 % at every point (as
   E08.7's K check); a one-cell edit moves only the points whose reading
   falls in that cell; negative control exact; `inspect` names the curve.
-  - [~] 2026-11-12 (F01.8): the mapping half is done. `maf_transfer_curve`
+  - [x] 2026-11-12 (F01.8): the mapping half is done. `maf_transfer_curve`
     in `rom_map.yaml` has 64 be16 cells, entry *i* at A/D word 16 *i*, and
-    the airflow word's unit. `airflow_qa` cites it, and `inspect` names the
-    curve. Routing an edit through the airflow word is still owed, and so
-    are the +5 % and one-cell checks. Firmware doc: "The MAF curve and the
-    MAF-fault fallback".
+    the airflow word's unit, and `inspect` names the curve. Firmware doc: "The MAF curve and the MAF-fault fallback".
+  - [x] 2026-12-31: an edit is computed.
+    - **The air does not change.** The item said a curve edit moves "the
+      plant's air". It does not: the engine breathes the same air whatever
+      the ECM thinks. A point's airflow goes back through the curve it is
+      stated in to the sensor reading and out through the candidate's
+      (`reread_airflow`). The candidate's Qa, BFS, X and φ use the new
+      number; the plant burns the point's own air on both sides. Each point
+      records `airflow_gps`: `plant_burns`, `base_reports`,
+      `candidate_reports`.
+    - **Which curve a point is stated in** (`maf_gps_source`). A drive's read
+      or a stated airflow is the base ROM's report. A grid point's airflow is
+      worked out from a manifold pressure by the plant, so it is stated in
+      the curve the plant was fitted through. This matters on the first
+      simulation after a curve edit is flashed: the first version took a
+      grid's airflow as the base's report and was wrong on such a base.
+    - **Base with its curve 5 % up, 3,500 rpm, 90 g/s** (the truck's tune;
+      figures worked out separately by the check). Curve put back: lambda
+      ×1.1357 (was ×1.0795). K +5 %: ×0.9099 (was ×0.8805). At 67.9 g/s K +5 %
+      now runs in open loop, as it should.
+    - **Where the plant's curve comes from.** The repo holds only its hash.
+      The cells come from either ROM of the pair, else from the ROM library
+      (the page) or the recorded tunes on the machine (`tools/rom_sim.py`).
+      None found: refused, `plant_maf_curve_not_found`. A base that has the
+      curve looks nothing up and gives the numbers it gave before.
+    - **Not simulated: a curve written for another MAF housing.** The sensor
+      and housing are taken as unchanged, and the result says so.
+    - **Lambda, open loop:** fuel follows the reported airflow, so a curve 5 %
+      higher makes lambda about 5 % lower (further if the load shift moves φ).
+    - **Lambda, closed loop:** while the φ word holds, the trim takes the
+      change back and lambda and fuel hold: +2.3 % becomes −2.7 % at the
+      cruise point, the same as K +5 % gives. A moved φ word gives no number
+      (`closed_loop_setpoint_moved`), as for any edit.
+    - **+5 %:** BFS moves ×1.0492 to ×1.0503 at 12 points from 3.5 to 150 g/s on the
+      truck's tune, inside E08.7's K bound plus the airflow word's rounding.
+    - **One cell:** only the readings between the two neighbors move; every
+      output elsewhere is equal. **Negative control:** exact, for the same
+      bytes and for an edit no point reads.
+    - **Refused by name**, with no number for the candidate: `maf_curve_flat`,
+      `maf_curve_not_monotonic`, `maf_curve_off_end`. On this curve the flat
+      part is entries 1 to 6 (about 1.2 g/s, below idle).
+    - **The model.** A new node, `maf_curve_lookup`, is computed. The
+      filters after it stay `airflow_qa`, not modelled: a steady point takes
+      them as settled, and an edit to their own bytes still gives no number.
+    - **The plant's scale.** `engine_sim_contract.yaml` `parameter_fits`: the
+      scale of all four plant versions carries `maf_transfer_bias`, through
+      the curve named by its hash. `check_internal_models` compares each entry
+      with the frozen fit, and every plant version must have one. A base ROM
+      with another curve is said so in the result, per meaning of its points.
+    - **Scoring a flash** (`plant_validation*.py`): `air_normalised` BFS and
+      `evaluate_intervention` use the airflow each ROM reports, so a right
+      prediction of a curve change would score as wrong. Each case now
+      declares both ROMs' curves (`maf_curves`), and these two refuse
+      (`maf_curves_differ`) when they differ. Raw BFS is still compared. The
+      frozen rules' hashes did not move.
+    - **Versions.** `paired_scenarios` 7, application model 7. Nothing else
+      moved: the same ROM twice, a Fuel Comp, a K and a target edit on the
+      truck's tune give byte-equal points before and after (11 points each),
+      because equal curves give the airflow word back unchanged. In
+      `sim_timing_golden.json` only the three whole-response digests moved:
+      11 of about 19,000 values each (versions, input hashes, one reworded
+      assumption), no simulated number and no timing digest.
+    - **Tests:** `tests/test_rom_sim_maf_curve.py` (made-up curve, and the
+      truck's tune where it is on the machine), `test_rom_levers.py`,
+      `test_rom_levers_parity.py`, `test_engine_dynamics.py`,
+      `test_plant_validation*.py`. They fail
+      with the candidate's curve ignored, the old model file, a guessed flat
+      span, the plant burning the ECM's report, or a grid's airflow taken
+      as the base's report.
 
 - [x] **E09.9 — Injector constants as editable tables.** **listing**
   Map the injector-flow scaler `0x9254`, dead time `0x8C41`/`0x84F2`, the

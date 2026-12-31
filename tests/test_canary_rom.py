@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from src.analysis import canary_program, rom_editor, rom_sim_base
 from src.analysis.canary_program import (
     CANARY_PROGRAM_FILE,
     PROGRAM,
@@ -15,14 +16,24 @@ from src.analysis.canary_program import (
     build_image,
     factory_program,
 )
+from src.analysis.rom_edit_spec import EditSpecRefusalError
 from src.analysis.rom_image import read_calibration_id, sha256_hex
-from src.control import canary_rom
+from src.analysis.sim_contract import SimulationRefusalError
+from src.control import canary_rom, rom_library
 from src.control.canary_rom import make_canary_rom
 from src.control.rom_library import RomLibrary
 from src.paths import DATA_DIR
-from tests.canary_program_builders import CHECKSUMS, RECIPE, recipe_for, tuned_image
+from tests.canary_program_builders import (
+    CHECKSUMS,
+    RECIPE,
+    factory_format_tune,
+    recipe_for,
+    tuned_image,
+    with_leftovers,
+)
 from tests.receiver_builders import R, base_image, patched
-from tests.rom_fixtures import bench_conversion_tune, bench_ecu_image
+from tests.rom_fixtures import bench_conversion_tune, bench_ecu_image, operator_image
+from tests.sim_builders import request
 
 XTERRA = DATA_DIR / "nissan-xterra-2008"
 RECIPE_PATH = DATA_DIR / "platforms" / "nissan-xterra-n50" / CANARY_PROGRAM_FILE
@@ -120,6 +131,158 @@ def test_what_is_missing_is_named(library: RomLibrary, tuned: bytes, ours: bytes
     assert refused.value.reason == "already_canary"
 
 
+def test_a_factory_format_tune_supplies_its_own_program(
+    library: RomLibrary, factory: bytes, tuned: bytes, spec: CanaryProgram
+) -> None:
+    """An ECM that was never patched: its own read is all the library needs."""
+    image = bytearray(factory_format_tune(factory, tuned))
+    trim = next(t for t in RECIPE.tables if t.one_copy is not None)
+    image[trim.factory[0]] ^= 1  # the copy the ROM does not keep: one cell of it differs
+    tune = CHECKSUMS.write(bytes(image)).rom
+    read, _ = library.add_image(tune, source="ecu_read", label="As it left the factory")
+    entry, created = make_canary_rom(library, read["sha256"])
+    assert (entry["label"], entry["canary_rom"], created) == (
+        "As it left the factory (CANary ROM)",
+        True,
+        True,
+    )
+    built = build_image(factory, tune, spec, CHECKSUMS)
+    assert library.image(entry["sha256"]) == patched(built.image)
+    assert entry["source_records"][0]["made_from"] == {
+        "tables_sha256": read["sha256"],
+        "program_sha256": read["sha256"],
+    }
+    assert entry["note"] == built.notes[0]
+    assert entry["note"].endswith("differ: 1.")
+
+    # A tune edited from it, and that tune made again for a later receiver, still lack it.
+    edited = another_canary(from_another_version(library.image(entry["sha256"])))
+    export_meta = {"parent_sha256": entry["sha256"], "image_sha256": sha256_hex(edited)}
+    export, _ = library.add_image(edited, source="rom_editor_export", export_meta=export_meta)
+    assert export["note"] == entry["note"]
+    again, _ = make_canary_rom(library, export["sha256"])
+    assert (again["note"], again["other_receiver"]) == (entry["note"], False)
+
+
+def test_a_factory_read_of_another_calibration_is_refused(
+    library: RomLibrary, factory: bytes, tuned: bytes
+) -> None:
+    image = bytearray(factory_format_tune(factory, tuned))
+    for at in RECIPE.calibration.calibration_id.addresses:
+        image[at : at + 11] = b"1ZS02C00000"
+    read, _ = library.add_image(CHECKSUMS.write(bytes(image)).rom, source="ecu_read")
+    with pytest.raises(ProgramBuildError) as refused:
+        make_canary_rom(library, read["sha256"])
+    assert refused.value.reason == "no_rom_map"
+    assert "1ZS02C00000" in refused.value.detail
+
+
+def another_canary(rom: bytes) -> bytes:
+    """A CANary ROM with one fuel cell changed."""
+    image = bytearray(rom)
+    image[RECIPE.homes["fuel_targets"][0]] ^= 1
+    return CHECKSUMS.write(bytes(image)).rom
+
+
+def test_an_edited_factory_rom_in_the_library_changes_no_other_build(
+    library: RomLibrary, factory: bytes, tuned: bytes, ours: bytes
+) -> None:
+    tune, _ = library.add_image(tuned, source="upload_plain")
+    for donor in with_leftovers(factory):
+        added, _ = library.add_image(donor, source="upload_plain")
+        entry, _ = make_canary_rom(library, tune["sha256"])
+        assert entry["source_records"][-1]["made_from"]["program_sha256"] == added["sha256"]
+        assert library.image(entry["sha256"]) == ours
+
+
+@pytest.mark.parametrize("at", [RECIPE.slot + 0x762, 0x0E4000, *RECIPE.end_words])
+def test_a_canary_rom_with_leftovers_comes_out_clean(
+    library: RomLibrary, ours: bytes, at: int
+) -> None:
+    image = bytearray(ours)
+    image[at] ^= 0x5A
+    old, _ = library.add_image(CHECKSUMS.write(bytes(image)).rom, source="upload_plain")
+    entry, _ = make_canary_rom(library, old["sha256"])
+    assert library.image(entry["sha256"]) == ours
+
+
+@pytest.fixture
+def known_program(monkeypatch: pytest.MonkeyPatch, spec: CanaryProgram) -> None:
+    """Every reader takes the made-up program for Nissan's."""
+    for module in (canary_program, rom_library, rom_sim_base):
+        monkeypatch.setattr(module, "programs_under", lambda _root: [spec])
+
+
+@pytest.mark.usefixtures("known_program")
+def test_the_editor_shows_and_edits_the_tables_a_factory_tune_runs(
+    library: RomLibrary, factory: bytes, tuned: bytes
+) -> None:
+    tune = factory_format_tune(factory, tuned)
+    read, _ = library.add_image(tune, source="ecu_read")
+    payload = library.tables(read["sha256"])
+    assert payload["map_slots"] == []
+    shown = {t["id"]: t for t in payload["tables"]}
+    assert all(t["slot"] is None for t in shown.values())
+    k = int.from_bytes(tune[0x91CC:0x91CE], "big")
+    assert shown["k_constant"]["raw"] == [[k]]
+
+    edits = [{"table": "k_constant", "slot": None, "cells": [[0, 0]], "set_raw": 28_000}]
+    match = library.revision_match(read["sha256"])
+    exported = rom_editor.export_edits(tune, match, "K", edits, XTERRA)
+    assert exported.image[0x91CC:0x91CE] == (28_000).to_bytes(2, "big")
+    made, _ = library.add_image(
+        exported.image, source="rom_editor_export", export_meta=exported.provenance
+    )
+    entry, _ = make_canary_rom(library, made["sha256"])
+    assert library.image(entry["sha256"])[0x91CC:0x91CE] == (28_000).to_bytes(2, "big")
+    # Map 1 is not offered there.
+    with pytest.raises(EditSpecRefusalError) as refused:
+        rom_editor.export_edits(tune, match, "K", [edits[0] | {"slot": 1}], XTERRA)
+    assert refused.value.reason == "slot_invalid"
+    # The patched tune has the same calibration id and keeps its map slots.
+    patched_tune, _ = library.add_image(tuned, source="upload_plain")
+    assert library.tables(patched_tune["sha256"])["map_slots"] == [1, 2, 3, 4, 5]
+
+
+@pytest.mark.usefixtures("known_program")
+def test_a_factory_tune_and_a_patched_one_are_compared_by_table_in_both_directions(
+    library: RomLibrary, factory: bytes, tuned: bytes
+) -> None:
+    stock, _ = library.add_image(factory_format_tune(factory, tuned), source="ecu_read")
+    tune, _ = library.add_image(tuned, source="upload_plain")
+    one, other = (
+        library.compare(a["sha256"], b["sha256"]) for a, b in ((stock, tune), (tune, stock))
+    )
+    labels = [[(r["start"], r["labels"]) for r in c["ranges"]] for c in (one, other)]
+    assert labels[0] == labels[1]
+    assert any("Fuel Targets (Map 1)" in names for _, names in labels[0])
+
+
+def test_a_rom_made_from_two_tunes_shows_the_note_of_the_newest(library: RomLibrary) -> None:
+    meta = {"sources": [{"note": "9 cells"}, {"note": "10 cells"}, {"source": "upload_plain"}]}
+    assert rom_library._note(meta) == "10 cells"
+
+
+@pytest.mark.usefixtures("known_program")
+def test_a_factory_tune_is_previewed_but_not_simulated(factory: bytes, tuned: bytes) -> None:
+    """The simulator would read a map slot that is blank."""
+    tune = factory_format_tune(factory, tuned)
+    match = {"status": "unrecognised", "revision": None, "reference": None}
+    edits = [{"table": "k_constant", "slot": None, "cells": [[0, 0]], "set_raw": 28_000}]
+    shown = rom_editor.preview_edits(tune, match, "K", edits, XTERRA)
+    assert (shown["sim_base"]["ok"], shown["sim_base"]["reason"], shown["levers"]) == (
+        False,
+        rom_editor.SIM_OTHER_PROGRAM,
+        None,
+    )
+    assert shown["tables"][0]["raw"] == [[28_000]]
+    body = rom_editor.SimRequest.model_validate(request(edits=edits, draws=4))
+    with pytest.raises(SimulationRefusalError) as refused:
+        rom_editor.simulate_edits(tune, match, body, XTERRA)
+    assert refused.value.reason == rom_editor.SIM_OTHER_PROGRAM
+    assert "Make a CANary ROM" in refused.value.message
+
+
 def from_another_version(rom: bytes) -> bytes:
     """``rom`` as an earlier CANary would have made it: its receiver says another version,
     and it leaves the newest table in flash."""
@@ -152,6 +315,38 @@ def test_a_canary_rom_from_another_version_is_made_again(library: RomLibrary, ou
     with pytest.raises(ProgramBuildError) as refused:
         make_canary_rom(library, entry["sha256"])
     assert refused.value.reason == "already_canary"
+
+
+def test_making_it_again_keeps_both_copies_of_a_table_that_stays_in_flash(
+    library: RomLibrary, factory: bytes, tuned: bytes, spec: CanaryProgram
+) -> None:
+    tune = factory_format_tune(factory, tuned)
+    torque = next(t for t in RECIPE.tables if t.id == "engine_torque_map")
+    first, second = (tune[at : at + torque.size] for at in torque.factory)
+    assert first != second
+    current = patched(build_image(factory, tune, spec, CHECKSUMS).image)
+    old, _ = library.add_image(from_another_version(current), source="upload_plain")
+    entry, _ = make_canary_rom(library, old["sha256"])
+    assert library.image(entry["sha256"]) == current
+
+
+def test_nissans_own_rom(tmp_path: Path) -> None:
+    nissan, bench = operator_image("nissan"), bench_ecu_image()
+    if nissan is None or bench is None:
+        pytest.skip("the operator's ROM images are not on this machine")
+    library = RomLibrary(tmp_path / "library", profile_dir=XTERRA, registry=lambda: None)
+    read, _ = library.add_image(nissan, source="ecu_read")
+    entry, _ = make_canary_rom(library, read["sha256"])
+    assert (entry["map_reason"], entry["checksum"]["ok"]) == (None, True)
+    shown = {t["id"]: t for t in library.tables(read["sha256"])["tables"]}
+    assert shown["k_constant"]["raw"] == [[27_089]]
+    assert shown["timing_trim_a"]["offset"] == 0x9839
+    assert {t["slot"] for t in shown.values()} == {None}
+    # A factory ROM of a calibration without a map here: an automatic's.
+    other, _ = library.add_image(bench, source="ecu_read")
+    with pytest.raises(ProgramBuildError) as refused:
+        make_canary_rom(library, other["sha256"])
+    assert refused.value.reason == "no_rom_map"
 
 
 def test_the_operators_own_images(tmp_path: Path) -> None:

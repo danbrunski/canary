@@ -34,28 +34,33 @@ from pydantic import ValidationError
 from src.analysis.canary_program import programs_under
 from src.analysis.ecu_application import load_application_model
 from src.analysis.fuel_plant import FuelPlantRefusalError, load_b06, load_fuel_plant
-from src.analysis.plant_validation import (
-    Boundary,
-    EcuAmendment,
-    EcuOutputRules,
+from src.analysis.plant_validation import InterventionVerdict
+from src.analysis.plant_validation_ecu import (
     EcuOutputVerdict,
-    EcuPredictionBlock,
-    InterventionCase,
-    InterventionFile,
-    InterventionVerdict,
-    PredictionArtifact,
     ecu_effect_test,
     ecu_output_reads,
     evaluate_ecu_outputs,
-    load_interventions,
-    post_chain_sha256,
     post_scope,
-    resolve_boundary,
     trim_independence,
     verify_prediction_artifact,
 )
+from src.analysis.plant_validation_schema import (
+    Boundary,
+    EcuAmendment,
+    EcuOutputRules,
+    EcuPredictionBlock,
+    InterventionCase,
+    InterventionFile,
+    MafCurves,
+    PredictionArtifact,
+    load_interventions,
+    post_chain_sha256,
+    resolve_boundary,
+)
+from src.analysis.rom_map import load_rom_map
 from src.vehicle.tune_revisions import load_tune_revisions
 from src.yaml_load import load_yaml
+from tests.rom_fixtures import OPERATOR_ROMS, operator_image
 
 PROFILE = Path("data/nissan-xterra-2008")
 CASE_ID = "fuel-comp-restore-2026-10-04"
@@ -109,6 +114,40 @@ def _case(
             "ecu_predictions": predictions,
         }
     )
+
+
+def _with_curves(case: InterventionCase, base: str, candidate: str) -> InterventionCase:
+    return case.model_copy(update={"maf_curves": MafCurves(base=base, candidate=candidate)})
+
+
+def test_the_declared_maf_curves_are_outside_the_frozen_rules() -> None:
+    raw = copy.deepcopy(_raw()["cases"][0])
+    case = InterventionCase.model_validate(raw)
+    other = _with_curves(case, "a" * 64, "b" * 64)
+    assert other.rules_sha256() == case.rules_sha256()
+    assert other.ecu_rules_sha256() == case.ecu_rules_sha256()
+    del raw["maf_curves"]
+    with pytest.raises(ValidationError, match="maf_curves"):
+        InterventionCase.model_validate(raw)
+
+
+def test_every_cases_declared_maf_curves_are_its_images() -> None:
+    """On the operator's real images, skipped when absent."""
+    table = load_rom_map(PROFILE).table("maf_transfer_curve")
+    at = load_rom_map(PROFILE).table_address(table, None)
+    held = {
+        hashlib.sha256(image).hexdigest(): hashlib.sha256(image[at : at + table.size]).hexdigest()
+        for name in OPERATOR_ROMS
+        if (image := operator_image(name)) is not None
+    }
+    for case in load_interventions(PROFILE).cases:
+        for sha, declared in (
+            (case.base_image_sha256, case.maf_curves.base),
+            (case.candidate_image_sha256, case.maf_curves.candidate),
+        ):
+            if sha not in held:
+                pytest.skip(f"{case.id}: image {sha[:12]}... is not on this machine")
+            assert held[sha] == declared, case.id
 
 
 # -- synthetic known answers -----------------------------------------------------------
@@ -527,6 +566,12 @@ def test_air_normalised_bfs_removes_an_airflow_difference_and_names_its_exclusio
     with pytest.raises(FuelPlantRefusalError) as unstated:
         ecu_effect_test(pre, post, case, quantity="air_normalised")
     assert unstated.value.reason == "ceiling_unstated"
+    # A flash that changed the MAF curve changed what the same air is reported as.
+    recurved = _with_curves(case, "a" * 64, "b" * 64)
+    with pytest.raises(FuelPlantRefusalError) as curves:
+        ecu_effect_test(pre, post, recurved, quantity="air_normalised", ceiling=ceiling)
+    assert curves.value.reason == "maf_curves_differ"
+    assert ecu_effect_test(pre, post, recurved)["outcome"] == raw["outcome"]
     # Each verdict names the rules it was scored under.
     record = _evaluate(case, pre, _post_reads(pre, 2.31, rng))["verdict_record"]
     assert case.ecu_outputs is not None
@@ -770,20 +815,20 @@ def test_v3_counts_only_pairs_the_prediction_resolves(rng: np.random.Generator) 
 def test_the_artifact_is_verified_before_any_recording_is_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import src.analysis.plant_validation as pv
+    import src.analysis.plant_validation_ecu as pve
 
     def never(*_: Any, **__: Any) -> Any:
         raise AssertionError("a recording was touched before the artifact was verified")
 
     for name in ("candidate_recordings", "post_scope", "pre_observed", "fill_samples"):
-        monkeypatch.setattr(pv, name, never)
-    monkeypatch.setattr(pv, "ecu_output_reads", never)
-    monkeypatch.setattr(pv, "read_channels", never)
+        monkeypatch.setattr(pve, name, never)
+    monkeypatch.setattr(pve, "ecu_output_reads", never)
+    monkeypatch.setattr(pve, "read_channels", never)
     case = load_interventions(PROFILE).case(CASE_ID)
     registry = load_tune_revisions(PROFILE / "tune_revisions.yaml")
     assert registry is not None
     with pytest.raises(FuelPlantRefusalError) as missing:
-        pv.score_ecu_outputs(
+        pve.score_ecu_outputs(
             case,
             resolve_boundary(case, registry),
             registry,
@@ -933,15 +978,15 @@ def test_the_wot_artifact_is_checked_against_e08_7s_hashes_before_any_recording(
 ) -> None:
     """A WOT artifact whose bytes differ from E08.7's record refuses by name,
     before any recording is listed or read."""
-    import src.analysis.plant_validation as pv
+    import src.analysis.plant_validation_ecu as pve
 
     def never(*_: Any, **__: Any) -> Any:
         raise AssertionError("a recording was touched before the artifact was verified")
 
     for name in ("candidate_recordings", "post_scope", "pre_observed", "fill_samples"):
-        monkeypatch.setattr(pv, name, never)
-    monkeypatch.setattr(pv, "ecu_output_reads", never)
-    monkeypatch.setattr(pv, "read_channels", never)
+        monkeypatch.setattr(pve, name, never)
+    monkeypatch.setattr(pve, "ecu_output_reads", never)
+    monkeypatch.setattr(pve, "read_channels", never)
     case = load_interventions(PROFILE).case(CASE_ID)
     block = case.ecu_prediction(WOT)
     registry = load_tune_revisions(PROFILE / "tune_revisions.yaml")
@@ -951,7 +996,7 @@ def test_the_wot_artifact_is_checked_against_e08_7s_hashes_before_any_recording(
 
     def score() -> FuelPlantRefusalError:
         with pytest.raises(FuelPlantRefusalError) as refused:
-            pv.score_ecu_outputs(
+            pve.score_ecu_outputs(
                 case,
                 boundary,
                 registry,
@@ -971,7 +1016,7 @@ def test_the_wot_artifact_is_checked_against_e08_7s_hashes_before_any_recording(
     assert changed.reason == "prediction_artifact_changed"
     assert "recorded" in str(changed) and "E08.7" in str(changed)
     with pytest.raises(FuelPlantRefusalError) as both:
-        pv.score_ecu_outputs(
+        pve.score_ecu_outputs(
             case,
             boundary,
             registry,
@@ -986,12 +1031,12 @@ def test_the_wot_artifact_is_checked_against_e08_7s_hashes_before_any_recording(
 
 
 def test_the_wot_block_checks_its_design_drives_against_the_designs_record() -> None:
-    import src.analysis.plant_validation as pv
+    import src.analysis.plant_validation_ecu as pve
 
     block = load_interventions(PROFILE).case(CASE_ID).ecu_prediction(WOT)
-    pv._check_design_recordings(block, {"sessions": [{"session": s} for s in WOT_DESIGN_DRIVES]})
+    pve._check_design_recordings(block, {"sessions": [{"session": s} for s in WOT_DESIGN_DRIVES]})
     with pytest.raises(FuelPlantRefusalError) as wrong:
-        pv._check_design_recordings(
+        pve._check_design_recordings(
             block, {"sessions": [{"session": s} for s in WOT_DESIGN_DRIVES[:3]]}
         )
     assert wrong.value.reason == "design_recordings_mismatch"
@@ -1100,7 +1145,7 @@ def _private_inputs() -> tuple[InterventionCase, Boundary, Any, Any]:
 
 @pytest.fixture(scope="module")
 def real_score() -> tuple[dict[str, Any], pd.DataFrame, dict[str, pd.DataFrame]]:
-    from src.analysis.plant_validation import score_ecu_outputs
+    from src.analysis.plant_validation_ecu import score_ecu_outputs
 
     case, boundary, registry, resolver = _private_inputs()
     return score_ecu_outputs(
@@ -1187,7 +1232,7 @@ def test_a_null_control_fails_raw_bfs_and_passes_the_air_normalised_amendment(
     matching tolerances the same ROM moves by more than the within-recording
     floor across drives. BFS x rpm / MAF (amendment 2, frozen before this was
     re-run) passes on both. Measured, not asserted away."""
-    from src.analysis.plant_validation import _output_frame, fill_samples
+    from src.analysis.plant_validation_ecu import _output_frame, fill_samples
 
     _, points, _ = real_score
     case, boundary, registry, resolver = _private_inputs()
@@ -1250,7 +1295,7 @@ def test_a_null_control_fails_raw_bfs_and_passes_the_air_normalised_amendment(
 @pytest.mark.slow
 def test_the_amended_real_verdict_is_still_insufficient_evidence() -> None:
     """Pairing, not the quantity, is the limit on the post-flash drives."""
-    from src.analysis.plant_validation import score_ecu_outputs
+    from src.analysis.plant_validation_ecu import score_ecu_outputs
 
     case, boundary, registry, resolver = _private_inputs()
     report, points, _ = score_ecu_outputs(
@@ -1291,7 +1336,7 @@ def test_v3_does_not_pass_a_no_change_drive_against_the_real_prediction(
     the REAL prediction. Version 2 passes 235224 (direction 0.762 on 21 signed
     pairs, within 0.904; 73 of its 114 pairs in cell 800x48); version 3 gives
     ``insufficient_evidence`` named ``prediction_unresolvable`` on both."""
-    from src.analysis.plant_validation import _output_frame, fill_samples
+    from src.analysis.plant_validation_ecu import _output_frame, fill_samples
 
     _, points, _ = real_score
     case, boundary, registry, resolver = _private_inputs()
@@ -1346,7 +1391,7 @@ def test_v3_does_not_pass_a_no_change_drive_against_the_real_prediction(
 
 @pytest.mark.slow
 def test_the_v3_real_verdict_is_still_insufficient_evidence() -> None:
-    from src.analysis.plant_validation import score_ecu_outputs
+    from src.analysis.plant_validation_ecu import score_ecu_outputs
 
     case, boundary, registry, resolver = _private_inputs()
     report, _, _ = score_ecu_outputs(
@@ -1402,7 +1447,7 @@ def test_the_wot_null_control_does_not_pass_on_pre_flash_drives_outside_its_desi
     session. Chosen per read, its DID 0x120F reads pair, which is that item's
     acceptance. The drive now reaches the same refusal as 142926 one step
     later, and the verdict is unchanged."""
-    from src.analysis.plant_validation import ecu_null_control
+    from src.analysis.plant_validation_ecu import ecu_null_control
 
     case, boundary, registry, resolver = _wot_private()
     null = ecu_null_control(
@@ -1463,7 +1508,7 @@ def test_the_wot_null_control_does_not_pass_on_pre_flash_drives_outside_its_desi
 
 @pytest.mark.slow
 def test_the_wot_post_flash_verdict_is_insufficient_evidence_for_both_outputs() -> None:
-    from src.analysis.plant_validation import score_ecu_outputs
+    from src.analysis.plant_validation_ecu import score_ecu_outputs
 
     case, boundary, registry, resolver = _wot_private()
     report, points, reads = score_ecu_outputs(

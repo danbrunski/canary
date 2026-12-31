@@ -14,6 +14,8 @@ is the steady state:
   calibration), or one count below it where the non-transient airflow filter
   stalls, so the reported word bounds it to an interval
   (:func:`src.decode.air_charge.steady_airflow_interval`);
+* that word is the MAF curve's own output, so a comparison can say what another
+  curve would have made of the same sensor reading (``reported_through``);
 * the reported rpm word ``w1210`` bounds ``w1204`` to eight counts.
 
 So :func:`predict_steady_bfs` turns one (MAF word, rpm word[, load byte])
@@ -44,9 +46,10 @@ gate), no MAF fault and the normal filter form, never a check of them.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import statistics
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
@@ -95,6 +98,12 @@ class AirChargeRefusalError(ReasonedRefusal, ValueError):
     """An image, calibration or input the steady-state twin cannot use."""
 
 
+def maf_curve_sha256(cells: Sequence[int]) -> str:
+    """sha256 of a MAF curve's bytes as an image holds them: how the simulator
+    contract names the curve a plant was fitted through."""
+    return hashlib.sha256(b"".join(v.to_bytes(2, "big") for v in cells)).hexdigest()
+
+
 @dataclass(frozen=True)
 class AirChargeCalibration:
     """Every value the steady-state chain reads, from one image and slot."""
@@ -117,6 +126,8 @@ class AirChargeCalibration:
     fuel_comp_load_axis: tuple[int, ...]
     #: ``0xD8B3``: the BFS ceiling curve (16 bytes, read at ``w1207``).
     ceiling: tuple[int, ...]
+    #: ``0xE27E``: the MAF curve, 64 airflow words, entry *i* at A/D reading 16 *i*.
+    maf_curve: tuple[int, ...]
 
     @classmethod
     def from_image(
@@ -170,7 +181,16 @@ class AirChargeCalibration:
             ),
             fuel_comp_load_axis=tuple(v for row in cells("fuel_comp_flow_axis") for v in row),
             ceiling=tuple(v for row in cells("bfs_ceiling") for v in row),
+            maf_curve=tuple(v for row in cells("maf_transfer_curve") for v in row),
         )
+
+
+#: Why an airflow stated through another ROM's MAF curve has no sensor reading.
+_READING_REASONS: dict[type[kernel.MafCurveReadingError], str] = {
+    kernel.MafCurveOffEndError: "maf_curve_off_end",
+    kernel.MafCurveFlatError: "maf_curve_flat",
+    kernel.MafCurveNotMonotonicError: "maf_curve_not_monotonic",
+}
 
 
 @dataclass(frozen=True)
@@ -186,6 +206,9 @@ class BfsPrediction:
     fuel_comp_hi: int
     airflow_lo: int
     airflow_hi: int
+    #: The MAF word this image reports there (PID 0x10): the one given, unless
+    #: another ROM's curve reported it.
+    maf_word: int
     speed_lo: int
     speed_hi: int
 
@@ -235,19 +258,40 @@ def fuel_comp_interval(
     )
 
 
+#: One operating point is asked once per fill byte, on one pair of curves.
+_reread = lru_cache(maxsize=4096)(kernel.reread_interval)
+
+
 def predict_steady_bfs(
-    cal: AirChargeCalibration, *, maf_word: int, rpm_word: int, load_byte: int | None = None
+    cal: AirChargeCalibration,
+    *,
+    maf_word: int,
+    rpm_word: int,
+    load_byte: int | None = None,
+    reported_through: tuple[int, ...] | None = None,
 ) -> BfsPrediction:
     """Steady-state ``0xFFFF103A`` from the reported MAF word (PID 0x10 /
     DID 0x1209), the 12.5-rpm word and, when logged, ``0xFFFF118A``.
 
     Valid on the running branch, without a MAF fault, the transient term 0
     and the filters settled: the caller's gates decide when that holds.
-    Refuses ``maf_word_unreachable`` for a word the handler cannot report."""
+    Refuses ``maf_word_unreachable`` for a word the handler cannot report.
+
+    ``reported_through`` is the MAF curve of the ROM that reported ``maf_word``
+    when that is another ROM (a comparison's base): the word goes back through
+    it to the sensor reading and out through this image's curve
+    (:func:`~src.decode.air_charge.reread_airflow`, whose refusals keep their
+    names). ``None``: this image reported it."""
     try:
-        airflow = kernel.steady_airflow_interval(maf_word, scale=cal.maf_scale)
+        words = kernel.maf_word_interval(maf_word, scale=cal.maf_scale)
     except ValueError as exc:
         raise AirChargeRefusalError("maf_word_unreachable", str(exc)) from exc
+    if reported_through is not None and reported_through != cal.maf_curve:
+        try:
+            words = _reread(words, reported_through, cal.maf_curve)
+        except kernel.MafCurveReadingError as exc:
+            raise AirChargeRefusalError(_READING_REASONS[type(exc)], str(exc)) from exc
+    airflow = kernel.settled_airflow(words)
     speed = kernel.speed_1204_interval(rpm_word)
     fc_lo, fc_hi = fuel_comp_interval(cal, rpm_word, load_byte)
     return BfsPrediction(
@@ -263,6 +307,7 @@ def predict_steady_bfs(
         fuel_comp_hi=fc_hi,
         airflow_lo=airflow.lo,
         airflow_hi=airflow.hi,
+        maf_word=kernel.maf_report_word((words.lo + words.hi) // 2, scale=cal.maf_scale),
         speed_lo=speed.lo,
         speed_hi=speed.hi,
     )
@@ -611,6 +656,7 @@ def evaluate_steady_bfs(
 __all__ = [
     "EVALUATOR_VERSION",
     "EXTRACTORS",
+    "maf_curve_sha256",
     "FROZEN_GATES",
     "REGIONS_NOT_READ",
     "AirChargeCalibration",

@@ -1329,9 +1329,8 @@ Both routines run in the main cycle (task `0x0219D0` entries 56 and 57).
 - **What it means for the build.** This is the lever for the cone intake
   and a new MAF housing. Only the product K × curve sets the base fuel
   schedule, and the curve also moves every load axis (as K does). The
-  simulator does not route a curve edit through the airflow word yet
-  (E09.8). Until then, the classifier names the lever and blocks on
-  `airflow_qa`.
+  simulator computes a curve edit since 2026-12-31 (E09.8): the air is the
+  same, and only the airflow the ECM reports changes.
 
 **The MAF-fault fallback.** When diagnostic item `0x114` faults (MAF
 circuit; `0xFFFF2824` bit 7), `0x03CAE6`–`0x03CB46` replaces BFS with a

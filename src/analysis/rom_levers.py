@@ -14,7 +14,7 @@ Everything a blocker says is read from a source that changes when the work
 lands, never from a table kept here:
 
 - ``not_mapped``: the report classed changed bytes ``unknown`` (outside
-  ``rom_map.yaml``) -- the MAF curve ``0xE27E`` until it is mapped (E09.8).
+  ``rom_map.yaml``) -- the timing combine's subtrahend curve ``0xE584``.
 - ``unmodelled`` / ``observed_not_predicted`` / ``held_fixed`` /
   ``outside_decode``: the report's own per-output reasons, which come from the
   application model's node ``twin`` standing and its calibration decodes. For

@@ -1476,17 +1476,25 @@ def identify_plant(runs: list[TwinRun], kit: TwinKit, *, sessions_root: Path) ->
 # -- stated inputs: the paired comparison's source (E09.2c) ---------------------------------
 
 
+#: BFS's refusal where the ROM that reported a stated airflow has no resolved
+#: calibration, so its MAF curve is not known.
+MAF_CURVE_UNRESOLVED = "maf_curve_unresolved"
+
+
 @dataclass(frozen=True)
 class StatedSample:
     """One sample's stage inputs, stated rather than read from a channel: a
     paired comparison's operating point. ``rpm_word`` is the ECM's speed word
     for ``rpm`` (the caller's contract quantization, ``paired_scenarios.rpm_word``);
+    ``maf_gps`` the airflow as the ROM whose MAF curve is ``maf_curve`` reports
+    it (``None``: that ROM's calibration was not resolved, so BFS is refused);
     ``load_byte`` the stated throttle-model fill byte BFS's Fuel Comp lookup
     reads; ``flag`` the raw pedal flag the Target AFR lookup reads."""
 
     rpm: float
     rpm_word: int
     maf_gps: float
+    maf_curve: tuple[int, ...] | None
     load_byte: int
     flag: int
     battery_v: float
@@ -1545,10 +1553,13 @@ def stated_ecu(
     x: int | None = None
     for stage in stages:
         if stage.output == "base_fuel_schedule_word":
+            if sample.maf_curve is None:
+                return StatedEcu(refused=(stage.output, MAF_CURVE_UNRESOLVED))
             try:
                 bfs = steady_bfs(
                     air,
                     maf_gps=sample.maf_gps,
+                    stated_curve=sample.maf_curve,
                     rpm_word=sample.rpm_word,
                     load_byte=sample.load_byte,
                 )

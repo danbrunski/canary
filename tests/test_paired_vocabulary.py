@@ -48,6 +48,7 @@ def test_the_design_point_takes_its_source_vocabulary_from_the_operating_point()
     assert hints["rail_kpa_source"] is paired_scenarios.RailSource
     assert hints["battery_v_source"] is paired_scenarios.BatterySource
     assert hints["map_kpa_source"] is paired_scenarios.MapSource
+    assert hints["maf_gps_source"] is paired_scenarios.MafSource
 
 
 def test_a_grid_may_state_only_the_rail_sources_a_point_may() -> None:

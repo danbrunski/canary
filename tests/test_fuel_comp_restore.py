@@ -38,7 +38,7 @@ from src.analysis.fuel_comp_restore import (
     written_tolerance,
 )
 from src.analysis.fuel_comp_rom import FuelCompCalibration, RevisionImageResolver
-from src.analysis.plant_validation import (
+from src.analysis.plant_validation_schema import (
     Boundary,
     InterventionCase,
     PredictedBand,

@@ -23,10 +23,10 @@ planner, limits, writer and daemon job (HTTP and MCP) are built and tested again
 real program in an interpreter. **Superseded for the ECM side by W12**; the Tuning page panel
 (C6) and the analysis per table (F1) are next.
 
-**Status 2026-12-29: W13, one tuning workflow.**
-[`W13-tuning-workflow.md`](W13-tuning-workflow.md) puts editing, simulating, trying a tune in
+**Finished 2026-12-31: W13, one tuning workflow (archived).**
+[`W13-tuning-workflow.md`](archive/W13-tuning-workflow.md) puts editing, simulating, trying a tune in
 the ECM's RAM and flashing the winner into the ROM Editor, with the step from UpRev's ROM to
-CANary's own. In progress.
+CANary's own.
 
 **Planned 2026-12-29: W14, reading the ECM's EEPROM.**
 [`W14-eeprom-reading.md`](W14-eeprom-reading.md) saves, shows and compares the part of the ECM a
@@ -64,8 +64,8 @@ operation, asked for at the time. (The archived
 is a different task that had the number first.)
 
 **Status 2026-11-12: R22, the third codebase review (refactor, physics, skills).**
-[`R22-refactor-README.md`](R22-refactor-README.md) indexes ten new checklists,
-none implemented: R23 (collection and storage hot path), R24 (helpers written
+[`R22-refactor-README.md`](R22-refactor-README.md) indexes ten checklists
+(R24, R25 and R30 are done and archived): R23 (collection and storage hot path), R24 (helpers written
 many times across packages), R25 (simulation, twin and plants), R26 (tuning
 workbench, signals, vehicle records), R27 (detection stack), R28 (dashboard
 frontend), R29 (daemon, control plane, API and MCP) and R30 (scripts, tools,

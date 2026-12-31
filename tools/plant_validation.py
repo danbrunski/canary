@@ -26,8 +26,10 @@ from src.analysis.plant_validation import (
     build_case_samples,
     evaluate_intervention,
     inventory_session,
-    load_interventions,
     recorded_sessions,
+)
+from src.analysis.plant_validation_schema import (
+    load_interventions,
     resolve_boundary,
     verify_prediction_of_record,
 )

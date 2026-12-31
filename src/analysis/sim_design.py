@@ -85,6 +85,7 @@ from src.analysis.fuel_comp_rom import (
 )
 from src.analysis.fuel_comp_samples import SAMPLES_VERSION, session_samples
 from src.analysis.fuel_plant import (
+    MANIFOLD_MODELS,
     MANIFOLD_READS,
     MAP_OUTSIDE_VE_FIT,
     REFUSING_MODELS,
@@ -105,7 +106,13 @@ from src.analysis.fuel_plant_eval import (
     plant_inputs,
 )
 from src.analysis.lambda_delivery import load_lambda_delivery
-from src.analysis.paired_scenarios import BatterySource, GridRailSource, OperatingPoint, RailSource
+from src.analysis.paired_scenarios import (
+    BatterySource,
+    GridRailSource,
+    MafSource,
+    OperatingPoint,
+    RailSource,
+)
 from src.analysis.paired_steady import FILL_BYTE
 from src.analysis.rom_map import RomMap, load_rom_map
 from src.analysis.sim_kit import sim_plant_version
@@ -405,6 +412,23 @@ def _operating_point(point: DesignPoint, fill_byte: int, source: str) -> Operati
         pedal_flag=point.pedal_flag,
         conditioned={FILL_BYTE: float(fill_byte)},
         source=source,
+        maf_gps_source=_maf_gps_source(point),
+    )
+
+
+def _maf_gps_source(point: DesignPoint) -> MafSource:
+    """Whose number the point's airflow is: worked out by a manifold model, it
+    is the plant's; read from a channel or stated, it is the base ROM's report.
+    Any other label is refused, so none passes for a report (E09.8)."""
+    source = point.maf_source
+    if source.split(":")[0] in (MAF_FROM_MANIFOLD_MODEL, *MANIFOLD_MODELS):
+        return "plant_model"
+    if source == "stated" or source.startswith(("read:", "pid:", "did:")):
+        return "base_report"
+    raise SimDesignRefusalError(
+        "maf_source_unknown",
+        f"point {point.index}: MAF source {source!r} is neither a manifold model's, "
+        "read from a channel, nor stated",
     )
 
 

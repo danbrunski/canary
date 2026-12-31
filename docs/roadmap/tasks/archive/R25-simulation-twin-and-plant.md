@@ -1,11 +1,14 @@
 # R25 — Simulation, twin and plant analysis: one pipeline, one kit, split files
 
-Part of the 2026-11-12 review ([R22](R22-refactor-README.md)). Scope: the
+> Archived 2026-12-31: every item is done. "Nothing here has been implemented" below
+> dates from the review; each item carries its own evidence.
+
+Part of the 2026-11-12 review ([R22](../R22-refactor-README.md)). Scope: the
 simulation half of `src/analysis/` (`sim_*`, `twin_*`, `paired_scenarios`,
 `plant_validation`, `fuel_plant*`, `engine_dynamics`, `ecu_*`, `target_phi*`,
 `rom_*`, `change_evaluation`, `candidate_promotion`, `artifact_lineage`, the
 `*_evidence` minters), `tools/rom_sim.py` and `rust/`. Structure, duplication
-and efficiency only; the physics of these models is [M01](M01-physics-model-accuracy.md).
+and efficiency only; the physics of these models is [M01](../M01-physics-model-accuracy.md).
 Counts are review snapshots; locate code by symbol. Nothing here has been
 implemented. Shared acceptance rules are in R22.
 
@@ -20,7 +23,7 @@ making one of those a public name with one owner.
 
 The cross-cutting copies found here (the reasoned-refusal exception, `_Strict`,
 load-YAML-and-hash, canonical hashing, `_aware`) are in
-[R24](archive/R24-shared-primitives.md) and are prerequisites for R25.2 and R25.5.
+[R24](R24-shared-primitives.md) and are prerequisites for R25.2 and R25.5.
 
 **Persisted hashes.** Design, contract, rules and evidence hashes are stored.
 Any item that moves a model or a serializer needs a fixture proving the hash
@@ -506,7 +509,7 @@ did not change.
     3.4 s (`droop`, `delivery`, `twin`): `scripts/mark_slow_tests.py` owns
     `tests/slow_tests.txt`, and was not run.
 
-- [ ] **R25.6 `plant_validation.py` (2,920 lines) is three modules, and one
+- [x] **R25.6 `plant_validation.py` (2,920 lines) is three modules, and one
   scoring rule is written three times with two answers.**
   - Seams (imports already run one way): schema and rules, lines ~141–850
     (`InterventionCase` alone is 206 lines) → `plant_validation_schema.py`;
@@ -524,10 +527,36 @@ did not change.
     should be one function that says which.
   - `InterventionVerdict` and `EcuOutputVerdict` are two copies of an
     HMAC-sealed dataclass.
-  - [ ] Operator question first: is "no signed pair" a pass or a fail for the
+  - [x] Operator question first: is "no signed pair" a pass or a fail for the
     λ and trim tests? Record the answer here.
-  - [ ] One `score_effect(observed, predicted_mid, band, acceptance)` used by
+    **Answered 2026-12-31 (the recommended answer):** with no signed pair there
+    is no direction to agree with. The test is judged on within-uncertainty
+    alone and its reason says `direction_not_applicable`, as
+    `EcuOutputRules.unsigned_prediction: within_only` already declared. A met
+    no-change prediction passes, a missed one fails, and `direction_agreement`
+    is `None`.
+  - [x] One `score_effect(observed, predicted_mid, band, acceptance)` used by
     all three; a `Sealed` mixin; then the file split.
+    *(2026-12-31.)* `score_effect` (`plant_validation.py`, `band` = `Band(lo,
+    hi, floor)`) is the only reader of the two bounds, pinned by
+    `test_only_score_effect_reads_an_effect_tests_bounds`. A predicted change
+    within `UNSIGNED_PCT` (1e-9 %) is no change: the trim prediction reaches it
+    as about 1e-15, and with 0.0 a met no-change trim prediction fails at
+    direction 0.52. `Sealed` carries both verdicts. Files:
+    `plant_validation_schema.py` (796 lines), `plant_validation.py` (1,007),
+    `plant_validation_ecu.py` (1,317), no re-exports, callers repointed
+    (`InterventionVerdict` stays where it was). The λ/trim reset filter and
+    result tail are one helper each. New tests: the four no-change cases and
+    `test_one_rule_scores_signed_unsigned_and_short_sets_of_pairs`
+    (`test_plant_validation.py`), the split pins in
+    `test_module_splits_r25.py`.
+    **Compared before and after:** every `rules_sha256`, the synthetic
+    λ/trim/ECU reports and key order, the four real ECU scores, the WOT null
+    control and `tools.plant_validation case|inventory` (8 sessions) are
+    identical, apart from the per-process seal and one thing that follows from
+    the rule: a λ or trim test with no signed pair (0 pairs included) now reports `direction_agreement`
+    `None`, not 0.0 (same outcome and reason). The real prediction's three
+    bands are all signed.
   - Must not change: `rules_sha256` values and seals.
     `ecu_output_reads` also repeats the first sixty lines of
     `fuel_plant_eval.build_samples`; that part is R24.7.

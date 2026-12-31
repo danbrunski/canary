@@ -16,7 +16,7 @@ that anything landed. This order does not modify
 |---|---|---|---|
 | [R23](R23-collection-and-storage-hot-path.md) | Collection and storage: the parquet writer, corpus walks on request paths, the OBD loop, capture profiles | 15 | M–L / collection timing, the Pi's hot path |
 | [R24](archive/R24-shared-primitives.md) | The same small helper written many times, across packages: refusals, strict models, YAML loading, time, hashing, binning, guards | 10 | M / stored hashes and one output change (R24.6) |
-| [R25](R25-simulation-twin-and-plant.md) | ROM-edit simulation, the twin and the plants: structure and cost | 12 | L / numerical, evidence |
+| [R25](archive/R25-simulation-twin-and-plant.md) | ROM-edit simulation, the twin and the plants: structure and cost | 12 | L / numerical, evidence |
 | [R26](R26-tuning-workbench-signals-vehicle.md) | Tuning and workbench analysis, `signals/`, `vehicle/` | 12 | M / broad import surface |
 | [R27](R27-detection-stack.md) | Models, preprocessing, the live feature path, training entries | 12 | M–L / serve path and the deploy path |
 | [R28](R28-dashboard-frontend.md) | Dashboard frontend: render rate, API types, the ROM Editor tree | 9 | M / UI behavior |
@@ -142,7 +142,9 @@ Collected from the files; each blocks only its own item.
    M01.3(b), which is now unblocked.
 2. Was the AEM gauge's "0 on the face, 0.574 V out" reading taken with the
    rail fully bled? (M01.15)
-3. `plant_validation`: does "no signed pair" pass or fail? (R25.6)
+3. ~~`plant_validation`: does "no signed pair" pass or fail?~~ Answered
+   2026-12-31: no direction to agree with; judged on within-uncertainty alone,
+   named `direction_not_applicable`. (R25.6)
 4. ~~`afr_error_surface` has no caller but its tests. Keep or delete?~~
    Answered 2026-12-08: delete it with its tests. (R26.5)
 5. ~~Does anything still use `/control/tuning-mode`, or is `/control/capture`

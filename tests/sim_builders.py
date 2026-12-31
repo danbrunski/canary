@@ -11,9 +11,11 @@ import dataclasses
 import hashlib
 import io
 import json
+import re
 import shutil
 import struct
 from collections import Counter
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -26,6 +28,7 @@ from src.analysis.fuel_plant import PLANT_FILE, FuelPlantProfile
 from src.analysis.injector_pulse import MINIMUM_PULSE_TABLE, SHORT_PULSE_TABLES
 from src.analysis.nissan_1zs44a_state_models import BaseTimingCals, BaseTimingTables, Term279aTables
 from src.analysis.paired_scenarios import (
+    MAF_CURVE_TABLE,
     LearnedState,
     OperatingPoint,
     PairedScenario,
@@ -52,6 +55,7 @@ from src.analysis.torque_cap import THRESHOLD_TABLE
 from src.vehicle.tune_revisions import TuneRevision, TuneRevisionRegistry
 from src.yaml_load import load_yaml
 from tests.rom_fixtures import PROFILE, synthetic_image
+from tests.twin_builders import MAF_CURVE
 from tools import rom_sim
 
 DESIGN_SHA = "d" * 64
@@ -69,7 +73,47 @@ def build_kit_and_image() -> tuple[SimKit, bytes]:
     model = kit.model.model_copy(
         update={"program": kit.model.program.model_copy(update={"identity": identity})}
     )
-    return dataclasses.replace(kit, model=model), image
+    return fitted_through(dataclasses.replace(kit, model=model), image), image
+
+
+def fitted_through(kit: SimKit, image: bytes) -> SimKit:
+    """``kit`` with every plant fitted through ``image``'s MAF curve: a synthetic image does
+    not hold the factory's, which the contract names, and the repo has no copy of it."""
+    curve = _curve_sha256(kit, image)
+    subsystems = [
+        sub.model_copy(
+            update={
+                "parameter_fits": [
+                    f.model_copy(update={"maf_curve_sha256": curve}) for f in sub.parameter_fits
+                ]
+            }
+        )
+        for sub in kit.contract.subsystems
+    ]
+    contract = kit.contract.model_copy(update={"subsystems": subsystems})
+    return dataclasses.replace(kit, contract=contract)
+
+
+def _curve_sha256(kit: SimKit, image: bytes) -> str:
+    table = kit.rom_map.table(MAF_CURVE_TABLE)
+    at = kit.rom_map.table_address(table, None)
+    return sha256_hex(image[at : at + table.size])
+
+
+def write_fitted_through(profile: Path, kit: SimKit, image: bytes) -> None:
+    """:func:`fitted_through`, in a profile copy's contract file."""
+    path = profile / "engine_sim_contract.yaml"
+    text = path.read_text()
+    (factory,) = set(re.findall(r"maf_curve_sha256: (?:&\w+ )?([0-9a-f]{64})", text))
+    path.write_text(text.replace(factory, _curve_sha256(kit, image)))
+
+
+def with_maf_curve(image: bytes, kit: SimKit, cells: Sequence[int] = MAF_CURVE) -> bytes:
+    """``image`` with a MAF curve in place of the synthetic image's random words,
+    which no sensor reading could be read back through."""
+    at = kit.rom_map.table_address(kit.rom_map.table(MAF_CURVE_TABLE), None)
+    raw = struct.pack(f">{len(cells)}H", *cells)
+    return image[:at] + raw + image[at + len(raw) :]
 
 
 def mc_point(base: OperatingPoint, **over: Any) -> OperatingPoint:
@@ -805,6 +849,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     model = _yaml(model_path)
     model["program"]["identity"]["sha256"] = program_sha256(image, kit.model)
     model_path.write_text(yaml.safe_dump(model, sort_keys=False))
+    write_fitted_through(profile, kit, image)
     sha = hashlib.sha256(image).hexdigest()
     registry_path = profile / "tune_revisions.yaml"
     # Dated while the plant's own engine was in service: a synthetic base on a

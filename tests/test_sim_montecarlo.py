@@ -820,7 +820,7 @@ def test_a_refusing_manifold_model_names_its_refusal_and_is_refused_where_a_draw
 
     kit, image = kit_and_image
     mv2, declared = _mv2(kit)
-    side = pair_side(mv2, image, paired_identity(image), 0.0, "base")
+    side = pair_side(mv2, image, paired_identity(image), 0.0, "base", base=None)
     stages = stage_order(mv2.model)
     for maf, reasons in ((150.0, ["plant:manifold_above_ambient"]), (20.0, [])):
         point = dataclasses.replace(P_MODEL, maf_gps=maf, conditioned={FILL_BYTE: 200.0})
@@ -1162,12 +1162,17 @@ def test_run_paired_runs_each_ecu_side_once_per_point_and_reruns_only_the_plant(
 
     stages = stage_order(kit.model)
     learned = result.learned_state
-    sides = tuple(
-        pair_side(kit, img, ident, learned[label]["ltft_pct"], label)
-        for label, img, ident in (
-            ("base", image, scenario.base),
-            ("candidate", candidate, scenario.candidate),
-        )
+    base = pair_side(kit, image, scenario.base, learned["base"]["ltft_pct"], "base", base=None)
+    sides = (
+        base,
+        pair_side(
+            kit,
+            candidate,
+            scenario.candidate,
+            learned["candidate"]["ltft_pct"],
+            "candidate",
+            base=base,
+        ),
     )
     stfts = (learned["base"]["stft_pct"], learned["candidate"]["stft_pct"])
     for point, record in zip(scenario.points, result.points, strict=True):

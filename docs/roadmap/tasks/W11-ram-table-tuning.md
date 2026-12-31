@@ -106,7 +106,7 @@ change.
   UpRev's patch is not asked: reading it stops polling for about 15 s. There the state goes
   back to not known, and a change sent without a new read is refused (`table_moved`).
 - [x] **C6. A Tuning page panel.** Built as a page of its own, then folded into the ROM Editor
-  as one workflow (operator, 2026-12-29): [`W13`](W13-tuning-workflow.md).
+  as one workflow (operator, 2026-12-29): [`W13`](archive/W13-tuning-workflow.md).
 
 ## D. The bench ECM
 

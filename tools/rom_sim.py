@@ -801,7 +801,7 @@ def cmd_run(args: argparse.Namespace) -> dict[str, Any]:
     # the design's coldest point: every point the plant accepts is warm, and a
     # design with a point in the trims' blend band shows it per cell.
     simulated = simulate_cells(
-        sim.kit,
+        sim.kit_for(base),
         template,
         design,
         base.image,

@@ -1,7 +1,7 @@
 """Run git and read what it prints: the one place that does (R25.11).
 
 Five modules each carried a private subprocess wrapper (``artifact_lineage``,
-``plant_validation``, ``validation.report``, ``control.update_runner``,
+``plant_validation_schema``, ``validation.report``, ``control.update_runner``,
 ``dashboard.version``), with five timeouts and four ways of saying "git said no".
 Two things a caller must always decide are made here, once:
 

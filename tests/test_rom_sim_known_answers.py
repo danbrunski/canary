@@ -60,6 +60,7 @@ from tests.sim_builders import (
     paired_edit_all,
     paired_scenario,
     profile_flags,
+    write_fitted_through,
 )
 from tools import rom_sim
 
@@ -119,6 +120,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     model = _yaml(model_path)
     model["program"]["identity"]["sha256"] = program_sha256(image, kit.model)
     model_path.write_text(yaml.safe_dump(model, sort_keys=False))
+    write_fitted_through(profile, kit, image)
     registry_path = profile / "tune_revisions.yaml"
     registry = _yaml(registry_path)
     images = {BASE: image, CEILING_BASE: low}

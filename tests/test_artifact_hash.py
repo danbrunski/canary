@@ -68,7 +68,7 @@ def _old_compact(payload: Any) -> str:
 
 
 def _old_plain(payload: Any) -> str:
-    """plant_validation.rules_sha256, fuel_plant.sha256, profile_digest, ..."""
+    """plant_validation_schema.rules_sha256, fuel_plant.sha256, profile_digest, ..."""
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
@@ -236,7 +236,7 @@ PROFILE = REPO_ROOT / "data" / "nissan-xterra-2008"
 def test_edit_spec_and_baseline_and_rules_keep_their_stored_hashes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from src.analysis import fuel_plant, plant_validation, rom_edit_spec
+    from src.analysis import fuel_plant, plant_validation_schema, rom_edit_spec
 
     seen = _spy(monkeypatch, rom_edit_spec)
     spec = rom_edit_spec.load_edit_spec(
@@ -252,8 +252,8 @@ def test_edit_spec_and_baseline_and_rules_keep_their_stored_hashes(
     # fuel_plant.yaml's "baseline_sha256" ledger and the stored sim designs.
     assert got == "6aec1db556989cc693dcf226a3017478c58a19c6c54abf251d9fe9a916e09220"
 
-    seen = _spy(monkeypatch, plant_validation)
-    cases = plant_validation.load_interventions(PROFILE).cases
+    seen = _spy(monkeypatch, plant_validation_schema)
+    cases = plant_validation_schema.load_interventions(PROFILE).cases
     assert cases
     for case in cases:
         seen.clear()
@@ -319,7 +319,7 @@ FLAVORS: dict[str, list[str]] = {
     "src/analysis/fuel_plant.py": ["P"],
     "src/analysis/operating_context.py": ["P"],
     "src/analysis/paired_scenarios.py": ["P", "P"],
-    "src/analysis/plant_validation.py": ["P", "P", "P", "P"],
+    "src/analysis/plant_validation_schema.py": ["P", "P", "P", "P"],
     "src/analysis/rom_edit_spec.py": ["C"],
     "src/analysis/rom_effects.py": ["C", "C"],
     "src/analysis/sim_contract.py": ["C"],

@@ -207,6 +207,7 @@ def test_the_loader_finds_the_profile_file_and_says_when_there_is_none(tmp_path:
 def test_only_the_charge_air_feature_reads_the_scale() -> None:
     """A provisional scale must not reach a fuel or engine-model verdict."""
     allowed = {
+        "src/collection/measurement_feed.py",  # off, and says how good the scale is
         "src/analysis/charge_air.py",
         "src/control/workbench_jobs.py",
         "src/dashboard/routes/control/charge_air.py",

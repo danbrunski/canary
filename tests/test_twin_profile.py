@@ -37,7 +37,7 @@ from src.analysis.ecu_application import (
     twin_observation_channels,
 )
 from src.analysis.fuel_plant import load_fuel_plant, plant_files
-from src.analysis.plant_validation import load_interventions
+from src.analysis.plant_validation_schema import load_interventions
 from src.analysis.target_phi import load_twin_definition
 from src.analysis.twin_runner import BFS_CHANNEL_SETS, STAGES
 from src.collection import bus_budget, tuning_profile

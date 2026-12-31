@@ -62,7 +62,8 @@ What it makes impossible rather than documented:
   (``table_not_verified``). Nothing here stores it; the library does.
 * **Any tune can be a base**, flashed or not (operator, 2026-12-29), and so can
   CANary's own ROM: :mod:`src.analysis.rom_sim_base`. What such a base takes for
-  granted is in the result's ``caveats`` and ``simulated_as``.
+  granted is in the result's ``caveats`` and ``simulated_as``. Not one in the factory
+  format: the simulator reads a map slot, which is blank there.
 * **Nothing is defaulted.** :class:`SimRequest` has no field with a default:
   environment, learned state, candidate events, load basis, draws and seed
   are all stated (E08.2's ``environment_unstated``, E08.3's draws and seed).
@@ -130,8 +131,10 @@ from src.analysis.rom_map import ROM_MAP_FILE, RomMap, rom_map_sha256
 from src.analysis.rom_sim_base import (
     SIM_OTHER_PROGRAM,
     ModeledBase,
+    library_images,
     modeled_base,
     on_its_engine,
+    with_plant_curve,
 )
 from src.analysis.sim_cells import (
     CellTable,
@@ -1072,6 +1075,7 @@ def simulate_edits(
     sha256: str | None = None,
     kit: SimKit | None = None,
     registry: TuneRevisionRegistry | None = None,
+    library: Path | None = None,
 ) -> dict[str, Any]:
     """The request's edits on ``image``, simulated over its grid.
 
@@ -1079,7 +1083,9 @@ def simulate_edits(
     ``registry`` replace the profile's (tests on a synthetic image state its registry
     entry). A base with no flash on record, and CANary's own ROM, add what they take
     for granted to ``caveats``; ``simulated_as`` names the image that stood in for the
-    second (:mod:`src.analysis.rom_sim_base`)."""
+    second (:mod:`src.analysis.rom_sim_base`). ``library`` is the ROM library's directory,
+    where the MAF curve the plant was fitted through is looked for when the base's is
+    another (``with_plant_curve``)."""
     profile_dir = Path(profile_dir)
     base = library_base(image, revision_match, sha256=sha256)
     _bounded(request)
@@ -1093,7 +1099,9 @@ def simulate_edits(
         simulated,
         provenance,
         request,
-        kit=modeled.kit,
+        kit=with_plant_curve(
+            modeled.kit, modeled.base.image, () if library is None else library_images(library)
+        ),
         profile_dir=profile_dir,
         registry=registry,
     )
@@ -1400,6 +1408,7 @@ def run_job(
             sha256=str(params["sha256"]),
             kit=kit,
             registry=registry,
+            library=Path(str(params["image_path"])).parent,
         )
     except _REFUSAL_TYPES as exc:
         return _as_refused(exc)

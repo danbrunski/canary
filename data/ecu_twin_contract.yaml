@@ -393,6 +393,22 @@ inventory:
     firmware: ["0x03D2B6", "0x0D41B0"]
     standing: decoded
     why_not_yet: Inverse of the PID 0x10 / DID 0x1209 report (x cal 0x83E9 >> 8).
+  - python: src.decode.air_charge:maf_curve_word
+    firmware: ["0x03BB4E-0x03BB62", "0x026C44", "0x027244"]
+    standing: decoded
+    why_not_yet: interpolate_q16 on the 64-entry MAF curve; the filters after it (0x03BB64 on) are stateful and not computed.
+  - python: src.decode.air_charge:reread_airflow
+    firmware: []
+    standing: composition
+    why_not_yet: Inverse of maf_curve_word through one curve and out through another, for a simulated curve edit; the ECM never does it.
+  - python: src.decode.air_charge:reread_interval
+    firmware: []
+    standing: composition
+    why_not_yet: reread_airflow over a word interval.
+  - python: src.decode.air_charge:settled_airflow
+    firmware: ["0x03C18E-0x03C1C0"]
+    standing: decoded
+    why_not_yet: The one-count stall of the non-transient airflow average (cal 0x8A68 = 128), split out of steady_airflow_interval.
   - python: src.decode.air_charge:steady_airflow_interval
     firmware: ["0x03D2B6", "0x03C18E-0x03C1C0"]
     standing: decoded

@@ -379,6 +379,12 @@ describe("Try on the ECM (W13.A2)", () => {
     expect(await screen.findByText(/^The ECM runs this tune/)).toBeInTheDocument();
   });
 
+  it("says what a CANary ROM does not keep of the tune it was made from", async () => {
+    const note = "This ROM has one Timing Main table. Cells that differ: 9.";
+    open({ ram: ramState(), flash: flashState() }, { ...TRIED_TUNE, note });
+    expect(await screen.findByText(note)).toBeInTheDocument();
+  });
+
   it("turns a tune for another program into CANary's ROM, pending edits included", async () => {
     const saved = { ...OTHER_PROGRAM, sha256: "7".repeat(64) };
     open({ ram: ramState({ canary_rom: false }), flash: flashState() }, OTHER_PROGRAM, {

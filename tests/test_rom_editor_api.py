@@ -44,7 +44,7 @@ from tests.app_context import bare_context
 from tests.configs import isolated_config
 from tests.rom_editor_builders import AUTH, OCTET, CountingExecutor, make_app
 from tests.rom_fixtures import PROFILE, synthetic_image
-from tests.sim_builders import FC_EDIT, build_kit_and_image
+from tests.sim_builders import FC_EDIT, build_kit_and_image, write_fitted_through
 from tests.sim_builders import request as sim_request
 
 REVISION = "synthetic-w09"
@@ -83,6 +83,7 @@ def profile(tmp_path_factory: pytest.TempPathFactory, kit_and_image: tuple[SimKi
     )
     assert program_sha256(image, kit.model) == old and old != real_sha
     model.write_text(real.read_text().replace(real_sha, old, 1))
+    write_fitted_through(out, kit, image)
     (out / "tune_revisions.yaml").write_text(
         REVISIONS_YAML.format(revision=REVISION, sha=sha256_hex(image))
     )

@@ -5,11 +5,20 @@ that doesn't: the program comes from a read of an unpatched ECM, the calibration
 sector from the image the truck runs, and the tables that image keeps in a map slot go
 back to the addresses the factory program reads them from. The slot sector is blank.
 
+A tune in the factory format (its program is Nissan's own) keeps its tables at those
+addresses already, so its calibration is taken as it is, with one table in place of two
+where CANary's receiver has room for one (:class:`OneCopy`).
+
 :func:`build_image` is the only way to make one, and it refuses rather than guesses:
 
-* a factory image whose boot blocks or program are not byte for byte the recorded ones;
+* a factory image whose boot blocks or program are not byte for byte the recorded ones
+  (nothing else of it is used: what lies above the program is written from the recipe);
 * a tuned image whose program has a moved table pointer the recipe does not cover, so a
   forgotten table cannot quietly fall back to a stale factory copy;
+* one whose program still reads such a table from flash, or whose map slot is blank there:
+  the slot is then not what its engine runs;
+* a tuned image that reads its tables from flash and whose program is not the recorded one;
+* a factory-format image with a table in the map slot, which its program never reads;
 * a calibration that is another kind of vehicle's (``required_bytes``).
 
 Pure: bytes in, bytes out. Nothing here is a flash; that is W10, with its own rules.
@@ -30,7 +39,7 @@ from pydantic import Field, model_validator
 from src.analysis.ecm_receiver import EMPTY_ENTRY, ReceiverCode, ReceiverSpec, add_receiver
 from src.analysis.ram_tables import RamTables
 from src.analysis.rom_image import read_calibration_id
-from src.analysis.rom_map import RomMap, load_rom_map
+from src.analysis.rom_map import RomMap, Table, load_rom_map
 from src.analysis.rom_targets import Checksums
 from src.refusal import ReasonedRefusal
 from src.strict_model import FrozenStrictModel
@@ -105,12 +114,30 @@ class Calibration(FrozenStrictModel):
         return self
 
 
+class OneCopy(FrozenStrictModel):
+    """Which of a table's two factory copies the single table in RAM starts from."""
+
+    keep: int
+    #: What sets the other one apart, for its name in the ROM Editor.
+    other_name: str = Field(min_length=1)
+    #: What the driver gives up, in a sentence the ROM Editor shows.
+    why: str = Field(min_length=1)
+
+
 class SlotTable(FrozenStrictModel):
     id: str = Field(min_length=1)
     slot_offset: int = Field(ge=0)
     size: int = Field(gt=0)
     #: Every address the factory program reads this table from.
     factory: list[int] = Field(min_length=1)
+    #: Only for a table the receiver keeps in RAM that has two factory copies.
+    one_copy: OneCopy | None = None
+
+    @property
+    def other_copy(self) -> int | None:
+        """The factory copy :attr:`one_copy` does not keep."""
+        keep = None if self.one_copy is None else self.one_copy.keep
+        return None if keep is None else next(at for at in self.factory if at != keep)
 
 
 class CanaryProgram(FrozenStrictModel):
@@ -119,6 +146,8 @@ class CanaryProgram(FrozenStrictModel):
     calibration: Calibration
     slot: int
     slot_ram: int
+    #: The words above the program that are not blank, by address.
+    end_words: dict[int, int]
     tables: list[SlotTable] = Field(min_length=1)
     receiver: ReceiverSpec
 
@@ -138,6 +167,18 @@ class CanaryProgram(FrozenStrictModel):
             if any(start <= edit.address < end for start, end, _ in homes):
                 raise ValueError(f"0x{edit.address:06X} belongs to a restored table")
         listed = {t.id for t in self.tables}
+        in_ram = {t.id for t in self.receiver.tables}
+        for block in self.tables:
+            merged = block.id in in_ram and len(block.factory) > 1
+            if merged != (block.one_copy is not None):
+                raise ValueError(
+                    f"{block.id}: one_copy says which of several factory copies goes in RAM, so "
+                    "a table has it exactly when the receiver keeps one table for several"
+                )
+            if block.one_copy is not None and (
+                len(block.factory) != 2 or block.one_copy.keep not in block.factory
+            ):
+                raise ValueError(f"{block.id}: one_copy.keep is not one of its two factory copies")
         for table in self.receiver.tables:
             if (table.id in listed) == (table.factory is not None):
                 raise ValueError(
@@ -150,7 +191,18 @@ class CanaryProgram(FrozenStrictModel):
                 raise ValueError(f"{table.id} lies outside the calibration")
         if slots[-1][1] > SLOT_SIZE:
             raise ValueError("a table runs past the end of the slot")
+        for at, word in self.end_words.items():
+            if at % 4 or not self.slot + SLOT_SIZE <= at <= IMAGE_SIZE - 4 or word >> 32:
+                raise ValueError(f"end word 0x{at:06X} is not a word above the map slot")
         return self
+
+    @property
+    def above_program(self) -> bytes:
+        """Everything from the end of the program to the end of the image."""
+        out = bytearray(b"\xff" * (IMAGE_SIZE - PROGRAM.stop))
+        for at, word in self.end_words.items():
+            struct.pack_into(">I", out, at - PROGRAM.stop, word)
+        return bytes(out)
 
     @property
     def homes(self) -> dict[str, list[int]]:
@@ -182,6 +234,8 @@ class BuiltImage:
     #: Table id -> bytes its factory copies changed by when the live table went back.
     restored: dict[str, int]
     pointers_checked: int
+    #: What a factory-format tune loses, where one table now does the work of two.
+    notes: tuple[str, ...] = ()
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -189,6 +243,7 @@ class BuiltImage:
             "changed_program_bytes": self.changed_program_bytes,
             "restored": self.restored,
             "pointers_checked": self.pointers_checked,
+            "notes": list(self.notes),
         }
 
 
@@ -283,10 +338,14 @@ def _check_tuned(factory: bytes, tuned: bytes, spec: CanaryProgram, checksums: C
             )
 
 
-def _check_covered(pointers: list[MovedPointer], spec: CanaryProgram) -> None:
+def _check_covered(
+    pointers: list[MovedPointer], factory: bytes, tuned: bytes, spec: CanaryProgram
+) -> None:
     if not pointers:
         raise ProgramBuildError(
-            "no_slot_tables", "the tuned image's program reads no table from its map slot"
+            "not_the_factory_program",
+            "the tuned image reads its tables from flash, as a factory ROM does, but its "
+            "program is not the one this recipe was written for",
         )
     homes = {(at, t.slot_offset) for t in spec.tables for at in t.factory}
     for pointer in pointers:
@@ -296,26 +355,94 @@ def _check_covered(pointers: list[MovedPointer], spec: CanaryProgram) -> None:
                 f"the word at 0x{pointer.at:06X} moved from 0x{pointer.factory:06X} to slot "
                 f"offset 0x{pointer.slot_offset:03X}, which the recipe does not list",
             )
+    # And the other way round: all of them moved, or the slot is not what this engine reads.
+    moved = {pointer.at for pointer in pointers}
+    owner = {at: t.id for t in spec.tables for at in t.factory}
+    for at in range(PROGRAM.start, PROGRAM.stop, 4):
+        home = struct.unpack_from(">I", factory, at)[0]
+        if home in owner and at not in moved:
+            raise ProgramBuildError(
+                "table_not_from_slot",
+                f"the word at 0x{at:06X} does not point into the map slot, so what this "
+                f"image's engine reads for {owner[home]} is not the table in Map 1",
+            )
+    for table in spec.tables:
+        start = spec.slot + table.slot_offset
+        if tuned[start : start + table.size] == b"\xff" * table.size:
+            raise ProgramBuildError("blank_slot", f"Map 1 of the tuned image has no {table.id}")
+
+
+def _check_slot_unused(tuned: bytes, spec: CanaryProgram) -> None:
+    """An edit there (made before the ROM Editor read such an image by its own layout, or with
+    another tool) would be left behind without a word."""
+    if tuned[spec.slot : spec.slot + SLOT_SIZE] != b"\xff" * SLOT_SIZE:
+        raise ProgramBuildError(
+            "edits_not_read",
+            "this image has Nissan's own program, which does not read Map 1, but Map 1 holds "
+            "values. Make the CANary ROM from the tune without those edits, then edit that ROM",
+        )
+
+
+def is_factory_format(image: bytes, spec: CanaryProgram) -> bool:
+    """Whether ``image`` is a tune for Nissan's own program: the same calibration id as one for
+    the other tuner's, but its engine reads the tables in the calibration."""
+    cal_id = spec.calibration.calibration_id
+    return (
+        len(image) == IMAGE_SIZE
+        and all(
+            image[at : at + len(cal_id.was)] == cal_id.was.encode("ascii")
+            for at in cal_id.addresses
+        )
+        and _digest(image, PROGRAM) == spec.factory_program.program_sha256
+    )
+
+
+def _live_copy(table: SlotTable, home: int, spec: CanaryProgram, *, factory_format: bool) -> int:
+    """Where the tuned image keeps what its engine reads for the table at ``home``."""
+    if not factory_format:
+        return spec.slot + table.slot_offset
+    return home if table.one_copy is None else table.one_copy.keep
+
+
+def _notes(tuned: bytes, spec: CanaryProgram) -> tuple[str, ...]:
+    """One for each table whose factory copies differ and which this ROM has once."""
+    notes = []
+    for table in spec.tables:
+        if table.one_copy is None:
+            continue
+        copies = (tuned[at : at + table.size] for at in table.factory)
+        cells = sum(len(set(cell)) > 1 for cell in zip(*copies, strict=True))
+        if cells:
+            notes.append(f"{table.one_copy.why} Cells that differ: {cells}.")
+    return tuple(notes)
 
 
 def build_image(
     factory: bytes, tuned: bytes, spec: CanaryProgram, checksums: Checksums
 ) -> BuiltImage:
-    """The factory program running the tuned image's calibration and slot tables."""
+    """The factory program running the tuned image's calibration and the tables its engine
+    reads: from the map slot, or from the calibration when its program is the factory's."""
     _check_factory(factory, spec)
     _check_tuned(factory, tuned, spec, checksums)
+    factory_format = is_factory_format(tuned, spec)
     pointers = moved_pointers(factory, tuned, spec)
-    _check_covered(pointers, spec)
+    if factory_format:
+        _check_slot_unused(tuned, spec)
+    else:
+        _check_covered(pointers, factory, tuned, spec)
 
+    # Of the factory image, the boot blocks and the program, both checked above. The
+    # calibration is the tune's and the rest the recipe's, whatever that image holds there.
     image = bytearray(factory)
+    image[PROGRAM.stop :] = spec.above_program
     cal = slice(spec.calibration.start, spec.calibration.end + 1)
     image[cal] = tuned[cal]
     restored = {}
     for table in spec.tables:
-        start = spec.slot + table.slot_offset
-        live = tuned[start : start + table.size]
         restored[table.id] = 0
         for at in table.factory:
+            start = _live_copy(table, at, spec, factory_format=factory_format)
+            live = tuned[start : start + table.size]
             old = image[at : at + table.size]
             restored[table.id] += sum(a != b for a, b in zip(old, live, strict=True))
             image[at : at + table.size] = live
@@ -331,6 +458,7 @@ def build_image(
         changed_program_bytes=sum(built[a] != tuned[a] for a in PROGRAM),
         restored=restored,
         pointers_checked=len(pointers),
+        notes=_notes(tuned, spec) if factory_format else (),
     )
 
 
@@ -358,11 +486,13 @@ def with_current_receiver(  # noqa: PLR0913
 ) -> bytes:
     """A CANary ROM with the receiver this CANary has, and its own calibration.
 
-    A table with two factory copies is read from the first alone, so an edit reached only
-    that one; the others follow it here.
+    A table in RAM with two factory copies is read from the first alone, so an edit reached
+    only that one; the other follows it here. One that stays in flash is read from every copy.
+    Above the program the recipe decides, as in :func:`build_image`.
     """
     base = bytearray(factory_program(image, spec))
-    for table in spec.tables:
+    base[PROGRAM.stop :] = spec.above_program
+    for table in (t for t in spec.tables if t.one_copy is not None):
         first = base[table.factory[0] : table.factory[0] + table.size]
         for at in table.factory[1:]:
             base[at : at + table.size] = first
@@ -394,10 +524,9 @@ def canary_rom_map(tuned: RomMap, spec: CanaryProgram) -> RomMap:
             "the map's canary_pointer is not where the receiver puts the table the map "
             "selector names, so an ECM running this ROM could not be recognized",
         )
-    fields = tuned.model_dump()
+    fields = _without_the_patch(tuned)
     fields["calibration_ids"] = [spec.calibration.calibration_id.value]
-    fields["map_slots"] = None
-    fields["regions"] = [r for r in fields["regions"] if not r["added_by_uprev"]] + [
+    fields["regions"] = fields["regions"] + [
         {
             "name": "CANary's RAM-table receiver",
             "start": spec.receiver.config,
@@ -411,6 +540,41 @@ def canary_rom_map(tuned: RomMap, spec: CanaryProgram) -> RomMap:
     fields["regions"] = _without_covered(fields["regions"])
     fields["tables"] = _tables_at_home(tuned, spec)
     return RomMap.model_validate(fields)
+
+
+def factory_rom_map(tuned: RomMap, spec: CanaryProgram) -> RomMap:
+    """The map of a tune in the factory format (:func:`is_factory_format`), from the map of
+    the vehicle's patched ROM: the same calibration id and the same tables, each at the
+    address Nissan's program reads it from, and no map slots, which that program never reads.
+    """
+    fields = _without_the_patch(tuned)
+    fields["tables"] = _tables_at_home(tuned, spec, factory_format=True)
+    return RomMap.model_validate(fields)
+
+
+def _without_the_patch(tuned: RomMap) -> dict[str, Any]:
+    fields = tuned.model_dump()
+    fields["map_slots"] = None
+    fields["regions"] = [r for r in fields["regions"] if not r["added_by_uprev"]]
+    return fields
+
+
+def map_for_layout(image: bytes, rom_map: RomMap, profiles_root: Path) -> RomMap:
+    """``rom_map``, which names ``image``'s calibration id, as it applies to its program. One id
+    covers two layouts: the patched ROM's, which the profile's map describes, and the
+    factory's."""
+    selector = rom_map.map_selector
+    if selector is None or rom_map.map_slots is None:
+        return rom_map
+    # One word tells most images apart without hashing the program or loading a recipe.
+    pointer = int.from_bytes(image[selector.offset : selector.offset + 4], "big")
+    if selector.layout(pointer) != "stock":
+        return rom_map
+    for spec in programs_under(profiles_root):
+        was = spec.calibration.calibration_id.was
+        if was in rom_map.calibration_ids and is_factory_format(image, spec):
+            return factory_rom_map(rom_map, spec)
+    return rom_map
 
 
 def program_files_under(profiles_root: Path) -> list[tuple[Path, CanaryProgram]]:
@@ -439,13 +603,12 @@ def maps_of(rom_map: RomMap, programs: Sequence[CanaryProgram]) -> list[RomMap]:
 
 
 def map_of_image(image: bytes, profile_dir: Path) -> RomMap:
-    """Which of a vehicle's maps reads ``image``; its own when none names the image's
-    calibration, so the caller's own check says what is wrong with it."""
+    """Which of a vehicle's maps reads ``image`` (:func:`map_for_layout` included); its own when
+    none names the image's calibration, so the caller's own check says what is wrong with it.
+    """
     own, *others = maps_of(load_rom_map(profile_dir), programs_under(profile_dir.parent))
-    return next(
-        (m for m in others if read_calibration_id(image, m) in m.calibration_ids),
-        own,
-    )
+    found = next((m for m in others if read_calibration_id(image, m) in m.calibration_ids), own)
+    return map_for_layout(image, found, profile_dir.parent)
 
 
 def _without_covered(regions: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -460,26 +623,53 @@ def _without_covered(regions: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ] + [ours]
 
 
-def _tables_at_home(tuned: RomMap, spec: CanaryProgram) -> list[dict[str, Any]]:
+def _tables_at_home(
+    tuned: RomMap, spec: CanaryProgram, *, factory_format: bool = False
+) -> list[dict[str, Any]]:
     """Every absolute table, and each slot table at its factory address in place of the
-    entry that described the unused calibration copy there."""
+    entry that described the unused calibration copy there.
+
+    With ``factory_format``, for Nissan's program: a table with a copy CANary's ROM does not
+    keep is at the kept address, and the other copy, which that program does read, is a
+    table too."""
     moved: dict[int, dict[str, Any]] = {}
-    for table in tuned.tables:
-        # Maps 2-5 are copies of slot 1, which is the slot the recipe restores from.
-        if table.slot_offset is None or 1 not in (table.slots or [1]):
-            continue
-        home = _home_of(table.slot_offset, table.size, spec)
-        if home is None:
-            continue
+
+    def place(table: Table, home: int, **named: Any) -> None:
         moved[home] = table.model_dump() | {"offset": home, "slot_offset": None, "slots": None}
         moved[home]["evidence"] = (
             f"At 0x{home:06X}, where the factory program reads it (canary_program.yaml). "
             f"Layout and decode from the tuned ROM's map: {table.evidence}"
         )
+        moved[home] |= named
+
+    for table in tuned.tables:
+        # Maps 2-5 are copies of slot 1, which is the slot the recipe restores from.
+        if table.slot_offset is None or 1 not in (table.slots or [1]):
+            continue
+        block = _block_of(table.slot_offset, table.size, spec)
+        if block is None:
+            continue
+        inside = table.slot_offset - block.slot_offset
+        if not factory_format or block.one_copy is None:
+            place(table, block.factory[0] + inside)
+            continue
+        place(table, block.one_copy.keep + inside)
+        assert block.other_copy is not None
+        place(
+            table,
+            block.other_copy + inside,
+            id=f"{table.id}_other",
+            name=f"{table.tree_label}, {block.one_copy.other_name}",
+            short_name=None,
+        )
     # The receiver fills RAM from the first address alone, so an edit to another would do
     # nothing: such a copy is not listed as a table of this ROM.
     live = {t.id for t in spec.receiver.tables}
-    unread = {at for block in spec.tables if block.id in live for at in block.factory}
+    unread = (
+        set()
+        if factory_format
+        else {at for block in spec.tables if block.id in live for at in block.factory}
+    )
     kept = [
         t.model_dump()
         for t in tuned.tables
@@ -488,9 +678,9 @@ def _tables_at_home(tuned: RomMap, spec: CanaryProgram) -> list[dict[str, Any]]:
     return [*moved.values(), *kept]
 
 
-def _home_of(slot_offset: int, size: int, spec: CanaryProgram) -> int | None:
+def _block_of(slot_offset: int, size: int, spec: CanaryProgram) -> SlotTable | None:
     for block in spec.tables:
         inside = slot_offset - block.slot_offset
         if 0 <= inside and inside + size <= block.size:
-            return block.factory[0] + inside
+            return block
     return None

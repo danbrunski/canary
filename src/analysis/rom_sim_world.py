@@ -26,12 +26,13 @@ here, built from the pieces the editor uses:
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from src.analysis.fuel_comp_inputs import load_fuel_comp_declaration
-from src.analysis.fuel_comp_rom import RevisionImageResolver
+from src.analysis.fuel_comp_rom import FuelCompRomRefusalError, RevisionImageResolver
 from src.analysis.paired_scenarios import LearnedState, PairedScenario, SimKit
 from src.analysis.rom_edit_spec import BaseImage, BaseRef, EditSpec, load_edit_spec, resolve_base
 from src.analysis.rom_editor import (
@@ -41,6 +42,7 @@ from src.analysis.rom_editor import (
     spec_candidate,
 )
 from src.analysis.rom_effects import Candidate, EffectReport, RomEffectRefusalError
+from src.analysis.rom_sim_base import with_plant_curve
 from src.analysis.sim_contract import SimulationRefusalError
 from src.analysis.sim_montecarlo import MODE, LoadedUncertainty, load_sim_kit
 from src.vehicle.tune_revisions import load_tune_revisions
@@ -64,6 +66,8 @@ class SimWorld:
     #: The slot the profile's ``fuel_comp_fit.yaml`` declares the ECM runs.
     slot: int
     resolver: RevisionImageResolver
+    #: Every flashed tune on record, by name.
+    revisions: tuple[str, ...]
 
     @classmethod
     def load(cls, profile: Path, *, plant_version: str | None, rom_dirs: list[Path]) -> SimWorld:
@@ -93,7 +97,22 @@ class SimWorld:
             uncertainty=loaded.uncertainty,
             slot=slot,
             resolver=resolver,
+            revisions=tuple(r.revision for r in registry.revisions),
         )
+
+    def kit_for(self, base: BaseImage) -> SimKit:
+        """:attr:`kit` with the MAF curve its plant was fitted through, looked for in the
+        recorded tunes when ``base`` has another
+        (:func:`~src.analysis.rom_sim_base.with_plant_curve`)."""
+        return with_plant_curve(self.kit, base.image, self._recorded_images())
+
+    def _recorded_images(self) -> Iterator[bytes]:
+        """The flashed tunes this machine has a file of, read as they are asked for."""
+        for name in self.revisions:
+            try:
+                yield self.resolver.image(name)
+            except FuelCompRomRefusalError:
+                continue
 
     def load_base(self, ref: BaseRef, *, spec_dir: Path) -> BaseImage:
         """``ref`` as a base image: a revision through the resolver, a file

@@ -29,7 +29,10 @@ capture carries, so it is not computed here; the cranking Tp path (curve ``0xEEB
 coolant) and the MAF-fault BFS table (``0x95E5``) are branches, not modelled.
 :func:`steady_state_bfs` and :func:`steady_airflow_interval` are what *is* exact
 without them: the filter's unique fixed point, and the airflow word the
-PID 0x10 / DID 0x1209 handler (``0x03D2B6``) truncated.
+PID 0x10 / DID 0x1209 handler (``0x03D2B6``) truncated. The MAF curve lookup at
+the head of the pipeline (``0x03BB4E``) has no state: :func:`maf_curve_word`
+is it, and :func:`reread_airflow` says what an airflow word would have been
+through another curve.
 """
 
 from __future__ import annotations
@@ -39,7 +42,9 @@ from dataclasses import dataclass
 
 from src.decode.ecm_lookup import (
     BYTE_MAX,
+    FRACTION_BITS,
     WORD_MAX,
+    interpolate_q16,
     lookup_2d,
     require_byte,
     require_whole,
@@ -467,6 +472,112 @@ def maf_word_interval(reported: int, *, scale: int) -> WordInterval:
     return WordInterval(lo, min(WORD_MAX, hi))
 
 
+# -- the MAF curve (0x03BB4E, 0x026C44) ----------------------------------------------------
+
+#: ``0x026C44``: a 64-entry word curve on an implicit axis, entry *i* at input
+#: ``i << 8``; the last entry is returned from input ``0x3F00`` up.
+MAF_CURVE_ENTRIES = 64
+MAF_CURVE_INDEX_SHIFT = 8
+#: ``0x03BB4E``: the input is ``(reading & 0xFFF) << 4``, so entry *i* sits at
+#: a MAF A/D reading of 16 *i*.
+MAF_READING_SHIFT = 4
+MAF_READING_MASK = 0xFFF
+
+
+class MafCurveReadingError(ValueError):
+    """An airflow word whose sensor reading the curve does not fix. Which of
+    the three it is, is the class: the twin gives each its refusal reason."""
+
+
+class MafCurveOffEndError(MafCurveReadingError):
+    """No reading gives the word."""
+
+
+class MafCurveFlatError(MafCurveReadingError):
+    """Every reading along a flat span gives the word."""
+
+
+class MafCurveNotMonotonicError(MafCurveReadingError):
+    """The curve turns back, and more than one of its spans gives the word."""
+
+
+def require_maf_curve(cells: Sequence[int]) -> tuple[int, ...]:
+    """The curve's cells as whole words, or ``ValueError``."""
+    if len(cells) != MAF_CURVE_ENTRIES:
+        raise ValueError(f"the MAF curve has {MAF_CURVE_ENTRIES} entries, not {len(cells)}")
+    return tuple(require_word("MAF curve cell", c) for c in cells)
+
+
+def maf_curve_word(cells: Sequence[int], reading: int) -> int:
+    """``0xFFFF1054``: the curve at a MAF A/D reading (``0x03BB4E``-``0x03BB62``).
+
+    ``0x027244`` takes the index from the input's high byte and the fraction
+    from its low byte moved up to Q16; the value is
+    :func:`~src.decode.ecm_lookup.interpolate_q16`."""
+    curve = require_maf_curve(cells)
+    x = (require_word("MAF reading", reading) & MAF_READING_MASK) << MAF_READING_SHIFT
+    if x >= (MAF_CURVE_ENTRIES - 1) << MAF_CURVE_INDEX_SHIFT:
+        return curve[-1]
+    index = x >> MAF_CURVE_INDEX_SHIFT
+    low = x & ((1 << MAF_CURVE_INDEX_SHIFT) - 1)
+    return interpolate_q16(
+        curve[index], curve[index + 1], low << (FRACTION_BITS - MAF_CURVE_INDEX_SHIFT)
+    )
+
+
+def _along(start: int, end: int, part: int, whole: int) -> int:
+    """``start`` toward ``end`` by ``part / whole``, truncated toward ``start``
+    as the ECM's interpolation is; exact when ``end - start`` is ``whole``."""
+    if whole < 0:
+        part, whole = -part, -whole
+    if end >= start:
+        return start + (end - start) * part // whole
+    return start - (start - end) * part // whole
+
+
+def reread_airflow(word: int, through: Sequence[int], into: Sequence[int]) -> int:
+    """The airflow word the curve ``into`` gives at the sensor reading at which
+    the curve ``through`` gives ``word``.
+
+    The reading is not rounded to an A/D count: an airflow word at a steady
+    state is the average of many readings, so it lies between counts. Equal
+    curves therefore give ``word`` back exactly, as does a reading in a span
+    neither of whose cells changed.
+
+    A word several readings give (a flat span, or a curve that turns back) is
+    still answered where every one of them reads the same through ``into``;
+    where they do not, nothing says which it was, and it is a
+    :class:`MafCurveFlatError` or a :class:`MafCurveNotMonotonicError`. A word
+    no reading gives is a :class:`MafCurveOffEndError`."""
+    value = require_word("airflow word", word)
+    old, new = require_maf_curve(through), require_maf_curve(into)
+    if old == new:
+        return value
+    reads: set[int] = set()
+    flat = False
+    for i in range(MAF_CURVE_ENTRIES - 1):
+        a, b = old[i], old[i + 1]
+        if a == b == value:
+            flat = True
+            reads |= {new[i], new[i + 1]}
+        elif a != b and min(a, b) <= value <= max(a, b):
+            reads.add(_along(new[i], new[i + 1], value - a, b - a))
+    if value == old[-1]:  # every reading past the last entry
+        reads.add(new[-1])
+    if not reads:
+        raise MafCurveOffEndError(
+            f"no sensor reading gives airflow word {value}: the curve it was stated through "
+            f"spans {min(old)} to {max(old)}",
+        )
+    if len(reads) > 1:
+        shape = "is flat there" if flat else "turns back"
+        raise (MafCurveFlatError if flat else MafCurveNotMonotonicError)(
+            f"airflow word {value} comes from more than one sensor reading (the curve it was "
+            f"stated through {shape}), and they read {min(reads)} to {max(reads)} on the other",
+        )
+    return reads.pop()
+
+
 #: ``0x03C18E``-``0x03C1C0``: off the transient fill model, ``0xFFFF20AC =
 #: ((L20BC x (256 - g)) >> 4 + (w20A8 x g) >> 4) >> 4`` (``g`` cal ``0x8A68``,
 #: 128), which truncates: rising toward ``w20A8`` it stalls one count short,
@@ -479,8 +590,21 @@ AIRFLOW_FILTER_STALL = 1
 def steady_airflow_interval(reported: int, *, scale: int) -> WordInterval:
     """``0xFFFF2100`` at a steady state from the reported MAF word: every
     ``w1056`` that reports it (:func:`maf_word_interval`), widened by the
+    stall (:func:`settled_airflow`)."""
+    return settled_airflow(maf_word_interval(reported, scale=scale))
+
+
+def reread_interval(
+    words: WordInterval, through: Sequence[int], into: Sequence[int]
+) -> WordInterval:
+    """:func:`reread_airflow` over every word of an interval."""
+    read = [reread_airflow(w, through, into) for w in range(words.lo, words.hi + 1)]
+    return WordInterval(min(read), max(read))
+
+
+def settled_airflow(words: WordInterval) -> WordInterval:
+    """``0xFFFF2100`` at a steady state from ``w1056``, widened by the
     :data:`AIRFLOW_FILTER_STALL` the non-transient airflow filter can leave."""
-    words = maf_word_interval(reported, scale=scale)
     return WordInterval(max(0, words.lo - AIRFLOW_FILTER_STALL), words.hi)
 
 
@@ -496,7 +620,12 @@ def speed_1204_interval(rpm_word: int) -> WordInterval:
 __all__ = [
     "AIRFLOW_FILTER_STALL",
     "AIR_CHARGE_KERNEL_VERSION",
+    "MAF_CURVE_ENTRIES",
     "FillCoefficient",
+    "MafCurveFlatError",
+    "MafCurveNotMonotonicError",
+    "MafCurveOffEndError",
+    "MafCurveReadingError",
     "TpResult",
     "WordInterval",
     "air_charge_tp",
@@ -508,11 +637,16 @@ __all__ = [
     "fill_filter_step",
     "fill_transient",
     "fuel_comp_product",
+    "maf_curve_word",
     "maf_report_word",
     "maf_word_interval",
     "near_wot_next",
+    "reread_airflow",
+    "reread_interval",
+    "require_maf_curve",
     "rpm_load_lookup",
     "running_branch",
+    "settled_airflow",
     "select_tp_speed",
     "speed_1204_interval",
     "steady_airflow_interval",

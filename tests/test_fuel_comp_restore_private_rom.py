@@ -28,7 +28,7 @@ from src.analysis.channels import read_channels
 from src.analysis.fuel_comp_inputs import load_fuel_comp_declaration
 from src.analysis.fuel_comp_restore import check_comparable, observed_points, reproduce
 from src.analysis.fuel_comp_rom import FuelCompRomRefusalError, RevisionImageResolver
-from src.analysis.plant_validation import load_interventions, resolve_boundary
+from src.analysis.plant_validation_schema import load_interventions, resolve_boundary
 from src.analysis.rom_map import load_rom_map
 from src.decode.ecm_lookup import lookup_2d
 from src.vehicle.tune_revisions import load_tune_revisions

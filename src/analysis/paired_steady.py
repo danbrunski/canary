@@ -10,7 +10,9 @@ what it used to take as a shared stated value or leave unsupported:
   word, the rpm word, K and the Fuel Comp lookup at the throttle-model fill
   byte. So a Fuel Comp, K or Fuel Comp axis edit is *computed* through BFS, X,
   the Target AFR lookup and the pulse, instead of conditioning both ROMs on
-  one stated BFS. The dynamics the fixed point stands for are declared in the
+  one stated BFS. A MAF curve edit is too: the stated airflow is the base ROM's
+  report, so it goes back through the base's curve to the sensor reading and
+  out through the candidate's (E09.8). The dynamics the fixed point stands for are declared in the
   contract (the comparison mode's ``base_fuel_schedule`` ``init.absorbs``,
   checked upstream of the manifest node); :class:`SteadyCoverage` treats their
   ``unmodelled`` reasons as covered only where the change does not edit one of
@@ -71,29 +73,50 @@ class SteadyBfs:
     lo: int
     hi: int
     fuel_comp: int
+    #: The airflow this ROM reports at the point (PID 0x10), g/s.
+    maf_gps: float
 
 
 def reported_maf_word(maf_gps: float) -> int:
-    """The PID 0x10 word the ECU reports for a prescribed airflow.
+    """The PID 0x10 word the base ROM reports for a prescribed airflow.
 
-    The comparison prescribes airflow and takes the ECU's reading as that
-    airflow: a MAF transfer error stays lumped in the plant's identified scale,
-    as it is in identification (stated in every result's assumptions)."""
+    The comparison prescribes airflow as the base ROM reports it: a MAF
+    transfer error stays lumped in the plant's identified scale, as it is in
+    identification (stated in every result's assumptions)."""
     if not maf_gps >= 0:
         raise ValueError(f"airflow {maf_gps} g/s is not a reading")
     return int(round(maf_gps * PID_MAF_COUNTS_PER_GPS))
 
 
 def steady_bfs(
-    cal: AirChargeCalibration, *, maf_gps: float, rpm_word: int, load_byte: int
+    cal: AirChargeCalibration,
+    *,
+    maf_gps: float,
+    stated_curve: tuple[int, ...],
+    rpm_word: int,
+    load_byte: int,
 ) -> SteadyBfs:
     """BFS at the steady fixed point for one image (refusals are
-    :class:`~src.analysis.air_charge_twin.AirChargeRefusalError`)."""
+    :class:`~src.analysis.air_charge_twin.AirChargeRefusalError`).
+
+    ``stated_curve`` is the MAF curve of the ROM whose report ``maf_gps`` is
+    (the base's, on both sides of a comparison): required, because the same
+    g/s stated through another curve is another sensor reading."""
     pred = predict_steady_bfs(
-        cal, maf_word=reported_maf_word(maf_gps), rpm_word=rpm_word, load_byte=load_byte
+        cal,
+        maf_word=reported_maf_word(maf_gps),
+        rpm_word=rpm_word,
+        load_byte=load_byte,
+        reported_through=stated_curve,
     )
     assert pred.fuel_comp_exact, "a stated load byte gives one Fuel Comp value"
-    return SteadyBfs(word=pred.mid, lo=pred.lo, hi=pred.hi, fuel_comp=pred.fuel_comp_lo)
+    return SteadyBfs(
+        word=pred.mid,
+        lo=pred.lo,
+        hi=pred.hi,
+        fuel_comp=pred.fuel_comp_lo,
+        maf_gps=pred.maf_word / PID_MAF_COUNTS_PER_GPS,
+    )
 
 
 # -- what the fixed point covers ---------------------------------------------------------

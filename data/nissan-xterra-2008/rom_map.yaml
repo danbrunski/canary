@@ -2084,8 +2084,7 @@ tables:
       0 to 4.92 V, flat above. Monotonic: 0 at entry 0, 204 at 1-6, then
       rising to 62,215 (362 g/s) at entry 63. Identical on all seven listed
       images; no UpRev tune has changed it. This is the lever for a new MAF
-      housing or intake tube. The simulator does not route an edit through
-      the airflow word yet (E09.8).
+      housing or intake tube. The simulator computes an edit to it (E09.8).
   # -- The manifold-filling filter's time constants (E05.2): 0x03CC3C reads
   # one of two 8 x 8 byte maps by rpm and the Fuel Comp load byte, and turns it
   # into the filter weight 0xFFFF1164 (src/decode/air_charge.py).

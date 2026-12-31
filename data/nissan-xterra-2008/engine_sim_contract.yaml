@@ -1091,6 +1091,50 @@ subsystems:
       profile_file: fuel_plant.yaml
       plant_version: fuel-mv-1
       other_plant_versions: [fuel-mv-2, fuel-mv-3, fuel-mv-4]
+    # The scale each version is fitted by, and the MAF curve whose error it
+    # carries (E09.8; engine_dynamics.check_internal_models compares each with
+    # the plant's frozen baseline).
+    parameter_fits:
+      - parameter: stoich_air_per_open_ms
+        plant_versions: [fuel-mv-1, fuel-mv-2, fuel-mv-3]
+        kind: log_fit
+        form: >-
+          One number: grams of stoichiometric air per ms of effective open time,
+          the median over steady regions of lambda predicted at 1 g/ms over
+          lambda observed.
+        identified_from: [mass_air_flow, engine_speed, injector_open_time_b1, delivered_lambda]
+        inherits: [injector_static_flow, maf_transfer_bias]
+        maf_curve_sha256: &stock_maf_curve 9aedb38d23e859bf86123b3763ac0868328c2f6ecf75e3880ad2106e2d64d144
+        hardware_configurations: [na_stock_injectors_2026_10]
+        bounds:
+          - {quantity: coolant_temperature, minimum: 70.0, maximum: 130.0,
+             evidence: 'Fitted on steady warm reads only (steady.min_coolant_c).'}
+        fitted_on:
+          - _capture-tuning-2026-09-21T223734
+          - _capture-tuning-2026-09-21T232153
+          - _capture-tuning-2026-09-23T164007
+        evidence: >-
+          The air it was fitted on is the airflow ZS44A-20260920 reported, so any
+          error in that ROM's MAF curve is in this number. The curve is the
+          factory one (rom_map maf_transfer_curve), the same bytes on every image
+          on record. A ROM with an edited curve reports other numbers for the same
+          air; the plant is given the air as the base ROM reports it, never the
+          candidate's report (E09.8).
+      - parameter: stoich_air_per_open_ms
+        plant_versions: [fuel-mv-4]
+        kind: log_fit
+        form: 'As above, on the purge-off reads of the Aeromotive-pump build.'
+        identified_from: [mass_air_flow, engine_speed, injector_open_time_b1, delivered_lambda]
+        inherits: [injector_static_flow, maf_transfer_bias]
+        maf_curve_sha256: *stock_maf_curve
+        hardware_configurations: [na_stock_injectors_aeromotive_pump_2026_10]
+        bounds:
+          - {quantity: coolant_temperature, minimum: 70.0, maximum: 130.0,
+             evidence: 'Fitted on steady warm reads only (steady.min_coolant_c).'}
+        fitted_on:
+          - _capture-tuning-2026-10-26T010515
+          - _capture-tuning-2026-10-26T140411
+        evidence: 'Fitted on the airflow ZS44A-20261004 reported, through the same factory curve.'
     # fuel-mv-1 is E07.3's frozen baseline: its numerics are not changed to
     # read the manifold stage, so in plant replay it keeps its own MAP.
     internal_models:
