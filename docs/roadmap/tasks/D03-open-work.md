@@ -1723,7 +1723,7 @@ that closed its task checklist.
   no-memory LSTM candidate (D03.52) already drops the four `gps:speed`
   columns. **Accept:** after that deploy, neither manifest's feature list names
   a `gps:`, `imu:` or `sensor:` column.
-- [~] **D03.44 A model hot-swap on the Pi: measure the swap time.** *From
+- [x] **D03.44 A model hot-swap on the Pi: measure the swap time.** *From
   `archive/A01-scoring-correctness.md` A01.6.* Code done 2026-09-22
   (`src/daemon/inference_worker.py`): the child answers `WorkerReady` after a
   `WorkerSwap`, and until then the parent scores the Isolation Forest
@@ -1734,6 +1734,16 @@ that closed its task checklist.
   `/status.detectors.inference.worker_swaps` (`startup_seconds` is there from
   the first boot); the load was estimated at 2–7 s against the old 3 s
   timeout. No measurement is recorded in the docs (checked 2026-11-08).
+  **Measured 2026-12-31** (bench Pi 5 on its SD card, the truck's two models, scoring in its
+  own process, during a 1x replay of `2026-10-27T173734`): six swaps, three of each model.
+  `last_swap_seconds` was 0.996–1.007 s every time, because the answer is read at the next
+  one-second tick; the load itself (`last_load_seconds`) was 0.33–0.62 s for the Isolation
+  Forest and 0.02 s for the LSTM. Each swap cost **one** sequence tick
+  (`not_ready_ticks` 6 after 6), with no fallback, no missed tick and no version mismatch.
+  The first load of both, libraries included, was 2.9 s. A swap needs a new model version:
+  touching a file, or replacing it with the same version, is not one. `startup_seconds`
+  runs until the first tick that is scored, so a Pi left at key-on reads minutes there
+  (144 s here); read `last_load_seconds` for the load.
 - [x] **D03.45 Fuel Comp fit: re-run on the corpus once the deciding band has
   data.** *From `archive/N02-fuel-comp-fit.md` N02.7.* Run 2026-11-08 at the
   desk (record `data/analyses/2026-11-08-n02-7-fuel-comp-corpus.md`): 112
@@ -2031,7 +2041,7 @@ that closed its task checklist.
     3/3. Most stuck misses produced no departed verdict at all: the held
     value matched the truth (stuck at idle while idling). (iii) stays owed
     (Pi: default drives recorded with the 10 s back-off).
-- [~] **D03.56 Plausibility live: the Pi cost against the missed-tick budget.**
+- [x] **D03.56 Plausibility live: the Pi cost against the missed-tick budget.**
   *From `archive/A05-plausibility-checks.md` A05.9.* Built and off by default:
   `plausibility.enabled` wires the evaluator into the live tick
   (`src/daemon/plausibility_live.py`), the per-tick cost is
@@ -2042,6 +2052,13 @@ that closed its task checklist.
   tick (stage median 2.5 ms, p95 3.3 ms). **Owed (Pi):** measure the per-tick
   cost on the Pi against the missed-tick budget before enabling it on a drive.
   **Accept:** `stages.plausibility` inside that budget.
+  **Measured 2026-12-31** (bench Pi 5, the Xterra's `plausibility.yaml` and models, a
+  replay of the drive `2026-10-27T173734` at 1x with the bench ECM still polled):
+  `stages.plausibility` over 262 ticks was median **5.6 ms**, p95 7.6 ms, max 16.5 ms, of a
+  1,000 ms tick. The whole tick was median 417 ms, p95 538 ms, and no tick was missed during
+  the replay (one, an overrun, at start-up). It is affordable; it stays off until the
+  operator turns it on. The checks refuse to start on a config without the `launch`,
+  `hard_brake` and `cornering` modes and say so in `/status` (`plausibility.withheld`).
 - [~] **D03.57 Timing behavior model: coverage for a load-aware context.**
   *From `archive/B04-timing-and-airflow.md` B04.2.* Assessed 2026-09-23 on
   ZS44A-20260920; stays exploratory. The RPM/load surface (candidate v3), judged
@@ -3032,6 +3049,17 @@ that closed its task checklist.
   table in force is the one `mem:ECM_HIGH_DET_FLAGS` bit 6 selects, so read that first.
   **Accept:** degrees per count at matched rpm and load, with n per cell, and cells
   outside the block unmoved.
+- [ ] **D03.74 A newly installed Pi cannot load a model trained on the laptop.** Seen
+  2026-12-31 on the bench Pi: `install_pi.sh` installs the newest scikit-learn
+  (`pyproject.toml` asks for `>=1.4`), which gave it 1.10.0, and the truck's Isolation
+  Forest, trained under the laptop's 1.8.0, is refused with `loader failed: __cinit__()
+  takes exactly 4 positional arguments (3 given)`. The daemon keeps running without that
+  detector and `/status.model_versions` still names the model. An Isolation Forest file is a
+  pickle, which scikit-learn does not promise to read across versions.
+  - [ ] Give the Pi and the laptop one scikit-learn version, set in one place.
+  - [ ] Record the version in the model's manifest, and refuse a mismatch with both
+    versions named, at upload as well as at load.
+  - [ ] Check which version the truck's Pi runs before its next full update.
 - [~] **D03.72 A daemon restarted while parked forgets the truck was driven.**
   The idle shutdown arms only after a vehicle has been seen this uptime. A
   restarted daemon took that from the CANary-PWR's crank record, and on
