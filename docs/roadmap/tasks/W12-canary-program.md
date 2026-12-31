@@ -152,13 +152,17 @@ Addresses and what each word must hold before it is changed: `receiver:` in
     window's end (`0xFFFFB1FF`), so it is clear of the tables in both cases.
   - Not covered: how much high rpm and full pedal the drive had was not checked.
   - [x] On the bench, read both ranges right after a flash or a rehearsal, and again after a power
-    cut. Done 2026-12-30 on `bc186b9e…`, two passes each, reads only, the power cut first:
-    - After a power cut: the stack is at `0xFFFF7D54` and up, and `0xFFFFA700`-`0xFFFFBFFF` has no
+    cut. Done 2026-12-30 on `bc186b9e…`, two passes each, reads only:
+    - First read. Nobody logged a power cut since that day's flash; the RAM shows there was one.
+      `0xFFFFBD00`-`0xFFFFBFFF`, which the kernel's stack fills with zeros and addresses, held
+      only power-up noise (3 zero bytes of 768, against 223 after a rehearsal). When it was cut, and
+      whether by the key switch or the supply, is not known.
+    - Then: the stack is at `0xFFFF7D54` and up, and `0xFFFFA700`-`0xFFFFBFFF` has no
       return address and no byte that changes.
     - After a rehearsal, which runs the kernel and writes nothing: the stack is at `0xFFFFBD06`
       and up, with 231 bytes changing between passes, and nothing in `0xFFFFA7C0`-`0xFFFFB1FF`
       changed. The same search finds 22 return addresses in the reads of 2026-12-29.
-    - So the program does keep the kernel's stack until the next power cut, and it stays clear of
+    - So the program does keep the kernel's stack until its RAM next loses power, and it stays clear of
       the tables. Reads: `~/canary-data/bench-ecu/ram-after-power-cut-20261230/`.
 
   Reads and scripts: `~/canary-data/bench-ecu/truck-ram-check-20261230/`.
