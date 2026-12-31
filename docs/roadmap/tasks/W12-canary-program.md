@@ -329,6 +329,11 @@ the truck is the first real test of the whole program.
   A copy of the truck's EEPROM too (W14.D2): the image does not hold it.
 - [ ] **E2.** Flash, six sectors. Expect the learned trims to be cleared. With F in the
   image, so the truck's program is flashed once.
+  - The High Det changes reach the truck with this flash. The UpRev file `ZS44A-Tuned-20261229-1`
+    may never be flashed (operator, 2026-12-30), so its pre-flash check belongs here: one boosted
+    drive with the knock intensity and threshold channels. Checked in image `bc186b9e…`: High Det is
+    1/2/3/3/3 counts under Main at load X 96-128, the latch sets at -3° (`0x8E94`). The table can be
+    changed from RAM (+2/-6 counts); the latch threshold needs a flash.
 - [ ] **E3.** Key on, engine off: tables, identity, trouble codes. Then idle, then a short
   drive without boost, then a normal one, against the last drives on `20261228-2`.
 - [x] **E4.** What is lost: UpRev's own software, its map switching, and its K-line data
