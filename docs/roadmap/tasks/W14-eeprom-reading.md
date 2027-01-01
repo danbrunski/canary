@@ -111,7 +111,10 @@ does it. Restoring a copy would be a plan of its own.
   of ours, both fixed: the distance scale (C3) and the rule that two counters need two records.
   A copy from before and one from after two whole-program flashes (factory ROM, then CANary's)
   are identical: a flash leaves the EEPROM alone.
-- [~] **D2.** The truck: the first read, **saved before its ROM is replaced** (W12.E), and one
+- [x] **D2.** The truck: the first read, **saved before its ROM is replaced** (W12.E), and one
   after to compare. A read, so it needs no flash permission. The first is done (2026-12-30): two
   reads 71 s apart, identical, with the ROM backup. Its `monitor_counters` check fails for the four
-  oxygen-sensor counters (W12.E1). **Left:** the read after the flash.
+  oxygen-sensor counters (W12.E1). **After the flash** (2027-01-01 22:36Z, two days of driving after
+  the first copy): 31 changes: the learned throttle and idle values by 1-2 counts, the
+  distance, the counters, two fault-recording pages, an immobilizer record (`0xFE`) and `0x6D` and
+  `0x6E`, which are not identified. Driving and the flash cannot be told apart in those last three.

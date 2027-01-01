@@ -343,7 +343,7 @@ the truck is the first real test of the whole program.
     - [ ] Ask the truck's ECM for Mode 09 PID 08 once and settle what those four are.
   - Both are in the truck Pi's library and in `~/canary-data/truck-ecu-way-back-20261230/`.
   A copy of the truck's EEPROM too (W14.D2): the image does not hold it.
-- [ ] **E2.** Flash, six sectors. Expect the learned trims to be cleared. With F in the
+- [x] **E2.** Flash, six sectors. Expect the learned trims to be cleared. With F in the
   image, so the truck's program is flashed once.
   - The High Det changes reach the truck with this flash. The UpRev file `ZS44A-Tuned-20261229-1`
     may never be flashed (operator, 2026-12-30), so its pre-flash check belongs here: one boosted
@@ -372,9 +372,25 @@ the truck is the first real test of the whole program.
     read from the ECM is the one above: 9, 10, 11, 14, 15, then 8. Afterwards the ECM answered again,
     still patched, with no trouble codes and all 12 rows passing. The battery read 11.85-12.0 V, down
     from 12.45 V five minutes before: put a charger on it for the flash (floor 11.5 V).
+  - [x] **Flashed** (2027-01-01 22:35:09-22:36:11Z, operator's yes, on battery alone): sectors 9, 10,
+    11, 14, 15, 8 written in 48 s, the whole flash compared equal, lowest voltage 11.81 V. The ECM
+    came back as `1ZS44ACAN01`, format canary, fingerprint `ac41e757…`, on its flashed tables, with no
+    trouble codes.
+  - [x] **The first start needs a key cycle first.** The engine was started without one and idled
+    wrong: the throttle stayed at 4.31 % while the coolant went from 49 to 67 °C, and idle timing fell
+    from 14° to -2° in 75 s and stayed (925 rpm, 7.9 g/s; 17°, 2.0 %, 760 rpm and 4.5 g/s before the
+    flash). No code was set. Key off for about 50 s and a restart put all four back exactly. The cause is not
+    traced; the flasher restarts the ECM without a key-off, and something it learned or keeps in RAM
+    was wrong until the next power-up. Recordings `_capture-tuning-2027-01-01T224336` (wrong) and
+    `…T224743` (right).
+    - [ ] Have a finished flash say so: key off for 30 s before starting, in the job's result and on the
+      page, until the ECM has been seen asleep.
 - [ ] **E3.** Key on, engine off: tables, identity, trouble codes. Then idle, then a short
   drive without boost, then a normal one, against the last drives on `20261228-2`.
-  - [ ] At idle, before the first drive: `/status` `did_profile.memory_session.session` says `0xC0` and
+  - [x] Key on, engine off: tables, identity and trouble codes, all as expected (2027-01-01).
+  - [x] Warm idle after the key cycle (2027-01-01 22:47:43Z, 85 s, 73-75 °C): 750-762 rpm, 17.0°,
+    throttle 1.96 %, 4.4-4.5 g/s, trims -3 to -5 %, no knock retard, no codes.
+  - [x] At idle, before the first drive: `/status` `did_profile.memory_session.session` says `0xC0` and
     a `tuning` capture fills its `mem:` channels. `0xFB` means the poller is switching (E5), which
     is unproven while moving: look at that before driving.
 - [x] **E4.** What is lost: UpRev's own software, its map switching, and its K-line data
