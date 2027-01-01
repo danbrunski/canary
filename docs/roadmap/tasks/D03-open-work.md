@@ -4367,8 +4367,8 @@ that closed its task checklist.
     **Still owed (Pi only, not checkable offline):** `--apply` on the Pi
     (`/data/canary`, before the daemon restarts on this catalog). The
     2026-11-12 Pi backup's `calibration/nissan-xterra-2008/dids.yaml` still
-    carries the old names; whether that file is live state or an old copy was
-    not examined.
+    carries the old names: it is an old copy of the repo's file, and since
+    2027-01-01 nothing reads it (W12.E5).
 
 - [~] **D03.38 RAM knock and lambda-chain channels: catalogued from code
   2026-10-05, live verification owed.** Knock control is active in this image,
@@ -4824,9 +4824,9 @@ that closed its task checklist.
     Pi's `ram-study` override, so the Pi-side override had already been
     migrated by 2026-11-12. **Still owed (Pi, not checkable offline):** the
     same dry run on the Pi's live `/data/canary` (`--config
-    /etc/canary/canary.yaml`), and why the backup's Pi
-    `calibration/nissan-xterra-2008/dids.yaml` copy still names the old
-    channel. The Pi's `ram-study` override had to be migrated **before** the
+    /etc/canary/canary.yaml`). The backup's Pi
+    `calibration/nissan-xterra-2008/dids.yaml` names the old channel because it is a
+    copy of the repo's file of 2026-10-08; nothing reads it since 2027-01-01 (W12.E5). The Pi's `ram-study` override had to be migrated **before** the
     Pi restarted on this code, or the daemon refuses to start. Left as records:
     `data/analyses/**` and the `tests/fixtures/fuel_comp/_capture-ram-study-…`
     session snapshot.

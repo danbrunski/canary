@@ -411,7 +411,16 @@ the truck is the first real test of the whole program.
     read in `FB` gets the switches, one a window. The truck's requests stay as they were: the
     recorded bus traces did not change. If `FB` is refused, the DIDs go on and `/status`
     `did_profile.memory_session` names the code.
-  - [x] `POST /control/memory-channels/verify` names a refusal and its code (`reads_refused`).
+  - [x] `POST /control/memory-channels/verify` switches the same way (2027-01-01), and a refusal in
+    both sessions is named with its code (`reads_refused`). On the bench ECM, 10 samples: all 36
+    channels that have a check were read 10 of 10 times, in 2.7 s for the lot. One passes
+    (`ECM_TIMING_TRIM_SELECTED`), none fails, and 35 cannot be told from a coincidence while the
+    engine does not turn. The other 104 channels have no check declared.
+  - [x] **The check used an old copy of the catalog.** The first verify on a Pi copied all of
+    `dids.yaml` to `control/calibration/<vehicle>/`, and every later one read that. The bench's had no
+    `memory_session`; the truck's (2026-11-12 backup) is the repo's file of 2026-10-08, with 70 of
+    today's 140 channels. Now the repo's file is always read, and only the verification stamps are
+    stored, each with its address (`memory_stamps.json`). `tests/test_memory_stamps.py`.
   - [x] **Accept:** the truck's `tuning` profile for 60 s on the bench ECM, 2027-01-01. Every RAM
     window and DID planned at 2 Hz was read 114 times (1.9 Hz), those at 0.5 Hz 29 times, with no
     refusal and no cycle missed. Mode 01: load, MAF, rpm, throttle, lambda 1.92 Hz, `0x44` and the
