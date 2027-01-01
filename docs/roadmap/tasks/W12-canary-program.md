@@ -367,8 +367,11 @@ the truck is the first real test of the whole program.
     Key on, engine off after the restart (22:28Z): all 12 rows of `GET /control/ecu/flash` pass, the
     ECM reads `1ZS44A00000`, patched, with fingerprint `34229c47…` (the way back's own), no trouble
     codes, 12.2-12.45 V, 20 of 100 erases on sectors 8 and 15.
-  - [ ] Rehearse `bc186b9e` on the truck, on the operator's yes: UpRev's program straight to ours has
-    never run on hardware.
+  - [x] **Rehearsed on the truck** (2027-01-01 22:31:52Z, operator's yes): K-line entry from UpRev's
+    program, kernel upload, compare over CAN, plan and restart in 12 s, nothing written. The plan
+    read from the ECM is the one above: 9, 10, 11, 14, 15, then 8. Afterwards the ECM answered again,
+    still patched, with no trouble codes and all 12 rows passing. The battery read 11.85-12.0 V, down
+    from 12.45 V five minutes before: put a charger on it for the flash (floor 11.5 V).
 - [ ] **E3.** Key on, engine off: tables, identity, trouble codes. Then idle, then a short
   drive without boost, then a normal one, against the last drives on `20261228-2`.
   - [ ] At idle, before the first drive: `/status` `did_profile.memory_session.session` says `0xC0` and
