@@ -1,9 +1,11 @@
 # R31 — One owner for the ECM link
 
+> **Done and archived 2026-12-31.** All five items are built, and the bench steps passed.
+
 Opened 2026-12-29 from the operator's question: "would it help to have some data bus design
 so multiple software modules can access the ecm". Added at their request, to be built **after
-the Tuning page panel (W11.C6)**. Built 2026-12-31, proven on fakes only. The
-[bench steps](#what-the-bench-ecm-still-has-to-show) are owed.
+the Tuning page panel (W11.C6)**. Built and proven on the
+[bench ECM](#what-the-bench-ecm-had-to-show) 2026-12-31.
 
 ## What is shared today, and what is not
 
@@ -97,7 +99,7 @@ polling ignores a miss from before a claim. Each is a rule the next module would
   its answer, up to the 10 s timeout a caller may choose. A series of them is not protected from
   other callers in between.
 
-## What the bench ECM still has to show
+## What the bench ECM had to show
 
 Fakes answer on time and never lose a session. On the bench ECM, with polling running:
 
@@ -118,16 +120,20 @@ Fakes answer on time and never lose a session. On the bench ECM, with polling ru
    `applied`, 0.7–1.7 s each, `quiet_reason: short_turn` during every one. On the bus the next
    poll followed the last frame of a change by 0.03–0.31 s. 13 requests were backed off before,
    during and after; a clean restart with no change has the same 13, PIDs this ECM never answers.
-2. **Not run:** it needs the key.
+2. **Passed**, with the operator at the key and one approved cell. Key on: the approved tables ran
+   again 3.9 s after CANary saw the key. Key off: the device was paired 2.7 s later. Key on again:
+   reloaded again.
 3. **Passed.** A RAM table read asked for 0.6 s into a RAM channel check waited 6.2 s and
    answered; a change waited 5.8 s and was applied; both checks completed. During an ECU backup
    the read, the change and the check were each refused with `the ECM is in use: held by
    rom_backup (the ECU backup) since 20:59:15 UTC`. The backup finished verified, 1,048,576 bytes
    in 586 s, no retries, equal to the library's image.
-4. **Passed.** The format read took 0.55 s (`canary`). `/status` said `short_turn`, not
-   `format_read`: the holder's name shows in refusals, and `/status` gives the kind of turn.
+4. **Passed.** The format read took 0.55 s (`canary`). `/status` named `format_read` as
+   `passive.ecm_session_owner` and `passive.turn.holder`, with `quiet_reason: short_turn`.
    Polling was fresh again 2 s later.
-5. **Not run:** the rehearsal's form restates the image and the ECU, which is the operator's to do.
+5. **Passed**, with the operator's permission for a rehearsal: 9.5 s, every step before the first
+   erase, nothing written. The last request on the bus was 1.5 s in, the ECM stopped sending at
+   2.7 s, and it was back at 9.6 s. Polling was fresh again about 11 s after the start.
 
 The checks in 3 verified no channel: the ECM refuses RAM reads in the session they use. That is
 this ROM and not the turns (W12.E5).
@@ -156,4 +162,4 @@ this ROM and not the turns (W12.E5).
 ## When it is worth doing
 
 The parked drive-and-adjust loop (W11) does not need it. It matters before anything changes
-tables often or by itself ([adaptive ECU control](../../skunkworks/adaptive-ecu-control.md)).
+tables often or by itself ([adaptive ECU control](../../../skunkworks/adaptive-ecu-control.md)).

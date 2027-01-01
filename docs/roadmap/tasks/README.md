@@ -35,10 +35,10 @@ proven on the bench ECM; the truck's copy is wanted before its ROM is replaced. 
 built.
 
 **Built 2026-12-31: R31, one owner for the ECM link.**
-[`R31-shared-ecm-link.md`](R31-shared-ecm-link.md) replaces the claims that RAM tables, the ROM
+[`R31-shared-ecm-link.md`](archive/R31-shared-ecm-link.md) replaces the claims that RAM tables, the ROM
 backup, flashing and verification each made on the ECM with one module that grants turns and
-says whose turn it is. Three of its five bench steps passed on 2026-12-31; a key cycle with a
-reload waiting and a flash rehearsal are owed.
+says whose turn it is. *Done and archived 2026-12-31, after its five bench
+steps passed.*
 
 **Status 2026-12-30: H10, a Rust sensor reader and the daemon's stalls.**
 [`H10-rust-sensor-reader.md`](H10-rust-sensor-reader.md) plans three things: stopping

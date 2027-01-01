@@ -513,6 +513,12 @@ After Part C passes.
     | loaded | 60,152 | 100.000 % | 1.5 / 4.5 / 6.5 ms | 5.1 ms |
 
     The bench bus is quieter than the truck's, and a made-up reading skips the ADC and SPI0.
+
+    **Step 6** (the operator cut the ECM's 12 V for 18 s): `holding: bus_quiet`, `in_flight` true, and
+    the last frame was 0.04 s after the ECM's last answer. At power-on the waiting frame came first,
+    then new ones 10 ms apart. The bus went quiet once more for 1.2 s as the ECM started, with the
+    same result. `FeedReader` over the recording used neither old frame, and lost two to three good
+    ones each time.
   - **Truck:** the same with `source: adc` and `hat_adc.reader: process`, key on and then on a drive.
     **Let each run end before the key goes off:** the last frame can wait for the next key-on, and is
     then honestly hours late, which fails the run. Afterwards key off with the feed armed, no run

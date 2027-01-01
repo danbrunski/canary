@@ -268,7 +268,7 @@ Addresses and what each word must hold before it is changed: `receiver:` in
 
   Measured by the key with these in (`1a604ec4`): key-off decided 2.3 s after the ECM's last
   frame, key-on 0.2 s after its first, the approved cell running 2.6 s after it. Pairing by
-  the bench switch has not been tried again.
+  the bench switch worked on 2026-12-31 (R31.5).
 
   A cut of the ECM's 12 V supply (operator, same day) ends the same way: the ECM stopped
   without the 3.8 s it runs on after a key-off, came back on its flashed tables, and ran the
@@ -292,7 +292,7 @@ Needs the operator's permission for each flash.
   - Trouble codes: the same as before the flash, less `U1000`.
   - K-line and the way back: a rehearsal of the factory image from our ROM entered over
     the K-line, uploaded the kernel and passed every step before the first erase.
-- [~] **D3. Changes to RAM.** Done: the same bytes, one cell, 824 bytes at once (583 ms
+- [x] **D3. Changes to RAM.** Done: the same bytes, one cell, 824 bytes at once (583 ms
   with 14 messages), a change left half done, and a restart, which brings the flashed
   tables back.
   - **The key** (2026-12-29, a switch in the ignition wire, pin 109, the other 12 V pins
@@ -301,7 +301,12 @@ Needs the operator's permission for each flash.
     stopped, and one changed cell **stayed**. Off for 5.5, 6.7 and 11.6 s, and about
     18 min: the flashed tables were back. Not tried: 3.8 to 5.5 s. The truck's ECM may run
     on for longer after a drive, so read the tables instead of counting seconds.
-  - A 12 V supply cut loses the change (C4). **Owed:** the cable pulled during a change.
+  - A 12 V supply cut loses the change (C4).
+  - **The CAN cable** (2026-12-31, the operator pulling it three times while 544 bytes were changed
+    and put back over and over, 39 changes). Two pulls broke a change off while it was still
+    reading, and the third came between two. Each time CANary said the ECM was silent, and the
+    ECM then ran one whole set of tables, the one from before. The next change worked. No pull
+    happened to land while bytes were being sent; that case is the change left half done, above.
 - [~] **D4.** All 12 refusals tried answer as designed, and outside the diagnostic session
   the service answers `7F BA 80`. Road speed and rpm refusals have only run in the
   interpreter: the bench cannot make either.
