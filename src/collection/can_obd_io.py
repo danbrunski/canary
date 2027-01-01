@@ -80,7 +80,7 @@ def _send_session_control(
     session. This helper performs session control only—no memory write or
     actuation—and returns True on a positive response.
     """
-    exiting = sub_function is not None
+    exiting = sub_function is not None and sub_function == session_spec.exit_session
     request = PollRequest(
         kind="session",
         service=0x10,
@@ -99,7 +99,7 @@ def _send_session_control(
         deadline_monotonic=deadline_monotonic,
     )
     if not result.sent:
-        return SessionControlResult(ok=False)
+        return SessionControlResult(ok=False, interrupted=True)
     stats.session_controls_sent += 1
     stats.session_control_seconds += max(0.0, time.monotonic() - started)
     if result.response is not None:
@@ -116,7 +116,15 @@ def _send_session_control(
     else:
         stats.request_timeouts += 1
         stats.session_control_timeouts += 1
-    return SessionControlResult(ok=False, negative_response_code=result.negative_response_code)
+    return SessionControlResult(
+        ok=False,
+        negative_response_code=result.negative_response_code,
+        interrupted=result.interrupted,
+    )
+
+
+#: Runs a request's query in the session it is answered in (``WindowSession.ask``).
+Asker = Callable[[PollRequest, Callable[[], "QueryResult"]], "QueryResult"]
 
 
 @dataclass(frozen=True)
@@ -137,6 +145,7 @@ def _read_calibration_id(
     stop_event: threading.Event,
     stats: CanObdLoopStats,
     deadline_monotonic: float | None,
+    ask: Asker,
 ) -> IdentificationRead:
     """Send ``21 <lid>`` once; cache and return the ASCII id.
 
@@ -151,17 +160,22 @@ def _read_calibration_id(
         request_id=calibration.request_id,
         channel="ECU_CALIBRATION_ID",
     )
-    sent_before = stats.requests_sent
-    result = _query_with_tap(
-        bus,
+    sent_before = stats.requests_sent - stats.session_controls_sent
+    result = ask(
         request,
-        timeout_seconds=timeout_seconds,
-        on_frame=on_frame,
-        stop_event=stop_event,
-        stats=stats,
-        deadline_monotonic=deadline_monotonic,
+        lambda: _query_with_tap(
+            bus,
+            request,
+            timeout_seconds=timeout_seconds,
+            on_frame=on_frame,
+            stop_event=stop_event,
+            stats=stats,
+            deadline_monotonic=deadline_monotonic,
+        ),
     )
-    stats.identification_requests_sent += stats.requests_sent - sent_before
+    stats.identification_requests_sent += (
+        stats.requests_sent - stats.session_controls_sent - sent_before
+    )
     calibration_id = decode_calibration_id(
         None if result.response is None else bytes(result.response.payload)
     )
@@ -184,29 +198,36 @@ def _read_calibration_fingerprint(
     stop_event: threading.Event,
     stats: CanObdLoopStats,
     deadline_monotonic: float | None,
+    ask: Asker,
 ) -> IdentificationRead:
     """Read the flash bytes that tell one tune from another, once; cache and return
     them as hex. A ReadMemoryByAddress, like any ``mem:`` channel."""
     read = calibration.fingerprint
     assert read is not None  # scheduled only for a spec that declares one
-    sent_before = stats.requests_sent
-    result = _query_with_tap(
-        bus,
-        PollRequest(
-            kind="memory",
-            service=MEMORY_READ_SERVICE,
-            identifier=0,
-            request_id=calibration.request_id,
-            channel="ECU_CALIBRATION_FINGERPRINT",
-            memory_read=read,
-        ),
-        timeout_seconds=timeout_seconds,
-        on_frame=on_frame,
-        stop_event=stop_event,
-        stats=stats,
-        deadline_monotonic=deadline_monotonic,
+    sent_before = stats.requests_sent - stats.session_controls_sent
+    request = PollRequest(
+        kind="memory",
+        service=MEMORY_READ_SERVICE,
+        identifier=0,
+        request_id=calibration.request_id,
+        channel="ECU_CALIBRATION_FINGERPRINT",
+        memory_read=read,
     )
-    stats.identification_requests_sent += stats.requests_sent - sent_before
+    result = ask(
+        request,
+        lambda: _query_with_tap(
+            bus,
+            request,
+            timeout_seconds=timeout_seconds,
+            on_frame=on_frame,
+            stop_event=stop_event,
+            stats=stats,
+            deadline_monotonic=deadline_monotonic,
+        ),
+    )
+    stats.identification_requests_sent += (
+        stats.requests_sent - stats.session_controls_sent - sent_before
+    )
     fingerprint = decode_fingerprint(
         None if result.response is None else bytes(result.response.payload), read.length
     )

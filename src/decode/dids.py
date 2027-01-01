@@ -136,6 +136,9 @@ class DidAccess(StrictModel):
     #: Absent means the scheduler's default grace.
     exit_grace_seconds: float | None = Field(default=None, ge=0)
     keepalive_seconds: float | None = None
+    #: Session service 0x23 is asked in once ``session`` has refused it. Absent: never
+    #: another. DIDs are not answered in it (:mod:`src.collection.window_session`).
+    memory_session: int | None = Field(default=None, ge=0, le=0xFF)
     #: Largest service-0x23 read this ECM answers, in bytes. A measured
     #: vehicle constraint, not a protocol limit: the 2026-09-20 sweep got
     #: positive responses at 32/33/40/48/56/60/62/63 and NRC 0x12 at 64

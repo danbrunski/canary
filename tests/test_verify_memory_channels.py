@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from src.analysis.memory_verification import MemoryVerificationClient
+from src.collection.can_obd_client import RawReply
 from src.decode.dids import MemoryChannel, MemoryKnownAnswer, load_did_map
 from src.decode.memory_relations import is_memory_checkable
 from tools.verify_memory_channels import (
@@ -208,6 +209,21 @@ def test_unanswered_reads_are_unverifiable_not_a_fail() -> None:
 
     assert verdict.outcome == "unverifiable"
     assert "reads_unanswered" in verdict.reason
+
+
+def test_refused_reads_name_the_refusal() -> None:
+    """The bench ECM answers ``7F 23 22`` in 0xC0 (W12.E5): an answer, not a silent bus."""
+    ecu = _FakeEcu([0x4000], _truthful)
+    refused = RawReply(sent=True, negative_response_code=0x22)
+    ecu.query_raw = lambda *_args, **_kw: refused  # type: ignore[method-assign,assignment]
+
+    verdict = verify_channel(
+        _client(ecu), _channel(), catalog=(), samples=3, request_id=0x7E0, session=0xC0
+    )
+
+    assert verdict.outcome == "unverifiable"
+    assert "reads_refused" in verdict.reason and "0x22" in verdict.reason
+    assert "reads_unanswered" not in verdict.reason
 
 
 class _TimingEcu:

@@ -81,6 +81,7 @@ from src.collection.obd_scheduler import (
     RequestFilter,
     RoundScheduler,
     RoundState,
+    SessionControlResult,
     _bus_budget_requests_per_second,
     _count_active_requests,
     _DiscoveryClient,
@@ -113,6 +114,7 @@ from src.collection.queueing import (
     flush_dropped_can_frame_log,
 )
 from src.collection.request_eligibility import Eligibility, SessionPhase, evaluate
+from src.collection.window_session import WindowSession
 
 log = logging.getLogger(__name__)
 
@@ -463,6 +465,12 @@ class _CanObdLoop:
             self.controller = DidWindowController(
                 spec.did_session, self.did_indices, now=time.monotonic()
             )
+        #: The session the ECM is in during a window, and the one RAM reads need (W12.E5).
+        self.window_session = WindowSession(
+            spec.did_session.session if spec.did_session is not None else None,
+            spec.did_session.memory_session if spec.did_session is not None else None,
+            self._enter_session,
+        )
         self._log_start()
         #: The memory burst, the budget clock and the turnarounds behind them
         #: (R18): the one owner of ``next_budget_at`` and slots spent.
@@ -788,7 +796,14 @@ class _CanObdLoop:
                 self.spec,
                 self.stats,
                 now,
-                did_profile=controller.snapshot(now) if controller is not None else None,
+                did_profile=(
+                    {
+                        **controller.snapshot(now),
+                        "memory_session": self.window_session.snapshot(),
+                    }
+                    if controller is not None
+                    else None
+                ),
                 rounds=self.rounds.snapshot(now),
                 discovery=self.discovery.snapshot(now, deferred_reason=wait),
                 deferred=_deferred_report(
@@ -848,9 +863,12 @@ class _CanObdLoop:
                         now,
                         profile_gated=self.profile_gated,
                         batch_max_pids=self.pid_batching.effective_max,
+                        memory_needs_switch=self.window_session.memory_needs_switch,
                     )
                 )
             session_started = time.monotonic()
+            if controller.phase != "window":
+                self.window_session.reset()
             sent = _drive_session_controller(
                 self.bus,
                 self.spec,
@@ -872,6 +890,7 @@ class _CanObdLoop:
                 # window opened under a shared 4 Hz target).
                 self.rounds.idle(now)
             if sent:
+                self.window_session.reset()
                 self.burst.on_session_control(time.monotonic() - session_started)
                 self._spend_budget_slot()
                 return None, True
@@ -925,6 +944,7 @@ class _CanObdLoop:
             stop_event=self.stop_event,
             stats=self.stats,
             deadline_monotonic=self.deadline,
+            ask=self.window_session.ask,
         )
         if not answer.interrupted:  # else it is still owed
             schedule.on_result(answer.value, now=time.monotonic())
@@ -1122,6 +1142,10 @@ class _CanObdLoop:
     ) -> None:
         controller = self.controller
         batch_started = time.monotonic()
+        if request.kind == "did" and self.window_session.ready(memory=False) is not None:
+            # The session would not open: nothing was asked, and every member stays due.
+            self._spend_budget_slot()
+            return
         outcome = _issue_batched_request(
             self.bus,
             self.requests,
@@ -1186,14 +1210,17 @@ class _CanObdLoop:
             timeout_seconds = min(timeout_seconds, AUTO_PROBE_TIMEOUT_SECONDS)
         request_started = time.monotonic()
         try:
-            result = _query_with_tap(
-                self.bus,
+            result = self.window_session.ask(
                 request,
-                timeout_seconds=timeout_seconds,
-                on_frame=self.on_frame,
-                stop_event=self.stop_event,
-                stats=stats,
-                deadline_monotonic=self.deadline,
+                lambda: _query_with_tap(
+                    self.bus,
+                    request,
+                    timeout_seconds=timeout_seconds,
+                    on_frame=self.on_frame,
+                    stop_event=self.stop_event,
+                    stats=stats,
+                    deadline_monotonic=self.deadline,
+                ),
             )
         except Exception:  # noqa: BLE001 - propagate after recording scheduler state
             note_attempt(request_index, request, request_state, request_started)
@@ -1388,6 +1415,21 @@ class _CanObdLoop:
         an override armed mid-drive applies to the next request."""
         return 1.0 / bus_budget.effective(self.budget_rps)
 
+    def _enter_session(self, session: int) -> SessionControlResult:
+        """``10 <session>`` inside a window, for :attr:`window_session`."""
+        assert self.spec.did_session is not None
+        return _send_session_control(
+            self.bus,
+            self.spec.did_session,
+            sub_function=session,
+            request_id=self.spec.did_request_id,
+            timeout_seconds=self.spec.request_timeout_seconds,
+            on_frame=self.on_frame,
+            stop_event=self.stop_event,
+            stats=self.stats,
+            deadline_monotonic=self.deadline,
+        )
+
     def _on_ecu_answer(self) -> None:
         """Any answer is proof of life for both services' batch governors."""
         self.pid_batching.on_ecu_answer()
@@ -1402,7 +1444,8 @@ class _CanObdLoop:
         the next request, not after a restart.
         """
         slot = self._slot()
-        self.burst.spend_slot(time.monotonic(), slot)
+        for _ in range(1 + self.window_session.take_sent()):
+            self.burst.spend_slot(time.monotonic(), slot)
 
     def _drain_until(self, until: float) -> None:
         _drain_frames_until(
@@ -1635,6 +1678,7 @@ def _cycle_plan_for(
     *,
     profile_gated: bool,
     batch_max_pids: int,
+    memory_needs_switch: bool = False,
 ) -> CyclePlan | None:
     """What the next cycle must fit, from the currently selected work (C04.4)."""
     session = spec.did_session
@@ -1645,6 +1689,7 @@ def _cycle_plan_for(
         return None
     mode01_channels = 0
     did_requests = 0
+    memory = False
     for index, (request, state) in enumerate(zip(requests, states, strict=True)):
         if state.suppressed_until == float("inf"):
             continue
@@ -1653,8 +1698,11 @@ def _cycle_plan_for(
         if request.in_session_window:
             if state.suppressed_until <= now:
                 did_requests += 1
+                memory = memory or request.kind == "memory"
         elif request.kind in ("pid", "dtc", "custom", "service"):
             mode01_channels += 1
+    # RAM is read last, so a window switches session for it once (W12.E5).
+    did_requests += memory and memory_needs_switch
     return plan_cycle(
         cycle_seconds=cycle,
         budget_rps=bus_budget.effective(_bus_budget_requests_per_second(spec)),

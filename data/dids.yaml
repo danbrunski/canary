@@ -28,6 +28,13 @@ access:
   exit_session: 0x81          # return to default session — ends the Mode-01 blackout
   exit_grace_seconds: 0.05    # Mode 01 answered on the *next request* after 10 81 (2026-08-04)
   keepalive_seconds: 2.0      # re-send 10 C0; 0x81/0x85 open but don't unlock 0x22
+  # Service 0x23 also answers in 0xC0, but only while RAM 0xFFFF6242 has bit 0 set and
+  # bit 1 clear (and 0xFFFF43CD is 8 or 0); else `7F 23 22`. The truck's reads 0001
+  # (2026-12-30), the bench ECM's 0006 (2027-01-01, no body computer or key). In 0xFB it
+  # always answers, and 0x22 does not. Handler 0x0D1BE0, the same bytes in both programs;
+  # it looks at neither engine speed nor road speed. 10 FB took 1.0 ms (worst 2.7), and
+  # the session was still open 4 s later. Used only after 0xC0 has refused (W12.E5).
+  memory_session: 0xFB
   # Measured 2026-09-20, engine running: lengths 32/33/40/48/56/60/62/63 all
   # answered positively and 64 returned NRC 0x12, while every interleaved DID
   # kept answering. A vehicle/calibration constraint, not a service-0x23 limit.

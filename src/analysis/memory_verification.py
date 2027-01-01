@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from src.atomic_write import atomic_write_text
+from src.collection.isotp import nrc_name
 from src.collection.obd_scheduler.spec import DidSessionSpec
 from src.decode.dids import DidMap, MemoryChannel, apply_memory_scaling, is_memory_sentinel
 from src.decode.memory_relations import (
@@ -496,19 +497,36 @@ def _verify_did(
     assert known is not None
     address, length = neighbour_span(channel)
     collected: list[KnownAnswerSample] = []
+    refused: set[int] = set()
     for _ in range(samples):
         if before_sample is not None:
             before_sample()
         reply = client.query_raw(0x23, _memory_body(address, length), request_id=request_id)
         payload = getattr(reply, "payload", None)
         if not payload:
+            refused |= _refusal(reply)
             continue
         did_response = client.query_mode_22(known.did, request_id=request_id)
         if did_response is None or not did_response.payload:
             continue
         did_raw = int.from_bytes(did_response.payload, "big")
         collected.append(KnownAnswerSample({address: bytes(payload)}, did_raw))
+    if refused and not collected:
+        return ChannelVerdict(channel.name, "unverifiable", _reads_refused(refused))
     return evaluate_known_answer(channel, collected, requested=samples)
+
+
+def _refusal(reply: Any) -> set[int]:
+    code = getattr(reply, "negative_response_code", None)
+    return set() if code is None else {code}
+
+
+def _reads_refused(codes: set[int]) -> str:
+    named = ", ".join(f"0x{code:02X} {nrc_name(code)}" for code in sorted(codes))
+    return (
+        f"reads_refused: the ECM answered every RAM read with a refusal ({named}); that is the "
+        "session or the ECM's state, and says nothing about the address"
+    )
 
 
 def evaluate_known_answer(
@@ -697,6 +715,7 @@ def _verify_relation(
         )
     reads = relation_reads(subject, owner, relation, by_name)
     collected: list[RelationSample] = []
+    refused: set[int] = set()
     for _ in range(samples):
         if before_sample is not None:
             before_sample()
@@ -705,6 +724,7 @@ def _verify_relation(
             reply = client.query_raw(0x23, _memory_body(address, length), request_id=request_id)
             payload = getattr(reply, "payload", None)
             if not payload:
+                refused |= _refusal(reply)
                 break
             replies[address] = bytes(payload)
         else:
@@ -741,6 +761,10 @@ def _verify_relation(
                         "read; that is the bus, not the address",
                     )
             collected.append(RelationSample(replies, pid_payload))
+    if refused and not collected:
+        return RelationVerdict(
+            subject.name, owner.name, relation.label, "unverifiable", _reads_refused(refused)
+        )
     return evaluate_relation(subject, owner, relation, by_name, collected)
 
 

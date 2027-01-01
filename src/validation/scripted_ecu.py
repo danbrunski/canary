@@ -169,6 +169,8 @@ class ScriptedEcu:
     ``rejected_batch_sizes``) — an ECU that batches, just not the J1979 six;
     ``silent`` ignores every request, and a test may flip it mid-run (from an
     ``on_send`` hook) to model a key-off or a late wake-up;
+    ``memory_session`` models the bench ECM (W12.E5): service 0x23 is refused
+    ``7F 23 22`` in every other session, and Mode 22 is refused in that one.
     ``session_pending_frames`` sends that many ``7F 10 78`` (responsePending)
     before each session-control reply. ``did_values`` answers Mode 22 per DID
     (``12 34`` otherwise), and ``dtc_responses`` answers Mode 03/07/0A with
@@ -224,6 +226,7 @@ class ScriptedEcu:
         did_values: Mapping[int, bytes] | None = None,
         dtc_responses: Mapping[int, bytes] | None = None,
         session_pending_frames: int = 0,
+        memory_session: int | None = None,
         silent_memory: Iterable[int] = (),
     ) -> None:
         self.clock = clock
@@ -260,6 +263,7 @@ class ScriptedEcu:
         self.did_values = dict(did_values or {})
         self.dtc_responses = dict(dtc_responses or {})
         self.session_pending_frames = session_pending_frames
+        self.memory_session = memory_session
         self.silent_memory = frozenset(silent_memory)
         self.broadcast_seq = 0
         self.mode01_answered = 0
@@ -370,6 +374,10 @@ class ScriptedEcu:
                 nrc = NRC_SERVICE_NOT_SUPPORTED_IN_SESSION
                 self._queue([bytes([0x03, 0x7F, 0x22, nrc, 0, 0, 0, 0])], now)
                 return
+            if self.memory_session is not None and self._session == self.memory_session:
+                nrc = NRC_SERVICE_NOT_SUPPORTED_IN_SESSION
+                self._queue([bytes([0x03, 0x7F, 0x22, nrc, 0, 0, 0, 0])], now)
+                return
             self._last_diag_at = now
             did_id = int.from_bytes(did, "big")
             if did_id in self.silent_dids:
@@ -384,6 +392,9 @@ class ScriptedEcu:
             if self.session_gated and self._session is None:
                 nrc = NRC_SERVICE_NOT_SUPPORTED_IN_SESSION
                 self._queue([bytes([0x03, 0x7F, 0x23, nrc, 0, 0, 0, 0])], now)
+                return
+            if self.memory_session is not None and self._session != self.memory_session:
+                self._queue([bytes([0x03, 0x7F, 0x23, 0x22, 0, 0, 0, 0])], now)
                 return
             self._last_diag_at = now
             address = int.from_bytes(data[2:6], "big")

@@ -7,7 +7,7 @@ got public names."""
 from __future__ import annotations
 
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import can
@@ -104,7 +104,12 @@ def window_profile(**update: object) -> CaptureProfile:
     return CaptureProfile.model_validate(fields)
 
 
-def window_spec(*, window_max_seconds: float = 10.0, keepalive_seconds: float = 2.0) -> CanObdSpec:
+def window_spec(
+    *,
+    window_max_seconds: float = 10.0,
+    keepalive_seconds: float = 2.0,
+    memory_session: int | None = None,
+) -> CanObdSpec:
     return CanObdSpec(
         can=CanBusConfig(interface="virtual", channel="burst", bitrate=500000),
         poll_rate_hz=1.0,
@@ -125,6 +130,7 @@ def window_spec(*, window_max_seconds: float = 10.0, keepalive_seconds: float = 
             window_interval_seconds=CYCLE_S,
             window_max_seconds=window_max_seconds,
             lapse_seconds=5.0,
+            memory_session=memory_session,
         ),
     )
 
@@ -140,7 +146,8 @@ def window_run(
     *,
     ecu: dict[str, Any] | None = None,
     unseen_memory: bool = False,
-    **spec: float,
+    on_scheduler_metrics: Callable[[Any], None] | None = None,
+    **spec: Any,
 ) -> tuple[list[tuple[float, bytes]], list[ObdReading]]:
     """Requests sent (flow control left out) and readings, on the fake clock.
 
@@ -168,6 +175,7 @@ def window_run(
         on_reading=readings.append,
         stop_event=threading.Event(),
         deadline_monotonic=clock.monotonic() + seconds,
+        on_scheduler_metrics=on_scheduler_metrics,
     )
     # Requests only: a flow-control frame is the tail of the read before it.
     requests = [(at, bytes(msg.data)) for at, msg in bus.sent if msg.data[0] >> 4 != 0x3]

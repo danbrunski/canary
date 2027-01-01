@@ -253,6 +253,8 @@ class DidSessionSpec:
     #: period. ``None`` keeps the end-to-start ``window_interval_seconds``
     #: schedule, so existing config and saved profiles are not reinterpreted.
     cycle_seconds: float | None = None
+    #: Where service 0x23 is asked once ``session`` refused it (W12.E5); ``None``: nowhere.
+    memory_session: int | None = None
 
 
 @dataclass(frozen=True)
@@ -268,6 +270,8 @@ class SessionControlResult:
 
     ok: bool
     negative_response_code: int | None = None
+    #: Something else had or took the ECM: no evidence about the session.
+    interrupted: bool = False
 
     @property
     def permanently_refused(self) -> bool:
@@ -326,6 +330,7 @@ def resolve_did_session_spec(collection: CollectionConfig) -> DidSessionSpec | N
         window_max_seconds=collection.obd_did_window_max_seconds,
         lapse_seconds=collection.obd_did_session_lapse_seconds,
         cycle_seconds=collection.obd_did_cycle_seconds,
+        memory_session=access.memory_session if access is not None else None,
     )
 
 
