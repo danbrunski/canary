@@ -23,15 +23,11 @@ from dataclasses import replace
 from typing import Any
 
 from src.collection.can_obd_io import QueryResult
-from src.collection.isotp import nrc_name
+from src.collection.isotp import NRC_CONDITIONS_NOT_CORRECT, nrc_name
 from src.collection.obd_scheduler import PollRequest
 from src.collection.obd_scheduler.spec import SessionControlResult
 
 log = logging.getLogger(__name__)
-
-#: conditionsNotCorrect: the handler's answer when the session is the wrong one, and also
-#: for an address it does not read, whatever the session.
-NRC_CONDITIONS_NOT_CORRECT = 0x22
 
 
 class WindowSession:
@@ -144,4 +140,4 @@ class WindowSession:
         return replace(QueryResult(), negative_response_code=nrc)
 
 
-__all__ = ["NRC_CONDITIONS_NOT_CORRECT", "WindowSession"]
+__all__ = ["WindowSession"]

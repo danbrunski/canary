@@ -135,6 +135,7 @@ def _verify(ecu: _RamEcu, name: str, samples: int = 6, **kwargs: Any) -> Channel
         samples=samples,
         request_id=0x7E0,
         session=0xC0,
+        memory_session=0xFB,
         **kwargs,
     )
 

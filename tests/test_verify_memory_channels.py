@@ -100,7 +100,13 @@ def test_address_that_still_holds_the_quantity_passes() -> None:
     ecu = _FakeEcu([0x4000, 0x4A80, 0x4380], _truthful)
 
     verdict = verify_channel(
-        _client(ecu), _channel(), catalog=(), samples=3, request_id=0x7E0, session=0xC0
+        _client(ecu),
+        _channel(),
+        catalog=(),
+        samples=3,
+        request_id=0x7E0,
+        session=0xC0,
+        memory_session=0xFB,
     )
 
     assert verdict.passed is True
@@ -114,7 +120,13 @@ def test_fuel_cut_still_satisfies_the_relation() -> None:
     ecu = _FakeEcu([0x0000, 0x4A80, 0x4380], _truthful)
 
     verdict = verify_channel(
-        _client(ecu), _channel(), catalog=(), samples=3, request_id=0x7E0, session=0xC0
+        _client(ecu),
+        _channel(),
+        catalog=(),
+        samples=3,
+        request_id=0x7E0,
+        session=0xC0,
+        memory_session=0xFB,
     )
 
     assert verdict.passed is True
@@ -128,7 +140,13 @@ def test_agreement_only_at_the_clamp_floor_is_not_evidence() -> None:
     ecu = _FakeEcu([0x0000, 0x4000, 0x0000, 0x4000], _truthful)
 
     verdict = verify_channel(
-        _client(ecu), _channel(), catalog=(), samples=4, request_id=0x7E0, session=0xC0
+        _client(ecu),
+        _channel(),
+        catalog=(),
+        samples=4,
+        request_id=0x7E0,
+        session=0xC0,
+        memory_session=0xFB,
     )
 
     assert verdict.outcome == "unverifiable"
@@ -146,7 +164,13 @@ def test_moved_address_is_caught_even_while_decoding_plausibly() -> None:
     ecu = _FakeEcu([0x4100, 0x4100, 0x4100], lambda _word: next(dids))
 
     verdict = verify_channel(
-        _client(ecu), _channel(), catalog=(), samples=3, request_id=0x7E0, session=0xC0
+        _client(ecu),
+        _channel(),
+        catalog=(),
+        samples=3,
+        request_id=0x7E0,
+        session=0xC0,
+        memory_session=0xFB,
     )
 
     assert verdict.outcome == "fail"
@@ -159,7 +183,13 @@ def test_a_disagreement_with_a_constant_did_is_unverifiable_not_a_fail() -> None
     ecu = _FakeEcu([0x4100, 0x4100], lambda _word: 70)
 
     verdict = verify_channel(
-        _client(ecu), _channel(), catalog=(), samples=2, request_id=0x7E0, session=0xC0
+        _client(ecu),
+        _channel(),
+        catalog=(),
+        samples=2,
+        request_id=0x7E0,
+        session=0xC0,
+        memory_session=0xFB,
     )
 
     assert verdict.outcome == "unverifiable"
@@ -175,6 +205,7 @@ def test_channel_without_a_declared_check_is_skipped_not_failed() -> None:
         samples=1,
         request_id=0x7E0,
         session=0xC0,
+        memory_session=0xFB,
     )
 
     assert verdict.outcome == "unverifiable"
@@ -189,7 +220,13 @@ def test_refused_session_is_unverifiable_not_agreement_and_not_a_fail() -> None:
     ecu.enter_diagnostic_session = lambda subfunction, *, request_id=None: False  # type: ignore[method-assign]
 
     verdict = verify_channel(
-        _client(ecu), _channel(), catalog=(), samples=1, request_id=0x7E0, session=0xC0
+        _client(ecu),
+        _channel(),
+        catalog=(),
+        samples=1,
+        request_id=0x7E0,
+        session=0xC0,
+        memory_session=0xFB,
     )
 
     assert verdict.passed is False
@@ -204,7 +241,13 @@ def test_unanswered_reads_are_unverifiable_not_a_fail() -> None:
     ecu.query_raw = lambda service, body, *, request_id=None: _Reply(b"")  # type: ignore[method-assign]
 
     verdict = verify_channel(
-        _client(ecu), _channel(), catalog=(), samples=3, request_id=0x7E0, session=0xC0
+        _client(ecu),
+        _channel(),
+        catalog=(),
+        samples=3,
+        request_id=0x7E0,
+        session=0xC0,
+        memory_session=0xFB,
     )
 
     assert verdict.outcome == "unverifiable"
@@ -218,12 +261,90 @@ def test_refused_reads_name_the_refusal() -> None:
     ecu.query_raw = lambda *_args, **_kw: refused  # type: ignore[method-assign,assignment]
 
     verdict = verify_channel(
-        _client(ecu), _channel(), catalog=(), samples=3, request_id=0x7E0, session=0xC0
+        _client(ecu),
+        _channel(),
+        catalog=(),
+        samples=3,
+        request_id=0x7E0,
+        session=0xC0,
+        memory_session=0xFB,
     )
 
     assert verdict.outcome == "unverifiable"
     assert "reads_refused" in verdict.reason and "0x22" in verdict.reason
     assert "reads_unanswered" not in verdict.reason
+
+
+class _BenchEcu(_FakeEcu):
+    """The bench ECM (W12.E5): RAM only in 0xFB, DIDs only in 0xC0."""
+
+    def __init__(self, words: list[int], *, ram_in: tuple[int, ...] = (0xFB,)) -> None:
+        super().__init__(words, _truthful)
+        self._ram_in = ram_in
+        self.enters = {0xC0, 0xFB}
+        self.reads_sent = 0
+
+    def enter_diagnostic_session(self, subfunction: int, *, request_id: int | None = None) -> bool:
+        super().enter_diagnostic_session(subfunction)
+        return subfunction in self.enters
+
+    def query_raw(self, service: int, body: bytes, *, request_id: int | None = None) -> Any:
+        self.reads_sent += 1
+        if self.sessions[-1] not in self._ram_in:
+            return RawReply(sent=True, negative_response_code=0x22)
+        return super().query_raw(service, body)
+
+    def query_mode_22(self, did: int, *, request_id: int | None = None) -> Any:
+        return super().query_mode_22(did) if self.sessions[-1] == 0xC0 else None
+
+
+def _verify_bench(ecu: _BenchEcu, memory_session: int | None = 0xFB) -> ChannelVerdict:
+    return verify_channel(
+        _client(ecu),
+        _channel(),
+        catalog=(),
+        samples=len(WORDS),
+        request_id=0x7E0,
+        session=0xC0,
+        memory_session=memory_session,
+    )
+
+
+WORDS = [0x4000, 0x4400, 0x4900, 0x5000, 0x5600, 0x5B00]
+
+
+def test_ram_refused_in_the_did_session_is_read_in_the_memory_session() -> None:
+    ecu = _BenchEcu(list(WORDS))
+    verdict = _verify_bench(ecu)
+    assert verdict.outcome == "pass", verdict.reason
+    assert ecu.sessions == [0xC0] + [0xFB, 0xC0] * len(WORDS)
+    assert ecu.reads_sent == len(WORDS) + 1, "one refusal, then it knows"
+
+
+def test_an_ecm_that_answers_in_the_did_session_is_never_switched() -> None:
+    """The truck's: the same requests as before there was a memory session."""
+    ecu = _BenchEcu(list(WORDS), ram_in=(0xC0, 0xFB))
+    verdict = _verify_bench(ecu)
+    assert verdict.outcome == "pass", verdict.reason
+    assert ecu.sessions == [0xC0] and ecu.reads_sent == len(WORDS)
+
+
+def test_a_moved_address_still_fails_through_the_memory_session() -> None:
+    ecu = _BenchEcu(list(WORDS))
+    ecu._did_for = lambda word: 0x80 - (_truthful(word) - 0x40)
+    assert _verify_bench(ecu).outcome == "fail"
+
+
+def test_a_memory_session_that_does_not_help_leaves_the_refusal() -> None:
+    ecu = _BenchEcu(list(WORDS), ram_in=())
+    verdict = _verify_bench(ecu)
+    assert verdict.outcome == "unverifiable" and "reads_refused" in verdict.reason
+    ecu = _BenchEcu(list(WORDS))
+    ecu.enters = {0xC0}
+    verdict = _verify_bench(ecu)
+    assert verdict.outcome == "unverifiable" and "reads_refused" in verdict.reason
+    verdict = _verify_bench(_BenchEcu(list(WORDS)), memory_session=None)
+    assert verdict.outcome == "unverifiable" and "reads_refused" in verdict.reason
 
 
 class _TimingEcu:
@@ -275,6 +396,7 @@ def test_final_timing_passes_against_the_110_minus_did_encoding() -> None:
         samples=3,
         request_id=0x7E0,
         session=0xC0,
+        memory_session=0xFB,
     )
 
     assert verdict.passed is True
@@ -293,6 +415,7 @@ def test_final_timing_fails_when_the_byte_is_not_the_timing() -> None:
         samples=3,
         request_id=0x7E0,
         session=0xC0,
+        memory_session=0xFB,
     )
 
     assert verdict.outcome == "fail"
@@ -531,6 +654,7 @@ def _verify_legacy(ecu: _CatalogEcu, channel: MemoryChannel, samples: int) -> Ch
         samples=samples,
         request_id=0x7E0,
         session=0xC0,
+        memory_session=0xFB,
     )
 
 

@@ -175,6 +175,7 @@ def register_calibration_routes(app: FastAPI, ctx: AppContext) -> None:
                             samples=body.samples,
                             request_id=access.ecu_request_id,
                             session=access.session,
+                            memory_session=access.memory_session,
                             exit_session=access.exit_session,
                             exit_grace_seconds=access.exit_grace_seconds,
                             before_sample=partial(keep_verify_turn, turn),

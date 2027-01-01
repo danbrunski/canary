@@ -88,6 +88,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     samples=args.samples,
                     request_id=request_id,
                     session=session,
+                    memory_session=access.memory_session,
                     exit_session=access.exit_session,
                     exit_grace_seconds=access.exit_grace_seconds,
                 )

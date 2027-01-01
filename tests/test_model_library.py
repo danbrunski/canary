@@ -8,9 +8,12 @@ import re
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+import pandas as pd
 import pytest
 
-from src.config import CanaryConfig
+from src.columns import MODE_COLUMN, SESSION_COLUMN, TIMESTAMP_COLUMN
+from src.config import CanaryConfig, IsolationForestConfig
 from src.control.models import artifact_path, publish_model_artifact
 from src.models.isolation_forest import (
     fit_isolation_forest,
@@ -19,7 +22,6 @@ from src.models.isolation_forest import (
 )
 from src.models.manifest import manifest_path_for, scikit_learn_version
 from src.paths import REPO_ROOT
-from tests.test_isolation_forest import _IFConfig, _two_mode_frame
 
 
 def _rewrite(path: Path, **change: Any) -> None:
@@ -33,9 +35,23 @@ def _rewrite(path: Path, **change: Any) -> None:
 @pytest.fixture
 def saved(tmp_path: Path) -> Path:
     path = tmp_path / "model.joblib"
-    trained = fit_isolation_forest(
-        _two_mode_frame(), _IFConfig(n_estimators=5), feature_columns=["obd:RPM", "obd:SPEED"]
+    rng = np.random.default_rng(42)
+    frame = pd.DataFrame(
+        {
+            SESSION_COLUMN: "session-a",
+            TIMESTAMP_COLUMN: pd.date_range("2026-05-11", periods=200, freq="1s", tz="UTC"),
+            MODE_COLUMN: "idle",
+            "obd:RPM": rng.normal(800.0, 12.0, 200),
+        }
     )
+    config = IsolationForestConfig(
+        enabled=True,
+        n_estimators=5,
+        contamination=0.05,
+        min_training_drives_per_mode=1,
+        min_calibration_drives_per_mode=1,
+    )
+    trained = fit_isolation_forest(frame, config, feature_columns=["obd:RPM"])
     save_isolation_forest_model(trained, path)
     return path
 

@@ -408,6 +408,10 @@ PERMANENT_REFUSAL_NRCS: frozenset[int] = frozenset({0x11, 0x12})
 #: 01/03/06/07/0A/22 traffic. Not exhaustive by design (AGENTS.md: no
 #: premature abstraction) — `nrc_name` falls back to raw hex for anything
 #: not listed here.
+#: Also what the 2008 ECM answers a RAM read in the wrong session with, or for an address
+#: its handler does not read.
+NRC_CONDITIONS_NOT_CORRECT = 0x22
+
 NRC_NAMES: dict[int, str] = {
     0x10: "generalReject",
     0x11: "serviceNotSupported",

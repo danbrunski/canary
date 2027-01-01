@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from src.atomic_write import atomic_write_text
-from src.collection.isotp import nrc_name
+from src.collection.isotp import NRC_CONDITIONS_NOT_CORRECT, nrc_name
 from src.collection.obd_scheduler.spec import DidSessionSpec
 from src.decode.dids import DidMap, MemoryChannel, apply_memory_scaling, is_memory_sentinel
 from src.decode.memory_relations import (
@@ -381,6 +381,61 @@ def _witness(owner: MemoryChannel, relation: MemoryRelation, raws: Mapping[str, 
     return raws[owner.name]
 
 
+class _InSession:
+    """The client, asking for RAM and DIDs each in the session that answers them.
+
+    The bench ECM refuses RAM in the DID session and DIDs in the memory session
+    (W12.E5, ``src.collection.window_session``, which does the same for a capture).
+    RAM is asked for in the DID session first, so an ECM that answers there, like the
+    truck's, sees no extra request. A session the ECM will not enter leaves the read
+    unanswered, which never counts against an address.
+    """
+
+    def __init__(
+        self, client: MemoryVerificationClient, session: int | None, memory_session: int | None
+    ) -> None:
+        self._client = client
+        self._did_session = session
+        self._memory_session = memory_session if memory_session != session else None
+        self._current: int | None = None
+        self._ram_needs_switch = False
+
+    def enter_diagnostic_session(self, session: int, *, request_id: int | None = None) -> bool:
+        entered = self._client.enter_diagnostic_session(session, request_id=request_id)
+        self._current = session if entered else None
+        return entered
+
+    def query_raw(self, service: int, body: bytes, *, request_id: int | None = None) -> Any:
+        wanted = self._memory_session if self._ram_needs_switch else self._did_session
+        if not self._ready(wanted, request_id):
+            return None
+        reply = self._client.query_raw(service, body, request_id=request_id)
+        if (
+            self._ram_needs_switch
+            or self._did_session is None
+            or self._memory_session is None
+            or _refusal(reply) != {NRC_CONDITIONS_NOT_CORRECT}
+            or not self._ready(self._memory_session, request_id)
+        ):
+            return reply
+        again = self._client.query_raw(service, body, request_id=request_id)
+        self._ram_needs_switch = bool(getattr(again, "payload", None))
+        return again if self._ram_needs_switch else reply
+
+    def query_mode_22(self, did: int, *, request_id: int | None = None) -> Any:
+        if not self._ready(self._did_session, request_id):
+            return None
+        return self._client.query_mode_22(did, request_id=request_id)
+
+    def query_mode_01(self, pid: int) -> Any:
+        return self._client.query_mode_01(pid)
+
+    def _ready(self, session: int | None, request_id: int | None) -> bool:
+        if session is None or session == self._current:
+            return True
+        return self.enter_diagnostic_session(session, request_id=request_id)
+
+
 def _memory_body(address: int, length: int) -> bytes:
     """KWP32 address-and-length body accepted by this ECM."""
     return address.to_bytes(4, "big") + length.to_bytes(2, "big")
@@ -394,6 +449,7 @@ def verify_channel(
     samples: int,
     request_id: int,
     session: int | None,
+    memory_session: int | None,
     exit_session: int | None = None,
     exit_grace_seconds: float | None = None,
     sleep: Callable[[float], None] = time.sleep,
@@ -404,7 +460,9 @@ def verify_channel(
     ``catalog`` is required because a relation declared on another channel
     can be the only check this one has (an operand of a sum, an item an OR
     reads): without it the channel would read as unverifiable for a reason
-    that has nothing to do with the address. ``exit_session`` and
+    that has nothing to do with the address. ``memory_session`` is where RAM is
+    asked for when the ECM refuses it in ``session`` (the access block's;
+    ``None``: nowhere). ``exit_session`` and
     ``exit_grace_seconds`` (the access block's) are what a Mode 01 relation
     needs to leave the session between the word and the PID; an absent grace
     is the collector's own default (``DidSessionSpec``), as the access block
@@ -421,8 +479,9 @@ def verify_channel(
     ``did_constant`` / ``did_degenerate``). Silence is never a fail:
     a refused session or reads that all went unanswered (the gate suppressing
     our frames, another tester on the ECM) are ``unverifiable`` with a named
-    cause (``session_entry_refused``, ``reads_unanswered``).
+    cause (``session_entry_refused``, ``reads_refused``, ``reads_unanswered``).
     """
+    client = _InSession(client, session, memory_session)
     known = channel.known_answer
     checks = memory_checks(channel, catalog)
     if known is None and not checks:
@@ -524,8 +583,8 @@ def _refusal(reply: Any) -> set[int]:
 def _reads_refused(codes: set[int]) -> str:
     named = ", ".join(f"0x{code:02X} {nrc_name(code)}" for code in sorted(codes))
     return (
-        f"reads_refused: the ECM answered every RAM read with a refusal ({named}); that is the "
-        "session or the ECM's state, and says nothing about the address"
+        f"reads_refused: the ECM refused every RAM read ({named}) in each session asked; "
+        "nothing was read, so the address is neither confirmed nor wrong"
     )
 
 
