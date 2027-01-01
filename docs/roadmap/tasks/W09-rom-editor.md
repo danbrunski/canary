@@ -1862,8 +1862,9 @@ W09.6 is the orchestrator's own, on the ROM machine.
   - **Remaining:** the overlay against a real library image and live trace
     channels (the truck or the Pi with a capture polling `mem:ECM_FUEL_TARGET_MAP_X_TRACE`
     and `mem:ECM_ENGINE_SPEED_RAM`): the tests and the e2e use fixtures shaped
-    like `/tables` and `/trace`, not a real image's payload. The bench ECM cannot stand in: its
-    ROM does not answer those channels (W12.E5). *The heat colouring was looked at on
+    like `/tables` and `/trace`, not a real image's payload. The bench ECM answers RAM channels in a
+    capture since 2027-01-01 (W12.E5), but its engine never turns, so it can show that the trace
+    arrives and not that it moves. *The heat colouring was looked at on
     ZS44A-20261004 in both themes, 2026-12-31: every cell reads.*
 
 - [x] **W09.13 — Simulate's timing block costs 0.4 ms per (point, draw), and the

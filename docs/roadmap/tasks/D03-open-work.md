@@ -3089,18 +3089,22 @@ that closed its task checklist.
   table in force is the one `mem:ECM_HIGH_DET_FLAGS` bit 6 selects, so read that first.
   **Accept:** degrees per count at matched rpm and load, with n per cell, and cells
   outside the block unmoved.
-- [ ] **D03.74 A newly installed Pi cannot load a model trained on the laptop.** Seen
+- [~] **D03.74 A newly installed Pi cannot load a model trained on the laptop.** Seen
   2026-12-31 on the bench Pi: `install_pi.sh` installs the newest scikit-learn
   (`pyproject.toml` asks for `>=1.4`), which gave it 1.10.0, and the truck's Isolation
   Forest, trained under the laptop's 1.8.0, is refused with `loader failed: __cinit__()
   takes exactly 4 positional arguments (3 given)`. The daemon keeps running without that
   detector and `/status.model_versions` still names the model. An Isolation Forest file is a
   pickle, which scikit-learn does not promise to read across versions.
-  - [ ] Give the Pi and the laptop one scikit-learn version, set in one place.
-  - [ ] Record the version in the model's manifest, and refuse a mismatch with both
-    versions named, at upload as well as at load.
-  - [ ] Check which version the truck's Pi runs before its next full update.
-- [ ] **D03.75 One slow feature build ends the feature process for good, and nothing shows it.**
+  - [x] Give the Pi and the laptop one scikit-learn version, set in one place. `pyproject.toml` pins
+    1.8.0, and `tests/test_model_library.py` fails if `constraints-dev.txt` differs. 2027-01-01.
+  - [x] Record the version in the model's manifest (`scikit_learn`), and refuse a mismatch with both
+    versions named, at upload as well as at load. An older manifest names none: that model is
+    tried, and a failure says another version probably wrote it. Both seen on the bench Pi with
+    1.10.0, and after `pip install -e .` gave it 1.8.0 both files loaded.
+  - [ ] Check which version the truck's Pi runs. Less urgent now: its next update installs 1.8.0,
+    the version that wrote every Isolation Forest of the truck's on the laptop.
+- [~] **D03.75 One slow feature build ends the feature process for good, and nothing shows it.**
   Seen 2027-01-01 on the bench Pi, three hours into H10.2's overnight run: one build passed its
   3 s limit (`FEATURE_BUILD_TIMEOUT_TICKS`), the log said `live feature worker failed for tick
   10875; falling back to a thread`, and `_disable_feature_executor` (`src/daemon/inference.py`)
@@ -3108,9 +3112,12 @@ that closed its task checklist.
   left, which is the load the separate process exists to take off it. `/status` showed nothing:
   `worker_fallbacks` counts the scoring process only. Why that build was slow is unknown.
   Collection was not affected, and 39 of about 21,500 ticks were missed after it.
-  - [ ] Start the process again after a failure, waiting longer each time.
-  - [ ] Count feature-process failures in `/status` beside `worker_fallbacks`, and say whether the
-    process is running.
+  - [x] Start the process again after a failure, waiting longer each time
+    (`src/daemon/feature_process.py`, 2027-01-01): 5 s, doubled for each failure in a row, 10 min at
+    most. Rows are built in a thread until the new process has started, never on the event loop.
+  - [x] Count feature-process failures in `/status` beside `worker_fallbacks`, and say whether the
+    process is running: `detectors.inference.feature_process`. On the bench Pi the process was
+    killed: running again within 9 s, 7 rows built in a thread, no tick missed.
   - [ ] Look for the same log line in the truck's journal.
 - [~] **D03.72 A daemon restarted while parked forgets the truck was driven.**
   The idle shutdown arms only after a vehicle has been seen this uptime. A

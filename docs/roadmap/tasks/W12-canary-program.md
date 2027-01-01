@@ -352,6 +352,9 @@ the truck is the first real test of the whole program.
     changed from RAM (+2/-6 counts); the latch threshold needs a flash.
 - [ ] **E3.** Key on, engine off: tables, identity, trouble codes. Then idle, then a short
   drive without boost, then a normal one, against the last drives on `20261228-2`.
+  - [ ] At idle, before the first drive: `/status` `did_profile.memory_session.session` says `0xC0` and
+    a `tuning` capture fills its `mem:` channels. `0xFB` means the poller is switching (E5), which
+    is unproven while moving: look at that before driving.
 - [x] **E4.** What is lost: UpRev's own software, its map switching, and its K-line data
   service. No capture uses the K-line service. Every other RAM channel is a variable of Nissan's
   program, which ours leaves where it was. **Reading them is another matter, see E5.** Two things
@@ -381,10 +384,9 @@ the truck is the first real test of the whole program.
     map.
   - [ ] After the first drive on our ROM, check that its session has a `ram_tables.jsonl` and
     names the right tune, and compare the fuel-target prediction with the commanded value.
-- [ ] **E5. RAM channels cannot be read during a capture on our ROM. Before E3.** Found on the
-  bench ECM (`bc186b9e…`, key on, engine off, 2026-12-31). Nissan's program answers a RAM read
-  (`0x23`) and a DID (`0x22`) in different sessions; UpRev's patched one answers both in `C0`,
-  which is where the poller asks:
+- [x] **E5. RAM channels were blank in a capture on the bench ECM.** Fixed in the poller
+  2027-01-01 (`src/collection/window_session.py`). No ROM change is needed. Seen on the bench ECM
+  (`bc186b9e…`, key on, engine off, 2026-12-31):
 
   | Session | `23` RAM | `22` DID | Mode 01 |
   |---|---|---|---|
@@ -392,18 +394,32 @@ the truck is the first real test of the whole program.
   | `C0` | **`7F 23 22`** | answers | `7F 01 80` |
   | `FB` | answers | `7F 22 80` | `7F 01 80` |
 
-  So on the truck every `mem:` channel in a capture would be blank: the target ratio, ignition
-  timing, engine speed, and the knock margin the boosted drive (E2) is for. RAM tables and
-  backups are not affected; they already read in `FB`.
-  - [ ] Choose: change the session check in our ROM as UpRev did, which costs nothing per read but
-    is a new image and a bench flash; or have the poller switch session around each RAM window.
-    `FB`, RAM, `C0`, DID ran 22 rounds a second on the bench, so that costs two extra requests per
-    window. Recommended: the ROM, with F8's next version.
-  - [ ] `POST /control/memory-channels/verify` reports these refusals as `reads_unanswered`, "that is
-    the bus". Name the refusal and its code.
-  - [ ] **Accept:** a `tuning` capture on the bench ECM stores every RAM channel at its planned rate.
+  - **The cause is the ECM's state, not our ROM.** This item first said that UpRev's program
+    answers in `C0` and Nissan's does not. The handler, `0x0D1BE0`, is the same bytes in both. In
+    `C0` it answers while RAM `0xFFFF6242` has bit 0 set and bit 1 clear and `0xFFFF43CD` is 8 or 0.
+    The truck's `6242` read `0001` in all five passes of 2026-12-30; the bench ECM's reads `0006`,
+    and its `43CD` `0B`. They look like the immobilizer's state (the bench ECM has no body computer
+    or key); that is a guess. Run in the interpreter with those values, both programs answer or
+    refuse as the two ECMs do.
+  - So **the truck should go on answering in `C0` with our ROM**. Not proven until E3.
+  - **`FB` and a running engine** (the RAM flash session's question). The handler always answers in
+    `FB`, and looks at neither engine speed nor road speed. Session `FB` itself sets a number and a
+    timer, and every reference to either in the program is in the CAN diagnostic code
+    (`0x0CF000`-`0x0D0FFF`), so entering it switches nothing else off. On the truck `10 FB` and a read
+    worked at warm idle (D03.17, 2026-12-27). Never tried while moving.
+  - [x] The poller asks in `C0` first. Only an ECM that refuses there with `0x22` and answers the same
+    read in `FB` gets the switches, one a window. The truck's requests stay as they were: the
+    recorded bus traces did not change. If `FB` is refused, the DIDs go on and `/status`
+    `did_profile.memory_session` names the code.
+  - [x] `POST /control/memory-channels/verify` names a refusal and its code (`reads_refused`).
+  - [x] **Accept:** the truck's `tuning` profile for 60 s on the bench ECM, 2027-01-01. Every RAM
+    window and DID planned at 2 Hz was read 114 times (1.9 Hz), those at 0.5 Hz 29 times, with no
+    refusal and no cycle missed. Mode 01: load, MAF, rpm, throttle, lambda 1.92 Hz, `0x44` and the
+    trims 1.9, context 1.0; timing advance does not answer with the engine off. A switch takes
+    1.0 ms, 2.8 at worst.
+  - The tune fingerprint is a `0x23` read too, so it had never been read on the bench either.
 
-- [x] **E5. The UpRev license does not hold up E2** (operator, 2026-12-30: "If it messes it up,
+- [x] **E6. The UpRev license does not hold up E2** (operator, 2026-12-30: "If it messes it up,
   then so be it. I intend to replace it with canary anyway"). UpRev says flashing its Back To
   Stock file clears the license; whether our program does the same, and whether flashing the
   stored image back (E1) restores a licensed ECM, stays unknown. So E1 is the way back for the

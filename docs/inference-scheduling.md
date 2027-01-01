@@ -262,8 +262,14 @@ missed_ticks, missed_by_reason{overrun, compute_busy},
 stale_results_discarded, compute_failures,
 lateness{count, median_ms, p95_ms, max_ms, last_ms},
 stages{feature, feature_wait, publish_derived, behavior, snapshot, isolation_forest,
-       sequence, compute, compute_wait, apply, loop_occupancy, total}
+       sequence, compute, compute_wait, apply, loop_occupancy, total},
+feature_process{running, failures, restarts, built_in_thread,
+                next_start_in_seconds}
 ```
+
+`feature_process` (D03.75) is the child that builds the feature rows. After a
+failure another is started, 5 s later and doubling to 10 min at most; until it
+is up, rows are built in a thread and counted in `built_in_thread`.
 
 `compute` is the worker's own wall time; `compute_wait` is what the loop saw
 from submit to result (the difference is thread hand-off + GIL contention).

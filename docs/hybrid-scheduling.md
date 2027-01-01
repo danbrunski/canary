@@ -179,6 +179,16 @@ phase is ever polled through.
 | `cross_mode_separation_s` | per cycle, the widest gap between a Mode 01 and a Mode 22 `acquired_at` — the honest bound on any cross-mode pairing inside that cycle |
 | `mode01_recovery_pending`, `mode01_recovered_age_s` | see above |
 
+`did_profile.memory_session` (W12.E5) — where RAM reads (`0x23`) are sent. They go in the DID
+session, unless the ECM refuses them there and answers in the session `access.memory_session`
+names in `data/dids.yaml`:
+
+| key | meaning |
+|---|---|
+| `session` | the session RAM is read in now |
+| `switches` | session changes made inside windows for it; 0 on an ECM that needs none |
+| `refusals` | sessions the ECM would not enter, by session and refusal code |
+
 `did_profile.profile_start` (D05.1) — the start of the profile now in force
 (any generation change):
 

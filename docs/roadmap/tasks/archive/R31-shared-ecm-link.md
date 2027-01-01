@@ -136,7 +136,7 @@ Fakes answer on time and never lose a session. On the bench ECM, with polling ru
    2.7 s, and it was back at 9.6 s. Polling was fresh again about 11 s after the start.
 
 The checks in 3 verified no channel: the ECM refuses RAM reads in the session they use. That is
-this ROM and not the turns (W12.E5).
+that ECM's state and not the turns (W12.E5, fixed for captures 2027-01-01).
 
 ## Python, not a Rust service (asked 2026-12-29)
 
