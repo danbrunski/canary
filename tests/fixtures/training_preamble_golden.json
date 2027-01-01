@@ -5535,6 +5535,7 @@
       ],
       "timestamp_column": "timestamp"
      },
+     "scikit_learn": "1.8.0",
      "skipped_modes": [],
      "training_data_hash": "sha256:c703569cc4c81325c1e9606a860b88b43c86fa48ae1299f95e037de7f7051c8f",
      "training_end_timestamp": "2026-09-06T12:03:59Z",
@@ -5943,6 +5944,7 @@
         "obd:THROTTLE_POS__std": 0.5932610173035557
        }
       },
+      "scikit_learn": "1.8.0",
       "skipped_modes": []
      },
      "modes": [
