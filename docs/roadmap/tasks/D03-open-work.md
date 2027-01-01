@@ -3089,7 +3089,7 @@ that closed its task checklist.
   table in force is the one `mem:ECM_HIGH_DET_FLAGS` bit 6 selects, so read that first.
   **Accept:** degrees per count at matched rpm and load, with n per cell, and cells
   outside the block unmoved.
-- [~] **D03.74 A newly installed Pi cannot load a model trained on the laptop.** Seen
+- [x] **D03.74 A newly installed Pi cannot load a model trained on the laptop.** Seen
   2026-12-31 on the bench Pi: `install_pi.sh` installs the newest scikit-learn
   (`pyproject.toml` asks for `>=1.4`), which gave it 1.10.0, and the truck's Isolation
   Forest, trained under the laptop's 1.8.0, is refused with `loader failed: __cinit__()
@@ -3102,9 +3102,9 @@ that closed its task checklist.
     versions named, at upload as well as at load. An older manifest names none: that model is
     tried, and a failure says another version probably wrote it. Both seen on the bench Pi with
     1.10.0, and after `pip install -e .` gave it 1.8.0 both files loaded.
-  - [ ] Check which version the truck's Pi runs. Less urgent now: its next update installs 1.8.0,
-    the version that wrote every Isolation Forest of the truck's on the laptop.
-- [~] **D03.75 One slow feature build ends the feature process for good, and nothing shows it.**
+  - [x] Check which version the truck's Pi runs: 1.8.0, before and after its update of 2027-01-01.
+    That version wrote every Isolation Forest of the truck's on the laptop.
+- [x] **D03.75 One slow feature build ends the feature process for good, and nothing shows it.**
   Seen 2027-01-01 on the bench Pi, three hours into H10.2's overnight run: one build passed its
   3 s limit (`FEATURE_BUILD_TIMEOUT_TICKS`), the log said `live feature worker failed for tick
   10875; falling back to a thread`, and `_disable_feature_executor` (`src/daemon/inference.py`)
@@ -3118,7 +3118,10 @@ that closed its task checklist.
   - [x] Count feature-process failures in `/status` beside `worker_fallbacks`, and say whether the
     process is running: `detectors.inference.feature_process`. On the bench Pi the process was
     killed: running again within 9 s, 7 rows built in a thread, no tick missed.
-  - [ ] Look for the same log line in the truck's journal.
+  - [x] Look for the same log line in the truck's journal: 8 times from 2026-12-26 to 12-30, in a
+    journal that starts 12-25. Five were within 30 s of a start (ticks 1 to 28); each left the
+    daemon building its own rows until the next restart. The truck's Pi has the fix since
+    2027-01-01 (`6d1b1565`), process running, no failure yet.
 - [~] **D03.72 A daemon restarted while parked forgets the truck was driven.**
   The idle shutdown arms only after a vehicle has been seen this uptime. A
   restarted daemon took that from the CANary-PWR's crank record, and on
