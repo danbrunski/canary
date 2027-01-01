@@ -2180,6 +2180,7 @@
     ],
     "timestamp_column": "timestamp"
    },
+   "scikit_learn": "1.8.0",
    "skipped_modes": [],
    "training_data_hash": "sha256:3b8f13d0fb5a114cb1da56699864f101f039d01e5884ba0193acdf5fb08df642",
    "training_end_timestamp": "2026-09-08T12:03:59Z",

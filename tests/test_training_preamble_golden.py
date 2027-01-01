@@ -50,7 +50,7 @@ What is compared, through entry points the move did not rename
 
 Regenerate only on purpose, by a change meant to move a row or a number::
 
-    .venv/bin/python -m tests.test_training_preamble_golden --write
+    .venv/bin/python -m tests.test_training_preamble_golden --write --write-scripts
 """
 
 from __future__ import annotations
