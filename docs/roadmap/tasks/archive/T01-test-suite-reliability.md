@@ -1,5 +1,7 @@
 # T01 — Test-suite reliability
 
+> **Archived 2027-01-01, every item done.** New flaky tests go in [`T02-flaky-tests.md`](../T02-flaky-tests.md).
+
 Opened 2026-09-23, when the new pre-push gate (`scripts/git-hooks/pre-push`)
 first ran. A gate is only as trustworthy as the suite under the conditions it
 runs in, and on this laptop that includes other agent sessions running their

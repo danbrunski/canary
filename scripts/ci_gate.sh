@@ -99,7 +99,7 @@ rerun_serially() {
   echo "⚠ FLAKY UNDER LOAD -- failed in the parallel ${who}run, passed serially:" >&2
   local id
   for id in "$@"; do printf '    %s%s\n' "$prefix" "$id" >&2; done
-  echo "  Stamping green anyway. Record them in docs/roadmap/tasks/T01-test-suite-reliability.md." >&2
+  echo "  Stamping green anyway. Record them in docs/roadmap/tasks/T02-flaky-tests.md." >&2
   for id in "$@"; do printf '%s%s\n' "$prefix" "$id" >>"$wt/.flaky"; done
 }
 pytest_serial() { "$venv/pytest" -q -n0 -p no:cacheprovider "$@"; }

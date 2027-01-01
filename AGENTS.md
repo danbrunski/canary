@@ -233,7 +233,7 @@ to direct HTTP.
   the hook itself: git opens the connection first, and GitHub closed it during
   the gate on 2026-09-23. Tests that fail in the parallel run are re-run once
   serially. Failing again blocks the push. Passing is printed as "FLAKY UNDER
-  LOAD" and belongs in `docs/roadmap/tasks/T01-test-suite-reliability.md`.
+  LOAD" and belongs in `docs/roadmap/tasks/T02-flaky-tests.md`.
 - **After pushing, confirm CI — when CI is on.** `gh run watch` (or
   `gh run list --limit 3`), and on a red run `gh run view <id> --log-failed`.
   A red `main` is fixed before anything else is pushed. If a pushed test

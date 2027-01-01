@@ -175,9 +175,9 @@ each is a pure move: behaviour pinned by goldens captured from the pre-move code
 **Status 2026-10-13: sixteen finished checklists archived.** D05, P01,
 R01–R09, S03, W05 and W08 had every box ticked; they moved to
 [`archive/`](archive/) with their links. W00 went with them, since every W file
-is now archived. T01 stays here although it is fully ticked: `scripts/ci_gate.sh`
-and AGENTS.md send "FLAKY UNDER LOAD" reports to it, so it is a standing
-receptacle, not a finished plan. R05.16's last remainder, the deploy, was
+is now archived. T01 followed on 2027-01-01. `scripts/ci_gate.sh` and AGENTS.md
+now send "FLAKY UNDER LOAD" reports to [`T02-flaky-tests.md`](T02-flaky-tests.md),
+a standing log that is never finished. R05.16's last remainder, the deploy, was
 met when the Pi ran `896b3f7` (2026-10-04), so R05 and the R00 index went too.
 
 **Status 2026-10-04: E07, coupled engine/ECU simulator.**
@@ -282,7 +282,7 @@ driving dyno. H00 records the operator's decisions and the defaults awaiting
 confirmation.
 
 **Status 2026-09-23 — T01: test-suite reliability.**
-[`T01-test-suite-reliability.md`](T01-test-suite-reliability.md) opened when the
+[`T01-test-suite-reliability.md`](archive/T01-test-suite-reliability.md) opened when the
 new pre-push gate first ran: `tests/test_daemon.py` gives a real daemon 1–5 s
 of wall clock and fails under another session's load, then passes alone.
 
