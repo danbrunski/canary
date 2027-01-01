@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import yaml
+from pydantic import Field
 
 from src.atomic_write import atomic_write_text
 from src.collection import tuning_profile
@@ -16,6 +16,7 @@ from src.config import CanaryConfig
 from src.decode.dids import DidMap, MemoryChannel, load_did_map
 from src.decode.memory_relations import is_memory_checkable, memory_checks
 from src.file_memo import StampedCache, file_stamp
+from src.strict_model import StrictModel
 from src.vehicle.profiles import (
     active_registry,
     active_registry_path,
@@ -34,23 +35,92 @@ from src.vehicle.tune_revisions import (
     TuneRevisionRegistry,
     calibration_matches,
 )
-from src.yaml_load import load_yaml
 
 
-def operational_memory_path(config: CanaryConfig) -> Path:
-    return operational_dir(config) / "dids.yaml"
+class MemoryStamp(StrictModel):
+    """One RAM channel checked on this vehicle, on top of what the repo's catalog says."""
+
+    revision: str = Field(min_length=1)
+    #: Set when the channel was stamped without a check of its own.
+    carried_reason: str | None = None
+    #: Where the channel was when it was checked. A stamp for another address is dropped.
+    address: int
 
 
-def _seed(source: Path, destination: Path) -> Path:
-    if not destination.exists():
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, destination)
-    return destination
+class _MemoryStamps(StrictModel):
+    channels: dict[str, MemoryStamp] = Field(default_factory=dict)
 
 
-def active_memory_path(config: CanaryConfig, source: Path) -> Path:
-    override = operational_file(config, "dids.yaml")
-    return override if override is not None else source
+def memory_stamps_path(config: CanaryConfig) -> Path:
+    return operational_dir(config) / "memory_stamps.json"
+
+
+def _read_memory_stamps(config: CanaryConfig) -> dict[str, MemoryStamp]:
+    path = memory_stamps_path(config)
+    if not path.exists():
+        return {}
+    return _MemoryStamps.model_validate_json(path.read_text()).channels
+
+
+def memory_catalog(config: CanaryConfig, source: Path) -> DidMap:
+    """The repo's catalog with this vehicle's own verification stamps.
+
+    Only the stamps are stored. Until 2027-01-01 the first verify copied the whole
+    ``dids.yaml`` beside them, and nothing the repo added or corrected later reached the
+    check: the truck's copy had 70 of 140 channels, and the bench's did not name the
+    session its ECM reads RAM in (W12.E5). A ``dids.yaml`` left there is not read.
+    """
+    did_map = load_did_map(source)
+    stamps = _read_memory_stamps(config)
+    if not stamps:
+        return did_map
+    windows: dict[str, list[MemoryChannel]] = {}
+    for channel in did_map.memory:
+        windows.setdefault(channel.window or f"\x00{channel.name}", []).append(channel)
+    stamped: dict[str, MemoryStamp] = {}
+    for members in windows.values():
+        own = {
+            m.name: stamps[m.name]
+            for m in members
+            if m.name in stamps and stamps[m.name].address == m.address
+        }
+        # One reply cannot be valid under two calibrations: a window the repo has since
+        # added a channel to, or moved, goes back to the repo's stamps whole.
+        if len(own) == len(members) and len({stamp.revision for stamp in own.values()}) == 1:
+            stamped |= own
+    return did_map.model_copy(
+        update={
+            "memory": [
+                channel.model_copy(
+                    update={
+                        "verified_tune_revision": stamped[channel.name].revision,
+                        "revision_carried_reason": stamped[channel.name].carried_reason,
+                    }
+                )
+                if channel.name in stamped
+                else channel
+                for channel in did_map.memory
+            ]
+        }
+    )
+
+
+def record_memory_stamps(
+    config: CanaryConfig, source: Path, stamps: dict[str, str | None], revision: str
+) -> int:
+    """Store ``stamps`` (channel -> carry reason) as ``revision``; how many it changed."""
+    before = {channel.name: channel for channel in memory_catalog(config, source).memory}
+    merged = _read_memory_stamps(config) | {
+        name: MemoryStamp(revision=revision, carried_reason=carried, address=before[name].address)
+        for name, carried in stamps.items()
+    }
+    atomic_write_text(
+        memory_stamps_path(config),
+        _MemoryStamps(channels=merged).model_dump_json(indent=2) + "\n",
+        mkdir=True,
+    )
+    after = memory_catalog(config, source).memory
+    return sum(channel != before[channel.name] for channel in after)
 
 
 def calibration_status(config: CanaryConfig) -> dict[str, Any]:
@@ -170,8 +240,7 @@ def memory_channel_state(
 
 
 def memory_channels_payload(config: CanaryConfig, source: Path) -> dict[str, Any]:
-    path = active_memory_path(config, source)
-    did_map = load_did_map(path)
+    did_map = memory_catalog(config, source)
     try:
         registry = active_registry(config)
     except RegistryConflictError:
@@ -280,11 +349,10 @@ def memory_verify_summary(config: CanaryConfig, source: Path) -> dict[str, int]:
     rewritten (:class:`src.file_memo.StampedCache`), so a verify that just
     finished shows on the next call. The result is a copy.
     """
-    catalog_path = active_memory_path(config, source)
     verify_path = operational_file(config, "memory_verify.json")
 
     def count() -> dict[str, int]:
-        did_map = load_did_map(catalog_path)
+        did_map = load_did_map(source)
         results = _read_verify_results(config)
         counts = {"total": 0, "passed": 0, "failed": 0, "unverifiable": 0, "never_ran": 0}
         for channel in did_map.memory:
@@ -304,23 +372,15 @@ def memory_verify_summary(config: CanaryConfig, source: Path) -> dict[str, int]:
     # raises and a failure is never cached.
     return dict(
         _verify_summary_cache.get(
-            (str(catalog_path), str(verify_path)),
-            [file_stamp(catalog_path), None if verify_path is None else file_stamp(verify_path)],
+            (str(source), str(verify_path)),
+            [file_stamp(source), None if verify_path is None else file_stamp(verify_path)],
             count,
         )
     )
 
 
-def seed_operational_memory(config: CanaryConfig, source: Path) -> Path:
-    destination = operational_memory_path(config)
-    _seed(active_memory_path(config, source), destination)
-    # Validate the copy before callers are allowed to edit it.
-    DidMap.model_validate(load_yaml(destination.read_text()))
-    return destination
-
-
 __all__ = [
-    "active_memory_path",
+    "MemoryStamp",
     "active_registry",
     "active_registry_path",
     "active_registry_sources",
@@ -330,15 +390,16 @@ __all__ = [
     "last_verify_path",
     "legacy_operational_dir",
     "memory_verify_summary",
+    "record_memory_stamps",
     "record_verify_results",
     "memory_channel_state",
+    "memory_catalog",
     "memory_channels_payload",
+    "memory_stamps_path",
     "operational_dir",
     "operational_file",
-    "operational_memory_path",
     "operational_registry_path",
     "profile_dir",
-    "seed_operational_memory",
     "source_registry_path",
     "unadopted_legacy_calibration",
 ]

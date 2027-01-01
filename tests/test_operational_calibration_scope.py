@@ -21,13 +21,10 @@ from src.collection import tuning_profile
 from src.collection.vehicle_probe import probe_vehicle_info
 from src.config import CanaryConfig
 from src.control.calibration import (
-    active_memory_path,
     append_flash,
     calibration_status,
     memory_verify_summary,
-    operational_memory_path,
     record_verify_results,
-    seed_operational_memory,
 )
 from src.paths import DIDS_YAML
 from src.vehicle.profiles import (
@@ -172,28 +169,22 @@ def test_a_legacy_registry_from_another_vehicle_is_not_adopted(tmp_path: Path) -
     assert active_registry_path(xterra) == source_registry_path(xterra)
 
 
-def test_the_xterras_shared_memory_catalog_and_verify_record_are_still_read(
+def test_the_xterras_shared_verify_record_is_still_read(
     tmp_path: Path,
 ) -> None:
     base = _base(tmp_path)
     xterra, truck = _scoped(base), _scoped(base, "work-truck")
     legacy = _write_legacy_registry(base, source_registry_path(xterra)).parent
-    legacy_dids = legacy / "dids.yaml"
-    legacy_dids.write_text(DIDS_YAML.read_text())
     channel = load_yaml(DIDS_YAML.read_text())["memory"][0]["name"]
     (legacy / "memory_verify.json").write_text(
         json.dumps({channel: {"outcome": "pass", "at": "2026-09-20T00:00:00+00:00"}})
     )
 
-    assert active_memory_path(xterra, DIDS_YAML) == legacy_dids
-    assert active_memory_path(truck, DIDS_YAML) == DIDS_YAML
     assert memory_verify_summary(xterra, DIDS_YAML)["passed"] == 1
     assert memory_verify_summary(truck, DIDS_YAML)["passed"] == 0
 
-    # The first verify migrates both, merged over the legacy record.
-    assert seed_operational_memory(xterra, DIDS_YAML) == operational_memory_path(xterra)
+    # The first verify migrates it, merged over the legacy record.
     record_verify_results(xterra, {"SOMETHING_ELSE": "fail"})
-    assert active_memory_path(xterra, DIDS_YAML) == operational_memory_path(xterra)
     own = json.loads((operational_dir(xterra) / "memory_verify.json").read_text())
     assert own[channel]["outcome"] == "pass"
     assert own["SOMETHING_ELSE"]["outcome"] == "fail"
@@ -205,7 +196,7 @@ def test_the_xterras_shared_memory_catalog_and_verify_record_are_still_read(
 
 
 def _verify_only_legacy(base: CanaryConfig) -> tuple[Path, str]:
-    """What a dashboard memory *verify* leaves: dids.yaml + record, no registry."""
+    """What a dashboard memory *verify* left: its record and a catalog copy, no registry."""
     legacy = _legacy_dir(base)
     legacy.mkdir(parents=True)
     (legacy / "dids.yaml").write_text(DIDS_YAML.read_text())
@@ -226,11 +217,10 @@ def test_a_verify_only_legacy_dir_is_migrated_for_the_only_registered_profile(
     xterra = scope_config(base, profile)
 
     own = operational_dir(xterra)
-    assert (own / "dids.yaml").read_text() == (legacy / "dids.yaml").read_text()
+    assert not (own / "dids.yaml").exists()  # a copy of the repo's: never read again
     assert (own / "memory_verify.json").exists()
     marker = json.loads((own / MIGRATION_MARKER).read_text())
     assert marker["source"] == str(legacy)
-    assert active_memory_path(xterra, DIDS_YAML) == own / "dids.yaml"
     assert memory_verify_summary(xterra, DIDS_YAML)["passed"] == 1
     assert calibration_status(xterra)["legacy_calibration_unadopted"] is None
     assert (legacy / "dids.yaml").exists()  # left intact

@@ -14,7 +14,6 @@ from pydantic import BaseModel, Field
 from src.analysis.memory_verification import (
     VerifyAbortedError,
     plan_restamp,
-    restamp,
     verify_channel,
 )
 from src.collection import tuning_profile, tx_gate
@@ -24,12 +23,12 @@ from src.control.calibration import (
     active_registry,
     append_flash,
     calibration_payload,
+    memory_catalog,
     memory_channels_payload,
+    record_memory_stamps,
     record_verify_results,
-    seed_operational_memory,
 )
 from src.dashboard.app_context import AppContext, mount_router
-from src.decode.dids import load_did_map
 from src.vehicle.tune_revisions import TuneRevision
 
 #: The verifier's turn on the ECM (see ``tx_gate``).
@@ -116,8 +115,7 @@ def register_calibration_routes(app: FastAPI, ctx: AppContext) -> None:
                 status_code=409,
                 detail=f"memory verification is deferred while {name!r} is recording",
             )
-        catalog_path = seed_operational_memory(config, dids_path)
-        did_map = load_did_map(catalog_path)
+        did_map = memory_catalog(config, dids_path)
         wanted = {name.upper() for name in body.channels}
         channels = [
             channel for channel in did_map.memory if not wanted or channel.name.upper() in wanted
@@ -207,12 +205,14 @@ def register_calibration_routes(app: FastAPI, ctx: AppContext) -> None:
                 revision.revision == body.record_revision for revision in registry.revisions
             ):
                 raise HTTPException(409, "record_revision is not present in flash history")
+            # Whole windows, so one checked in part is named and left alone.
+            windows = {channel.window for channel in channels if channel.window}
             stamps, notes = plan_restamp(
-                channels,
+                [c for c in did_map.memory if c in channels or c.window in windows],
                 verdicts,
                 carry_reason=body.carry_reason,
             )
-            changed = restamp(catalog_path, stamps, body.record_revision)
+            changed = record_memory_stamps(config, dids_path, stamps, body.record_revision)
         counts = {
             outcome: sum(verdict.outcome == outcome for verdict in verdicts)
             for outcome in ("pass", "fail", "unverifiable")
@@ -222,7 +222,7 @@ def register_calibration_routes(app: FastAPI, ctx: AppContext) -> None:
             "counts": counts,
             "recorded": changed,
             "notes": notes,
-            "catalog": str(catalog_path),
+            "catalog": str(dids_path),
         }
 
     mount_router(app, router)

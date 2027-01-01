@@ -27,8 +27,9 @@ log = logging.getLogger(__name__)
 
 
 #: What the pre-R05.15 shared directory can hold: ``append_flash`` wrote the
-#: registry; a dashboard memory *verify* wrote the other two, with no registry.
-LEGACY_CALIBRATION_FILES = ("tune_revisions.yaml", "dids.yaml", "memory_verify.json")
+#: registry; a dashboard memory *verify* wrote its record, with no registry. The
+#: ``dids.yaml`` it also wrote was a copy of the repo's and is not read.
+LEGACY_CALIBRATION_FILES = ("tune_revisions.yaml", "memory_verify.json")
 #: Written into a profile's own ``operational_dir`` when it adopts the legacy
 #: directory, so the adoption survives later edits to the tracked registry or a
 #: second vehicle joining the registry.
