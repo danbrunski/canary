@@ -110,7 +110,19 @@ proven on the Pi.** H10.1 does that.
   one has none. It opened after start-up's losses, so it lost no CAN frames.
   A second drive the same day (`_capture-tuning-2026-12-29T234505`, cold start) had 0 stalls in
   the 18 minutes after the freeze, and 33 in the minute before it (H10.5).
-  **Owed (Pi):** memory flat over two hours, and after a model swap and a profile change.
+  **Memory, 2026-12-31** (bench Pi and ECM, daemon's own memory: resident less shared, one sample a
+  minute, both models scoring once a second; a 20-minute drive replayed again and again beside
+  the live bus; one dashboard's requests):
+
+  | | Daemon | |
+  |---|---|---|
+  | 2 h 10 min under that load | 490 -> 544 MB (10-minute medians) | most of it one step after an hour; +10 MB in the last 70 minutes |
+  | 12 model swaps, then 40 more | 543 -> 668, then 669 -> 706 MB | +4 MB over the last 24 |
+  | 20 capture profile changes | 706 -> 684 MB | |
+
+  The scoring process and the CAN receiver stayed at 82 and 16 MB. So swaps cost about 160 MB
+  once, and profile changes nothing. **Still open:** the two hours are not flat, and a slow leak
+  would look the same. A nine-hour run of the same process started at 21:26 to tell.
 - [x] **H10.3 A CAN socket buffer that outlasts a stall, and a counter.** Built 2026-12-29. Every
   CAN socket asks for 3 MiB (1.5 until H10.5; the kernel grants double, about 4 s of this bus) through one
   constructor, `can_bus.open_bus`, and a test refuses a bus built anywhere else.
