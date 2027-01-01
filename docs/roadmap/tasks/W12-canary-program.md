@@ -713,6 +713,8 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
   its code goes in this build; this only keeps the way open. **Agreed 2026-12-30: the TMAP waits for
   version 2**, so the truck's first start with our program changes as little as possible. The MAF
   stays the main fuel input; the TMAP corrects injector flow for boost. The order:
+  **Asked for again 2027-01-01** (operator: "I want that feature where we can introduce tmap data into
+  fueling calculations"), with the truck on our ROM. Step 1 is next.
   1. At the desk: work out the correction from recorded drives, and see whether it explains the
      measured mixture. Pressure under boost and rail pressure (F6) are still unproven inputs.
   2. Build it and prove it on the bench ECM, lost and late messages included.
