@@ -3107,7 +3107,7 @@ that closed its task checklist.
   never starts another. The daemon built every feature row itself for the six hours that were
   left, which is the load the separate process exists to take off it. `/status` showed nothing:
   `worker_fallbacks` counts the scoring process only. Why that build was slow is unknown.
-  Collection was not affected, and 39 of 32,355 ticks were missed after it.
+  Collection was not affected, and 39 of about 21,500 ticks were missed after it.
   - [ ] Start the process again after a failure, waiting longer each time.
   - [ ] Count feature-process failures in `/status` beside `worker_fallbacks`, and say whether the
     process is running.
