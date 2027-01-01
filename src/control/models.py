@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from src.config import CanaryConfig
-from src.models.manifest import manifest_path_for
+from src.models.manifest import manifest_path_for, refuse_other_scikit_learn
 
 MODEL_TYPES = {"isolation_forest", "lstm_autoencoder", "tcn_autoencoder"}
 
@@ -22,6 +22,7 @@ def publish_model_artifact(
     manifest: dict[str, Any],
 ) -> dict[str, Any]:
     """Write a model artifact + manifest to the daemon's watched path."""
+    refuse_other_scikit_learn(manifest)
     path = artifact_path(config, model_type)
     manifest_path = manifest_path_for(path)
     try:

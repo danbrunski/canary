@@ -15,7 +15,11 @@ dependencies = [
     "pyserial>=3.5",
     "pandas>=2.0",
     "pyarrow>=15.0",
-    "scikit-learn>=1.4",
+    # One version everywhere (D03.74): an Isolation Forest file is a pickle, which
+    # scikit-learn does not read across versions, and models are trained on one computer
+    # and served on another. Change it here and in constraints-dev.txt together
+    # (tests/test_model_library.py), then retrain before updating a Pi.
+    "scikit-learn==1.8.0",
     "joblib>=1.3",
     "fastapi>=0.110",
     "uvicorn>=0.27",

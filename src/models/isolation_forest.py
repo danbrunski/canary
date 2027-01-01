@@ -36,8 +36,11 @@ from src.columns import (
 from src.dataframe_utils import require_columns as _require_columns
 from src.features.feature_spec import build_feature_spec
 from src.models.manifest import (
+    SCIKIT_LEARN_KEY,
     manifest_path_for,
     read_artifact,
+    refuse_other_scikit_learn,
+    scikit_learn_version,
     validate_model_feature_spec,
     write_artifact,
 )
@@ -429,6 +432,8 @@ class IsolationForestManifest:
     #: effective ``holdout_fraction`` (0 when external sessions replaced the
     #: tail split), and the policies the calibration rows went through (A04.3).
     calibration: Mapping[str, Any] = field(default_factory=dict)
+    #: D03.74 — the scikit-learn version that wrote the pickle; ``None`` before 2027-01-01.
+    scikit_learn: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -454,6 +459,7 @@ class IsolationForestManifest:
             "skipped_modes": [mode.to_dict() for mode in self.skipped_modes],
             "calibration_sessions": list(self.calibration_sessions),
             "evaluation_sessions": list(self.evaluation_sessions),
+            **({SCIKIT_LEARN_KEY: self.scikit_learn} if self.scikit_learn else {}),
         }
 
     @classmethod
@@ -484,6 +490,7 @@ class IsolationForestManifest:
                 for mode, values in dict(data.get("mode_feature_medians") or {}).items()
             },
             calibration=dict(data.get("calibration") or {}),
+            scikit_learn=_optional_str(data.get(SCIKIT_LEARN_KEY)),
         )
 
 
@@ -1720,6 +1727,7 @@ def _build_manifest(
         model_type=MODEL_TYPE,
         model_version=version,
         created_at=created_at,
+        scikit_learn=scikit_learn_version(),
         training_data_hash=_training_data_hash(
             complete,
             feature_columns=settings.selected_features,
@@ -1910,9 +1918,24 @@ def load_isolation_forest_model(
       The forest cannot un-learn them; they stop training at the next retrain.
     """
     joblib = _joblib_module()
+    sidecar = manifest_path_for(artifact_path)
+    written = json.loads(sidecar.read_text()) if sidecar.exists() else {}
+    refuse_other_scikit_learn(written)
+
+    def unpickle(path: Path) -> Any:
+        try:
+            return joblib.load(path)
+        except (TypeError, AttributeError, ImportError) as exc:
+            # What another version's trees raise ("__cinit__() takes exactly 4 positional
+            # arguments"), from a file too old to say which version wrote it.
+            raise ValueError(
+                f"scikit-learn {scikit_learn_version()} cannot read {path}; another version "
+                f"probably wrote it ({exc})"
+            ) from exc
+
     payload = read_artifact(
         artifact_path,
-        joblib.load,
+        unpickle,
         model_type=MODEL_TYPE,
         expected_format_version=ARTIFACT_FORMAT_VERSION,
     )

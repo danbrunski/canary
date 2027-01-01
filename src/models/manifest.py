@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Callable, Mapping
+from importlib import metadata
 from pathlib import Path
 from typing import Any, Literal
 
@@ -297,6 +298,30 @@ def compatibility_report(
         "running_model_version": running_manifest.model_version,
         "candidate_model_version": candidate_manifest.model_version,
     }
+
+
+#: The manifest key naming the scikit-learn version a model was trained with.
+SCIKIT_LEARN_KEY = "scikit_learn"
+
+
+def scikit_learn_version() -> str:
+    """The version installed here, without importing it."""
+    return metadata.version("scikit-learn")
+
+
+def refuse_other_scikit_learn(manifest: Mapping[str, Any]) -> None:
+    """Refuse a model pickled by another scikit-learn than this computer's (D03.74).
+
+    A manifest from before 2027-01-01 names none, and passes: only loading can tell.
+    """
+    trained = manifest.get(SCIKIT_LEARN_KEY)
+    here = scikit_learn_version()
+    if trained is not None and str(trained) != here:
+        raise ManifestValidationError(
+            f"the model was trained with scikit-learn {trained} and this computer has {here}; "
+            "its file can only be read by the version that wrote it. Install "
+            f"scikit-learn {trained} here, or train the model again with {here}"
+        )
 
 
 def manifest_path_for(artifact_path: Path) -> Path:
