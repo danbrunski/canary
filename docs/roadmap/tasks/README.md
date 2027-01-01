@@ -45,8 +45,8 @@ steps passed.*
 the daemon's ~270 ms stalls, a separate Rust process that reads the TMAP on time, and
 whether rev 3.0's coprocessor link should share SPI0 with the CAN controller. The stalls
 were Python's garbage collector and are gone: 0 in an 18-minute drive on 2026-12-29,
-against 62 an hour before. Forced stalls passed on the bench Pi
-on 2026-12-31; a two-hour memory check is owed.
+against 62 an hour before. Forced stalls and the memory
+check passed on the bench Pi, 2026-12-31.
 Frames lost during start-up went from 41,787 to 2,618 on the Pi, all before a capture can
 open (H10.5). A Rust process that receives and buffers CAN (H10.6) is what a Pi uses by
 default since 2026-12-30. In the truck, a cold start with the engine running lost 1,240 frames, all

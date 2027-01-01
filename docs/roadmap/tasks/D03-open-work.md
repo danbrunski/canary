@@ -3100,6 +3100,18 @@ that closed its task checklist.
   - [ ] Record the version in the model's manifest, and refuse a mismatch with both
     versions named, at upload as well as at load.
   - [ ] Check which version the truck's Pi runs before its next full update.
+- [ ] **D03.75 One slow feature build ends the feature process for good, and nothing shows it.**
+  Seen 2027-01-01 on the bench Pi, three hours into H10.2's overnight run: one build passed its
+  3 s limit (`FEATURE_BUILD_TIMEOUT_TICKS`), the log said `live feature worker failed for tick
+  10875; falling back to a thread`, and `_disable_feature_executor` (`src/daemon/inference.py`)
+  never starts another. The daemon built every feature row itself for the six hours that were
+  left, which is the load the separate process exists to take off it. `/status` showed nothing:
+  `worker_fallbacks` counts the scoring process only. Why that build was slow is unknown.
+  Collection was not affected, and 39 of 32,355 ticks were missed after it.
+  - [ ] Start the process again after a failure, waiting longer each time.
+  - [ ] Count feature-process failures in `/status` beside `worker_fallbacks`, and say whether the
+    process is running.
+  - [ ] Look for the same log line in the truck's journal.
 - [~] **D03.72 A daemon restarted while parked forgets the truck was driven.**
   The idle shutdown arms only after a vehicle has been seen this uptime. A
   restarted daemon took that from the CANary-PWR's crank record, and on

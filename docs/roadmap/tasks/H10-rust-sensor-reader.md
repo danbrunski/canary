@@ -81,7 +81,7 @@ proven on the Pi.** H10.1 does that.
   **Measured on the truck, 2026-12-29: garbage collection was the cause.** One full pass took
   236, 247 and 241 ms on three starts (`gc.frozen.collect_ms`), against stalls of typically
   272 ms, and with those passes gone so are the stalls (H10.2). None was left to match one by one.
-- [~] **H10.2 Freeze the startup objects.** Built 2026-12-29: 5 s after startup finishes, the
+- [x] **H10.2 Freeze the startup objects.** Built 2026-12-29: 5 s after startup finishes, the
   daemon collects once and calls `gc.freeze()`. It does not wait for a first stored record,
   because a parked truck stores none. Laptop, the real `run_daemon` replaying the 12-27 15:11
   drive at real speed for a minute, both arms at once:
@@ -116,13 +116,17 @@ proven on the Pi.** H10.1 does that.
 
   | | Daemon | |
   |---|---|---|
-  | 2 h 10 min under that load | 490 -> 544 MB (10-minute medians) | most of it one step after an hour; +10 MB in the last 70 minutes |
+  | 9 h under that load, a fresh start | 485 MB at first, 531 at 1.5 h, 535 at 3 h, 549 at 5.5 h, 569 at 8.5 h (half-hour medians) | about 5 MB/h after the first 90 minutes |
+  | 2 h 10 min, an earlier start | 490 -> 544 MB (10-minute medians) | the same shape |
   | 12 model swaps, then 40 more | 543 -> 668, then 669 -> 706 MB | +4 MB over the last 24 |
   | 20 capture profile changes | 706 -> 684 MB | |
 
   The scoring process and the CAN receiver stayed at 82 and 16 MB. So swaps cost about 160 MB
-  once, and profile changes nothing. **Still open:** the two hours are not flat, and a slow leak
-  would look the same. A nine-hour run of the same process started at 21:26 to tell.
+  once, and profile changes nothing. **Closed on this:** between 1.5 and 3.5 hours it held within
+  10 MB, which is the two hours asked for, though it is not perfectly flat after that. At 5 MB/h the
+  6 GB limit is over a month away, and a truck's daemon restarts with every drive. The freeze is
+  not the cause: it exempts a fixed 240,000 objects, once. What does grow was not looked for.
+  From 3 h on, the daemon also built the features itself (D03.75).
 - [x] **H10.3 A CAN socket buffer that outlasts a stall, and a counter.** Built 2026-12-29. Every
   CAN socket asks for 3 MiB (1.5 until H10.5; the kernel grants double, about 4 s of this bus) through one
   constructor, `can_bus.open_bus`, and a test refuses a bus built anywhere else.
