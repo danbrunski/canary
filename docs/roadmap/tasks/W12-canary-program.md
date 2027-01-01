@@ -362,10 +362,13 @@ the truck is the first real test of the whole program.
     11, 14, 15, then 8 (753,664 bytes) going in, the same six coming back; boot untouched and both
     checksums right. Of the mapped tables both programs have, 107 are identical; only High Det (80
     of 256 cells, 1-3 counts less) and its latch threshold differ.
-  - [~] **The truck's Pi is set up** (2027-01-01): kernel, entry tool and the `ecu_flash` block, as on
+  - [x] **The truck's Pi is set up** (2027-01-01): kernel, entry tool and the `ecu_flash` block, as on
     the bench, and `bc186b9e` in its library beside `a9a02423`. `rom_map_lookup` is not needed there.
-    Owed: a daemon restart to load it, then every row of `GET /control/ecu/flash` with the key on and
-    the engine off.
+    Key on, engine off after the restart (22:28Z): all 12 rows of `GET /control/ecu/flash` pass, the
+    ECM reads `1ZS44A00000`, patched, with fingerprint `34229c47…` (the way back's own), no trouble
+    codes, 12.2-12.45 V, 20 of 100 erases on sectors 8 and 15.
+  - [ ] Rehearse `bc186b9e` on the truck, on the operator's yes: UpRev's program straight to ours has
+    never run on hardware.
 - [ ] **E3.** Key on, engine off: tables, identity, trouble codes. Then idle, then a short
   drive without boost, then a normal one, against the last drives on `20261228-2`.
   - [ ] At idle, before the first drive: `/status` `did_profile.memory_session.session` says `0xC0` and
