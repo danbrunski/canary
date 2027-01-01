@@ -13,10 +13,10 @@ from src.collection.isotp import ObdResponse
 from src.collection.obd_reading import ObdReading
 from src.collection.obd_scheduler import PollRequest
 from src.collection.obd_scheduler.spec import SessionControlResult
-from src.collection.window_session import WindowSession
+from src.collection.window_session import RETRY_SECONDS, WindowSession
 from src.decode.dids import did_access
 from src.validation.scripted_ecu import SessionReply
-from tests.capture_builders import MEMORY, MODE01, window_profile, window_run
+from tests.capture_builders import CYCLE_S, MEMORY, MODE01, window_profile, window_run
 from tests.capture_round_fakes import FakeClock, install_clock
 
 CONTINUOUS = {
@@ -85,17 +85,38 @@ def test_every_channel_is_read_on_an_ecm_that_refuses_ram_there(
     assert all(got[name] >= 0.75 * truck[name] for name in MODE01), (got, truck)
 
 
-def test_the_did_session_is_asked_only_until_it_has_refused_once(clock: FakeClock) -> None:
+def test_an_ecm_that_always_refuses_is_asked_again_only_now_and_then(clock: FakeClock) -> None:
     run = _Run(clock, window_profile(), memory_session=0xFB, ecu=BENCH)
-    session, refused = 0x81, 0
-    for body in run.services:
+    session, refused = 0x81, []
+    for at, body in zip((at for at, _ in run.requests), run.services, strict=True):
         if body[0] == 0x10:
             session = body[1]
         elif body[0] == 0x23:
-            refused += session != 0xFB
+            if session != 0xFB:
+                refused.append(at)
         elif body[0] == 0x22:
             assert session == 0xC0
-    assert refused == 1
+    waits = [b - a for a, b in zip(refused, refused[1:], strict=False)]
+    assert min(waits) >= RETRY_SECONDS
+    assert max(waits) <= RETRY_SECONDS + CYCLE_S  # the next window after it is due
+
+
+@pytest.mark.parametrize("update", [{}, CONTINUOUS], ids=["windows", "continuous"])
+def test_a_refusal_that_clears_ends_the_switches(clock: FakeClock, update: dict[str, Any]) -> None:
+    """The truck's ECM refused in 0xC0 just after it started, and the switches stayed on."""
+    clears = clock.monotonic() + 8.0
+    run = _Run(
+        clock,
+        window_profile(**update),
+        memory_session=0xFB,
+        ecu={**BENCH, "memory_refused_until": clears},
+    )
+    assert run.status["session"] == "0xC0"
+    settled = clears + RETRY_SECONDS + 2
+    after = [b for (at, _), b in zip(run.requests, run.services, strict=True) if at > settled]
+    assert any(body[0] == 0x23 for body in after)
+    assert b"\x10\xfb" not in after
+    assert run.sent(b"\x10\xfb") > 0
 
 
 def test_without_a_memory_session_nothing_is_tried(clock: FakeClock) -> None:
@@ -130,14 +151,23 @@ LOST = QueryResult(interrupted=True)
 
 
 class _Ecm:
-    def __init__(self, **sessions: SessionControlResult) -> None:
+    def __init__(self) -> None:
         self.entered: list[int] = []
-        self.replies = {int(k[1:], 16): v for k, v in sessions.items()}
+        self.replies: dict[int, SessionControlResult] = {}
         self.session = WindowSession(0xC0, 0xFB, self._enter)
 
     def _enter(self, session: int) -> SessionControlResult:
         self.entered.append(session)
         return self.replies.get(session, SessionControlResult(ok=True))
+
+    def needs_switch(self) -> _Ecm:
+        """Learn it the way the poller does: refused in 0xC0, answered in 0xFB."""
+        self.ask(RAM, REFUSED, ANSWER)
+        self.ask(DID, ANSWER)
+        assert self.session.memory_needs_switch
+        self.entered.clear()
+        self.session.take_sent()
+        return self
 
     def ask(self, request: PollRequest, *answers: QueryResult) -> QueryResult:
         left = list(answers)
@@ -174,22 +204,62 @@ def test_consecutive_ram_reads_share_one_switch() -> None:
     ecm.ask(DID, ANSWER)
     ecm.ask(RAM, ANSWER)
     assert ecm.entered == [0xFB, 0xC0, 0xFB]
-    assert (ecm.session.take_sent(), ecm.session.take_sent()) == (3, 0)
+    # Three session requests, and the first read sent a second time.
+    assert (ecm.session.take_sent(), ecm.session.take_sent()) == (4, 0)
+
+
+def test_the_did_session_is_asked_again_and_kept_if_it_answers(clock: FakeClock) -> None:
+    ecm = _Ecm().needs_switch()
+    clock.now += RETRY_SECONDS
+    assert ecm.ask(RAM, ANSWER) is ANSWER
+    assert ecm.entered == [] and not ecm.session.memory_needs_switch
+    assert ecm.session.take_sent() == 0
+
+
+def test_a_retry_that_is_refused_again_still_reads_the_channel(clock: FakeClock) -> None:
+    ecm = _Ecm().needs_switch()
+    clock.now += RETRY_SECONDS
+    assert ecm.ask(RAM, REFUSED, ANSWER) is ANSWER
+    assert ecm.entered == [0xFB] and ecm.session.memory_needs_switch
+    assert ecm.session.take_sent() == 2
+    assert ecm.ask(RAM, ANSWER) is ANSWER  # not asked again until the next retry
+    assert ecm.entered == [0xFB]
+
+
+def test_a_window_of_ram_alone_leaves_the_memory_session_to_ask(clock: FakeClock) -> None:
+    ecm = _Ecm().needs_switch()
+    ecm.ask(RAM, ANSWER)
+    clock.now += RETRY_SECONDS
+    ecm.ask(RAM, ANSWER)
+    assert ecm.entered == [0xFB, 0xC0] and not ecm.session.memory_needs_switch
+
+
+@pytest.mark.parametrize(("answer", "asked_again"), [(SILENT, False), (LOST, True)])
+def test_no_answer_to_a_retry_changes_nothing(
+    clock: FakeClock, answer: QueryResult, asked_again: bool
+) -> None:
+    """A cut-off one is asked again at once, a silent one at the next retry."""
+    ecm = _Ecm().needs_switch()
+    clock.now += RETRY_SECONDS
+    assert ecm.ask(RAM, answer) is answer
+    assert ecm.entered == [] and ecm.session.memory_needs_switch
+    ecm.ask(RAM, ANSWER)
+    assert ecm.session.memory_needs_switch is not asked_again
 
 
 def test_a_read_cut_off_by_another_tester_is_still_owed() -> None:
     ecm = _Ecm()
     assert ecm.ask(RAM, REFUSED, LOST).interrupted
     assert not ecm.session.memory_needs_switch
-    taken = _Ecm(xFB=SessionControlResult(ok=False, interrupted=True))
-    taken.session.memory_needs_switch = True
+    taken = _Ecm().needs_switch()
+    taken.replies[0xFB] = SessionControlResult(ok=False, interrupted=True)
     result = taken.ask(RAM)
     assert (result.sent, result.interrupted) == (False, True)
 
 
 def test_a_silent_switch_may_have_happened_so_the_next_did_asks_for_its_session() -> None:
-    ecm = _Ecm(xFB=SessionControlResult(ok=False), xC0=SessionControlResult(ok=False))
-    ecm.session.memory_needs_switch = True
+    ecm = _Ecm().needs_switch()
+    ecm.replies = dict.fromkeys((0xFB, 0xC0), SessionControlResult(ok=False))
     assert ecm.ask(RAM).response is None
     assert ecm.entered == [0xFB, 0xC0]
     ecm.replies.clear()

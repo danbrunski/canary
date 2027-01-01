@@ -9,14 +9,17 @@ The handler always reads in the session ``access.memory_session`` names (0xFB), 
 DIDs are refused.
 
 So RAM is asked for in the DID session first, as always. Only an ECM that refuses it there
-with 0x22 and answers the same read in the memory session gets the switches, from then on:
-about 1 ms each (measured 2027-01-01). Every window request goes through
-:meth:`WindowSession.ready`, so none is sent in a session that refuses it.
+with 0x22 and answers the same read in the memory session gets the switches, about 1 ms
+each (measured 2027-01-01). Every window request goes through :meth:`WindowSession.ready`,
+so none is sent in a session that refuses it, but for one RAM read every
+``RETRY_SECONDS``: the truck's ECM refuses RAM in 0xC0 just after it starts and answers
+soon after, and one early read used to keep the switches on until the daemon restarted.
 """
 
 from __future__ import annotations
 
 import logging
+import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
@@ -28,6 +31,10 @@ from src.collection.obd_scheduler import PollRequest
 from src.collection.obd_scheduler.spec import SessionControlResult
 
 log = logging.getLogger(__name__)
+
+#: How long the switches stay before RAM is asked for in the DID session again. An ECM
+#: that always refuses there, like the bench ECM, pays one refused read each time.
+RETRY_SECONDS = 5.0
 
 
 class WindowSession:
@@ -48,7 +55,8 @@ class WindowSession:
         self._current = did_session
         #: RAM was refused in the DID session and answered in the memory session.
         self.memory_needs_switch = False
-        #: Session requests sent here since :meth:`take_sent`, for the budget.
+        self._retry_at = 0.0
+        #: Requests sent here beyond the one asked for, since :meth:`take_sent`, for the budget.
         self._sent = 0
         self._switches = 0
         self._refusals: Counter[str] = Counter()
@@ -65,12 +73,16 @@ class WindowSession:
         """``query()``, in the session ``request`` is answered in."""
         if not request.in_session_window and request.kind != "identification":
             return query()
-        failed = self.ready(memory=request.kind == "memory")
+        memory = request.kind == "memory"
+        retry = memory and self.memory_needs_switch and time.monotonic() >= self._retry_at
+        failed = self.ready(memory=memory and not retry)
         if failed is not None:
             return failed
         result = query()
+        if retry:
+            return self._retried(result, query)
         if (
-            request.kind != "memory"
+            not memory
             or result.negative_response_code != NRC_CONDITIONS_NOT_CORRECT
             or self._memory_session is None
             or self._current != self._did_session
@@ -80,12 +92,14 @@ class WindowSession:
         if self._switch(self._memory_session) is not None:
             self._switch_back()
             return result
+        self._sent += 1
         again = query()
         if again.response is None:
             self._switch_back()
             # Not heard out is not a refusal: the read is still owed.
             return again if again.interrupted else result
         self.memory_needs_switch = True
+        self._retry_at = time.monotonic() + RETRY_SECONDS
         log.info(
             "the ECM refuses RAM reads in session 0x%02X and answers them in 0x%02X: "
             "switching around them",
@@ -93,6 +107,26 @@ class WindowSession:
             self._memory_session,
         )
         return again
+
+    def _retried(self, result: QueryResult, query: Callable[[], QueryResult]) -> QueryResult:
+        """What a RAM read asked in the DID session again says about the switches."""
+        if result.interrupted:
+            return result  # no verdict: the next read asks again
+        self._retry_at = time.monotonic() + RETRY_SECONDS
+        if result.response is not None:
+            self.memory_needs_switch = False
+            log.info(
+                "the ECM answers RAM reads in session 0x%02X again: no more switching",
+                self._did_session or 0,
+            )
+            return result
+        if result.negative_response_code is None:
+            return result  # silence says nothing about the session
+        failed = self.ready(memory=True)
+        if failed is not None:
+            return failed
+        self._sent += 1
+        return query()
 
     def ready(self, *, memory: bool) -> QueryResult | None:
         """Get into the session a request needs. ``None`` when the ECM is in it, else

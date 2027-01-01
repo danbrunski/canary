@@ -20,6 +20,7 @@ from src.collection import (
     can_obd_loop,
     obd_response_decode,
     tuning_profile,
+    window_session,
 )
 from src.collection.obd_scheduler import AUTO_MISS_BACKOFF_SECONDS
 from src.collection.obd_scheduler import cadence as scheduler_cadence
@@ -79,6 +80,7 @@ def install_clock(monkeypatch: pytest.MonkeyPatch, clock: FakeClock) -> None:
         obd_response_decode,
         scheduler_cadence,
         tuning_profile,
+        window_session,
     ):
         monkeypatch.setattr(module, "time", clock)
 

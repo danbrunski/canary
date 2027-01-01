@@ -171,6 +171,8 @@ class ScriptedEcu:
     ``on_send`` hook) to model a key-off or a late wake-up;
     ``memory_session`` models the bench ECM (W12.E5): service 0x23 is refused
     ``7F 23 22`` in every other session, and Mode 22 is refused in that one.
+    ``memory_refused_until`` ends that at a clock time, as the truck's ECM does
+    soon after it starts: from then on RAM and DIDs are answered in one session.
     ``session_pending_frames`` sends that many ``7F 10 78`` (responsePending)
     before each session-control reply. ``did_values`` answers Mode 22 per DID
     (``12 34`` otherwise), and ``dtc_responses`` answers Mode 03/07/0A with
@@ -227,6 +229,7 @@ class ScriptedEcu:
         dtc_responses: Mapping[int, bytes] | None = None,
         session_pending_frames: int = 0,
         memory_session: int | None = None,
+        memory_refused_until: float = float("inf"),
         silent_memory: Iterable[int] = (),
     ) -> None:
         self.clock = clock
@@ -264,6 +267,7 @@ class ScriptedEcu:
         self.dtc_responses = dict(dtc_responses or {})
         self.session_pending_frames = session_pending_frames
         self.memory_session = memory_session
+        self.memory_refused_until = memory_refused_until
         self.silent_memory = frozenset(silent_memory)
         self.broadcast_seq = 0
         self.mode01_answered = 0
@@ -393,7 +397,11 @@ class ScriptedEcu:
                 nrc = NRC_SERVICE_NOT_SUPPORTED_IN_SESSION
                 self._queue([bytes([0x03, 0x7F, 0x23, nrc, 0, 0, 0, 0])], now)
                 return
-            if self.memory_session is not None and self._session != self.memory_session:
+            if (
+                self.memory_session is not None
+                and self._session != self.memory_session
+                and now < self.memory_refused_until
+            ):
                 self._queue([bytes([0x03, 0x7F, 0x23, 0x22, 0, 0, 0, 0])], now)
                 return
             self._last_diag_at = now

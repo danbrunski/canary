@@ -433,6 +433,11 @@ the truck is the first real test of the whole program.
     read in `FB` gets the switches, one a window. The truck's requests stay as they were: the
     recorded bus traces did not change. If `FB` is refused, the DIDs go on and `/status`
     `did_profile.memory_session` names the code.
+  - [x] **The switches ended only with the daemon.** The truck's ECM also refuses in `C0` just after
+    it starts (22:26:41Z and, after the flash, 22:36:12Z on 2027-01-01) and answers there minutes
+    later, so one early read left the poller switching for the whole drive. Now it asks in `C0` again
+    every 5 s with one read and stays there once the ECM answers. The bench ECM pays one refused
+    request each time. `test_a_refusal_that_clears_ends_the_switches`.
   - [x] `POST /control/memory-channels/verify` switches the same way (2027-01-01), and a refusal in
     both sessions is named with its code (`reads_refused`). On the bench ECM, 10 samples: all 36
     channels that have a check were read 10 of 10 times, in 2.7 s for the lot. One passes

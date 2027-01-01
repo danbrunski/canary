@@ -181,7 +181,8 @@ phase is ever polled through.
 
 `did_profile.memory_session` (W12.E5) — where RAM reads (`0x23`) are sent. They go in the DID
 session, unless the ECM refuses them there and answers in the session `access.memory_session`
-names in `data/dids.yaml`:
+names in `data/dids.yaml`. The DID session is then tried again with one read every 5 s, and kept
+once the ECM answers there: the truck's ECM refuses for a while after it starts.
 
 | key | meaning |
 |---|---|
