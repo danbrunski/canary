@@ -102,6 +102,7 @@ _INSTALLED_UNIT_FILES = (
     "canary-chrony-pps.service",
     "can0.service",
     "70-canable-can0.rules",
+    "70-canary-spi-awake.rules",
     "canary-provision.service",
     "canary-update.path",
     "canary-update.service",
@@ -1055,6 +1056,19 @@ def test_can0_comes_up_on_every_boot(installer: Installer) -> None:
     assert 'ENV{SYSTEMD_WANTS}+="can0.service"' in rule.read_text()
     assert "systemctl enable can0.service" in installer.calls("systemctl enable")
     assert not [c for c in installer.calls("systemctl start") if "can0" in c]
+
+
+def test_the_spi_controller_is_kept_awake(installer: Installer) -> None:
+    """Suspended after every message by an ordinary-priority worker, it made the
+    CAN controller's real-time thread wait behind busy programs (H10.10)."""
+    installer.run()
+
+    rule = installer.root / "etc" / "udev" / "rules.d" / "70-canary-spi-awake.rules"
+    assert 'ATTR{power/control}="on"' in rule.read_text()
+    trigger = "--action=change --property-match=OF_COMPATIBLE_0=snps,dw-apb-ssi"
+    assert [c for c in installer.calls("udevadm trigger") if trigger in c], (
+        "applies without a reboot"
+    )
 
 
 def test_phone_setup_update_and_first_boot_units_are_installed(installer: Installer) -> None:

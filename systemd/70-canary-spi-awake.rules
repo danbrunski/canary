@@ -1,0 +1,10 @@
+# udev rule: keep the Pi 5's SPI controllers awake (H10.10, 2026-12-31).
+#
+# Linux suspends the controller after every message, in an ordinary-priority
+# kernel worker. The CAN controller's real-time thread starts the next message
+# some microseconds later and then has to wait for that worker, which can be
+# queued behind any busy program. Seen in a trace: 3.5 ms for a 0.03 ms read.
+# The HAT's ADC shares the controller and waits with it. Kept awake, a message
+# never depends on a worker. Installed by scripts/install_pi.sh.
+
+ACTION!="remove", SUBSYSTEM=="platform", ENV{OF_COMPATIBLE_0}=="snps,dw-apb-ssi", ATTR{power/control}="on"

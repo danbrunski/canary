@@ -186,6 +186,9 @@ install -m 0644 "${CANARY_HOME}/systemd/canary-mcp.service" \
 install -m 0644 "${CANARY_HOME}/systemd/can0.service" "$(dirname "${CANARY_SERVICE}")/can0.service"
 install -m 0644 "${CANARY_HOME}/systemd/70-canable-can0.rules" \
   "${ROOT}/etc/udev/rules.d/70-canable-can0.rules"
+# The SPI controller the CAN chip and the ADC share stays awake between messages.
+write_managed spi-awake "${ROOT}/etc/udev/rules.d/70-canary-spi-awake.rules" \
+  <"${CANARY_HOME}/systemd/70-canary-spi-awake.rules"
 # UPS power-loss auto-shutdown watchdog (Geekworm X1202). Independent of the
 # canary daemon; self-disarms when no UPS is present. Runs on system python3
 # (uses lgpio), not the venv.
@@ -480,6 +483,9 @@ fi
 
 systemctl daemon-reload
 udevadm control --reload || true
+if [[ -n "${CONFIG_CHANGED[spi-awake]:-}" ]]; then
+  udevadm trigger --action=change --property-match=OF_COMPATIBLE_0=snps,dw-apb-ssi || true
+fi
 systemctl enable can0.service
 systemctl enable canary.service
 systemctl enable canary-mcp.service

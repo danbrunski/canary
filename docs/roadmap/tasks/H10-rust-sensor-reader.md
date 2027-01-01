@@ -382,27 +382,29 @@ Three things open the chip today besides the collector:
     below both programs: more Rust or a higher priority in user space cannot fix it.
   - **In a 20 s trace without a stall,** no message waited over 0.22 ms for the bus. The ADC held
     it 11 % of the time (224 µs a burst, not the 75 µs assumed) and CAN 20 %.
-  - **What the four stalls share** (12:44:01, 12:45:01, 20:36:25, and a small one at 20:39:59):
-    the key was on, the laptop was on the Ethernet cable, and each began within 0.2 s of a login
-    session closing. The first three sessions had held 510 to 918 MB, after a `canary-update`.
-  - **Not reproduced the same evening,** on the truck's Pi parked (the ADC reader as detector,
-    kernel 6.18.50) or on the bench Pi (700 CAN frames/s, 6.18.65), both on Wi-Fi: daemon
-    restarts, closing a session that had read 0.5 GB, 40 quick session closings on each, a job
-    that wrote 60,000 files, and a full `canary-update` whose session closed as it ended. Nor,
-    with the key on and the cable in, by one session closing after 0.9 GB of reads.
-  - **Processor 0 is the suspect, not proven.** It handles the SPI, CAN, Ethernet and SD card
-    interrupts, and the ADC thread ran on time on another processor while it waited. Holding
-    processor 0 at real-time priority 90 (bench) did not disturb CAN: interrupts still get in and
-    the driver's thread moves. So the cause has to keep interrupts out.
-  - **The interrupts can be moved:** writing 4 to `smp_affinity` of `1f00050000.spi` and `spi0.0`
-    puts both on processor 2 at once, with no frame lost (bench). Not adopted, since nothing yet
-    shows that it cures the stall.
-  - **Next: key on, engine off, laptop on the cable,** `trap.py` running (it freezes a trace of all
-    four processors when CAN goes quiet for 60 ms), then `canary-update --full` and a logout. If
-    it stalls, read what held processor 0, move the interrupts and repeat. Scripts and data:
-    `~/canary-data/2026-12-30-truck-adc/`.
+  - **A cause, found 2026-12-31: the SPI controller slept between messages.** Linux suspends it
+    after each message in an ordinary-priority kernel worker. The CAN controller's real-time
+    thread, starting the next message, has to wait for a suspend already under way, and that
+    worker can be queued behind any busy program. Caught in a trace on the truck: 3.5 ms for a
+    0.03 ms read. Bench, processors loaded, 200 s in alternating 9 s blocks: 117 of 318,507
+    messages over 2 ms with sleep allowed, 0 of 318,844 without.
+  - **Fixed** by `systemd/70-canary-spi-awake.rules` (`power/control` = `on`), installed by
+    `install_pi.sh`.
+  - **Not proven to cure the long stall.** It has not been caught in a trace. Each of its reads
+    took about 20 ms, longer than any the bench load produced. It has hit five times, each time
+    with the key on and within 0.2 s of a login session's slice being removed: 2026-12-30 12:44:01,
+    12:45:01, 20:36:25 and 20:39:59 (small), and 2026-12-31 16:05:16, over Wi-Fi, so the Ethernet
+    cable is not needed (4 overflows, reads up to 54 ms).
+  - **Not reproduced** by restarts, 40 quick session closings, 60,000 files written, or a full
+    update and logout, on the bench or with the truck parked (also with the caches dropped first),
+    nor by a second update with the key on. None came while the engine ran on 2026-12-31.
+  - **Moving the interrupts to processor 2 did not help:** alternated every 5 minutes on that
+    drive, 16 slow calls in 666,000 bursts there against 15 in 762,000 on processor 0. Dropped.
+  - **Next:** `watch.py` stays on the truck's Pi and keeps a trace of any stall (40 ms of quiet, or
+    an overflow). With the key on, repeat update and logout with the fix in. Scripts and data:
+    `~/canary-data/2026-12-30-truck-adc/` and `~/canary-data/2026-12-31-truck-drive/`.
 
-- [ ] **H10.11 One drive (truck)** of 30 minutes or more, with boost, on the simplest setup that
+- [~] **H10.11 One drive (truck)** of 30 minutes or more, with boost, on the simplest setup that
   passed. This also closes H08.10.
 
 **Pass, on the drive:**
@@ -414,6 +416,11 @@ Three things open the chip today besides the collector:
 E. A late start with a normal SPI call means scheduling: that is the only case where trying a
 real-time kernel makes sense. It needs no patch, since the option has been in mainline since
 6.12, but it does need a different kernel build and a re-check of the HAT's drivers.
+
+  **First drive, 2026-12-31:** 47.6 minutes of engine running in six legs, with boost. 1.43 million
+  bursts, none more than 2 ms late, 12 slots missed, no CAN overflow. Stored at 100 Hz with no gap
+  over 11 ms. **One criterion failed:** 31 SPI calls took over 2 ms (longest about 4.4 ms). That is
+  the sleeping controller (H10.10), fixed afterwards; a drive with the fix is owed.
 
 ## Part D — Sending it over CAN
 
