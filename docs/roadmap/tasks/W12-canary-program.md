@@ -714,9 +714,14 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
   version 2**, so the truck's first start with our program changes as little as possible. The MAF
   stays the main fuel input; the TMAP corrects injector flow for boost. The order:
   **Asked for again 2027-01-01** (operator: "I want that feature where we can introduce tmap data into
-  fueling calculations"), with the truck on our ROM. Step 1 is next.
-  1. At the desk: work out the correction from recorded drives, and see whether it explains the
-     measured mixture. Pressure under boost and rail pressure (F6) are still unproven inputs.
+  fueling calculations"), with the truck on our ROM. Step 1 is done, step 2 is next.
+  1. **Done 2027-01-01** ([analysis](../../../data/analyses/2027-01-01-tmap-injector-flow.md)). In
+     boost the ECM assumes about 16 kPa of vacuum, so the injectors flow 5.5 % less than it thinks
+     (4.0-7.4 %). The mixture follows it within a drive, at 1.5-2 times the calculated size, but it
+     is not the main cause of the mixture error. The present tables already carry the average, so the
+     TMAP should correct only the *difference* from the boost they were tuned at: losing the sensor
+     then leaves today's tune. At home a table could hold all but about 0.6 %; the gain is with
+     altitude, heat or more boost. Pressure under boost and rail pressure (F6) are still unproven.
   2. Build it and prove it on the bench ECM, lost and late messages included.
   3. In the truck, the ECM works the correction out and reports it but does not use it.
   4. Turned on, with small limits.

@@ -574,6 +574,9 @@ First-start monitoring, in order, each step gated on the one before:
   engine, and the fueling has been leaned out without it. The ECM has no rail sensor: its
   pressure correction assumes 350 kPa and estimates a vacuum. Calculated, not measured: boost
   at home (about 31 kPa) costs 4-5 % of injector flow, and a 5 psi sag would cost about 5 % more.
+  *2027-01-01:* against the TMAP it is 5.5 % (4.0-7.4 %), because the ECM assumes about 16 kPa of vacuum
+  in boost. The mixture leans by 1.5-2 times that, which a sagging rail would explain and so would a
+  MAF curve error ([analysis](../../data/analyses/2027-01-01-tmap-injector-flow.md)). F6.2 decides.
   - [ ] **F6.1 Refit the gauge (operator).** The adapter for the new rail, then the gauge on the
     HAT (H08.11) or back on the USB ADC. **Read it before it goes on the rail**, open to the air
     with the key on: that is the zero check F0 and M01.15 still owe, and it is easiest now while
