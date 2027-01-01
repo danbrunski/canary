@@ -385,7 +385,7 @@ the truck is the first real test of the whole program.
     `…T224743` (right).
     - [ ] Have a finished flash say so: key off for 30 s before starting, in the job's result and on the
       page, until the ECM has been seen asleep.
-- [ ] **E3.** Key on, engine off: tables, identity, trouble codes. Then idle, then a short
+- [x] **E3.** Key on, engine off: tables, identity, trouble codes. Then idle, then a short
   drive without boost, then a normal one, against the last drives on `20261228-2`.
   - [x] Key on, engine off: tables, identity and trouble codes, all as expected (2027-01-01).
   - [x] Warm idle after the key cycle (2027-01-01 22:47:43Z, 85 s, 73-75 °C): 750-762 rpm, 17.0°,
@@ -393,6 +393,14 @@ the truck is the first real test of the whole program.
   - [x] At idle, before the first drive: `/status` `did_profile.memory_session.session` says `0xC0` and
     a `tuning` capture fills its `mem:` channels. `0xFB` means the poller is switching (E5), which
     is unproven while moving: look at that before driving.
+  - [x] First drive, 2027-01-01 22:57-23:28Z (`_capture-tuning-2027-01-01T225754`), to 4,525 rpm,
+    89 % pedal and 29.5 kPa of boost, against four drives on `20261228-2`:
+    - Timing: the same. Median difference 0.0° over 48 rpm and load cells, and over the 18 heavier ones.
+    - Knock: retard 0 on every read. Worst reading 0.52 of its threshold under load and 0.75 at light
+      load (0.60 and 0.62 before).
+    - Mixture in enrichment: median 1.8 % lean of target (0.5 % before), within the usual spread between
+      drives. Two reads at 3,300-3,700 rpm as the pedal went to half were 3-9 % lean.
+    - TMAP at 100 Hz, no gap over 10 ms. RAM channels in `0xC0` at 2 Hz. No trouble codes.
 - [x] **E4.** What is lost: UpRev's own software, its map switching, and its K-line data
   service. No capture uses the K-line service. Every other RAM channel is a variable of Nissan's
   program, which ours leaves where it was. **Reading them is another matter, see E5.** Two things
@@ -420,8 +428,9 @@ the truck is the first real test of the whole program.
   - Open: "now" is still named by the flash alone (`/control/calibration`, the ROM Editor's
     overlay); a laptop without the vehicle's record computes `derived:TARGET_AFR` from the flashed
     map.
-  - [ ] After the first drive on our ROM, check that its session has a `ram_tables.jsonl` and
-    names the right tune, and compare the fuel-target prediction with the commanded value.
+  - [x] The first drive on our ROM has a `ram_tables.jsonl`, and it says the flashed tables ran
+    (2027-01-01). The tune is `canary-bc186b9efe25`, in `tune_revisions.yaml` since that day.
+  - [ ] Compare that drive's fuel-target prediction with the commanded value.
 - [x] **E5. RAM channels were blank in a capture on the bench ECM.** Fixed in the poller
   2027-01-01 (`src/collection/window_session.py`). No ROM change is needed. Seen on the bench ECM
   (`bc186b9e…`, key on, engine off, 2026-12-31):

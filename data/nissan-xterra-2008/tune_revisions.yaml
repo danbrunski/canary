@@ -405,6 +405,24 @@ revisions:
       uploaded pages. Boundary = the last post-program range CRC response.
       Predictions frozen before the flash:
       data/analyses/2026-12-26-boost-fuel-and-throttle-cap.md.
+  # CANary's own ROM (W12). The name is the one the Pi recorded when it flashed it.
+  - revision: canary-bc186b9efe25
+    calibration_id: 1ZS44ACAN01
+    flashed_at: 2027-01-01T22:36:11.735164Z
+    flashed_at_precision: exact
+    k: 1.06
+    rom_file: canary-bc186b9efe25.bin
+    rom_sha256: bc186b9efe250486ef47592bf03d29fb0b61aa8a40ce3cf1f207a5bd3a9f4986
+    image_sha256: bc186b9efe250486ef47592bf03d29fb0b61aa8a40ce3cf1f207a5bd3a9f4986
+    fingerprint: 'ac41e75701efe92008d9f587'
+    notes: >
+      Nissan's factory program, 20261228-2's calibration and CANary's RAM-table
+      receiver, version 2. Flashed by CANary itself over CAN, battery only, with the
+      operator's yes (W12.E2). Every mapped tuning table reads as on 20261228-2 but
+      High Det (80 of 256 cells 1 to 3 counts less) and its latch threshold. The
+      first start without a key-off ran a wrong idle; after about a minute with the
+      key off it was normal, so sessions before 22:47Z on 2027-01-01 are not
+      representative.
 # Known images that were never flashed as-is (W08.2). Not revisions: they have
 # no flash boundary, so sessions are never assigned to them.
 reference_images:
