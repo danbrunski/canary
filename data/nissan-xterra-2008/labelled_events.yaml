@@ -221,6 +221,19 @@ events:
       later than this read.
     affected_channels: [obd:LONG_FUEL_TRIM_1, obd:LONG_FUEL_TRIM_2]
 
+  - id: ltft-cleared-flash-2027-01-01-1
+    kind: novelty
+    title: Learned LTFT at zero across the canary-bc186b9efe25 flash (2027-01-01 22:36Z); relearn not seen yet
+    start: 2027-01-01T22:36:11Z
+    end: 2027-01-01T23:28:03Z
+    end_basis: last_observation
+    provenance: >-
+      Flash time from tune_revisions.yaml (canary-bc186b9efe25). PIDs 0x07 and 0x09
+      read 0.0 % on all 3,669 reads of _capture-tuning-2027-01-01T225754, 31 minutes
+      with a 20-minute drive, as they did before the flash. The relearn has not been
+      seen: the true end is later than this drive.
+    affected_channels: [obd:LONG_FUEL_TRIM_1, obd:LONG_FUEL_TRIM_2]
+
   - id: coolant-climb-at-idle-2026-12-26
     kind: novelty
     title: Coolant climbed from 82 to 106 degC at idle, then fell to 84 when the engine was revved
