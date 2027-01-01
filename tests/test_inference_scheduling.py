@@ -881,7 +881,7 @@ async def test_feature_builder_runs_in_spawned_process_without_blocking_loop(
     config: CanaryConfig,
 ) -> None:
     """D01.4 production boundary: spawned execution is pickle-safe and awaited."""
-    from src.daemon.inference import _start_feature_executor
+    from src.daemon.feature_process import spawn_feature_executor
     from src.features.live import build_prepared_live_tick
 
     config.models.out_of_process_feature_build = True
@@ -899,8 +899,7 @@ async def test_feature_builder_runs_in_spawned_process_without_blocking_loop(
     assert prepared is not None
     expected = build_prepared_live_tick(prepared)
 
-    executor = _start_feature_executor(components)
-    assert executor is not None
+    executor = spawn_feature_executor()
     try:
         loop = asyncio.get_running_loop()
         future = loop.run_in_executor(executor, build_prepared_live_tick, prepared)

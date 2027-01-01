@@ -5,7 +5,7 @@ import logging
 import math
 import time
 from collections.abc import Callable, Mapping
-from concurrent.futures import Executor, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,7 +25,7 @@ from src.decode.dbc import DEFAULT_DBC_DIR, load_dbc_dir
 from src.decode.dids import load_did_map
 from src.features.feature_paths import DEFAULT_DIDS_PATH
 from src.features.feature_transform import ALL_MODE
-from src.features.live import LiveFeatureSource, build_prepared_live_tick
+from src.features.live import LiveFeatureSource
 from src.models.fusion import (
     FusionScorer,
     FusionSource,
@@ -40,6 +40,7 @@ from src.vehicle_state import SCORABLE_STATES, VehicleState, derive_from_live_so
 from .autotag_hook import LiveAutoTagHook
 from .committees_live import build_live_committees
 from .components import DaemonComponents
+from .feature_process import FeatureProcess
 from .inference_metrics import MISSED_COMPUTE_BUSY, InferenceTimingRecorder
 from .inference_scheduling import GenerationToken, TickScheduler, TickSlot
 from .inference_worker import (
@@ -171,9 +172,6 @@ _finite_or_none = finite_float
 #: Thread-name prefix of the one inference worker, so a test can assert the
 #: executor was shut down and no thread leaked (C08.10).
 INFERENCE_WORKER_THREAD_PREFIX = "canary-inference"
-FEATURE_BUILD_TIMEOUT_TICKS = 3.0
-FEATURE_BUILD_MIN_TIMEOUT_SECONDS = 2.0
-FEATURE_BUILD_STARTUP_TIMEOUT_SECONDS = 15.0
 
 #: Vehicle states IF/LSTM are allowed to score in (Phase 1.5). ``replay``
 #: re-emits real running-vehicle data through the live pipeline, so it scores
@@ -476,8 +474,7 @@ class LiveInferencePipeline:
         executor: ThreadPoolExecutor | None = None,
         wall_clock: Callable[[], datetime] | None = None,
         worker: InferenceWorker | None = None,
-        feature_executor: Executor | None = None,
-        own_feature_executor: bool = False,
+        feature_process: FeatureProcess | None = None,
     ) -> None:
         self._source = source
         self._components = components
@@ -543,9 +540,8 @@ class LiveInferencePipeline:
         #: ``None`` keeps every pass in this process — what tests get, and
         #: any host where the child could not start.
         self._worker = worker
-        self._feature_executor = feature_executor
-        self._owns_feature_executor = own_feature_executor
-        self._feature_executor_ready = False
+        #: ``None`` builds rows on the loop: single-process debugging and tests.
+        self._feature_process = feature_process
 
     def _worker_tick(self, request: _TickRequest) -> WorkerTick:
         """The portable half of a request: the row and the two versions.
@@ -715,46 +711,20 @@ class LiveInferencePipeline:
         recorder = self._recorder
         stage_started = time.perf_counter()
         feature_wait_seconds = 0.0
-        if self._feature_executor is None:
+        if self._feature_process is None:
             # Exact legacy path for single-process debugging and tests that
             # instrument/replace ``tick`` as their public seam.
             row = source.tick(now)
         else:
+            row = None
             prepared = source.prepare_tick(now)
-            if prepared is None:
-                row = None
             if prepared is not None:
-                loop = asyncio.get_running_loop()
                 wait_started = time.perf_counter()
-                try:
-                    future = loop.run_in_executor(
-                        self._feature_executor, build_prepared_live_tick, prepared
-                    )
-                    built = await asyncio.wait_for(
-                        future,
-                        timeout=(
-                            max(
-                                FEATURE_BUILD_MIN_TIMEOUT_SECONDS,
-                                self._interval_seconds * FEATURE_BUILD_TIMEOUT_TICKS,
-                            )
-                            if self._feature_executor_ready
-                            else FEATURE_BUILD_STARTUP_TIMEOUT_SECONDS
-                        ),
-                    )
-                    self._feature_executor_ready = True
-                except Exception:  # noqa: BLE001 — live inference is best-effort
-                    log.exception(
-                        "live feature worker failed for tick %d; falling back to a thread",
-                        slot.index,
-                    )
-                    self._disable_feature_executor()
-                    # A degraded tick must still preserve state progression. This
-                    # fallback is rare; it stays off the event loop, though Python
-                    # GIL contention may make it slower than the process path.
-                    built = await asyncio.to_thread(build_prepared_live_tick, prepared)
+                built = await self._feature_process.build(prepared, tick=slot.index)
                 feature_wait_seconds = time.perf_counter() - wait_started
                 recorder.record_stage("feature_wait", feature_wait_seconds)
                 row = source.apply_built_tick(prepared, built)
+            recorder.set_block("feature_process", self._feature_process.status())
         recorder.record_stage("feature", time.perf_counter() - stage_started)
         timestamp_str: str | None = None
         operating_mode: str | None = None
@@ -1024,28 +994,13 @@ class LiveInferencePipeline:
                 )
                 if self._owns_executor:
                     self._executor.shutdown(wait=False, cancel_futures=True)
-                self._disable_feature_executor()
+                if self._feature_process is not None:
+                    self._feature_process.close(wait=False)
                 return
         if self._owns_executor:
             self._executor.shutdown(wait=True, cancel_futures=True)
-        if self._owns_feature_executor and self._feature_executor is not None:
-            self._feature_executor.shutdown(wait=True, cancel_futures=True)
-            self._feature_executor = None
-
-    def _disable_feature_executor(self) -> None:
-        """Drop a failed owned feature process without blocking the loop."""
-        executor = self._feature_executor
-        self._feature_executor = None
-        if executor is None or not self._owns_feature_executor:
-            return
-        process_map = getattr(executor, "_processes", None)
-        processes = list((process_map or {}).values())
-        executor.shutdown(wait=False, cancel_futures=True)
-        for process in processes:
-            try:
-                process.terminate()
-            except Exception:  # noqa: BLE001 — already gone is the goal
-                log.debug("feature worker already exited", exc_info=True)
+        if self._feature_process is not None:
+            self._feature_process.close(wait=True)
 
 
 def _build_plausibility(
@@ -1157,15 +1112,17 @@ async def run_live_inference(
         )
     recorder = components.inference_timing
     worker = _start_inference_worker(components, tick_seconds=interval)
-    feature_executor = _start_feature_executor(components)
     pipeline = LiveInferencePipeline(
         source,
         components,
         interval_seconds=interval,
         recorder=recorder,
         worker=worker,
-        feature_executor=feature_executor,
-        own_feature_executor=feature_executor is not None,
+        feature_process=(
+            FeatureProcess(interval_seconds=interval)
+            if components.config.models.out_of_process_feature_build
+            else None
+        ),
     )
     scheduler = TickScheduler(interval, recorder=recorder)
     child_load = asyncio.create_task(_release_own_model_load(components, worker))
@@ -1216,19 +1173,6 @@ def _start_inference_worker(
     if not worker.start():
         return None
     return worker
-
-
-def _start_feature_executor(components: DaemonComponents) -> Executor | None:
-    """Create the one persistent process that owns pandas feature builds."""
-    if not components.config.models.out_of_process_feature_build:
-        return None
-    import multiprocessing
-    from concurrent.futures import ProcessPoolExecutor
-
-    return ProcessPoolExecutor(
-        max_workers=1,
-        mp_context=multiprocessing.get_context("spawn"),
-    )
 
 
 def build_live_feature_source(

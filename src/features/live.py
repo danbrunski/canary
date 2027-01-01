@@ -520,6 +520,10 @@ class BuiltLiveTick:
     segmenter_fell_back: bool
 
 
+def warm_up() -> None:
+    """Nothing, in this module: a new process has then imported pandas and can build."""
+
+
 def build_prepared_live_tick(prepared: PreparedLiveTick) -> BuiltLiveTick:
     """Run the train-identical transform, returning only its newest rows.
 
@@ -1359,4 +1363,5 @@ __all__ = [
     "WideRowRing",
     "WideRows",
     "build_prepared_live_tick",
+    "warm_up",
 ]

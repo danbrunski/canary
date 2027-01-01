@@ -43,7 +43,14 @@ DEFAULT_WINDOW = 300
 #: The live observers' ``/status`` blocks (R29.11), in the order
 #: ``InferenceTiming`` reports them. :meth:`InferenceTimingRecorder.set_block`
 #: refuses any other name, so a misspelt one cannot publish into the void.
-LIVE_BLOCKS = ("plausibility", "committees", "lambda_delivery", "twin", "proposals")
+LIVE_BLOCKS = (
+    "plausibility",
+    "committees",
+    "lambda_delivery",
+    "twin",
+    "proposals",
+    "feature_process",
+)
 
 #: A01.7 — a scored sequence window whose rows cover more than this multiple
 #: of their nominal duration (``(rows - 1) x tick``) lost ticks inside it. The
@@ -293,6 +300,9 @@ class InferenceTiming:
     #: E03.4 — the brain's next-measurement proposals as the tick last made
     #: them; ``None`` before the pipeline starts.
     proposals: Mapping[str, Any] | None = None
+    #: D03.75 — the process that builds feature rows: whether it is in use, its
+    #: failures and restarts; ``None`` when rows are built in the daemon.
+    feature_process: Mapping[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -324,6 +334,9 @@ class InferenceTiming:
             ),
             "twin": dict(self.twin) if self.twin is not None else None,
             "proposals": dict(self.proposals) if self.proposals is not None else None,
+            "feature_process": (
+                dict(self.feature_process) if self.feature_process is not None else None
+            ),
         }
 
 
@@ -530,6 +543,7 @@ class InferenceTimingRecorder:
             lambda_delivery=self._blocks["lambda_delivery"],
             twin=self._blocks["twin"],
             proposals=self._blocks["proposals"],
+            feature_process=self._blocks["feature_process"],
         )
 
 
