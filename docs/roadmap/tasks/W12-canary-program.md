@@ -350,6 +350,22 @@ the truck is the first real test of the whole program.
     drive with the knock intensity and threshold channels. Checked in image `bc186b9e…`: High Det is
     1/2/3/3/3 counts under Main at load X 96-128, the latch sets at -3° (`0x8E94`). The table can be
     changed from RAM (+2/-6 counts); the latch threshold needs a flash.
+  - [x] **The boosted drive with those channels** (2027-01-01). Seven `tuning` recordings on
+    `20261228-2` (12-31T02:55Z to 01-01T01:30Z), 14 full-pedal pulls, 69 reads above 70 % pedal,
+    2,050-4,725 rpm, up to 168 g/s. Each of the six intensities against its own threshold: the worst
+    at full pedal is 0.37 of the threshold, and it does not rise with load or engine speed. The worst
+    anywhere is 0.80, one read at light load (2,640 rpm). Knock retard, the High Det metric and the
+    sensor fault flags read 0 on every read (8,683, 8,683 and 2,185). So blower noise does not come
+    near the thresholds up to 4,725 rpm. **Not covered:** above that (the rev cut is 6,000), and
+    anything between reads, which come twice a second.
+  - [x] **The plan, worked out on the laptop from both images** (2027-01-01): erase sectors 9, 10,
+    11, 14, 15, then 8 (753,664 bytes) going in, the same six coming back; boot untouched and both
+    checksums right. Of the mapped tables both programs have, 107 are identical; only High Det (80
+    of 256 cells, 1-3 counts less) and its latch threshold differ.
+  - [~] **The truck's Pi is set up** (2027-01-01): kernel, entry tool and the `ecu_flash` block, as on
+    the bench, and `bc186b9e` in its library beside `a9a02423`. `rom_map_lookup` is not needed there.
+    Owed: a daemon restart to load it, then every row of `GET /control/ecu/flash` with the key on and
+    the engine off.
 - [ ] **E3.** Key on, engine off: tables, identity, trouble codes. Then idle, then a short
   drive without boost, then a normal one, against the last drives on `20261228-2`.
   - [ ] At idle, before the first drive: `/status` `did_profile.memory_session.session` says `0xC0` and
