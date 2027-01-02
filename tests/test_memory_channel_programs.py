@@ -17,15 +17,23 @@ from src.collection.capture_profiles import CaptureProfile, CaptureProfileCatalo
 from src.collection.capture_quality import evaluate_capture_quality
 from src.collection.obd_scheduler import CanObdSpec, PollRequest, build_poll_requests
 from src.config import CanBusConfig
-from src.decode.dids import DidMap, channels_of_other_programs, load_did_map, select_memory_channels
+from src.decode.dids import (
+    DidMap,
+    channels_of_other_programs,
+    load_did_map,
+    memory_channels,
+    select_memory_channels,
+)
 from src.paths import DATA_DIR, DIDS_YAML
 from src.storage.capture_manifest import read_capture_manifest, restate_capture_profile
 from src.storage.parquet_writer import ParquetTelemetryWriter
 from src.yaml_load import load_yaml
 from tests.capture_builders import activate_default_profile
 
-UPREV, OURS = "1ZS44A00000", "1ZS44ACAN01"
+UPREV, OURS, OURS_V3 = "1ZS44A00000", "1ZS44ACAN01", "1ZS44ACAN03"
 MAP_STATE = {"ECM_UPREV_MAP_SELECTOR", "ECM_UPREV_MAGIC", "ECM_ACTIVE_MAP"}
+#: The pressure correction's own state (receiver version 3, W12.F8).
+FLOW_STATE = {c.name for c in memory_channels() if c.window == "flow_correction"}
 CATALOG = CaptureProfileCatalog.model_validate(
     load_yaml((DATA_DIR / "nissan-xterra-2008" / "capture_profiles.yaml").read_text())
 )
@@ -70,26 +78,31 @@ def _sent(profile: CaptureProfile, *, forced: bool = False) -> set[str]:
     return names
 
 
-def test_only_the_map_switch_state_belongs_to_one_program() -> None:
-    assert channels_of_other_programs(OURS) == MAP_STATE
-    assert channels_of_other_programs(UPREV) == frozenset()
+def test_only_the_map_switch_and_the_correction_belong_to_one_program() -> None:
+    assert FLOW_STATE
+    assert channels_of_other_programs(OURS) == MAP_STATE | FLOW_STATE
+    assert channels_of_other_programs(OURS_V3) == MAP_STATE
+    assert channels_of_other_programs(UPREV) == FLOW_STATE
     assert channels_of_other_programs(None) == frozenset()
 
 
 @pytest.mark.parametrize("name", [p.name for p in CATALOG.profiles])
 @pytest.mark.parametrize("reported", [None, UPREV])
-def test_no_profile_loses_a_channel_on_uprevs_program_or_before_the_id_is_read(
+def test_a_profile_loses_only_the_correction_on_uprevs_program_and_nothing_before_the_id(
     name: str, reported: str | None
 ) -> None:
     profile = _profile(name)
     tuning_profile.record_ecu_calibration_id(reported)
     generation = capture_generation.current()
     tuning_profile.activate(profile, source="test")
-    assert tuning_profile.active_profile() == profile
-    assert tuning_profile.snapshot()["memory"] == list(profile.memory)
-    assert tuning_profile.memory_left_out() == []
+    left_out = FLOW_STATE & set(profile.memory) if reported == UPREV else set()
+    kept = [name for name in profile.memory if name not in left_out]
+    if not left_out:
+        assert tuning_profile.active_profile() == profile
+    assert tuning_profile.snapshot()["memory"] == kept
+    assert set(tuning_profile.memory_left_out()) == left_out
     if profile.memory:
-        assert _sent(profile) == set(profile.memory)
+        assert _sent(profile) == set(kept)
     # The id read again changes nothing, so the capture's rounds are not restarted.
     tuning_profile.record_ecu_calibration_id(reported)
     assert capture_generation.current() == generation + 1  # the activation's own

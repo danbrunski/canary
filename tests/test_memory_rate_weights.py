@@ -322,7 +322,7 @@ def test_tracked_xterra_profiles_keep_their_digests_and_memory_rates() -> None:
     0.5 still hits the 2 Hz cap, 0.125 runs at 0.5 Hz. The enrichment retard's
     three bytes (timing_trim, 2026-11-11) are unweighted: 2 Hz. The knock
     margin windows (knock_detect and knock_intensity, 2026-12-30) are weighted
-    0.5: 2 Hz."""
+    0.5: 2 Hz. So is the pressure correction (flow_correction, 2027-01-02)."""
     catalog = CaptureProfileCatalog.model_validate(load_yaml(XTERRA_CATALOG.read_text()))
     for profile in catalog.profiles:
         if not profile.memory_rate_weights:
@@ -353,6 +353,7 @@ def test_tracked_xterra_profiles_keep_their_digests_and_memory_rates() -> None:
                 "knock_flags",
                 "knock_detect",
                 "knock_intensity",
+                "flow_correction",
             )
         },
         **{

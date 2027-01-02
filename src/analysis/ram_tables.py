@@ -33,6 +33,7 @@ from typing import Any, Literal
 import numpy as np
 from pydantic import Field, field_validator, model_validator
 
+from src.analysis.flow_correction import FlowCorrection
 from src.analysis.lean_limit import (
     FlashSource,
     Leanest,
@@ -343,6 +344,8 @@ class TableLayout:
     refused: tuple[RefusedSpan, ...] = ()
     #: The map slot the window is a copy of, in a program that has map slots.
     slot: int | None = None
+    #: The pressure correction of a program that has one. Its gain is a live table.
+    flow: FlowCorrection | None = None
 
     def window(self, read: Callable[[int, int], bytes]) -> bytes:
         """The window as start-up fills it, with flash read by ``read(address, size)``.
@@ -626,7 +629,28 @@ def combined_lean(
     def tables(window: bytes) -> dict[str, bytes]:
         return {placed.table.id: window[placed.offset : placed.end] for placed in layout.placed}
 
-    return leanest(layout.lean, layout.rom_map, lean_inputs, tables(flashed), tables(target))
+    before, after = tables(flashed), tables(target)
+    return leanest(
+        layout.lean,
+        layout.rom_map,
+        lean_inputs,
+        before,
+        after,
+        _correction_lean(layout.flow, before, after),
+    )
+
+
+def _correction_lean(
+    flow: FlowCorrection | None, before: Mapping[str, bytes], after: Mapping[str, bytes]
+) -> dict[str, float]:
+    """What a larger gain of the pressure correction may take away, as a factor."""
+    if flow is None:
+        return {}
+    was, now = (
+        1 - flow.most_lean_percent(int.from_bytes(side[flow.gain_table], "big")) / 100
+        for side in (before, after)
+    )
+    return {flow.gain_table: now / was} if now < was else {}
 
 
 def _check_combined_lean(

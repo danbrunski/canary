@@ -26,6 +26,10 @@ the 2026-12-29 tune, whose targets step by 5 % between loads 127 and 128, K at -
 where the target it leaves is under ``leanest_target``: down to there the operator asked for
 that mixture, however rich the flashed cell was. Everything the other tables take still counts.
 
+**Receiver version 3's pressure correction counts by the most it could take away with a wrong
+reading** (:meth:`src.analysis.flow_correction.FlowCorrection.most_lean_percent`), as if it did
+so everywhere. With a good reading the engine gets the mixture the tune asks for.
+
 The arithmetic is the same without the ECM's rounding to whole counts. Left out: the pressure
 correction the ECM bases on its own estimate of the load, about 0.1 %
 for a 3 % change of schedule. Pure: no file, no transport.
@@ -33,6 +37,7 @@ for a 3 % change of schedule. Pure: no file, no transport.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -253,16 +258,19 @@ def leanest(
     held: Mapping[str, bytes],
     before: Mapping[str, bytes],
     after: Mapping[str, bytes],
+    everywhere: Mapping[str, float] | None = None,
 ) -> Leanest | None:
     """The high-load point that ``after`` leans most against ``before``, counted as the
     module says.
 
     ``held`` is what :func:`read_sources` returned. ``before`` and ``after`` are the bytes
-    of the live tables; the ones not in :data:`FUEL_TABLES` are ignored. ``None`` when no
-    fuel table differs.
+    of the live tables; the ones not in :data:`FUEL_TABLES` are ignored. ``everywhere`` is
+    what other live tables multiply the fuel by at any load, by name. ``None`` when no
+    fuel table differs and it is empty.
     """
+    everywhere = everywhere or {}
     live = [name for name in FUEL_TABLES if name in before]
-    if all(before[name] == after[name] for name in live):
+    if not everywhere and all(before[name] == after[name] for name in live):
         return None
     flash = _Flash.of(held, rom_map)
     old, new = (
@@ -323,7 +331,7 @@ def leanest(
 
     with np.errstate(divide="ignore", invalid="ignore"):
         delivered = np.where(schedule_old > 0, schedule_new / schedule_old, 1.0)
-    delivered = delivered * flow_new / flow_old
+    delivered = delivered * flow_new / flow_old * math.prod(everywhere.values())
 
     def asked(new: Floats, old: Floats) -> Floats:
         """What the target does to the fuel, as far as it counts."""
@@ -358,6 +366,7 @@ def leanest(
         K: change(k_new, k_old),
         AIRFLOW: change(air_new[worst], air_old[worst]) if air_old[worst] else 0.0,
         COMPENSATION: change(comp_new[r, f, 0], comp_old[r, f, 0]),
+        **{name: change(factor, 1.0) for name, factor in everywhere.items()},
         TARGETS: change(full_change[r, 0, 0] if full_pedal else target_change[worst], 1.0),
     }
     return Leanest(

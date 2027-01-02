@@ -835,7 +835,16 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
        that keeps arriving, values out of range, and restarts with and without the Pi. Each must leave
        `0xFFFF1800` at Nissan's own value and set no code.
   3. In the truck, the ECM works the correction out and reports it but does not use it.
+     - [x] Recorded: ten `mem:ECM_FLOW_*` channels, one 32-byte read each 0.5 s in the `tuning` capture,
+       only on an ECM that reports `1ZS44ACAN03` (2027-01-02, `tests/test_flow_correction_record.py`).
+     - [ ] The truck flash (operator's permission), a drive, and its `WOULD_APPLY` against the measured
+       lambda's error.
   4. Turned on, with small limits.
+     - [x] The gain counts in the 2 % combined lean limit (operator, 2027-01-02), by the most it could
+       take away with a wrong reading that the ECM still accepts. That reaches 2 % at a gain of 11 %
+       and the ECM's own 4 % at 22 %, so today nothing over 11 % loads.
+     - [ ] **To decide with step 3's drive in hand:** an allowance of its own for the correction. At 11 %
+       a home drive's -1.5 to +1.1 % becomes under 0.2 %, which no lambda reading can show.
   - **RAM:** keep `0xFFFFB200`-`0xFFFFB2FF` free for received measurements and state, on the same
     conditions as F2. Its margin tables belong in flash, so it needs little more.
   - **Flash:** 4,348 bytes are blank after the receiver in sector 14, and about 128 KB in sector 15.

@@ -6673,3 +6673,222 @@ memory:
           EEPROM record 0x73 with complement 0x4E (0xFFFF52B8), queued by
           0x069220. Writer of the value itself not traced.
     notes: 'No known answer expressible.'
+  # --- The pressure correction of CANary's own ROM, receiver version 3 (W12.F8): its own
+  # 48 bytes of RAM, written in one step and read here in one 32-byte request. Places and
+  # scales are src/analysis/flow_correction.py's, and a test holds the two together.
+  - name: ECM_FLOW_REASON
+    address: 0xFFFFB200
+    length: 2
+    byte_length: 2
+    byte_order: big
+    unit: counts
+    confidence: high
+    verified_tune_revision: canary-6f32fbad749d
+    window: flow_correction
+    calibration_ids: [1ZS44ACAN03]
+    evidence:
+      - session: bench-ecu-canary-0750-2027-01-01
+        method: live_read
+        finding: >
+          Read from the bench ECM on canary-6f32fbad749d, engine stopped, with made-up pressure
+          messages: nine ratios from 0.3 to 1.5 gave what src/analysis/flow_correction.py works
+          out, each within 0.00004, and bad, stale and stopped messages gave none.
+    notes: |
+      Why the word is Nissan's own: 0 free to differ, 1 no message, 2 engine under 1,000 rpm,
+      3 barometer or 4 pressure factor not plausible, 5 gain over 1,024.
+  - name: ECM_FLOW_PRESSURE_RATIO
+    address: 0xFFFFB204
+    length: 2
+    byte_length: 2
+    byte_order: big
+    scale: 0.0001220703125
+    offset: 0.0
+    unit: ratio
+    confidence: high
+    plausible_min: 0.1
+    plausible_max: 2.0
+    verified_tune_revision: canary-6f32fbad749d
+    window: flow_correction
+    calibration_ids: [1ZS44ACAN03]
+    sentinel_raw: 65535
+    sentinel_meaning: No measured pressure in use.
+    evidence:
+      - session: bench-ecu-canary-0750-2027-01-01
+        method: live_read
+        finding: >
+          Read from the bench ECM on canary-6f32fbad749d, engine stopped, with made-up pressure
+          messages: nine ratios from 0.3 to 1.5 gave what src/analysis/flow_correction.py works
+          out, each within 0.00004, and bad, stale and stopped messages gave none.
+    notes: |
+      Manifold over ambient pressure, the reading the ECM used: CANary's own message 0x6FF back again.
+  - name: ECM_FLOW_SHORTFALL
+    address: 0xFFFFB206
+    length: 2
+    byte_length: 2
+    byte_order: big
+    scale: 3.0517578125e-05
+    offset: 0.0
+    unit: ratio
+    confidence: high
+    plausible_min: 0.8
+    plausible_max: 1.4
+    verified_tune_revision: canary-6f32fbad749d
+    window: flow_correction
+    calibration_ids: [1ZS44ACAN03]
+    sentinel_raw: 0
+    sentinel_meaning: "Not worked out: no reading, or an input was not plausible."
+    evidence:
+      - session: bench-ecu-canary-0750-2027-01-01
+        method: live_read
+        finding: >
+          Read from the bench ECM on canary-6f32fbad749d, engine stopped, with made-up pressure
+          messages: nine ratios from 0.3 to 1.5 gave what src/analysis/flow_correction.py works
+          out, each within 0.00004, and bad, stale and stopped messages gave none.
+    notes: |
+      Injector flow lost to the measured manifold pressure, over what Nissan's estimate allows for.
+  - name: ECM_FLOW_REFERENCE
+    address: 0xFFFFB208
+    length: 2
+    byte_length: 2
+    byte_order: big
+    scale: 3.0517578125e-05
+    offset: 0.0
+    unit: ratio
+    confidence: high
+    plausible_min: 0.95
+    plausible_max: 1.15
+    verified_tune_revision: canary-6f32fbad749d
+    window: flow_correction
+    calibration_ids: [1ZS44ACAN03]
+    evidence:
+      - session: bench-ecu-canary-0750-2027-01-01
+        method: live_read
+        finding: >
+          Read from the bench ECM on canary-6f32fbad749d, engine stopped, with made-up pressure
+          messages: nine ratios from 0.3 to 1.5 gave what src/analysis/flow_correction.py works
+          out, each within 0.00004, and bad, stale and stopped messages gave none.
+    notes: |
+      The shortfall the tune already carries at this rpm and load (canary_program_v3.yaml).
+  - name: ECM_FLOW_WOULD_APPLY
+    address: 0xFFFFB20A
+    length: 2
+    byte_length: 2
+    byte_order: big
+    scale: 3.0517578125e-05
+    offset: 0.0
+    unit: ratio
+    confidence: high
+    plausible_min: 0.95
+    plausible_max: 1.05
+    verified_tune_revision: canary-6f32fbad749d
+    window: flow_correction
+    calibration_ids: [1ZS44ACAN03]
+    evidence:
+      - session: bench-ecu-canary-0750-2027-01-01
+        method: live_read
+        finding: >
+          Read from the bench ECM on canary-6f32fbad749d, engine stopped, with made-up pressure
+          messages: nine ratios from 0.3 to 1.5 gave what src/analysis/flow_correction.py works
+          out, each within 0.00004, and bad, stale and stopped messages gave none.
+    notes: |
+      What the whole correction would multiply the injector flow by. Worked out at a gain of 0 too;
+      exactly 1 without a reading.
+  - name: ECM_FLOW_APPLIED
+    address: 0xFFFFB20C
+    length: 2
+    byte_length: 2
+    byte_order: big
+    scale: 3.0517578125e-05
+    offset: 0.0
+    unit: ratio
+    confidence: high
+    plausible_min: 0.95
+    plausible_max: 1.05
+    verified_tune_revision: canary-6f32fbad749d
+    window: flow_correction
+    calibration_ids: [1ZS44ACAN03]
+    evidence:
+      - session: bench-ecu-canary-0750-2027-01-01
+        method: live_read
+        finding: >
+          Read from the bench ECM on canary-6f32fbad749d, engine stopped, with made-up pressure
+          messages: nine ratios from 0.3 to 1.5 gave what src/analysis/flow_correction.py works
+          out, each within 0.00004, and bad, stale and stopped messages gave none.
+    notes: |
+      What it did multiply by: 1 at a gain of 0, which is how the ROM is built.
+  - name: ECM_FLOW_NISSAN
+    address: 0xFFFFB20E
+    length: 2
+    byte_length: 2
+    byte_order: big
+    unit: counts
+    confidence: high
+    verified_tune_revision: canary-6f32fbad749d
+    window: flow_correction
+    calibration_ids: [1ZS44ACAN03]
+    evidence:
+      - session: bench-ecu-canary-0750-2027-01-01
+        method: live_read
+        finding: >
+          Read from the bench ECM on canary-6f32fbad749d, engine stopped, with made-up pressure
+          messages: nine ratios from 0.3 to 1.5 gave what src/analysis/flow_correction.py works
+          out, each within 0.00004, and bad, stale and stopped messages gave none.
+    notes: |
+      The injector-flow word as Nissan's routine left it.
+  - name: ECM_FLOW_WORD
+    address: 0xFFFFB210
+    length: 2
+    byte_length: 2
+    byte_order: big
+    unit: counts
+    confidence: high
+    verified_tune_revision: canary-6f32fbad749d
+    window: flow_correction
+    calibration_ids: [1ZS44ACAN03]
+    evidence:
+      - session: bench-ecu-canary-0750-2027-01-01
+        method: live_read
+        finding: >
+          Read from the bench ECM on canary-6f32fbad749d, engine stopped, with made-up pressure
+          messages: nine ratios from 0.3 to 1.5 gave what src/analysis/flow_correction.py works
+          out, each within 0.00004, and bad, stale and stopped messages gave none.
+    notes: |
+      The injector-flow word the fuel is made with (0xFFFF1800).
+  - name: ECM_FLOW_MESSAGES
+    address: 0xFFFFB216
+    length: 2
+    byte_length: 2
+    byte_order: big
+    unit: counts
+    confidence: high
+    verified_tune_revision: canary-6f32fbad749d
+    window: flow_correction
+    calibration_ids: [1ZS44ACAN03]
+    evidence:
+      - session: bench-ecu-canary-0750-2027-01-01
+        method: live_read
+        finding: >
+          Read from the bench ECM on canary-6f32fbad749d, engine stopped, with made-up pressure
+          messages: nine ratios from 0.3 to 1.5 gave what src/analysis/flow_correction.py works
+          out, each within 0.00004, and bad, stale and stopped messages gave none.
+    notes: |
+      Messages used since the ECM started, round again after 65,535.
+  - name: ECM_FLOW_SILENCES
+    address: 0xFFFFB21E
+    length: 2
+    byte_length: 2
+    byte_order: big
+    unit: counts
+    confidence: high
+    verified_tune_revision: canary-6f32fbad749d
+    window: flow_correction
+    calibration_ids: [1ZS44ACAN03]
+    evidence:
+      - session: bench-ecu-canary-0750-2027-01-01
+        method: live_read
+        finding: >
+          Read from the bench ECM on canary-6f32fbad749d, engine stopped, with made-up pressure
+          messages: nine ratios from 0.3 to 1.5 gave what src/analysis/flow_correction.py works
+          out, each within 0.00004, and bad, stale and stopped messages gave none.
+    notes: |
+      Times the messages stopped or froze for over 30 ms since the ECM started.

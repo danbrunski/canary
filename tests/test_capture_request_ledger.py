@@ -951,18 +951,21 @@ def test_without_a_miss_the_fuel_target_window_reads_every_half_second(
 
 #: Where one lost read falls against the window cycle, and the hole it leaves:
 #: the 1 s request timeout, the capture's 1 s miss back-off, then the wait for
-#: the next window slot. The sizes are discrete (3.10 s, or 4.05-4.07 s a cycle
-#: later), not a range. They are what the model *reproduces*; none of the
+#: the next window slot. The sizes are discrete (3.63 s, or 4.11-4.12 s a
+#: cycle later), not a range. They are what the model *reproduces*; none of the
 #: truck's ten gaps (2.531-2.579 s six times, 3.064, 4.000, 4.057, 4.520 s) is
 #: shown to be one lost read by this, and the 2.53-2.58 s cluster and the
 #: 4.52 s gap are outside it (D03.70).
 #: How far a hole may sit from its pin. The wait for the next slot moves with
 #: what else the ``tuning`` capture reads: the knock-margin channels (7401cabe)
-#: moved these by 13-40 ms. The sizes it must tell apart are 0.95 s apart.
+#: moved these by 13-40 ms, and the pressure correction's window (W12.F8) the shorter
+#: from 3.12 to 3.63 s, a cycle of 0.5 s, and the longer by 26 ms: 20 losses 0.1 s apart
+#: gave five of the one and fifteen of the other both before and after it. The sizes it
+#: must tell apart are 0.48 s apart.
 HOLE_TOLERANCE_S = 0.1
 
 
-@pytest.mark.parametrize(("lose_at_s", "hole_s"), [(20.0, 3.097), (20.4, 4.050), (20.9, 4.065)])
+@pytest.mark.parametrize(("lose_at_s", "hole_s"), [(20.0, 3.634), (20.4, 4.115), (20.9, 4.116)])
 def test_one_lost_fuel_target_read_holes_the_window_by_timeout_backoff_and_wait(
     monkeypatch: pytest.MonkeyPatch, lose_at_s: float, hole_s: float
 ) -> None:

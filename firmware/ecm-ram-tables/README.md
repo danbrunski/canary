@@ -100,9 +100,12 @@ rpm and load. The numbers, their evidence and the limit are in `canary_program_v
   that file's `reader` rule. A reading lasts 40 ms. Without one the word is Nissan's own.
 - **The gain** is a live table at offset `0x044`, 0 to 1,024, changed like the others: parked
   only. In flash it is 0, and at 0 the word is Nissan's bit for bit.
+  CANary counts the most a gain could take away with a wrong reading in its 2 % combined lean
+  limit, so it loads no gain over about 11 % today.
 - **The age of slot 23** is set to 0 every cycle, or a CANary that is off would set a trouble code.
 - **What it worked out** is 48 bytes at `0xFFFFB200`, also at a gain of 0. Service `0x23` reads
-  them in one request and `flow_correction.read_state` decodes them.
+  them in one request and `flow_correction.read_state` decodes them. The `tuning` capture
+  records ten of its words as `mem:ECM_FLOW_*`.
 
 It takes up to 1,910 instructions a cycle with Nissan's 475 in them, and holds interrupts off for
 up to 750 of those, Nissan's included. Tests hold both.

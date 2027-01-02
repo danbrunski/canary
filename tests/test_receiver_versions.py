@@ -83,7 +83,7 @@ class Daemon:
         truck = Truck(
             root,
             ecm=Ecm(image, CODES[version]),
-            library={"1" * 64: tuned(image, gain=512 if version == 3 else 0)},
+            library={"1" * 64: tuned(image, gain=64 if version == 3 else 0)},
             vehicle=vehicle,
         )
         self.patch.setattr(routes, "bus_factory", lambda _can: truck.bus)
@@ -113,7 +113,7 @@ def test_one_daemon_reads_changes_and_reloads_either_version(daemon: Daemon) -> 
         live = truck.bus.ecm.live
         layout = truck.vehicle().layout
         assert live == rt.flashed_table(truck.library[sha], layout)
-        gain = (512).to_bytes(2, "big") if version == 3 else b"\xff\xff"
+        gain = (64).to_bytes(2, "big") if version == 3 else b"\xff\xff"
         assert live[GAIN_AT : GAIN_AT + 2] == gain
         truck.run(1)
         truck.drive()

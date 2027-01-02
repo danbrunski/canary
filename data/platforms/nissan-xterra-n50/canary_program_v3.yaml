@@ -59,7 +59,8 @@ receiver:
           evidence: >-
             0 is Nissan's own word and 1024 the whole correction; the code takes anything
             above as 0. What a gain can do to the fuel is bounded in flash (flow.limit), not
-            here, and the combined lean limit does not count it.
+            here. The combined lean limit (ram_tables.yaml) counts the most it could take away
+            with a wrong reading, which reaches flow.limit at a gain of about 22 %.
 
   flow:
     config: 0x0DFC00

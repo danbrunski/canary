@@ -193,7 +193,15 @@ profiles:
     thresholds 1,175-3,167, intensities -72 to 486, no knock. The two windows are
     two requests, so an intensity and a threshold are never from the same firing
     window. The event count and the knocked bits read 0 throughout and stay out:
-    zero with no knock is no evidence. Reads only.'
+    zero with no knock is no evidence. Reads only.
+
+
+    2027-01-02: adds the pressure correction of receiver version 3 (W12.F8), the
+    flow_correction window every cycle (weight 0.5): the pressure ratio the ECM
+    used, what it worked out from it, what a whole correction would do and what was
+    done. With the gain at 0 it changes no fuel, so a drive shows its answer beside
+    the measured lambda first. Only ECMs that report 1ZS44ACAN03 have it, and any
+    other is not asked for it once it has reported its id. Reads only.'
   experimental: false
   mode01:
     RPM: 1.0
@@ -266,6 +274,16 @@ profiles:
   - ECM_KNOCK_INTENSITY_IDX4
   - ECM_KNOCK_INTENSITY_IDX5
   - ECM_KNOCK_INTENSITY_IDX6
+  - ECM_FLOW_REASON
+  - ECM_FLOW_PRESSURE_RATIO
+  - ECM_FLOW_SHORTFALL
+  - ECM_FLOW_REFERENCE
+  - ECM_FLOW_WOULD_APPLY
+  - ECM_FLOW_APPLIED
+  - ECM_FLOW_NISSAN
+  - ECM_FLOW_WORD
+  - ECM_FLOW_MESSAGES
+  - ECM_FLOW_SILENCES
   memory_rate_weights:
     ECM_HIGH_DET_FLAGS: 0.5
     ECM_KNOCK_RETARD: 0.5
@@ -292,6 +310,16 @@ profiles:
     ECM_KNOCK_INTENSITY_IDX4: 0.5
     ECM_KNOCK_INTENSITY_IDX5: 0.5
     ECM_KNOCK_INTENSITY_IDX6: 0.5
+    ECM_FLOW_REASON: 0.5
+    ECM_FLOW_PRESSURE_RATIO: 0.5
+    ECM_FLOW_SHORTFALL: 0.5
+    ECM_FLOW_REFERENCE: 0.5
+    ECM_FLOW_WOULD_APPLY: 0.5
+    ECM_FLOW_APPLIED: 0.5
+    ECM_FLOW_NISSAN: 0.5
+    ECM_FLOW_WORD: 0.5
+    ECM_FLOW_MESSAGES: 0.5
+    ECM_FLOW_SILENCES: 0.5
   mode01_enabled: true
   mode22_enabled: true
   did_interval_seconds: null
@@ -328,7 +356,10 @@ profiles:
     requests: 81.5 channel reads/s, 85.5 req/s unbatched (50.5 batched) against
     the 90 req/s budget by preview_polling_plan, which still reports the plan
     feasible. No capture with them yet; expect the 4 Hz batch two more request
-    slots slower per cycle.'
+    slots slower per cycle. 2027-01-02: the flow_correction window joins every
+    cycle on receiver version 3 only, one more in-window request (32 bytes), within
+    the 90 req/s budget by preview_polling_plan. No capture with it yet; read the
+    achieved rates off the first one.'
   required_tuple: []
   min_achieved_rate_hz: null
   max_tuple_skew_s: null
@@ -599,6 +630,16 @@ profiles:
   - ECM_KNOCK_INTENSITY_IDX4
   - ECM_KNOCK_INTENSITY_IDX5
   - ECM_KNOCK_INTENSITY_IDX6
+  - ECM_FLOW_REASON
+  - ECM_FLOW_PRESSURE_RATIO
+  - ECM_FLOW_SHORTFALL
+  - ECM_FLOW_REFERENCE
+  - ECM_FLOW_WOULD_APPLY
+  - ECM_FLOW_APPLIED
+  - ECM_FLOW_NISSAN
+  - ECM_FLOW_WORD
+  - ECM_FLOW_MESSAGES
+  - ECM_FLOW_SILENCES
   - ECM_LTFT_LEARN_COND_1518
   - ECM_LTFT_LEARN_STABLE_151A
   - ECM_LTFT_GATE_COND_179C
@@ -661,6 +702,16 @@ profiles:
     ECM_KNOCK_INTENSITY_IDX4: 0.5
     ECM_KNOCK_INTENSITY_IDX5: 0.5
     ECM_KNOCK_INTENSITY_IDX6: 0.5
+    ECM_FLOW_REASON: 0.5
+    ECM_FLOW_PRESSURE_RATIO: 0.5
+    ECM_FLOW_SHORTFALL: 0.5
+    ECM_FLOW_REFERENCE: 0.5
+    ECM_FLOW_WOULD_APPLY: 0.5
+    ECM_FLOW_APPLIED: 0.5
+    ECM_FLOW_NISSAN: 0.5
+    ECM_FLOW_WORD: 0.5
+    ECM_FLOW_MESSAGES: 0.5
+    ECM_FLOW_SILENCES: 0.5
     ECM_LTFT_LEARN_COND_1518: 0.5
     ECM_LTFT_LEARN_STABLE_151A: 0.5
     ECM_LTFT_GATE_COND_179C: 0.5

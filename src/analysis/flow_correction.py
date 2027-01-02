@@ -251,6 +251,21 @@ class FlowCorrection(FrozenStrictModel):
         change = gain * (shortfall / self.reference.at(rpm, load) - 1)
         return 1 + min(self.limit.more_percent / 100, max(-self.limit.less_percent / 100, change))
 
+    def most_lean_percent(self, gain: int) -> float:
+        """The most fuel the live gain cell ``gain`` can take away, whatever the reading.
+
+        With a good reading it takes away only what the engine does not need. This is for a
+        wrong one that the code still takes: full vacuum at the highest barometer, where the
+        tune carries most and Nissan's own factor allows for nothing."""
+        if not 0 < gain <= WHOLE_GAIN:
+            return 0.0
+        allowed, rail = self.plausible, self.ecm.rail_kpa
+        vacuum = (1 - min(1.0, allowed.pressure_ratio[0])) * allowed.barometer_kpa[1]
+        least = math.sqrt(rail / (rail + vacuum)) * 256 / 255
+        most = 1 + max(max(row) for row in self.reference.percent) / 100
+        change = gain / WHOLE_GAIN * (1 - least / most) * 100
+        return min(self.limit.less_percent, max(0.0, change))
+
 
 #: Why the word was Nissan's, in flow.c's order.
 Reason = Literal[

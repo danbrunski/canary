@@ -326,6 +326,7 @@ def receiver_layout(spec: ReceiverSpec, limits: RamTables, rom_map: RomMap) -> T
         copied=tuple(copied),
         lean=limits.combined_lean,
         lean_sources=fuel_sources(rom_map, {p.table.id for p in placed}),
+        flow=spec.flow,
     )
 
 
