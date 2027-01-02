@@ -718,6 +718,21 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
     percentage;
   - cam: the measured angle (`ECM_INTAKE_CAM_ANGLE_B1`/`_B2`) follows the new target. Then check
     fuel again, because the cam changes the air.
+  - [x] **Fuel targets, 2027-01-01: the first table changed on the truck.** Operator: "do it", then
+    "let's just load the tables now". Last load column, 1,200-2,800 rpm, 3 counts leaner (AFR 11.20,
+    11.07, 11.00, 10.94 to 11.40, 11.27, 11.20, 11.13); image `7d8b6371…`, table `ram-d5efc09bd577`.
+    - Loaded parked at idle in 0.86 s, five requests, every live table read back.
+    - **Known answer, exact:** at full pedal from 2,512 to 2,815 rpm the ECM commanded 168 and 169 counts.
+      On the flashed table, earlier the same day, it commanded 171 and 172 there. Above 3,600 rpm, which
+      was not changed, it commanded the same on both.
+    - Measured at 2,000-3,600 rpm: 11.8-12.1 in the first pulls, 11.4-11.6 in two later ones. One held
+      pull near 2,050 rpm read 12.0 against 11.6 asked, from a cell this did not change.
+    - Knock retard 0 on every read. Worst reading at high load 0.57 of its threshold, above 4,700 rpm,
+      where there are only some ten reads; the truck reached 5,550 rpm.
+    - **Kept in RAM for now, by the operator's choice.** Not for a flash yet: cool air (16-18 °C),
+      short pulls, and a spread between pulls larger than the change.
+    - **Both tables are lean as boost arrives:** 7-11 % in the first second, sensor delay included,
+      fading over 2-3 s.
 - [ ] **F8. Leave room for adaptive control and the TMAP** (operator's question, 2026-12-29). None of
   its code goes in this build; this only keeps the way open. **Agreed 2026-12-30: the TMAP waits for
   version 2**, so the truck's first start with our program changes as little as possible. The MAF
@@ -732,6 +747,23 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
      then leaves today's tune. At home a table could hold all but about 0.6 %; the gain is with
      altitude, heat or more boost. Pressure under boost and rail pressure (F6) are still unproven.
   2. Build it and prove it on the bench ECM, lost and late messages included.
+     **Design, 2027-01-01** (read from the program; nothing built yet):
+     - **Where it runs.** One word, `0x021A78` in the main-cycle table, starts `0x053B8C`. It will name
+       our routine, which calls Nissan's first. Nissan's body runs on every second call (`0xFFFF2867`
+       bit 3 is clear after it ran) and only then may ours change `0xFFFF1800`. Otherwise the
+       correction would be applied twice. Nissan's write and ours must be one step to any interrupt
+       that reads the word.
+     - **What it applies:** the flow shortfall the TMAP gives, over the shortfall expected at that rpm
+       and load on the flashed tune. So at the usual boost it is 1, and without a good reading it is
+       exactly 1: today's tune. The ECM holds the limit, and a gain that starts at zero (step 3).
+     - **How readings arrive:** `0x6FF` in an empty receive slot. **Never slots 8 or 9**, whose counters
+       feed the limp-mode torque cap (`0x063D7C`).
+     - **A silent slot sets a trouble code.** `0x0CB480` counts up each receive slot every 10 ms, and
+       `0x094288` raises item `0x4E` past 199, about 2 s. The Pi being off is the normal case, so our
+       routine must keep that counter down.
+     - **Bench tests before any truck flash:** no Pi from key-on, messages that stop, a frozen value
+       that keeps arriving, values out of range, and restarts with and without the Pi. Each must leave
+       `0xFFFF1800` at Nissan's own value and set no code.
   3. In the truck, the ECM works the correction out and reports it but does not use it.
   4. Turned on, with small limits.
   - **RAM:** keep `0xFFFFB200`-`0xFFFFB2FF` free for received measurements and state, on the same
