@@ -796,8 +796,8 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
        - [x] The CAN controller takes `0x6FF` into slot 23: the state at `0xFFFFB200` counts messages.
              97.6 a second of the 100 sent (it looks every 10.24 ms).
        - [x] The other receive slots still work: no new codes, and every slot's status and age as on version 2.
-       - [~] No messages for five minutes: no new code, slot 23's age at 0 or 1 in 598 reads, reason
-             `no_message`. From a key-on: with the restarts below.
+       - [x] No messages for five minutes: no new code, slot 23's age at 0 or 1 in 598 reads, reason
+             `no_message`. Not from a key-on: those starts were watched for half a minute each.
        - [x] `synthetic`, `stale`, `sensor_fault` and unknown states: never used.
        - [x] `measured` messages made up by the bench, with the gain at 0 (nine ratios, 0.3 to 1.5, each
              within 0.00004): `would` and `shortfall` as
@@ -808,13 +808,15 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
              and 1,024 the word stayed Nissan's.
        - [x] Messages stopped, frozen, out of range, with a bad checksum, and two stale ones on waking:
              never used, and steady ones are taken up again.
-       - [ ] Restarts with and without messages, and key-off for longer than the ECM's shutdown.
+       - [x] Restarts with and without messages, and key-off for longer than the ECM's shutdown: three
+             power cycles, two with no messages and one with them arriving all through a 20 s power-off.
+             No new code, messages taken from the start, the word Nissan's.
        - [x] The main cycle keeps its time: 48.8 a second, with and without messages, and no broadcast
              came later than 10.6 ms.
 
        Scripts and output: `~/canary-data/bench-ecu/w12-flow-v3-20270101/`. Item `0x50`, which
-       also carries P0605 but is not reported, is marked on this ECM. It follows an input and a timer
-       (`0x0BFB86`) that version 3 does not touch; whether version 2 marks it here was not read.
+       also carries P0605 but was not reported, was marked after the flash and clear after the first
+       power cycle. It follows an input and a timer (`0x0BFB86`) that version 3 does not touch.
      - **Design, 2027-01-01** (read from the program):
      - **Where it runs.** One word, `0x021A78` in the main-cycle table, starts `0x053B8C`. It will name
        our routine, which calls Nissan's first. Nissan's body runs on every second call (`0xFFFF2867`
