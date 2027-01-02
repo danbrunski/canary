@@ -3122,6 +3122,15 @@ that closed its task checklist.
     journal that starts 12-25. Five were within 30 s of a start (ticks 1 to 28); each left the
     daemon building its own rows until the next restart. The truck's Pi has the fix since
     2027-01-01 (`6d1b1565`), process running, no failure yet.
+- [ ] **D03.76 A capture profile saved while the daemon runs records none of its new RAM channels.**
+  Seen 2027-01-02 on the bench Pi: `tuning` was saved through `PUT /control/capture/profiles` and
+  started at once. Mode 01 and every DID recorded, all 13 RAM windows had no attempt at all, and only
+  the verdict at the end said so (`unanswered_input`). After a restart the same capture recorded them.
+  The request plan is built at daemon start from the profiles saved then
+  (`profile_memory_union`, `src/collection/collectors.py`), so a profile that selects a RAM window
+  no earlier one did has nothing to poll. A profile from the repo is there at start and is not affected.
+  - [ ] Plan again when a saved profile adds a window; until then refuse to start one whose windows are
+    not in the running plan, naming the restart.
 - [~] **D03.72 A daemon restarted while parked forgets the truck was driven.**
   The idle shutdown arms only after a vehicle has been seen this uptime. A
   restarted daemon took that from the CANary-PWR's crank record, and on

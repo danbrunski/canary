@@ -837,6 +837,10 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
   3. In the truck, the ECM works the correction out and reports it but does not use it.
      - [x] Recorded: ten `mem:ECM_FLOW_*` channels, one 32-byte read each 0.5 s in the `tuning` capture,
        only on an ECM that reports `1ZS44ACAN03` (2027-01-02, `tests/test_flow_correction_record.py`).
+       On the bench ECM the same day: ten values in every record, 0.5 s apart, `WOULD_APPLY` 1.00146 at
+       a made-up ratio of 1.2 and 0.95999 at 0.5 as worked out from the record's own inputs, none without
+       messages, and the word Nissan's in every record (`record/` beside the bench scripts). That was
+       with the engine stopped.
      - [ ] The truck flash (operator's permission), a drive, and its `WOULD_APPLY` against the measured
        lambda's error.
   4. Turned on, with small limits.
