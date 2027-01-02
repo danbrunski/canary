@@ -33,9 +33,9 @@ import struct
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import Discriminator, Field, RootModel, Tag, ValidationError, model_validator
 
 from src.analysis.ecm_receiver import (
     EMPTY_ENTRY,
@@ -260,34 +260,50 @@ class _OtherVersion(FrozenStrictModel):
     receiver: _OtherReceiver
 
 
-class _AnyRecipe(BaseModel):
-    based_on: str | None = None
+def _kind(held: Any) -> str:
+    based_on = held.get("based_on") if isinstance(held, dict) else getattr(held, "based_on", None)
+    return "whole" if based_on is None else "other"
+
+
+class _RecipeFile(
+    RootModel[
+        Annotated[
+            Annotated[CanaryProgram, Tag("whole")] | Annotated[_OtherVersion, Tag("other")],
+            Discriminator(_kind),
+        ]
+    ]
+):
+    """Either kind of recipe, so that a file is parsed once to find out which it is."""
 
 
 def load_canary_program(path: Path) -> CanaryProgram:
     """The recipe at ``path``. One that is ``based_on`` another has everything of that one,
     a receiver of its own, and the message beside it in ``measurement_feed.yaml``."""
-    based_on = load_yaml_model(path, _AnyRecipe).model.based_on
-    if based_on is None:
-        return load_yaml_model(path, CanaryProgram).model
-    files = (path, path.parent / based_on, path.parent / FRAME_FILE)
-    models: tuple[type[BaseModel], ...] = (_OtherVersion, CanaryProgram, FeedFrame)
-    shas = [load_yaml_model(f, m).sha256 for f, m in zip(files, models, strict=True)]
-    return _other_version(*files, *shas)
+    loaded = load_yaml_model(path, _RecipeFile)
+    recipe = loaded.model.root
+    if isinstance(recipe, CanaryProgram):
+        return recipe
+    base = load_yaml_model(path.parent / recipe.based_on, _RecipeFile)
+    frame = load_yaml_model(path.parent / FRAME_FILE, FeedFrame)
+    return _other_version(path, loaded.sha256, base.sha256, frame.sha256)
 
 
 @functools.lru_cache(maxsize=8)
-def _other_version(path: Path, base_path: Path, frame_path: Path, *_shas: str) -> CanaryProgram:
+def _other_version(path: Path, *_shas: str) -> CanaryProgram:
     """Kept for as long as all three files stay the same, which ``_shas`` says."""
-    other = load_yaml_model(path, _OtherVersion).model
-    fields = load_yaml_model(base_path, CanaryProgram).model.model_dump()
+    other = load_yaml_model(path, _RecipeFile).model.root
+    assert isinstance(other, _OtherVersion)
+    base = load_yaml_model(path.parent / other.based_on, _RecipeFile).model.root
+    if not isinstance(base, CanaryProgram):
+        raise YamlModelError(f"{path}: {other.based_on} is itself based on another recipe")
+    fields = base.model_dump()
     calibration, receiver = fields["calibration"], fields["receiver"]
     calibration["calibration_id"]["value"] = other.calibration.calibration_id.value
     calibration["edits"] += [edit.model_dump() for edit in other.calibration.edits]
     receiver["version"] = other.receiver.version
     receiver["firmware"] = other.receiver.firmware
     receiver["tables"] += [table.model_dump() for table in other.receiver.tables]
-    message = load_yaml_model(frame_path, FeedFrame).model
+    message = load_yaml_model(path.parent / FRAME_FILE, FeedFrame).model
     receiver["flow"] = other.receiver.flow | {"message": message.model_dump()}
     try:
         return CanaryProgram.model_validate(fields)
