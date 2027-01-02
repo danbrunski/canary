@@ -573,6 +573,11 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
     -0.35 %: its targets step by up to 5 % between loads 127 and 128, one count apart. That shift is
     along targets the tune already has. How large it is: K at -2 % makes the mixture up to 6.7 % leaner
     near a load of 95 at 2,800 rpm, where enrichment begins, and 6 % just above 127 at 2,000 rpm.
+  - **Fuel targets are limited by what they ask for, not by how far they moved** (operator, 2027-01-01:
+    "maybe our limit is too aggressive here", then "yes" to this). A cell states its mixture outright,
+    so lowering one is not counted while it still asks for 159 counts (11.83 AFR) or richer
+    (`leanest_target`); a leaner one counts in full. The other tables together keep their 2 %. CANary's
+    step for a target cell went from 8 counts to 13. The ECM already allowed 16: no flash, same ROM.
   - It takes about 12 ms on the laptop; a whole preview takes 30 ms on the Pi.
 - [x] **F3b. The wider limits on the bench ECM** (2026-12-30, with the operator's permission for that
   flash; image `bc186b9efe25…`, over `8f51c035…`). Blocks 14 and 8, 26 s, and the whole flash matched.
@@ -734,10 +739,10 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
     - **New full-pedal target, operator 2027-01-01: 12.1, was 11.7.** Taken as the measured AFR once
       a pull has settled. Settled boost measured a median 2-3 % leaner than asked (178 reads, seven
       drives; one read in ten 4-8 % leaner), so reaching 12.1 means asking for about 11.8.
-      - Next step, inside the agreed 2 % limit (1.84 %): the last column 3 counts leaner in all
-        eight rows. That asks for 11.5-11.8 from 3,600 rpm up, and the same as now below.
-      - Asking 11.8 in every row takes up to 7.6 % off the flashed tune: past the 2 % limit and
-        the 8-count one, so it needs the operator to agree to wider limits first.
+      - Asking 11.8 in every row takes up to 7.6 % off the flashed tune, which the 2 % limit
+        refused. The operator agreed to limit what a target asks for instead (F3a).
+      - Two loads with a drive between, each with its own yes. **Load 1:** 11.5 up to 2,800 rpm,
+        11.5-11.8 above. **Load 2:** 11.8 in every row.
     - **Both tables are lean as boost arrives:** 7-11 % in the first second, sensor delay included,
       fading over 2-3 s.
 - [ ] **F8. Leave room for adaptive control and the TMAP** (operator's question, 2026-12-29). None of

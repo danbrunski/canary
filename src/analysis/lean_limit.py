@@ -22,6 +22,10 @@ air, and at full pedal it does not happen. Counting it made the limit mean somet
 the 2026-12-29 tune, whose targets step by 5 % between loads 127 and 128, K at -0.35 % read as
 2.2 % lean.
 
+**A fuel target says how lean it is; the other tables do not.** So lowering one counts only
+where the target it leaves is under ``leanest_target``: down to there the operator asked for
+that mixture, however rich the flashed cell was. Everything the other tables take still counts.
+
 The arithmetic is the same without the ECM's rounding to whole counts. Left out: the pressure
 correction the ECM bases on its own estimate of the load, about 0.1 %
 for a 3 % change of schedule. Pure: no file, no transport.
@@ -85,6 +89,8 @@ class LeanLimit(FrozenStrictModel):
     max_percent: float = Field(gt=0, lt=100)
     #: High load is where the flashed target is at least this (raw; 128 is stoichiometric).
     target_from: int = Field(gt=128, le=0xFF)
+    #: A target lowered to this or above is not counted (raw; fewer counts is leaner).
+    leanest_target: int = Field(gt=128, le=0xFF)
     #: The least throttle fill, Fuel Comp's load axis, that high load comes with.
     fuel_comp_load_from: int = Field(ge=0, le=0xFF)
     full_pedal: FullPedal
@@ -94,6 +100,8 @@ class LeanLimit(FrozenStrictModel):
     def _full_pedal_is_high_load(self) -> LeanLimit:
         if self.full_pedal.fuel_comp_load_from < self.fuel_comp_load_from:
             raise ValueError("combined_lean: full pedal starts below the least fill of high load")
+        if self.leanest_target < self.target_from:
+            raise ValueError("combined_lean: leanest_target is leaner than where high load starts")
         return self
 
 
@@ -142,14 +150,16 @@ def read_sources(
 class Leanest:
     """The operating point a change leans most."""
 
-    #: Less fuel than the flashed tables deliver there; negative when every point is richer.
+    #: Less fuel than the flashed tables deliver there, a target lowered no further than
+    #: ``leanest_target`` left out; negative when every point is richer.
     percent: float
     rpm: float
     #: The ECM's load count X with the flashed tables, and the schedule it stands for.
     load: float
     schedule: float
     full_pedal: bool
-    #: What each table does to the fuel there, %: negative is leaner.
+    #: What each table does to the fuel there, %: negative is leaner. Their product is
+    #: ``percent``, so a lowered target that is not counted is 0.
     parts: Mapping[str, float]
 
 
@@ -244,7 +254,8 @@ def leanest(
     before: Mapping[str, bytes],
     after: Mapping[str, bytes],
 ) -> Leanest | None:
-    """The high-load point that ``after`` leans most against ``before``.
+    """The high-load point that ``after`` leans most against ``before``, counted as the
+    module says.
 
     ``held`` is what :func:`read_sources` returned. ``before`` and ``after`` are the bytes
     of the live tables; the ones not in :data:`FUEL_TABLES` are ignored. ``None`` when no
@@ -313,14 +324,23 @@ def leanest(
     with np.errstate(divide="ignore", invalid="ignore"):
         delivered = np.where(schedule_old > 0, schedule_new / schedule_old, 1.0)
     delivered = delivered * flow_new / flow_old
+
+    def asked(new: Floats, old: Floats) -> Floats:
+        """What the target does to the fuel, as far as it counts."""
+        with np.errstate(divide="ignore", invalid="ignore"):
+            change = new / old
+        counted: Floats = np.where(new >= limit.leanest_target, np.maximum(change, 1.0), change)
+        return counted
+
+    target_change, full_change = asked(target_new, target_old), asked(full_new, full_old)
     by_load = np.where(
         (target_old >= limit.target_from) & (load >= flash.target_load[0]),
-        delivered * target_new / target_old,
+        delivered * target_change,
         np.inf,
     )
     at_full = np.where(
         (load >= pedal.load_from) & (fill[None, :, None] >= pedal.fuel_comp_load_from),
-        delivered * full_new / full_old,
+        delivered * full_change,
         np.inf,
     )
     full_pedal = bool(at_full.min() <= by_load.min())
@@ -338,9 +358,7 @@ def leanest(
         K: change(k_new, k_old),
         AIRFLOW: change(air_new[worst], air_old[worst]) if air_old[worst] else 0.0,
         COMPENSATION: change(comp_new[r, f, 0], comp_old[r, f, 0]),
-        TARGETS: change(full_new[r, 0, 0], full_old[r, 0, 0])
-        if full_pedal
-        else change(target_new[worst], target_old[worst]),
+        TARGETS: change(full_change[r, 0, 0] if full_pedal else target_change[worst], 1.0),
     }
     return Leanest(
         percent=(1 - float(ratios[worst])) * 100,

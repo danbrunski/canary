@@ -59,11 +59,15 @@ service:
 combined_lean:
   max_percent: 2.0
   target_from: 130
+  # A fuel target asks for a mixture outright, so what it asks for is limited and not how far it
+  # moved: a target left at this or above (raw; 11.83 AFR) is not counted in the 2 %.
+  leanest_target: 159
   fuel_comp_load_from: 128
   full_pedal: {load_from: 90, fuel_comp_load_from: 200}
   evidence: >-
     The 2 % was agreed by the operator, 2026-12-30; what counts as high load was chosen from the
-    data. Closed loop does not correct a lean step at full pedal, and the steps below add up to
+    data. leanest_target was agreed 2027-01-01, for a measured 12.1 at full pedal: settled boost
+    reads a median 2-3 % leaner than asked (178 reads in seven drives). Closed loop does not correct a lean step at full pedal, and the steps below add up to
     about 8 %, or 12 % with the fuel targets. Less K, MAF curve or Fuel Comp also reads the
     target at a lighter load; that is not counted (src/analysis/lean_limit.py). High load is where the flashed target is 130 or more: below that the ECM
     commands stoichiometric (0x8B39, 0x055E5C) and its trims correct the mixture. The other
@@ -95,12 +99,13 @@ tables:
     minimum: 128
     maximum: 189
     max_increase: 24
-    max_decrease: 8
+    max_decrease: 13
     ecm: {minimum: 128, maximum: 213, max_increase: 48, max_decrease: 16}
     evidence: >-
       AFR is 1881.6 / raw, so more counts is richer: 14.7 to 9.95 AFR, never
-      leaner than stoichiometric. From an 11.5 cell the steps reach 10.0 rich and
-      12.1 lean.
+      leaner than stoichiometric. 13 counts take the richest flashed full-load cell
+      (172, 10.9 AFR) to 159, the leanest the combined limit does not count; the ECM's 16
+      was left as it was (operator, 2027-01-01).
   - table: timing_trim_a
     minimum: 43
     maximum: 68

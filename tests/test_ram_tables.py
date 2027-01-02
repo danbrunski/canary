@@ -79,7 +79,7 @@ def test_applying_the_writes_to_the_live_table_gives_the_target() -> None:
         (0x500, 0x00, "outside_tables"),  # never identified
         (FUEL, 127, "outside_limits"),  # leaner than stoichiometric
         (FUEL, 165, "too_far"),  # 25 counts richer
-        (FUEL, 131, "too_far"),  # 9 counts leaner; 24 richer is allowed
+        (FUEL + 7, 133, "too_far"),  # 14 counts leaner; 24 richer is allowed
         (TRIM_A + 1, 58, "too_far"),  # 3 counts more advance; 6 of retard is allowed
         (TRIM_A, 55, "flag_bits"),  # this cell carries the flag; the target drops it
     ],
@@ -217,7 +217,9 @@ def test_the_ecms_limits_are_twice_canarys_step_and_one_step_more_at_each_end() 
     physical.add(("intake_cam_target", "maximum"))
     for t in loaded().tables:
         down, up = t.max_decrease, t.max_increase
-        assert (t.ecm.max_decrease, t.ecm.max_increase) == (2 * down, 2 * up)
+        # CANary's fuel target step was widened to 13 without a flash (operator, 2027-01-01).
+        wide = 16 if t.table == "fuel_targets" else 2 * down
+        assert (t.ecm.max_decrease, t.ecm.max_increase) == (wide, 2 * up)
         relative = t.step == "1024th"
         low = t.minimum - (t.minimum * down // 1024 if relative else down)
         high = t.maximum + (t.maximum * up // 1024 if relative else up)

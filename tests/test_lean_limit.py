@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from src.analysis import ram_tables as rt
-from src.analysis.lean_limit import Leanest
+from src.analysis.lean_limit import Leanest, LeanLimit
 from src.decode.air_charge import air_charge_tp, fuel_comp_product, steady_state_bfs
 from src.decode.target_phi_command import x_from_bfs
 from tests.ram_table_builders import layout as slot_layout
@@ -172,17 +172,73 @@ def test_a_single_full_load_airflow_cell_is_caught(cell: int) -> None:
 @pytest.mark.parametrize("col", [3, 5, 7])
 def test_a_single_fuel_target_cell_is_caught(row: int, col: int) -> None:
     """At its whole weight. The last column is what full pedal reads at any load."""
-    found = worst(**{TARGETS: one_cell(TARGETS, row * 8 + col, lambda raw: raw - 8)})
+    found = worst(**{TARGETS: one_cell(TARGETS, row * 8 + col, lambda raw: raw - 13)})
     was = FLASHED[TARGETS][row * 8 + col]
-    assert found.percent == pytest.approx(8 / was * 100, abs=1e-6)
+    assert was - 13 < LIMITS.combined_lean.leanest_target
+    assert found.percent == pytest.approx(13 / was * 100, abs=1e-6)
     assert found.rpm == RPM[row]
+
+
+def _full_load(cells: Iterable[int]) -> list[int]:
+    """The flashed targets with these in the last column."""
+    last = list(cells)
+    return [last[at // 8] if at % 8 == 7 else cell for at, cell in enumerate(FLASHED[TARGETS])]
+
+
+#: The truck's own full-load targets, flashed 2027-01-01: 10.9 to 11.5 AFR.
+TRUCK = [168, 170, 171, 172, 167, 165, 164, 163]
+
+
+def _truck_refusal(**changes: list[int]) -> rt.RamTableRefusalError | None:
+    flashed = window(FLASHED | {TARGETS: _full_load(TRUCK)})
+    target = window(FLASHED | {TARGETS: _full_load(TRUCK)} | changes)
+    try:
+        rt.plan_table_change(
+            layout=LAYOUT, flashed=flashed, live=flashed, target=target, lean_inputs=held()
+        )
+    except rt.RamTableRefusalError as exc:
+        return exc
+    return None
+
+
+def test_a_rich_full_load_cell_may_go_to_the_leanest_target_and_no_further() -> None:
+    """7.6 % off the 172 cell, and it asks for the same 11.8 as the rest."""
+    assert _truck_refusal(**{TARGETS: _full_load([159] * 8)}) is None
+    for row in range(8):
+        cells = [159] * 8
+        cells[row] = 158
+        refused = _truck_refusal(**{TARGETS: _full_load(cells)})
+        assert refused is not None, row
+        assert refused.reason in ("combined_lean", "too_far")
+
+
+def test_the_other_tables_keep_their_2_percent_beside_a_lowered_target() -> None:
+    lean = {TARGETS: _full_load([159] * 8)}
+    assert _truck_refusal(**lean, **{SCALER: scaled([4_519], -1.9)}) is None
+    both = {SCALER: scaled([4_519], -1.9), COMP: [cell - 1 for cell in FLASHED[COMP]]}
+    refused = _truck_refusal(**lean, **both)
+    assert refused is not None
+    assert refused.reason == "combined_lean"
+    assert TABLES[TARGETS].tree_label not in refused.detail  # it is not what adds up
+
+
+def test_a_target_already_leaner_than_the_floor_still_counts() -> None:
+    """Part load, 148 counts: below 159 before and after, so 2 % is all it may move."""
+    assert refusal(**{TARGETS: one_cell(TARGETS, 3, lambda raw: raw - 2)}) is None
+    assert refusal(**{TARGETS: one_cell(TARGETS, 3, lambda raw: raw - 4)}) is not None
+
+
+def test_a_floor_below_high_load_does_not_load() -> None:
+    raw = LIMITS.combined_lean.model_dump() | {"leanest_target": 129}
+    with pytest.raises(ValueError, match="leaner than where high load starts"):
+        LeanLimit.model_validate(raw)
 
 
 def test_full_pedal_reads_the_last_column_at_a_lower_load() -> None:
     """One airflow cell that a load of 100 uses at 1,200 rpm, and the last column there."""
     targets = {TARGETS: [163] * 64}
     flashed = window(FLASHED | targets)
-    leaner = {TARGETS: [160 if at == 7 else 163 for at in range(64)]}
+    leaner = {TARGETS: [158 if at == 7 else 163 for at in range(64)]}
     maf = {MAF: one_cell(MAF, 28, lambda raw: raw - raw * 20 // 1024)}
     found = rt.combined_lean(
         layout=LAYOUT,
@@ -193,7 +249,7 @@ def test_full_pedal_reads_the_last_column_at_a_lower_load() -> None:
     assert found is not None
     assert (found.full_pedal, found.rpm) == (True, 1200)
     assert 90 <= found.load <= 112
-    assert found.percent == pytest.approx((1 - 160 / 163 * (1 - 20 / 1024)) * 100, abs=0.02)
+    assert found.percent == pytest.approx((1 - 158 / 163 * (1 - 20 / 1024)) * 100, abs=0.02)
 
 
 def test_a_single_fuel_comp_cell_is_caught() -> None:
@@ -328,6 +384,9 @@ def test_no_random_point_is_leaner_than_the_one_reported(name: str) -> None:
     _, _, full_new, fuel_new = _fuel(cells, rpm, fill, reading)
     # The new targets where the flashed tables read them.
     target_new = _fuel(FLASHED | {TARGETS: cells[TARGETS]}, rpm, fill, reading)[1]
+    # One that still asks for 11.8 or richer is not counted as leaner.
+    target_new = np.where(target_new >= 159, np.maximum(target_new, target), target_new)
+    full_new = np.where(full_new >= 159, np.maximum(full_new, full), full_new)
     with np.errstate(invalid="ignore"):
         normal = (fuel_new * target_new / (fuel * target))[
             (target >= limit.target_from) & (load >= LOAD[0])
