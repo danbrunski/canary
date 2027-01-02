@@ -79,6 +79,28 @@ def test_merge_refuses_two_different_image_hashes() -> None:
         merge_tune_registries(operational, path, tracked, path)
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "other"),
+    [("k", 1.06, 1.05), ("rom_file", "a.bin", "b.bin"), ("rom_sha256", A, B)],
+)
+def test_a_flash_canary_recorded_itself_takes_what_the_tracked_file_adds(
+    field: str, value: object, other: object
+) -> None:
+    """2027-01-01: the truck's Pi refused to start on an update, because its own record of
+    the flash left K and the ROM file blank and the tracked one filled them in."""
+
+    def registry(held: object) -> TuneRevisionRegistry:
+        entry = TuneRevision.model_validate({"revision": "r1", "flashed_at": T0, field: held})
+        return TuneRevisionRegistry(revisions=[entry])
+
+    path = Path("x.yaml")
+    for ours, theirs in ((None, value), (value, None)):
+        merged = merge_tune_registries(registry(ours), path, registry(theirs), path)
+        assert merged is not None and getattr(merged.revisions[0], field) == value
+    with pytest.raises(RegistryConflictError, match=field):
+        merge_tune_registries(registry(other), path, registry(value), path)
+
+
 def test_merge_takes_the_tracked_fingerprint_and_refuses_two() -> None:
     """The Pi's own copy was written before fingerprints existed."""
 

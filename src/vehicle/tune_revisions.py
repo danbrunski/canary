@@ -324,7 +324,18 @@ def load_tune_revisions(path: Path) -> TuneRevisionRegistry | None:
 
 #: What makes two entries with one ``revision`` name the same flash. ``notes``
 #: is free text a hand edit may reword, so it is not identity.
-_IDENTITY_FIELDS: tuple[str, ...] = ("calibration_id", "flashed_at", "k", "rom_file", "rom_sha256")
+_IDENTITY_FIELDS: tuple[str, ...] = ("calibration_id", "flashed_at")
+#: Identity only where both copies state it. A copy may be written without one: CANary's
+#: own record of a flash it did has no K and no ROM file name, and ``image_sha256``
+#: (W08.2) and ``fingerprint`` came after the first records. A blank is filled from the
+#: other copy; two different values are two flashes.
+_STATED_FIELDS: tuple[str, ...] = (
+    "k",
+    "rom_file",
+    "rom_sha256",
+    "image_sha256",
+    "fingerprint",
+)
 
 
 class RegistryConflictError(ValueError):
@@ -362,7 +373,8 @@ def merge_tune_registries(
     hand-edited and committed. Either may know a flash the other does not, so
     neither may simply win. Revisions are merged by name and ordered by
     ``flashed_at``. A name present in both must be the same flash (every
-    field in :data:`_IDENTITY_FIELDS` equal); otherwise this raises
+    field in :data:`_IDENTITY_FIELDS` equal, and no :data:`_STATED_FIELDS` one
+    stated differently); otherwise this raises
     :class:`RegistryConflictError` naming both files. For a name present in
     both, the tracked ``notes`` are kept: the tracked file is where notes are
     hand-edited.
@@ -387,12 +399,9 @@ def merge_tune_registries(
                 else getattr(own, name) != getattr(item, name)
             )
         )
-        # ``image_sha256`` (W08.2) and ``fingerprint`` are filled in the tracked
-        # file after the fact, so an operational copy written before they existed
-        # lacks them: absent on one side is not a conflict, two different ones are.
-        for name in ("image_sha256", "fingerprint"):
+        for name in _STATED_FIELDS:
             mine, theirs = getattr(own, name), getattr(item, name)
-            if mine and theirs and mine != theirs:
+            if mine is not None and theirs is not None and mine != theirs:
                 differ = (*differ, name)
         if differ:
             raise RegistryConflictError(item.revision, operational_path, tracked_path, differ)
@@ -403,7 +412,7 @@ def merge_tune_registries(
         # tracked file like the notes it comes from.
         if item.flashed_at_precision not in (None, own.flashed_at_precision):
             update["flashed_at_precision"] = item.flashed_at_precision
-        for name in ("image_sha256", "fingerprint"):
+        for name in _STATED_FIELDS:
             if getattr(own, name) is None and getattr(item, name) is not None:
                 update[name] = getattr(item, name)
         if update:

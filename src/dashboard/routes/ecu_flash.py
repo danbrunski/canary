@@ -29,6 +29,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import yaml
 from fastapi import FastAPI, HTTPException
 from pydantic import Field, model_validator
 from starlette.concurrency import run_in_threadpool
@@ -67,7 +68,11 @@ from src.timefmt import utc_datetime
 from src.vehicle.platforms import vehicle_data_file
 from src.vehicle.profiles import active_registry
 from src.vehicle.profiles import profile_dir as vehicle_profile_dir
-from src.vehicle.tune_revisions import TuneRevision
+from src.vehicle.tune_revisions import (
+    RegistryConflictError,
+    TuneRevision,
+    TuneRevisionRegistry,
+)
 from src.vehicle_state import derive_from_live_source
 
 log = logging.getLogger(__name__)
@@ -322,7 +327,13 @@ def build_flash_job(app: FastAPI, ctx: AppContext) -> EcuFlashJob | None:
     # Seed the pre-ledger count from the tune history: flashes made before this
     # ledger existed still spent cycles. A lower bound, and the ledger says so.
     # Revisions this job recorded are left out: the ledger saw those erases.
-    registry = active_registry(config)
+    registry: TuneRevisionRegistry | None = None
+    try:
+        registry = active_registry(config)
+    except (RegistryConflictError, OSError, ValueError, yaml.YAMLError) as exc:
+        # /status carries this as a calibration alert. Raising here stopped the whole
+        # daemon on 2027-01-01; the next start with a readable history seeds the count.
+        log.error("flash wear not counted from the tune history: %s", exc)
     try:
         noted = wear.noted_revisions()
     except FlashWearUnreadableError as exc:

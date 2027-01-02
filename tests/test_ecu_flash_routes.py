@@ -33,6 +33,7 @@ from src.dashboard.routes.ecu_flash import (
     flash_unavailable_reason,
     register_ecu_flash_routes,
 )
+from src.vehicle.tune_revisions import RegistryConflictError
 from tests.app import TOKEN, auth_headers
 from tests.configs import daemon_test_config
 
@@ -282,6 +283,22 @@ def test_a_vehicle_with_no_flash_recipe_still_gets_a_dashboard(
 
     flash = _enterable(tmp_path, monkeypatch, ["tune-1"])
     monkeypatch.setattr(routes, "vehicle_data_file", missing)
+    client, _config = _client(tmp_path, **flash)
+    assert client.get("/control/ecu/flash", headers=auth_headers()).status_code == 200
+
+
+def test_a_tune_history_that_disagrees_still_gets_a_dashboard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2027-01-01: one flash recorded differently in two files stopped the truck's daemon
+    at start. It is an alert on /status, and this is where it was raised instead."""
+    from src.dashboard.routes import ecu_flash as routes
+
+    def conflict(_config: CanaryConfig) -> Any:
+        raise RegistryConflictError("tune-1", tmp_path / "a", tmp_path / "b", ("k",))
+
+    flash = _enterable(tmp_path, monkeypatch, ["tune-1"])
+    monkeypatch.setattr(routes, "active_registry", conflict)
     client, _config = _client(tmp_path, **flash)
     assert client.get("/control/ecu/flash", headers=auth_headers()).status_code == 200
 
