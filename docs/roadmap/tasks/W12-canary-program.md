@@ -731,6 +731,13 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
       where there are only some ten reads; the truck reached 5,550 rpm.
     - **Kept in RAM for now, by the operator's choice.** Not for a flash yet: cool air (16-18 °C),
       short pulls, and a spread between pulls larger than the change.
+    - **New full-pedal target, operator 2027-01-01: 12.1, was 11.7.** Taken as the measured AFR once
+      a pull has settled. Settled boost measured a median 2-3 % leaner than asked (178 reads, seven
+      drives; one read in ten 4-8 % leaner), so reaching 12.1 means asking for about 11.8.
+      - Next step, inside the agreed 2 % limit (1.84 %): the last column 3 counts leaner in all
+        eight rows. That asks for 11.5-11.8 from 3,600 rpm up, and the same as now below.
+      - Asking 11.8 in every row takes up to 7.6 % off the flashed tune: past the 2 % limit and
+        the 8-count one, so it needs the operator to agree to wider limits first.
     - **Both tables are lean as boost arrives:** 7-11 % in the first second, sensor delay included,
       fading over 2-3 s.
 - [ ] **F8. Leave room for adaptive control and the TMAP** (operator's question, 2026-12-29). None of
