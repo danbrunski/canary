@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -61,10 +62,19 @@ def free_ecm() -> None:
 class Truck:
     """The ECM on its bus, the key, the driver, and CANary with its own clock."""
 
-    def __init__(self, tmp_path: Path) -> None:
-        self.root = tmp_path
+    def __init__(
+        self,
+        tmp_path: Path,
+        *,
+        ecm: Ecm | None = None,
+        library: Mapping[str, bytes] = LIBRARY,
+        vehicle: Callable[[], rj.VehicleTables] | None = None,
+    ) -> None:
+        self.root, self.library = tmp_path, library
+        #: What the daemon takes the ECM for; its own receiver's tables by default.
+        self.vehicle = vehicle or (lambda: rj.over_can(LAYOUT, lambda _wait: session(self.bus)))
         self.now = datetime(2026, 12, 29, 20, tzinfo=UTC)
-        self.bus = ReceiverBus(Ecm(IMAGE))
+        self.bus = ReceiverBus(ecm or Ecm(IMAGE))
         self.on, self.speed, self.rpm = True, 0.0, 650.0
         self.speed_age = 0.2
         self.engine_starts = self.now
@@ -76,11 +86,9 @@ class Truck:
     def boot_canary(self) -> None:
         self.heard = BusFreshness(frozenset({ECM_ID, OTHER_ID}), ecm_can_id=ECM_ID)
         self.job = rj.RamTableJob(
-            vehicle=lambda: dataclasses.replace(
-                rj.over_can(LAYOUT, lambda _wait: session(self.bus)), unasked=self.unasked
-            ),
-            image_for=LIBRARY.__getitem__,
-            flashed_images=lambda: [("on the ECM", IMAGE)],
+            vehicle=lambda: dataclasses.replace(self.vehicle(), unasked=self.unasked),
+            image_for=self.library.__getitem__,
+            flashed_images=lambda: [("on the ECM", self.bus.ecm.image)],
             signals=self.signals,
             audit=ControlAuditLogger(self.root / "audit.jsonl"),
             ledger=self.root / rj.RAM_TABLES_LEDGER,

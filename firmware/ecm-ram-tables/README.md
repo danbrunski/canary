@@ -9,6 +9,7 @@ Plan and evidence: [`W12`](../../docs/roadmap/tasks/W12-canary-program.md).
 | `receiver.c`, `receiver.ld` | The source and where it is linked (`0x0DEA00`) |
 | `build.sh` | Builds the two files below. Needs `sh-elf-gcc` |
 | `receiver.bin`, `receiver.json` | The compiled code and its entry points, committed so that building a ROM needs no cross-compiler. A test rebuilds and compares them |
+| `v3/` | The same five for version 3: `flow.c`, linked after the unchanged `receiver.c` |
 
 `src/analysis/ecm_receiver.py` puts it in an image, with the addresses from
 `canary_program.yaml` and the limits from `ram_tables.yaml`.
@@ -77,3 +78,31 @@ neighbors may arrive later. A fall the flashed table has too is let through.
 |---|---|
 | 1 | Five tables, 1,024 bytes (on the bench ECM, 2026-12-29) |
 | 2 | Three more tables, 1,280 bytes, steps in 1024ths, the rising curve, the stronger sum |
+| 3 | Version 2 byte for byte, and after it the flow correction below. Built, not yet on any ECM |
+
+## Version 3: injector flow for the real manifold pressure
+
+Version 2 is what CANary builds and what the truck runs. Version 3 is built only when asked for,
+with `--recipe data/platforms/nissan-xterra-n50/canary_program_v3.yaml`, and reports a
+calibration id of its own, so one CANary works with an ECM running either.
+
+`v3/flow.c` stands in for Nissan's routine that makes the injector-flow word `0xFFFF1800`. It
+calls that routine, then multiplies the word by
+
+    1 + gain x (shortfall / reference - 1), inside the limit in flash
+
+`shortfall` is the flow the injectors lose to the manifold pressure CANary measures, over what
+Nissan's own estimate allows for. `reference` is the shortfall the tune already carries at that
+rpm and load. The numbers, their evidence and the limit are in `canary_program_v3.yaml`, which
+`src/analysis/flow_correction.py` packs into a second configuration block at `0x0DFC00`.
+
+- **The pressure** comes in as message `0x6FF` (`measurement_feed.yaml`), in receive slot 23, by
+  that file's `reader` rule. A reading lasts 40 ms. Without one the word is Nissan's own.
+- **The gain** is a live table at offset `0x044`, 0 to 1,024, changed like the others: parked
+  only. In flash it is 0, and at 0 the word is Nissan's bit for bit.
+- **The age of slot 23** is set to 0 every cycle, or a CANary that is off would set a trouble code.
+- **What it worked out** is 48 bytes at `0xFFFFB200`, also at a gain of 0. Service `0x23` reads
+  them in one request and `flow_correction.read_state` decodes them.
+
+It takes up to 1,910 instructions a cycle with Nissan's 475 in them, and holds interrupts off for
+up to 750 of those, Nissan's included. Tests hold both.

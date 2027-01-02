@@ -3,7 +3,9 @@ schema_version: 1
 # manifold over barometric pressure, and charge temperature. Schema and refusals:
 # src/vehicle/measurement_feed.py. Off unless hardware.measurement_feed.enabled.
 #
-# No module listens to it. What a listener must do is under `reader`.
+# No module in the truck listens to it. Version 3 of the receiver in CANary's own ROM does
+# (canary_program_v3.yaml, W12.F8), by what is under `reader`, and reads the bytes at these
+# places: moving one needs a new build of its code.
 
 frame:
   id: 0x6FF

@@ -237,7 +237,7 @@ def test_a_session_without_a_record_says_nothing_and_reads_nothing(
 
 # --- the tune's name -------------------------------------------------------------------
 
-(OURS,) = canary_calibration_ids()
+OURS, *_OTHER_VERSIONS = sorted(canary_calibration_ids())
 
 
 def registry_of(calibration_id: str) -> TuneRevisionRegistry:

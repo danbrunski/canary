@@ -1,0 +1,153 @@
+schema_version: 1
+# W12.F8 step 2: CANary's own ROM with receiver version 3, which corrects the injector flow
+# for the manifold pressure CANary measures. Everything not here is canary_program.yaml's.
+#
+# canary_program.yaml stays the ROM CANary builds and the one in the truck. This one is built
+# only when asked for: tools.build_canary_program --recipe <this file>. It has an id of its
+# own, so a CANary that knows both always knows which one the ECM runs.
+based_on: canary_program.yaml
+
+calibration:
+  # Proposed by the agent that built it, not yet by the operator (2027-01-01).
+  calibration_id: {value: 1ZS44ACAN03}
+  edits:
+    # Entry 23 of the table of CAN messages the ECM takes in, empty in Nissan's: kind 1 (a
+    # message it receives), 7 bytes, id 0x6FF x 32. flow.slot says why it is 23.
+    - {address: 0x964D, was: 0x05, value: 0x01, why: "Receive slot 23: a message to take in."}
+    - {address: 0x964E, was: 0x00, value: 0x07, why: "Receive slot 23: of 7 bytes."}
+    - {address: 0x964F, was: 0x00, value: 0xDF, why: "Receive slot 23: id 0x6FF, high byte."}
+    - {address: 0x9650, was: 0x00, value: 0xE0, why: "Receive slot 23: id 0x6FF, low byte."}
+    - {address: 0x01FFF0, was: 0xFF, value: 0x00, why: "The flow correction's gain starts at 0."}
+    - {address: 0x01FFF1, was: 0xFF, value: 0x00, why: "The flow correction's gain starts at 0."}
+
+receiver:
+  version: 3
+  firmware: ecm-ram-tables/v3
+  tables:
+    - id: flow_correction_gain
+      offset: 0x044
+      factory: 0x01FFF0
+      own:
+        table:
+          id: flow_correction_gain
+          name: Pressure correction gain
+          group: fuel
+          editable: true
+          offset: 0x01FFF0
+          rows: 1
+          cols: 1
+          dtype: be16
+          decode:
+            kind: linear
+            quantity: share of the pressure correction
+            unit: "%"
+            scale: 0.09765625
+            confidence: verified
+            evidence: "flow.c: 1024 is the whole correction."
+          raw_range: [0, 1024]
+          confidence: verified
+          evidence: >-
+            CANary's own cell, in calibration flash that is blank in every image read and that
+            no program word names. Read by firmware/ecm-ram-tables/v3/flow.c.
+        limits:
+          table: flow_correction_gain
+          minimum: 0
+          maximum: 1024
+          max_increase: 1024
+          max_decrease: 1024
+          ecm: {minimum: 0, maximum: 1024, max_increase: 1024, max_decrease: 1024}
+          evidence: >-
+            0 is Nissan's own word and 1024 the whole correction; the code takes anything
+            above as 0. What a gain can do to the fuel is bounded in flash (flow.limit), not
+            here, and the combined lean limit does not count it.
+
+  flow:
+    config: 0x0DFC00
+    # Free RAM (canary_program.yaml), 48 bytes. No factory program word names it.
+    state: 0xFFFFB200
+    # The main cycle's table, about every 10.24 ms. The only word that names the routine.
+    hook: {address: 0x021A78, was: 0x00053B8C}
+    slot:
+      index: 23
+      entries: 0x0095F1
+      ram: 0xFFFF4160
+      reserved:
+        8: its age is one of those behind the torque cap of limp mode (0x063D7C)
+        9: its age is one of those behind the torque cap of limp mode (0x063D7C)
+        5: a transmit routine and a diagnostic copy of the ages name it
+        7: its age is copied to a word a diagnostic compares (0x0CBBFE)
+        12: a transmit routine and a diagnostic copy of the ages name it
+        17: its age is copied out for other code (0x0CBBFE)
+        18: its age is copied out for other code (0x0CBBFE)
+        25: its age is copied out for other code (0x0CBBFE)
+      evidence: >-
+        Ten of the 30 entries are empty. Code names 23 by address in two places only: a
+        transmit routine for id 0x232, which no entry here has, and a copy of the ages
+        (0x0CBD0A) skipped while bit 7 of 0x86DB is clear, as it is. The copy of every
+        age at 0xFFFF2C3E has no other reader found. Entry 24 is the same.
+    ecm:
+      # Set before a call that does the work, clear after it; every second call.
+      flags: 0xFFFF2867
+      skip_bit: 3
+      word: 0xFFFF1800
+      factor: 0xFFFF1772
+      # 1/512 kPa. PID 0x33 is the same word in whole kPa, rounded down (0x07FC36).
+      barometer: 0xFFFF6546
+      load: 0xFFFF1038
+      rpm: 0xFFFF11D8
+      rpm_per_count: 12.5
+      tick: 0xFFFF84B0
+      tick_ms: 1.024
+      # 2 x the byte at 0x8A89.
+      rail_kpa: 350
+    plausible:
+      # Cranking multiplies its start pulses by the same word (0x0568EC). Idle is under it too.
+      min_rpm: 1000
+      barometer_kpa: [50, 110]
+      min_factor: 192
+      pressure_ratio: [0.1, 2.0]
+      why: >-
+        The barometer is 77-83 kPa here, 101 at sea level and 57 at 4,700 m. Nissan's factor
+        is 225 at the deepest vacuum its sum can give. Measured ratios run from 0.17 on
+        overrun to 1.46 at the most boost so far; 2.0 is 80 kPa of boost here.
+    limit:
+      less_percent: 4.0
+      more_percent: 4.0
+      evidence: >-
+        Against the reference below the 46,708 reads at home stay inside -1.5 to +1.1 %
+        (0.1 to 99.9 percentile, warm, above ambient). Worked out for what would move it,
+        1st to 99th percentile of 1,777 steady boost reads: the same air at sea level -3.2 to
+        -1.6 %, at 70 kPa +0.7 to +2.7, a charge 30 degC hotter +0.6 to +2.5, 20 kPa more
+        boost +0.4 to +3.1. So 4 % lets every one of them through whole. It is also all a wrong
+        reading can do: a sensor stuck at ambient would ask for -4.9 % under boost.
+    # Three message periods and a little: one lost message is not noticed, a stopped one is.
+    timeout_ms: 40
+    # The ECM empties its CAN controller every 10 ms, and this looks every 10.24 ms.
+    hearing_delay_ms: 20.5
+    gain_table: flow_correction_gain
+    reference:
+      rpm: [800, 1600, 2400, 3200, 4000, 4800, 5600]
+      load: [0, 8192, 16384, 24576, 32768, 40960, 49152]
+      percent:
+        - [-0.82,  0.38,  1.77,  3.19,  4.82,  4.82,  4.82]
+        - [-0.48,  0.34,  1.58,  2.53,  4.47,  6.90,  7.49]
+        - [ 0.29,  0.87,  1.98,  3.27,  3.26,  5.05,  7.26]
+        - [-0.10,  1.11,  1.97,  3.14,  3.41,  6.11,  8.09]
+        - [ 0.29,  0.86,  1.30,  2.17,  3.32,  5.99,  8.15]
+        - [ 0.16,  0.60,  1.70,  2.80,  3.89,  6.20,  8.21]
+        - [ 0.16,  0.60,  1.70,  2.80,  3.89,  6.36,  8.26]
+      measured: >-
+        504-5,665 rpm, base fuel schedule 3,406-49,322 counts, 77-83 kPa barometer, coolant
+        60 degC and up, manifold 14-117 kPa, one pulley, 29 drives. Not measured, and filled from
+        the nodes beside it: 800 rpm from load 40,960, 1,600 rpm at 49,152 (2 reads), 4,800
+        rpm at 16,384 and 24,576, 5,600 rpm below 40,960. Load 0 is carried on from 3,406 up.
+        Above 49,152 and 5,600 rpm the last value is held.
+      evidence: >-
+        35,515 steady reads of 2026-12-26 to 2027-01-01: shortfall = sqrt(350 / (350 - over)) x
+        256 / Nissan's own factor byte, from the charge-air sensor and the ECM's airflow sum
+        (src.analysis.injector_pulse.vacuum_estimate_512), medians of 200 rpm x 2,048 count
+        bins fitted with straight lines between nodes. What is left over has a spread of
+        0.21 %, and 0.38 % above ambient (5-95 %: -0.63 to +0.59). Left out one at a time, a
+        drive's median above ambient lands within -0.58 to +0.47 %. In vacuum it is not exactly 0:
+        Nissan's estimate is right at light load and 1-3 % short near ambient, as the
+        analysis of 2027-01-01 found, and the tune carries that too.

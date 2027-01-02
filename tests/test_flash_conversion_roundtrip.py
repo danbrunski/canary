@@ -31,12 +31,7 @@ from typing import Any
 
 import pytest
 
-from src.analysis.canary_program import (
-    CANARY_PROGRAM_FILE,
-    build_image,
-    load_canary_program,
-    with_receiver,
-)
+from src.analysis.canary_program import build_image, load_canary_program, with_receiver
 from src.analysis.ecm_receiver import load_receiver_code
 from src.analysis.ram_tables import RAM_TABLES_FILE, load_ram_tables
 from src.analysis.rom_map import RomMap, load_rom_map
@@ -48,7 +43,7 @@ from src.control.ecu_flash_job import EcuFlashJob
 from src.control.rom_flash_recipe import FlashRecipe, load_flash_recipe
 from src.control.rom_library import RomLibrary
 from src.paths import DATA_DIR, REPO_ROOT
-from src.vehicle.platforms import vehicle_data_file
+from src.vehicle.platforms import CANARY_PROGRAM_FILE, vehicle_data_file
 from tests.ecu_flash_builders import (
     KERNEL,
     KERNEL_SHA,

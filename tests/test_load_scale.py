@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from src.analysis.canary_program import canary_rom_map, programs_under
+from src.analysis.canary_program import CanaryProgram, canary_rom_map, programs_under
 from src.analysis.load_scale import (
     LOAD_SCALE_FILE,
     LoadScale,
@@ -205,8 +205,10 @@ def test_the_edits_are_a_valid_edit_spec(made_up: bytes, respaced: Respacing) ->
     assert set(resolved) == set(respaced.edits)
 
 
-def test_every_reader_is_also_a_table_of_canarys_own_rom(made_up: bytes) -> None:
-    (program,) = programs_under(DATA_DIR)
+@pytest.mark.parametrize("program", programs_under(DATA_DIR), ids=lambda p: p.receiver.version)
+def test_every_reader_is_also_a_table_of_canarys_own_rom(
+    made_up: bytes, program: CanaryProgram
+) -> None:
     own = canary_rom_map(MAP, program)
     image = bytearray(made_up)
     for reader in SPEC.readers:  # the slot tables at the addresses this program reads

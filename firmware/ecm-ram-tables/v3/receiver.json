@@ -1,0 +1,11 @@
+{
+  "base": "0x0DEA00",
+  "start_up": "0x0DF524",
+  "service": "0x0DEEB6",
+  "cycle": "0x0DF330",
+  "source_sha256": "65fbaacfa43c8e40b0ddf2057616438d476c3a3a8f80a56a12c77a3c964643d0",
+  "sources": {
+    "../receiver.c": "65fbaacfa43c8e40b0ddf2057616438d476c3a3a8f80a56a12c77a3c964643d0",
+    "flow.c": "5115b54649e37a5e602bf546e9d6954ea95c35c93c3dcf26a6b09a473d3cdeaf"
+  }
+}

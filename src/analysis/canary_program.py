@@ -26,6 +26,7 @@ Pure: bytes in, bytes out. Nothing here is a flash; that is W10, with its own ru
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import itertools
 import struct
@@ -34,18 +35,24 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
-from src.analysis.ecm_receiver import EMPTY_ENTRY, ReceiverCode, ReceiverSpec, add_receiver
+from src.analysis.ecm_receiver import (
+    EMPTY_ENTRY,
+    LiveTable,
+    ReceiverCode,
+    ReceiverSpec,
+    add_receiver,
+)
 from src.analysis.ram_tables import RamTables
 from src.analysis.rom_image import read_calibration_id
 from src.analysis.rom_map import RomMap, Table, load_rom_map
 from src.analysis.rom_targets import Checksums
 from src.refusal import ReasonedRefusal
 from src.strict_model import FrozenStrictModel
-from src.yaml_load import load_yaml_model
-
-CANARY_PROGRAM_FILE = "canary_program.yaml"
+from src.vehicle.measurement_feed import FRAME_FILE, FeedFrame
+from src.vehicle.platforms import CANARY_PROGRAM_FILE, CANARY_PROGRAM_FILES
+from src.yaml_load import YamlModelError, load_yaml_model
 
 IMAGE_SIZE = 0x100000
 #: The boot blocks, and the program: everything between the calibration sector and
@@ -189,12 +196,28 @@ class CanaryProgram(FrozenStrictModel):
                 self.calibration.start <= table.factory <= self.calibration.end
             ):
                 raise ValueError(f"{table.id} lies outside the calibration")
+        self._check_flow()
         if slots[-1][1] > SLOT_SIZE:
             raise ValueError("a table runs past the end of the slot")
         for at, word in self.end_words.items():
             if at % 4 or not self.slot + SLOT_SIZE <= at <= IMAGE_SIZE - 4 or word >> 32:
                 raise ValueError(f"end word 0x{at:06X} is not a word above the map slot")
         return self
+
+    def _check_flow(self) -> None:
+        flow = self.receiver.flow
+        if flow is None:
+            return
+        edited = {edit.address: edit.value for edit in self.calibration.edits}
+        at, entry = flow.slot_entry
+        if [edited.get(at + k) for k in range(len(entry))] != list(entry):
+            raise ValueError(
+                f"the calibration edits do not put the pressure message in at 0x{at:06X}"
+            )
+        home = next(t.factory for t in self.receiver.tables if t.id == flow.gain_table)
+        assert home is not None
+        if edited.get(home) != 0 or edited.get(home + 1) != 0:
+            raise ValueError("the gain in flash has to be edited to 0: blank is not a gain")
 
     @property
     def above_program(self) -> bytes:
@@ -211,8 +234,65 @@ class CanaryProgram(FrozenStrictModel):
         return {t.id: t.factory for t in self.tables} | single
 
 
+class _OtherId(FrozenStrictModel):
+    value: str
+
+
+class _OtherCalibration(FrozenStrictModel):
+    calibration_id: _OtherId
+    edits: list[CalibrationEdit]
+
+
+class _OtherReceiver(FrozenStrictModel):
+    version: int
+    firmware: str
+    tables: list[LiveTable]
+    #: A :class:`~src.analysis.flow_correction.FlowCorrection` but for its ``message``.
+    flow: dict[str, Any]
+
+
+class _OtherVersion(FrozenStrictModel):
+    """A recipe that is another one with a later receiver: what it changes and adds."""
+
+    schema_version: Literal[1]
+    based_on: str = Field(pattern=r"^canary_program[a-z0-9_]*\.yaml$")
+    calibration: _OtherCalibration
+    receiver: _OtherReceiver
+
+
+class _AnyRecipe(BaseModel):
+    based_on: str | None = None
+
+
 def load_canary_program(path: Path) -> CanaryProgram:
-    return load_yaml_model(path, CanaryProgram).model
+    """The recipe at ``path``. One that is ``based_on`` another has everything of that one,
+    a receiver of its own, and the message beside it in ``measurement_feed.yaml``."""
+    based_on = load_yaml_model(path, _AnyRecipe).model.based_on
+    if based_on is None:
+        return load_yaml_model(path, CanaryProgram).model
+    files = (path, path.parent / based_on, path.parent / FRAME_FILE)
+    models: tuple[type[BaseModel], ...] = (_OtherVersion, CanaryProgram, FeedFrame)
+    shas = [load_yaml_model(f, m).sha256 for f, m in zip(files, models, strict=True)]
+    return _other_version(*files, *shas)
+
+
+@functools.lru_cache(maxsize=8)
+def _other_version(path: Path, base_path: Path, frame_path: Path, *_shas: str) -> CanaryProgram:
+    """Kept for as long as all three files stay the same, which ``_shas`` says."""
+    other = load_yaml_model(path, _OtherVersion).model
+    fields = load_yaml_model(base_path, CanaryProgram).model.model_dump()
+    calibration, receiver = fields["calibration"], fields["receiver"]
+    calibration["calibration_id"]["value"] = other.calibration.calibration_id.value
+    calibration["edits"] += [edit.model_dump() for edit in other.calibration.edits]
+    receiver["version"] = other.receiver.version
+    receiver["firmware"] = other.receiver.firmware
+    receiver["tables"] += [table.model_dump() for table in other.receiver.tables]
+    message = load_yaml_model(frame_path, FeedFrame).model
+    receiver["flow"] = other.receiver.flow | {"message": message.model_dump()}
+    try:
+        return CanaryProgram.model_validate(fields)
+    except ValidationError as exc:
+        raise YamlModelError(f"{path}: {exc}") from exc
 
 
 @dataclass(frozen=True)
@@ -294,6 +374,8 @@ def factory_program(image: bytes, spec: CanaryProgram) -> bytes:
     out = bytearray(image)
     out[receiver.config : PROGRAM.stop] = b"\xff" * (PROGRAM.stop - receiver.config)
     struct.pack_into(">I", out, receiver.start_up_hook.address, receiver.start_up_hook.was)
+    if receiver.flow is not None:
+        struct.pack_into(">I", out, receiver.flow.hook.address, receiver.flow.hook.was)
     out[receiver.service.map_byte] = 0xFF
     out[receiver.service.entry : receiver.service.entry + len(EMPTY_ENTRY)] = EMPTY_ENTRY
     # A table with two factory copies: which one a word named is not recorded, so the
@@ -490,13 +572,38 @@ def with_current_receiver(  # noqa: PLR0913
     only that one; the other follows it here. One that stays in flash is read from every copy.
     Above the program the recipe decides, as in :func:`build_image`.
     """
+    base = _without_receiver(image, spec)
+    return with_receiver(bytes(base), spec, checksums, limits=limits, rom_map=rom_map, code=code)
+
+
+def _without_receiver(image: bytes, spec: CanaryProgram) -> bytearray:
     base = bytearray(factory_program(image, spec))
     base[PROGRAM.stop :] = spec.above_program
     for table in (t for t in spec.tables if t.one_copy is not None):
         first = base[table.factory[0] : table.factory[0] + table.size]
         for at in table.factory[1:]:
             base[at : at + table.size] = first
-    return with_receiver(bytes(base), spec, checksums, limits=limits, rom_map=rom_map, code=code)
+    return base
+
+
+def as_factory_tune(image: bytes, spec: CanaryProgram, checksums: Checksums) -> bytes:
+    """The tune in a CANary ROM that ``spec`` made, for Nissan's own program: what
+    :func:`build_image` makes a ROM of another version from.
+
+    The recipe's own edits are taken back: the other recipe has its own, and a pressure
+    message taken in by a program that never looks at it would set a trouble code."""
+    cal_id = spec.calibration.calibration_id
+    if any(
+        image[at : at + len(cal_id.value)] != cal_id.value.encode("ascii")
+        for at in cal_id.addresses
+    ):
+        raise ProgramBuildError("wrong_calibration", f"this image is not {cal_id.value}")
+    base = _without_receiver(image, spec)
+    for edit in spec.calibration.edits:
+        base[edit.address] = edit.was
+    for at in cal_id.addresses:
+        base[at : at + len(cal_id.was)] = cal_id.was.encode("ascii")
+    return checksums.write(bytes(base)).rom
 
 
 def canary_rom_map(tuned: RomMap, spec: CanaryProgram) -> RomMap:
@@ -538,7 +645,8 @@ def canary_rom_map(tuned: RomMap, spec: CanaryProgram) -> RomMap:
         }
     ]
     fields["regions"] = _without_covered(fields["regions"])
-    fields["tables"] = _tables_at_home(tuned, spec)
+    own = [t.own.table.model_dump() for t in spec.receiver.tables if t.own is not None]
+    fields["tables"] = _tables_at_home(tuned, spec) + own
     return RomMap.model_validate(fields)
 
 
@@ -578,11 +686,11 @@ def map_for_layout(image: bytes, rom_map: RomMap, profiles_root: Path) -> RomMap
 
 
 def program_files_under(profiles_root: Path) -> list[tuple[Path, CanaryProgram]]:
-    """Every recipe for a ROM of CANary's own, among the platforms' shared files."""
-    return [
-        (path, load_canary_program(path))
-        for path in sorted(profiles_root.glob(f"platforms/*/{CANARY_PROGRAM_FILE}"))
-    ]
+    """Every recipe for a ROM of CANary's own, among the platforms' shared files. Each
+    platform's first is the one a tune is built with unless another is asked for."""
+    paths = profiles_root.glob(f"platforms/*/{CANARY_PROGRAM_FILES}")
+    in_order = sorted(paths, key=lambda p: (p.parent, p.name != CANARY_PROGRAM_FILE, p.name))
+    return [(path, load_canary_program(path)) for path in in_order]
 
 
 def programs_under(profiles_root: Path) -> list[CanaryProgram]:

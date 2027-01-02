@@ -25,14 +25,12 @@ from src.analysis.canary_program import (
     with_current_receiver,
     with_receiver,
 )
-from src.analysis.ecm_receiver import ReceiverCode, load_receiver_code
+from src.analysis.ecm_receiver import ReceiverCode, receiver_code
 from src.analysis.ram_tables import RAM_TABLES_FILE, RamTables
 from src.analysis.rom_map import RomMap
 from src.control.rom_library import RomLibrary
-from src.paths import REPO_ROOT
 from src.yaml_load import load_yaml_model
 
-RECEIVER_DIR = REPO_ROOT / "firmware" / "ecm-ram-tables"
 _SUFFIX = " (CANary ROM)"
 
 
@@ -53,7 +51,7 @@ def make_canary_rom(library: RomLibrary, sha: str) -> tuple[dict[str, Any], bool
     parts: _Parts = {
         "limits": load_yaml_model(recipe.parent / RAM_TABLES_FILE, RamTables).model,
         "rom_map": match.rom_map,
-        "code": load_receiver_code(RECEIVER_DIR),
+        "code": receiver_code(spec.receiver),
     }
     entry = library.entry(sha)
     # What an image this one comes from did not keep, this one does not have either.
@@ -79,10 +77,12 @@ def make_canary_rom(library: RomLibrary, sha: str) -> tuple[dict[str, Any], bool
 
 
 def _recipe(library: RomLibrary, calibration_id: str | None) -> tuple[Path, CanaryProgram]:
-    for path, spec in program_files_under(library.profiles_root):
-        ids = spec.calibration.calibration_id
-        if calibration_id in (ids.was, ids.value):
-            return path, spec
+    """The recipe that made this image, or the first that starts from a tune like it."""
+    recipes = program_files_under(library.profiles_root)
+    for side in ("value", "was"):
+        for path, spec in recipes:
+            if calibration_id == getattr(spec.calibration.calibration_id, side):
+                return path, spec
     raise ProgramBuildError(
         "no_recipe", f"CANary has no ROM of its own for calibration {calibration_id}"
     )

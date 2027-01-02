@@ -9,7 +9,6 @@ import pytest
 
 from src.analysis import canary_program, rom_editor, rom_sim_base
 from src.analysis.canary_program import (
-    CANARY_PROGRAM_FILE,
     PROGRAM,
     CanaryProgram,
     ProgramBuildError,
@@ -23,6 +22,7 @@ from src.control import canary_rom, rom_library
 from src.control.canary_rom import make_canary_rom
 from src.control.rom_library import RomLibrary
 from src.paths import DATA_DIR
+from src.vehicle.platforms import CANARY_PROGRAM_FILE
 from tests.canary_program_builders import (
     CHECKSUMS,
     RECIPE,

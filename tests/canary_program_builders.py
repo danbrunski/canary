@@ -6,15 +6,10 @@ import hashlib
 import random
 import struct
 
-from src.analysis.canary_program import (
-    BOOT,
-    CANARY_PROGRAM_FILE,
-    PROGRAM,
-    CanaryProgram,
-    load_canary_program,
-)
+from src.analysis.canary_program import BOOT, PROGRAM, CanaryProgram, load_canary_program
 from src.analysis.rom_map import load_rom_map
 from src.paths import DATA_DIR
+from src.vehicle.platforms import CANARY_PROGRAM_FILE
 
 RECIPE = load_canary_program(DATA_DIR / "platforms" / "nissan-xterra-n50" / CANARY_PROGRAM_FILE)
 TUNED_MAP = load_rom_map(DATA_DIR / "nissan-xterra-2008")

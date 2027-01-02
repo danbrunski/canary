@@ -85,10 +85,11 @@ def test_a_pi_reads_every_image_with_its_own_map(tmp_path: Path) -> None:
     assert match.profile_dir == PROFILE
     assert match.calibration_id == CALIBRATION_2013
     assert match.reason == f"no map definition for calibration {CALIBRATION_2013}"
-    # Its own, and CANary's ROM's, which is the same vehicle with other code in it.
+    # Its own, and those of CANary's ROMs, the same vehicle with other code in it.
     assert [(d, m.calibration_ids) for d, m in lib.profile_maps()] == [
         (PROFILE, ["1ZS44A00000"]),
         (PROFILE, ["1ZS44ACAN01"]),
+        (PROFILE, ["1ZS44ACAN03"]),
     ]
 
 

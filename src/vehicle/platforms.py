@@ -35,6 +35,8 @@ from src.yaml_load import load_yaml
 PLATFORM_FILE = "platform.yaml"
 #: The recipe of CANary's own ROM (:mod:`src.analysis.canary_program`), where there is one.
 CANARY_PROGRAM_FILE = "canary_program.yaml"
+#: That one, which is the one built unless another is asked for, and its other versions.
+CANARY_PROGRAM_FILES = "canary_program*.yaml"
 
 
 class PlatformVehicles(StrictModel):
@@ -97,7 +99,7 @@ def _shown(path: Path) -> str:
 @lru_cache(maxsize=1)
 def canary_calibration_ids() -> frozenset[str]:
     """The calibration ids CANary's own ROMs report, over every platform's recipe."""
-    recipes = PLATFORMS_DIR.glob(f"*/{CANARY_PROGRAM_FILE}")
+    recipes = PLATFORMS_DIR.glob(f"*/{CANARY_PROGRAM_FILES}")
     return frozenset(
         str(load_yaml(path.read_text())["calibration"]["calibration_id"]["value"])
         for path in recipes

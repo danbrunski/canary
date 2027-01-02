@@ -3,7 +3,8 @@
 The code is ``firmware/ecm-ram-tables``: compiled, committed, and the same for every
 image. What differs is data, written here as one configuration block: where the tables
 are, and how far each cell may move. The limits are the ``ecm`` ones in the vehicle's
-``ram_tables.yaml``, beside the narrower ones CANary's own planner enforces.
+``ram_tables.yaml``, beside the narrower ones CANary's own planner enforces. Version 3 has
+a second block, for :mod:`src.analysis.flow_correction`.
 
 :func:`add_receiver` checks that every byte it is about to change is the factory
 program's own, and refuses otherwise. Pure: bytes in, bytes out.
@@ -19,6 +20,7 @@ from pathlib import Path
 
 from pydantic import Field, model_validator
 
+from src.analysis.flow_correction import STATE_SIZE, FlowCorrection
 from src.analysis.lean_limit import fuel_sources
 from src.analysis.ram_tables import (
     RAM_END,
@@ -27,10 +29,12 @@ from src.analysis.ram_tables import (
     PlacedTable,
     RamTables,
     TableLayout,
+    TableLimits,
     check_limits_fit,
     value_mask,
 )
-from src.analysis.rom_map import DTYPE_BYTES, RomMap
+from src.analysis.rom_map import DTYPE_BYTES, RomMap, Table
+from src.paths import REPO_ROOT
 from src.refusal import ReasonedRefusal
 from src.strict_model import FrozenStrictModel
 
@@ -76,17 +80,39 @@ class FactoryCalls(FrozenStrictModel):
     reply: int
 
 
+class OwnTable(FrozenStrictModel):
+    """What the vehicle's files would say of a table, for one that only CANary's code has."""
+
+    table: Table
+    limits: TableLimits
+
+
 class LiveTable(FrozenStrictModel):
     id: str = Field(min_length=1)
     offset: int = Field(ge=0)
-    pointers: list[int] = Field(min_length=1)
+    #: The factory program's words that name it. Nothing of Nissan's reads one of our own.
+    pointers: list[int] = Field(default_factory=list)
     #: Its one flash address, for a table no map slot holds. The recipe's own list has
     #: the others.
     factory: int | None = None
+    own: OwnTable | None = None
+
+    @model_validator(mode="after")
+    def _read_by_someone(self) -> LiveTable:
+        if self.own is None:
+            if not self.pointers:
+                raise ValueError(f"{self.id}: no program word points at it")
+            return self
+        named = {self.own.table.id, self.own.limits.table}
+        if self.pointers or self.own.table.offset != self.factory or named != {self.id}:
+            raise ValueError(f"{self.id}: its own table is another one, or has a pointer")
+        return self
 
 
 class ReceiverSpec(FrozenStrictModel):
     version: int = Field(ge=1, le=0xFFFF)
+    #: Where its code is, under ``firmware/``.
+    firmware: str = Field(default="ecm-ram-tables", pattern=r"^[a-z0-9/-]+$")
     config: int
     code: int
     state: int
@@ -100,10 +126,14 @@ class ReceiverSpec(FrozenStrictModel):
     service: ReceiverService
     calls: FactoryCalls
     tables: list[LiveTable] = Field(min_length=1, max_length=MAX_TABLES)
+    flow: FlowCorrection | None = None
 
     @model_validator(mode="after")
     def _memory_is_ours(self) -> ReceiverSpec:
-        spans = sorted(((self.live, self.size), (self.staged, self.size), (self.state, 0x20)))
+        ours = [(self.live, self.size), (self.staged, self.size), (self.state, 0x20)]
+        if self.flow is not None:
+            ours.append((self.flow.state, STATE_SIZE))
+        spans = sorted(ours)
         for start, size in spans:
             if start % 4 or not RAM_START <= start <= RAM_END + 1 - size:
                 raise ValueError(f"0x{start:08X} is not an aligned RAM range")
@@ -112,7 +142,16 @@ class ReceiverSpec(FrozenStrictModel):
                 raise ValueError("the live, staged and state ranges overlap")
         if self.config + _HEAD.size + MAX_TABLES * _TABLE.size > self.code:
             raise ValueError("the configuration block runs into the code")
+        if self.flow is not None and not any(
+            t.own is not None and t.id == self.flow.gain_table for t in self.tables
+        ):
+            raise ValueError(f"no live table of ours is called {self.flow.gain_table}")
         return self
+
+    def limits_of(self, limits: RamTables) -> dict[str, TableLimits]:
+        """Every live table's limits: the vehicle's file, and those of our own."""
+        own = [t.own.limits for t in self.tables if t.own is not None]
+        return {t.table: t for t in [*limits.tables, *own]}
 
 
 @dataclass(frozen=True)
@@ -124,23 +163,31 @@ class ReceiverCode:
     service: int
     source_sha256: str
     code: bytes
+    #: What the main cycle calls, for a receiver with a :class:`FlowCorrection`.
+    cycle: int | None = None
 
 
 def load_receiver_code(directory: Path) -> ReceiverCode:
     about = json.loads((directory / "receiver.json").read_text())
-    code = ReceiverCode(
+    for name, sha256 in about.get("sources", {"receiver.c": about["source_sha256"]}).items():
+        if hashlib.sha256((directory / name).read_bytes()).hexdigest() != sha256:
+            raise ReceiverError(
+                "stale_receiver",
+                f"{Path(name).name} changed since receiver.bin was built; run build.sh",
+            )
+    return ReceiverCode(
         base=int(about["base"], 16),
         start_up=int(about["start_up"], 16),
         service=int(about["service"], 16),
         source_sha256=about["source_sha256"],
         code=(directory / "receiver.bin").read_bytes(),
+        cycle=int(about["cycle"], 16) if "cycle" in about else None,
     )
-    source = hashlib.sha256((directory / "receiver.c").read_bytes()).hexdigest()
-    if source != code.source_sha256:
-        raise ReceiverError(
-            "stale_receiver", "receiver.c changed since receiver.bin was built; run build.sh"
-        )
-    return code
+
+
+def receiver_code(spec: ReceiverSpec) -> ReceiverCode:
+    """The compiled receiver ``spec`` is for."""
+    return load_receiver_code(REPO_ROOT / "firmware" / spec.firmware)
 
 
 @dataclass(frozen=True)
@@ -162,8 +209,9 @@ class _Placed:
 def _place(
     spec: ReceiverSpec, homes: dict[str, list[int]], limits: RamTables, rom_map: RomMap
 ) -> list[_Placed]:
-    allowed = {t.table: t for t in limits.tables}
+    allowed = spec.limits_of(limits)
     decoded = {t.id: t for t in rom_map.tables}
+    decoded |= {t.id: t.own.table for t in spec.tables if t.own is not None}
     missing = {t.id for t in spec.tables} ^ set(allowed)
     if missing:
         raise ReceiverError(
@@ -266,8 +314,7 @@ def receiver_layout(spec: ReceiverSpec, limits: RamTables, rom_map: RomMap) -> T
     placed, copied = [], []
     for one in _place(spec, homes, limits, rom_map):
         table = rom_map.table(one.spec.id)
-        limit = next(t for t in limits.tables if t.table == table.id)
-        placed.append(PlacedTable(limit, table, one.spec.offset))
+        placed.append(PlacedTable(spec.limits_of(limits)[table.id], table, one.spec.offset))
         copied.append(CopiedSpan(one.spec.offset, one.homes[0], table.size))
     return TableLayout(
         calibration_ids=tuple(rom_map.calibration_ids),
@@ -359,4 +406,23 @@ def add_receiver(  # noqa: PLR0913
     patch.replace(service.map_byte, b"\xff", bytes([service.entry_index]), "an unused service")
     ours = _ENTRY.pack((service.sid | 0x40) << 24, service.sessions << 16, 0, code.service, 0, 0)
     patch.replace(service.entry, EMPTY_ENTRY, ours, "the empty service entry")
+    _add_flow(patch, spec, code)
     return bytes(patch.image)
+
+
+def _add_flow(patch: _Patch, spec: ReceiverSpec, code: ReceiverCode) -> None:
+    flow = spec.flow
+    if (flow is None) != (code.cycle is None):
+        raise ReceiverError("wrong_code", "the recipe and the code disagree on the flow correction")
+    if flow is None or code.cycle is None:
+        return
+    at, entry = flow.slot_entry
+    if patch.image[at : at + len(entry)] != entry:
+        raise ReceiverError(
+            "no_receive_slot",
+            f"the calibration does not take the pressure message in (0x{at:06X}), so the "
+            "correction would never have a reading",
+        )
+    gain = next(t.offset for t in spec.tables if t.id == flow.gain_table)
+    patch.fill(flow.config, flow.block(spec.live + gain), "the flow correction's numbers")
+    patch.word(flow.hook.address, flow.hook.was, code.cycle, "the main cycle's injector flow")

@@ -749,12 +749,12 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
         11.5-11.8 above. **Load 2:** 11.8 in every row.
     - **Both tables are lean as boost arrives:** 7-11 % in the first second, sensor delay included,
       fading over 2-3 s.
-- [ ] **F8. Leave room for adaptive control and the TMAP** (operator's question, 2026-12-29). None of
+- [~] **F8. Leave room for adaptive control and the TMAP** (operator's question, 2026-12-29). None of
   its code goes in this build; this only keeps the way open. **Agreed 2026-12-30: the TMAP waits for
   version 2**, so the truck's first start with our program changes as little as possible. The MAF
   stays the main fuel input; the TMAP corrects injector flow for boost. The order:
   **Asked for again 2027-01-01** (operator: "I want that feature where we can introduce tmap data into
-  fueling calculations"), with the truck on our ROM. Step 1 is done, step 2 is next.
+  fueling calculations"), with the truck on our ROM. Step 1 is done. Step 2 is built and waits for the bench.
   1. **Done 2027-01-01** ([analysis](../../../data/analyses/2027-01-01-tmap-injector-flow.md)). In
      boost the ECM assumes about 16 kPa of vacuum, so the injectors flow 5.5 % less than it thinks
      (4.0-7.4 %). The mixture follows it within a drive, at 1.5-2 times the calculated size, but it
@@ -763,7 +763,40 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
      then leaves today's tune. At home a table could hold all but about 0.6 %; the gain is with
      altitude, heat or more boost. Pressure under boost and rail pressure (F6) are still unproven.
   2. Build it and prove it on the bench ECM, lost and late messages included.
-     **Design, 2027-01-01** (read from the program; nothing built yet):
+     **Built 2027-01-01, not yet on any ECM**: receiver version 3 (`firmware/ecm-ram-tables/v3`,
+     `canary_program_v3.yaml`, [README](../../../firmware/ecm-ram-tables/README.md)). Version 2 stays
+     the one CANary builds and the truck runs; version 3 has an id of its own, and one daemon reads,
+     changes and reloads either (`tests/test_receiver_versions.py`). Its first 1,624 bytes are
+     version 2's. With the same tune as the truck's ROM it is `canary-256621da2bae`.
+     - **Checked at the desk, as compiled** (`tests/test_ecm_flow_correction.py`, 66 tests): step 1's
+       shortfall from step 1's 563 reads; the sum against Python over a grid; no Pi, stopped, frozen,
+       stale, half-copied, wrong and out-of-range messages, restarts, and Nissan's own routine
+       under it. Without a good, recent message the word is Nissan's own in every one. Fourteen deliberate
+       faults in the code each failed a test.
+     - **The reference** is the shortfall of 35,515 steady reads in 29 drives, by rpm and load: 0 to 3 %
+       in vacuum, 4 to 8 % in boost. What it leaves over is ±0.6 % in boost (5-95 %).
+     - **The limit is ±4 %**: the largest calculated case is -3.2 % (sea level) to +3.1 % (20 kPa more boost).
+     - **The gain is a live table** and 0 in flash, so step 4 needs no flash.
+     - **The program differs from the design below in four places.** The receive slot's age is zeroed
+       only from the second message on. No reader of `0xFFFF1800` was found in an interrupt. The ECM's
+       barometer word is finer than PID 0x33, which CANary divides by, so the ECM rounds it the same way
+       first. Slots 7, 17, 18 and 25 have their ages read elsewhere, so the message is in slot 23.
+     - **On the bench, before any truck flash** (each with the operator's permission for the flash):
+       - [ ] The ROM starts: version 3 in the status, no new code, and tables change.
+       - [ ] The CAN controller takes `0x6FF` into slot 23: the state at `0xFFFFB200` counts messages.
+             Only reading the program says so today.
+       - [ ] The other receive slots still work: no new codes, and the ages of slots 10 to 22 as on version 2.
+       - [ ] No Pi from key-on for five minutes: no code (`0x4E`), slot 23's age at 0 or 1, reason `no_message`.
+       - [ ] `synthetic` messages: counted as not measured, never used.
+       - [ ] `measured` messages made up by the bench, with the gain at 0: `would` and `shortfall` as
+             `FlowCorrection.multiplier` gives, and `0xFFFF1800` equal to Nissan's. The feed says
+             `synthetic` without a sensor, so this needs a sender of its own.
+       - [ ] The same with the gain at 1,024 and a simulated engine speed over 1,000 rpm, if the bench can
+             give one. Without one only the refusal (`engine_slow`) can be seen.
+       - [ ] Messages stopped, frozen, out of range, and two stale ones on waking: back to Nissan's word.
+       - [ ] Restarts with and without messages, and key-off for longer than the ECM's shutdown.
+       - [ ] The main cycle keeps its time: `runs` goes up by about 49 a second, with and without messages.
+     - **Design, 2027-01-01** (read from the program):
      - **Where it runs.** One word, `0x021A78` in the main-cycle table, starts `0x053B8C`. It will name
        our routine, which calls Nissan's first. Nissan's body runs on every second call (`0xFFFF2867`
        bit 3 is clear after it ran) and only then may ours change `0xFFFF1800`. Otherwise the

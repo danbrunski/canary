@@ -16,18 +16,19 @@ from typing import Any
 
 import can
 
-from src.analysis.canary_program import (
-    CANARY_PROGRAM_FILE,
-    canary_rom_map,
-    load_canary_program,
-    with_receiver,
+from src.analysis.canary_program import canary_rom_map, load_canary_program, with_receiver
+from src.analysis.ecm_receiver import (
+    ReceiverCode,
+    load_receiver_code,
+    receiver_config,
+    receiver_layout,
 )
-from src.analysis.ecm_receiver import load_receiver_code, receiver_config, receiver_layout
 from src.analysis.ram_tables import RamTables, load_ram_tables
 from src.analysis.rom_map import load_rom_map
 from src.control import ram_table_receiver as rr
 from src.control.rom_backup_recipe import BackupRecipe, load_backup_recipe
 from src.paths import DATA_DIR, REPO_ROOT
+from src.vehicle.platforms import CANARY_PROGRAM_FILE
 from tests.sh2_interpreter import Sh2
 
 SOURCE = REPO_ROOT / "firmware" / "ecm-ram-tables"
@@ -109,8 +110,8 @@ def patched(base: bytes, limits: RamTables = LIMITS) -> bytes:
 class Ecm:
     """The compiled receiver with a parked engine at idle."""
 
-    def __init__(self, image: bytes) -> None:
-        self.cpu, self.image = Sh2(image), image
+    def __init__(self, image: bytes, code: ReceiverCode = CODE) -> None:
+        self.cpu, self.image, self.code = Sh2(image), image, code
         # Power-up noise, so anything start-up forgets to set shows.
         noise = random.Random(9)  # noqa: S311
         self.cpu.ram |= {a: noise.randrange(256) for a in range(R.state, R.staged + R.size)}
@@ -153,7 +154,7 @@ class Ecm:
         assert (self.cpu.gbr, self.cpu.macl) == (0xFFFFA55C, 0x1234)
 
     def start(self) -> None:
-        self._call(CODE.start_up)
+        self._call(self.code.start_up)
 
     def send(self, *body: int | bytes) -> bytes | int:
         """The reply after the service byte, or the refusal code."""
@@ -161,7 +162,7 @@ class Ecm:
         self.refused, self.length = None, -1
         for k, byte in enumerate(request):
             self.cpu.ram[MESSAGE + k] = byte
-        self._call(CODE.service, MESSAGE, len(request))
+        self._call(self.code.service, MESSAGE, len(request))
         if self.refused is not None:
             assert self.length == 0
             return self.refused

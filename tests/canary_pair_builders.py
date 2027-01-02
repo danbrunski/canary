@@ -19,7 +19,6 @@ import pytest
 from src.analysis import rom_editor
 from src.analysis.canary_program import (
     BOOT,
-    CANARY_PROGRAM_FILE,
     PROGRAM,
     CanaryProgram,
     build_image,
@@ -34,6 +33,7 @@ from src.analysis.ram_tables import load_ram_tables
 from src.analysis.rom_image import read_calibration_id, sha256_hex
 from src.analysis.rom_map import RomMap
 from src.paths import DATA_DIR, REPO_ROOT
+from src.vehicle.platforms import CANARY_PROGRAM_FILE
 from src.vehicle.tune_revisions import TuneRevisionRegistry
 from tests.rom_fixtures import PROFILE, bench_conversion_tune, bench_ecu_image, load_byte_image
 from tests.sim_builders import build_kit_and_image, request
