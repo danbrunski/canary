@@ -48,6 +48,7 @@ from src.control.ecu_flash_job import (
 )
 from src.control.flash_wear import FlashWearLedger, FlashWearUnreadableError
 from src.control.flashed_images import flashed_shas
+from src.control.key_off_owed import KeyOffOwed
 from src.control.nonvolatile_write import (
     SUPPLY_VOLTAGE_SOURCES,
     NonvolatileWriteSignals,
@@ -73,7 +74,7 @@ from src.vehicle.tune_revisions import (
     TuneRevision,
     TuneRevisionRegistry,
 )
-from src.vehicle_state import derive_from_live_source
+from src.vehicle_state import derive_from_live_source, running_replay_id
 
 log = logging.getLogger(__name__)
 
@@ -396,6 +397,7 @@ def build_flash_job(app: FastAPI, ctx: AppContext) -> EcuFlashJob | None:
         match = library.map_for(image)
         return match.rom_map if match.reason is None else None
 
+    key_off: KeyOffOwed | None = app.state.key_off_owed
     return EcuFlashJob(
         recipe=recipe,
         rom_map=rom_map_for_the_module,
@@ -427,6 +429,7 @@ def build_flash_job(app: FastAPI, ctx: AppContext) -> EcuFlashJob | None:
         record_revision=lambda revision: _record(config, library, revision),
         image_name=lambda sha: _library_name(library, sha),
         publish=ctx.publish_control_event,
+        ecm_restarted=lambda at: None if key_off is None else key_off.mark(at),
     )
 
 
@@ -461,6 +464,14 @@ def register_ecu_flash_routes(app: FastAPI, ctx: AppContext) -> None:
     """
     config: CanaryConfig = ctx.config
     router = ctx.router()
+    key_off: KeyOffOwed | None = None
+    if ctx.live_source is not None:
+        key_off = KeyOffOwed(
+            config.daemon.flash_jobs_dir,
+            ecm_heard=lambda: ctx.live_source.ecm_heard,
+            replaying=lambda: running_replay_id(ctx.replay_controller) is not None,
+        )
+    app.state.key_off_owed = key_off
     job: EcuFlashJob | None = getattr(app.state, "ecu_flash_job", None)
     if job is None:
         job = build_flash_job(app, ctx)
@@ -491,6 +502,7 @@ def register_ecu_flash_routes(app: FastAPI, ctx: AppContext) -> None:
             "warnings": await run_in_threadpool(job.warnings, backup),
             "transport": config.ecu_flash.transport,
             "repair_owed": await run_in_threadpool(job.repair_owed),
+            "key_off_owed": None if key_off is None else key_off.owed(),
         }
 
     @router.post("/control/ecu/flash", status_code=202)

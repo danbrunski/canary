@@ -131,6 +131,28 @@ export function FlashStatus({
   if (flash.repair_owed) {
     return <RepairOwed token={token} asking={asking} flash={flash} entries={entries} />;
   }
+  return (
+    <>
+      <FlashResult ecm={ecm} flash={flash} entries={entries} />
+      {flash.key_off_owed && (
+        <div role="status" className="rounded-lg border border-warn/55 p-3">
+          <p className="font-semibold text-warn">{flash.key_off_owed.message}</p>
+          <p className="text-fg-dim">This goes away once CANary has seen the ECM off.</p>
+        </div>
+      )}
+    </>
+  );
+}
+
+function FlashResult({
+  ecm,
+  flash,
+  entries,
+}: {
+  ecm: EcmTuneState;
+  flash: EcuFlashState;
+  entries: RomLibraryEntry[];
+}) {
   if (!ecm.flashSeen) return null;
   const image = entries.find((item) => item.sha256 === flash.image_sha256);
   return (

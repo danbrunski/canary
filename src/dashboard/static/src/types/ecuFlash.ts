@@ -21,6 +21,8 @@ export interface EcuFlashState {
   preconditions: FlashCheck[];
   /** What a failed flash left to finish; null when nothing is owed. */
   repair_owed: { image_sha256: string | null } | null;
+  /** The ECM was restarted by a flash and has not been seen off since; null when it has. */
+  key_off_owed: { since: string; message: string } | null;
   /** Whether a copy of this ECM's EEPROM is kept; null where one can't be read. */
   eeprom_copy: boolean | null;
 }

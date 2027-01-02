@@ -196,6 +196,21 @@ describe("On this ECM (W13.A1)", () => {
     ).toBeInTheDocument();
   });
 
+  it("says to turn the key off after a flash, until the ECM has been off", async () => {
+    const message = "Turn the key off for a minute before you start the engine.";
+    const since = "2027-01-01T22:36:11+00:00";
+    const flash = flashState({ key_off_owed: { since, message } });
+    const ecm = { ram: LOADED_STATE, flash };
+    start(ecm);
+    // Also on a page opened after the flash, which shows no result of it.
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByText(/and checked\.$/)).not.toBeInTheDocument();
+    ecm.flash = flashState();
+    await waitFor(() => expect(screen.queryByText(message)).not.toBeInTheDocument(), {
+      timeout: 4000,
+    });
+  });
+
   it("does not offer a flash the daemon would refuse", async () => {
     const detail = "the engine is running";
     const flash = flashState({

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,6 +27,7 @@ from src.control.audit import ControlAuditLogger
 from src.control.ecu_flash_job import EcuFlashJob
 from src.control.flash_wear import FlashWearLedger
 from src.dashboard.api import create_app
+from src.dashboard.routes import ecu_flash as ecu_flash_routes
 from src.dashboard.routes.ecu_flash import (
     FLASH_MUTATION_ROUTES,
     EcuFlashRequest,
@@ -33,6 +35,7 @@ from src.dashboard.routes.ecu_flash import (
     flash_unavailable_reason,
     register_ecu_flash_routes,
 )
+from src.features.bus_freshness import EcmHeard
 from src.vehicle.tune_revisions import RegistryConflictError
 from tests.app import TOKEN, auth_headers
 from tests.configs import daemon_test_config
@@ -536,3 +539,48 @@ def test_an_unnamed_flash_takes_the_images_name_in_the_library() -> None:
     library: Any = _Library()
     named = [_library_name(library, letter * 64) for letter in "abcd"]
     assert named == ["Two richer", "ZS44A-Tuned-20261228-2", "c" * 12, "d" * 12]
+
+
+def test_the_key_off_owed_after_a_flash_is_reported_and_watched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = daemon_test_config(tmp_path)
+    config.collection.storage_path.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(ecu_flash_routes, "build_flash_job", lambda app, ctx: _IdleJob())
+    app = create_app(
+        config,
+        anomalies_dir=tmp_path / "anomalies",
+        control_token=TOKEN,
+        audit_logger=ControlAuditLogger(tmp_path / "audit.jsonl"),
+        live_source=SimpleNamespace(ecm_heard=EcmHeard()),
+    )
+    with TestClient(app) as client:
+
+        def owed() -> Any:
+            return client.get("/control/ecu/flash", headers=auth_headers()).json()["key_off_owed"]
+
+        assert owed() is None
+        app.state.key_off_owed.mark("2027-01-01T22:36:11+00:00")
+        assert owed()["message"].startswith("Turn the key off for a minute")
+        assert any(thread.name == "key-off-owed" for thread in threading.enumerate())
+    assert not any(thread.name == "key-off-owed" for thread in threading.enumerate())
+
+
+class _IdleJob:
+    def state(self) -> dict[str, Any]:
+        return {"status": "idle"}
+
+    def preconditions(self) -> list[dict[str, Any]]:
+        return []
+
+    def backup(self) -> dict[str, Any]:
+        return {"sha256": None, "warnings": []}
+
+    def eeprom_copy(self) -> None:
+        return None
+
+    def warnings(self, _backup: dict[str, Any]) -> list[str]:
+        return []
+
+    def repair_owed(self) -> None:
+        return None

@@ -279,6 +279,7 @@ class EcuFlashJob:
         record_revision: Callable[[TuneRevision], str] | None = None,
         image_name: Callable[[str], str] = lambda sha: sha[:12],
         publish: Callable[[str, str, dict[str, Any]], None] | None = None,
+        ecm_restarted: Callable[[str], None] = lambda at: None,
         read_kernel: Callable[[Path], bytes] = lambda p: p.read_bytes(),
         now: Callable[[], float] = time.time,
     ) -> None:
@@ -321,6 +322,8 @@ class EcuFlashJob:
         #: Records an event in the audit log *and* sends it to listeners, so an
         #: event goes here or to ``audit``, never both.
         self._publish = publish
+        #: Told when a run that left its own program is over and the ECM is free to run.
+        self._ecm_restarted = ecm_restarted
         self._read_kernel = read_kernel
         self._now = now
         self._guard = NonvolatileWriteGuard(policy=policy, audit=audit)
@@ -842,6 +845,8 @@ class EcuFlashJob:
                 self._forget_calibration()
             if not progress.at_risk:
                 tx_gate.end_repair()
+                if progress.entry_started:  # a rehearsal and a refusal after entry too
+                    self._ecm_restarted(_now_iso(self._now()))
             elif progress.entry_started:
                 # Keep the ECM. Sectors are unverified, so the module is in the
                 # kernel or holds a half-written calibration: OBD polling would

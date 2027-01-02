@@ -124,6 +124,7 @@ def _job(
     store_fails: bool = False,
     backup_for: Callable[[str, str | None], dict[str, Any] | None] | None = None,
     kline_profile: Callable[[], KlineProfile] | None = None,
+    restarted: list[str] | None = None,
 ) -> EcuFlashJob:
     kernel = kernel_file or (tmp_path / "npk.bin")
     if not kernel.exists():
@@ -166,6 +167,7 @@ def _job(
         wear=wear,
         record_revision=(None if revisions is None else _history(revisions)),
         image_name=lambda sha: f"library name of {sha[:4]}",
+        ecm_restarted=(restarted if restarted is not None else []).append,
     )
 
 
@@ -232,7 +234,8 @@ def test_a_verified_flash_writes_then_resets_and_records(tmp_path: Path) -> None
     recorder = Recorder(image)  # the ECU already holds it, so the stock plan resolves
     recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400  # ... but the block differs
     revisions: list[TuneRevision] = []
-    job = _job(tmp_path, recorder, image=image, revisions=revisions)
+    restarted: list[str] = []
+    job = _job(tmp_path, recorder, image=image, revisions=revisions, restarted=restarted)
 
     state = _run(job, image_sha256=sha, revision="test-1", notes="unit")
 
@@ -245,6 +248,7 @@ def test_a_verified_flash_writes_then_resets_and_records(tmp_path: Path) -> None
     assert [r.revision for r in revisions] == ["test-1"]
     assert revisions[0].image_sha256 == sha
     assert revisions[0].flashed_at_precision == "exact"
+    assert len(restarted) == 1  # a key-off is owed before the engine is started
     sidecars = list((tmp_path / "flash_jobs").glob("flash-*.json"))
     assert len(sidecars) == 1
 
@@ -340,14 +344,16 @@ def test_a_vehicle_that_changes_after_entry_is_refused_without_writing(
 ) -> None:
     image = _edited_image()
     recorder = Recorder(image)
+    restarted: list[str] = []
     recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
-    job = _job(tmp_path, recorder, image=image, kernel_signals=kernel_signals)
+    job = _job(tmp_path, recorder, image=image, kernel_signals=kernel_signals, restarted=restarted)
     state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
     assert state["status"] == "failed"
     assert named in state["detail"]
     assert "erase:8" not in recorder.events  # nothing was erased
     # ... so the ECM gets its own program back instead of staying in the kernel.
     assert recorder.events[-1] == "reset"
+    assert len(restarted) == 1
     assert state["kernel_left_running"] is False
     assert "Nothing was written" in state["detail"]
 
@@ -403,13 +409,15 @@ def test_a_block_that_does_not_read_back_leaves_the_kernel_running(tmp_path: Pat
     recorder = Recorder(image)
     recorder.ecu.mem[0x8000:0x8400] = b"\x00" * 0x400
     recorder.ecu.corrupt[0x8200] = 0x5A  # a byte that will not land
-    job = _job(tmp_path, recorder, image=image)
+    restarted: list[str] = []
+    job = _job(tmp_path, recorder, image=image, restarted=restarted)
 
     state = _run(job, image_sha256=hashlib.sha256(image).hexdigest())
 
     assert state["status"] == "failed"
     assert state["kernel_left_running"] is True
     assert "reset" not in recorder.events
+    assert restarted == []  # the key stays on until the repair is done
     assert "LEFT RUNNING" in state["detail"]
     sidecar = next((tmp_path / "flash_jobs").glob("flash-*.json")).read_text()
     assert '"kernel_left_running": true' in sidecar
@@ -419,8 +427,10 @@ def test_a_block_that_does_not_read_back_leaves_the_kernel_running(tmp_path: Pat
 def test_a_failed_run_still_writes_its_sidecar(tmp_path: Path) -> None:
     image = _edited_image()
     recorder = Recorder(image)
-    job = _job(tmp_path, recorder, image=image)
+    restarted: list[str] = []
+    job = _job(tmp_path, recorder, image=image, restarted=restarted)
     _run(job, image_sha256="0" * 64)
+    assert restarted == []  # it never left its own program
     sidecars = list((tmp_path / "flash_jobs").glob("flash-*.json"))
     assert len(sidecars) == 1
     assert '"ok": false' in sidecars[0].read_text()
@@ -1856,7 +1866,16 @@ def test_a_rehearsal_runs_every_step_and_writes_nothing(tmp_path: Path, operatio
     revisions: list[TuneRevision] = []
     stored: list[bytes] = []
     wear = FlashWearLedger(tmp_path / "wear.json")
-    job = _job(tmp_path, recorder, image=target, revisions=revisions, stored=stored, wear=wear)
+    restarted: list[str] = []
+    job = _job(
+        tmp_path,
+        recorder,
+        image=target,
+        revisions=revisions,
+        stored=stored,
+        wear=wear,
+        restarted=restarted,
+    )
 
     state = _run(
         job,
@@ -1876,6 +1895,7 @@ def test_a_rehearsal_runs_every_step_and_writes_nothing(tmp_path: Path, operatio
     assert revisions == [] and wear.snapshot()["sectors"] == []
     assert not (tmp_path / "flash_jobs" / UnverifiedWrite.FILENAME).exists()
     assert stored == []
+    assert len(restarted) == 1  # it ran the kernel all the same
     sidecar = json.loads(next((tmp_path / "flash_jobs").glob("flash-*.json")).read_text())
     assert sidecar["rehearsal"] is True
     assert set(sidecar["phase_seconds"]) == {"bringup", "plan"}

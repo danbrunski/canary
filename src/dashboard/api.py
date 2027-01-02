@@ -37,6 +37,7 @@ from src.control.capture import CaptureController
 from src.control.dtc_state import DtcState
 from src.control.jobs import JobController
 from src.control.key_cycle_pairing import KeyCyclePairing, key_evidence
+from src.control.key_off_owed import KeyOffOwed
 from src.control.monitor_state import MonitorState
 from src.control.paired_devices import PairedDevices
 from src.control.paired_devices import default_path as paired_devices_default_path
@@ -124,11 +125,16 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     keeper: RamTableKeeper | None = getattr(app.state, "ram_table_keeper", None)
     if keeper is not None:
         keeper.start()
+    key_off: KeyOffOwed | None = getattr(app.state, "key_off_owed", None)
+    if key_off is not None:
+        key_off.start()
     try:
         yield
     finally:
         if keeper is not None:
             await run_in_threadpool(keeper.stop)
+        if key_off is not None:
+            await run_in_threadpool(key_off.stop)
         if pairing is not None:
             await pairing.aclose()
 

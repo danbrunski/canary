@@ -28,6 +28,9 @@ async def get_ecu_flash_status(client: DaemonClient) -> dict[str, Any]:
     flash: the ROM library holding no intact backup of this ECU is the one there
     is. ``backup`` names the image to go back to otherwise.
 
+    ``key_off_owed`` is set after a flash or a rehearsal until the ECM has been seen
+    off: tell the operator its ``message`` before the engine is started.
+
     ``flash_wear`` reports erase cycles against the ~100-per-sector budget. A
     worn sector still flashes; an exhausted one refuses.
     """

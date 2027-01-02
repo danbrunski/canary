@@ -222,6 +222,10 @@ verify of every written block before any reset and the ~100-cycle erase budget.
 one there is says the ROM library holds no intact backup of this ECU. Read it to
 the operator before a flash.
 
+`key_off_owed` (`{since, message}` or null) is set after a flash or a rehearsal, which both restart the
+ECM without a key-off, and cleared once the ECM has been silent for 45 s. Tell the operator before the
+engine is started: the truck's first start without one idled wrong (2027-01-01).
+
 If a reply carries `kernel_left_running`, a write was attempted and the
 calibration's state is unknown. Do not reset the ECM, cut its power, or start
 another flash: say so to the operator immediately and quote the detail. The

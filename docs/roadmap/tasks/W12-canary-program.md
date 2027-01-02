@@ -383,8 +383,12 @@ the truck is the first real test of the whole program.
     traced; the flasher restarts the ECM without a key-off, and something it learned or keeps in RAM
     was wrong until the next power-up. Recordings `_capture-tuning-2027-01-01T224336` (wrong) and
     `…T224743` (right).
-    - [ ] Have a finished flash say so: key off for 30 s before starting, in the job's result and on the
-      page, until the ECM has been seen asleep.
+    - [x] Have a finished flash say so, until the ECM has been seen asleep. Done 2027-01-01
+      (`src/control/key_off_owed.py`): after a flash, a repair, a rehearsal or a run that stopped after
+      entry with nothing at risk, `GET /control/ecu/flash` carries `key_off_owed` and the ROM Editor says
+      to turn the key off for a minute. It is kept over a daemon restart and clears after 45 s without
+      a frame from the ECM: the one key-off known to help was about 50 s, and nothing shorter was
+      tried. While a repair is owed the page says to leave the key on instead. Not yet seen on hardware.
 - [x] **E3.** Key on, engine off: tables, identity, trouble codes. Then idle, then a short
   drive without boost, then a normal one, against the last drives on `20261228-2`.
   - [x] Key on, engine off: tables, identity and trouble codes, all as expected (2027-01-01).
