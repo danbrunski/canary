@@ -15,7 +15,6 @@ from functools import lru_cache
 from types import SimpleNamespace
 from typing import Any
 
-from src.analysis.rom_image import checksum_values
 from src.analysis.rom_map import load_rom_map
 from src.control.ecu_flash import (
     CAN_RESPONSE_ID,
@@ -83,10 +82,7 @@ def stamp_checksums(image: bytes) -> bytes:
     out = bytearray(image)
     for offset, value in spec.markers.items():
         out[offset : offset + 4] = value.to_bytes(4, "big")
-    total, xor = checksum_values(bytes(out), spec)
-    out[spec.sum_offset : spec.sum_offset + 4] = total.to_bytes(4, "big")
-    out[spec.xor_offset : spec.xor_offset + 4] = xor.to_bytes(4, "big")
-    return bytes(out)
+    return spec.write(bytes(out)).rom
 
 
 class FakeEcu:

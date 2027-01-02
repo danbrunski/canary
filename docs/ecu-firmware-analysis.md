@@ -1881,6 +1881,16 @@ EEPROM and sets `0xFFFF6958` bit 7.
 - **Checking.** `0x0ACDB8` re-reads records 0–4 against complements
   0x78–0x7C and sets item 0x72 on a mismatch. Items 0x70–0x74 all report
   P0605.
+- **P0605 has other items too, and one is the program's own checksum** (item
+  0x6D, 2027-01-01). `0x0216CA` adds up and XORs the words of
+  `0x02040C`–`0x022627` a few at a time while the ECM runs. `0x021764`
+  compares them with `0x020404` (sum) and `0x020408` (XOR). On a mismatch
+  it sets the item and clears bit 12 of port `0xFFFFF74E` (what that pin
+  drives is not known). Checked three ways: 12 images on file, factory,
+  UpRev's and CANary's, agree with their two words; one with a changed
+  word at `0x021A78` did not, and set P0605 on the bench ECM. An edit of
+  the task tables needs both words written again, before the
+  calibration's checksum, which covers them.
 - **The restored values are those of the last completed after-run save**,
   not those of the moment before the flash. Learning since the last key-off
   is lost.

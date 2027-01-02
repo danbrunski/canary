@@ -788,7 +788,10 @@ def test_version_3_differs_from_2_only_where_the_recipes_do(
     listed |= set(range(FLOW.hook.address, FLOW.hook.address + 4))
     listed |= set(range(R3.start_up_hook.address, R3.start_up_hook.address + 4))
     listed |= set(range(R3.config, 0x0E0000))
-    for word in (CHECKSUMS.sum_offset, CHECKSUMS.xor_offset):
+    own = CHECKSUMS.program
+    assert own is not None
+    words = (CHECKSUMS.sum_offset, CHECKSUMS.xor_offset, own.sum_offset, own.xor_offset)
+    for word in words:
         listed |= set(range(word, word + 4))
     changed = {a for a in range(BOOT.stop, len(two)) if two[a] != three[a]}
     assert changed <= listed

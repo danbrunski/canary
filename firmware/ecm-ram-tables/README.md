@@ -78,7 +78,7 @@ neighbors may arrive later. A fall the flashed table has too is let through.
 |---|---|
 | 1 | Five tables, 1,024 bytes (on the bench ECM, 2026-12-29) |
 | 2 | Three more tables, 1,280 bytes, steps in 1024ths, the rising curve, the stronger sum |
-| 3 | Version 2 byte for byte, and after it the flow correction below. Built, not yet on any ECM |
+| 3 | Version 2 byte for byte, and after it the flow correction below. On the bench ECM since 2027-01-01, not on the truck |
 
 ## Version 3: injector flow for the real manifold pressure
 

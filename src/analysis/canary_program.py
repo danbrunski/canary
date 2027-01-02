@@ -47,7 +47,7 @@ from src.analysis.ecm_receiver import (
 from src.analysis.ram_tables import RamTables
 from src.analysis.rom_image import read_calibration_id
 from src.analysis.rom_map import RomMap, Table, load_rom_map
-from src.analysis.rom_targets import Checksums
+from src.analysis.rom_targets import Checksums, ProgramChecksum
 from src.refusal import ReasonedRefusal
 from src.strict_model import FrozenStrictModel
 from src.vehicle.measurement_feed import FRAME_FILE, FeedFrame
@@ -70,6 +70,8 @@ class ProgramBuildError(ReasonedRefusal, ValueError):
 class FactoryProgram(FrozenStrictModel):
     boot_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     program_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    #: The same as the ROM map's. Taking a receiver out again needs it, and has no map.
+    checksum: ProgramChecksum
     evidence: str = Field(min_length=1)
 
 
@@ -360,6 +362,14 @@ def moved_pointers(factory: bytes, tuned: bytes, spec: CanaryProgram) -> list[Mo
     return found
 
 
+def _check_same_checksum(spec: CanaryProgram, checksums: Checksums) -> None:
+    """A map without the program's own checksum would build a ROM that sets P0605."""
+    if checksums.program != spec.factory_program.checksum:
+        raise ProgramBuildError(
+            "program_checksum", "the ROM map and the recipe disagree on the program's checksum"
+        )
+
+
 def _check_factory(factory: bytes, spec: CanaryProgram) -> None:
     if len(factory) != IMAGE_SIZE:
         raise ProgramBuildError("wrong_size", f"the factory image is {len(factory)} bytes")
@@ -397,9 +407,13 @@ def factory_program(image: bytes, spec: CanaryProgram) -> bytes:
     # A table with two factory copies: which one a word named is not recorded, so the
     # hash says.
     pointers = [(at, homes[table.id]) for table in receiver.tables for at in table.pointers]
+    own_sum = spec.factory_program.checksum
     for choice in itertools.product(*(where for _, where in pointers)):
         for (at, _), home in zip(pointers, choice, strict=True):
             struct.pack_into(">I", out, at, home)
+        total, xor = own_sum.values(out)
+        struct.pack_into(">I", out, own_sum.sum_offset, total)
+        struct.pack_into(">I", out, own_sum.xor_offset, xor)
         if _digest(out, PROGRAM) == spec.factory_program.program_sha256:
             break
     _check_factory(bytes(out), spec)
@@ -520,6 +534,7 @@ def build_image(
 ) -> BuiltImage:
     """The factory program running the tuned image's calibration and the tables its engine
     reads: from the map slot, or from the calibration when its program is the factory's."""
+    _check_same_checksum(spec, checksums)
     _check_factory(factory, spec)
     _check_tuned(factory, tuned, spec, checksums)
     factory_format = is_factory_format(tuned, spec)
@@ -570,6 +585,7 @@ def with_receiver(  # noqa: PLR0913
     code: ReceiverCode,
 ) -> bytes:
     """A :func:`build_image` result with CANary's RAM-table receiver in it."""
+    _check_same_checksum(spec, checksums)
     return checksums.write(add_receiver(base, spec.receiver, spec.homes, limits, rom_map, code)).rom
 
 

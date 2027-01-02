@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, model_validator
 
 from src.analysis.osiris import Container
 from src.signals.afr import TargetAfrMap, load_afr_calibration
@@ -34,6 +34,50 @@ class WrittenChecksums:
     stored: tuple[int, int]
 
 
+class ProgramChecksum(Strict):
+    """Two words of the program over part of it, which the ECM adds up while it runs.
+
+    A mismatch sets P0605 and drives a port pin low, with the calibration's own checksum
+    right. A hook put inside it did that on the bench, 2027-01-01."""
+
+    start: int
+    #: The first byte after it.
+    end: int
+    sum_offset: int
+    xor_offset: int
+
+    @model_validator(mode="after")
+    def _words(self) -> ProgramChecksum:
+        edges = (self.start, self.end, self.sum_offset, self.xor_offset)
+        if any(o < 0 or o % 4 for o in edges) or self.start >= self.end:
+            raise ValueError("Invalid program checksum range")
+        if self.sum_offset == self.xor_offset or any(
+            self.start <= o < self.end for o in (self.sum_offset, self.xor_offset)
+        ):
+            raise ValueError("The program checksum's words must be distinct and outside it")
+        return self
+
+    def values(self, rom: bytes | bytearray) -> tuple[int, int]:
+        if max(self.end, self.sum_offset + 4, self.xor_offset + 4) > len(rom):
+            raise ValueError("The program checksum is past the end of the image")
+        total = xor = 0
+        for (word,) in struct.iter_unpack(">I", rom[self.start : self.end]):
+            total = (total + word) & 0xFFFFFFFF
+            xor ^= word
+        return total, xor
+
+    def stored(self, rom: bytes) -> tuple[int, int]:
+        at = struct.unpack_from
+        return at(">I", rom, self.sum_offset)[0], at(">I", rom, self.xor_offset)[0]
+
+    def verify(self, rom: bytes) -> None:
+        if self.values(rom) != self.stored(rom):
+            raise ValueError(
+                f"Program checksum mismatch over 0x{self.start:06X}-0x{self.end - 1:06X}: "
+                "the ECM would set P0605"
+            )
+
+
 class Checksums(Strict):
     algorithm: Literal["be32_sum_xor"]
     start: int
@@ -41,6 +85,8 @@ class Checksums(Strict):
     sum_offset: int
     xor_offset: int
     markers: dict[int, int]
+    #: Left out where no image of the program has been checked against it.
+    program: ProgramChecksum | None = None
 
     def values(self, rom: bytes) -> tuple[int, int]:
         offsets = [self.start, self.sum_offset, self.xor_offset, *self.excluded, *self.markers]
@@ -63,6 +109,8 @@ class Checksums(Strict):
 
     def verify(self, rom: bytes) -> None:
         total, xor = self.values(rom)
+        if self.program is not None:
+            self.program.verify(rom)
         if (total, xor) != (
             struct.unpack_from(">I", rom, self.sum_offset)[0],
             struct.unpack_from(">I", rom, self.xor_offset)[0],
@@ -78,14 +126,19 @@ class Checksums(Strict):
 
     def write(self, rom: bytes) -> WrittenChecksums:
         """``rom`` with both checksum words recomputed and written, then
-        re-verified. Every other byte is the input's: the words are excluded
-        from their own sum, so writing them cannot move it. Refuses what
+        re-verified, after the program's own two, which these cover. Every other
+        byte is the input's: the words are excluded from their own sum, so
+        writing them cannot move it. Refuses what
         :meth:`values` refuses (bad offsets, another checksum style by its
         markers) and raises if the written image does not verify, so no caller
         can keep an image with stale or misplaced words."""
         stored = self.stored(rom)
-        total, xor = self.values(rom)
         out = bytearray(rom)
+        if self.program is not None:
+            program_sum, program_xor = self.program.values(rom)
+            struct.pack_into(">I", out, self.program.sum_offset, program_sum)
+            struct.pack_into(">I", out, self.program.xor_offset, program_xor)
+        total, xor = self.values(bytes(out))
         struct.pack_into(">I", out, self.sum_offset, total)
         struct.pack_into(">I", out, self.xor_offset, xor)
         written = bytes(out)

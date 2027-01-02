@@ -132,6 +132,7 @@ def made_up_pair(data: Path) -> Pair:
     for at in cal_id.addresses:
         tuned[at : at + len(cal_id.was)] = cal_id.was.encode()
     factory[PROGRAM.stop :] = RECIPE.above_program
+    factory = bytearray(checksums.write(bytes(factory)).rom)
 
     profile = data / PROFILE.name
     shutil.copytree(PROFILE, profile, ignore=shutil.ignore_patterns("_candidates", "_prior"))

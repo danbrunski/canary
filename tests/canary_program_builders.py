@@ -26,7 +26,7 @@ def factory_image() -> bytes:
     for k, home in enumerate(home for t in RECIPE.tables for home in t.factory):
         struct.pack_into(">I", image, 0x030000 + 4 * k, home)
     image[PROGRAM.stop :] = RECIPE.above_program
-    return bytes(image)
+    return CHECKSUMS.write(bytes(image)).rom
 
 
 def tuned_image(factory: bytes, *, skip_pointer: bool = False) -> bytes:

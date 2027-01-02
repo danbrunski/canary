@@ -199,6 +199,11 @@ def checksum_verdict(image: bytes, checksums: Checksums) -> dict[str, Any]:
         reason = (
             f"checksum mismatch: stored {' and '.join(wrong)} word(s) differ from the recomputed"
         )
+    elif checksums.program is not None:
+        try:
+            checksums.program.verify(image)
+        except ValueError as exc:
+            ok, reason = False, str(exc)
     return {
         "ok": ok,
         "stored": stored,

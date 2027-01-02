@@ -46,7 +46,7 @@ def factory() -> bytes:
     for k, home in enumerate(home for t in RECIPE.tables for home in t.factory):
         struct.pack_into(">I", image, 0x030000 + 4 * k, home)
     image[R.config : PROGRAM.stop] = b"\xff" * (PROGRAM.stop - R.config)
-    return bytes(image)
+    return CHECKSUMS.write(bytes(image)).rom
 
 
 @pytest.fixture(scope="module")

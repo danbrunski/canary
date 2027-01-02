@@ -54,6 +54,10 @@ checksums:
   markers:
     0x20008: 0xFFFF7FFC
     0x20010: 0xFFFF7FFC
+  # The ECM adds this part of the program up while it runs (0x0216CA) and sets P0605 when
+  # it differs (0x021764). Found 2027-01-01, when a hook inside it did that on the bench;
+  # every other image on file agrees with its own two words.
+  program: {start: 0x2040C, end: 0x22628, sum_offset: 0x20404, xor_offset: 0x20408}
 erase_sectors:
   # The SH7058's erase geometry: a property of the silicon, not of the
   # calibration, so it is the truck's. Sector 8 is verified on *this* module --

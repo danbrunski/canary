@@ -10,6 +10,8 @@ factory_program:
   # 0x000000-0x007FFF and 0x020000-0x0DFFFF of a read of an unpatched ECM.
   boot_sha256: 42c3a43497d1c9649e0edbf8975a6444d70d270b729822ce767277c43650c197
   program_sha256: 497a3403b06a6982120f1e8359ea669dad7f3dbb197485d1227d1c89ef2cefef
+  # Two words the program checks itself against (P0605). Also in each ROM map.
+  checksum: {start: 0x2040C, end: 0x22628, sum_offset: 0x20404, xor_offset: 0x20408}
   evidence: >-
     Read from the bench ECM (1ZS02C00000) on 2026-12-28. Against a read of the truck
     (2026-09-20) the boot blocks are identical, and of 0x020000-0x0DE153 all but 135

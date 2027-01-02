@@ -168,12 +168,7 @@ def load_byte_image(
 def with_checksums(image: bytes, rom_map: RomMap | None = None) -> bytes:
     """``image`` with its checksum words recomputed."""
     rom_map = rom_map or xterra_map()
-    checks = rom_map.checksums
-    out = bytearray(image)
-    total, xor = checks.values(bytes(out))
-    struct.pack_into(">I", out, checks.sum_offset, total)
-    struct.pack_into(">I", out, checks.xor_offset, xor)
-    return bytes(out)
+    return rom_map.checksums.write(image).rom
 
 
 def osiris_container(image: bytes) -> bytes:

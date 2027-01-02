@@ -767,7 +767,14 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
      `canary_program_v3.yaml`, [README](../../../firmware/ecm-ram-tables/README.md)). Version 2 stays
      the one CANary builds and the truck runs; version 3 has an id of its own, and one daemon reads,
      changes and reloads either (`tests/test_receiver_versions.py`). Its first 1,624 bytes are
-     version 2's. With the same tune as the truck's ROM it is `canary-256621da2bae`.
+     version 2's. With the same tune as the truck's ROM it is `canary-6f32fbad749d`.
+     - **First on the bench ECM 2027-01-01, as `canary-256621da2bae`, and it set P0605** (item `0x6D`).
+       Nissan's program adds up `0x02040C`-`0x022627` while it runs and compares two words of its own,
+       `0x020404` and `0x020408`. The hook is inside that part, and the build knew only the calibration's
+       checksum. Now every ROM map names it, every image is checked against it (library, editor,
+       backup, flash) and the build writes it (`tests/test_program_checksum.py`). The faulty image is
+       refused, version 2's and ten others on file agree, and the truck's ROM is unchanged. **Never flash
+       `256621da2bae` again**; the fixed image differs from it in checksum bytes only.
      - **Checked at the desk, as compiled** (`tests/test_ecm_flow_correction.py`, 66 tests): step 1's
        shortfall from step 1's 563 reads; the sum against Python over a grid; no Pi, stopped, frozen,
        stale, half-copied, wrong and out-of-range messages, restarts, and Nissan's own routine
@@ -783,19 +790,25 @@ in CANary's ROM alike, and no word names an address inside one (searched 2026-12
        first. Slots 7, 17, 18 and 25 have their ages read elsewhere, so the message is in slot 23.
      - **On the bench, before any truck flash** (each with the operator's permission for the flash):
        - [ ] The ROM starts: version 3 in the status, no new code, and tables change.
-       - [ ] The CAN controller takes `0x6FF` into slot 23: the state at `0xFFFFB200` counts messages.
-             Only reading the program says so today.
+       - [x] The CAN controller takes `0x6FF` into slot 23: the state at `0xFFFFB200` counts messages.
+             97.6 a second of the 100 sent (it looks every 10.24 ms).
        - [ ] The other receive slots still work: no new codes, and the ages of slots 10 to 22 as on version 2.
        - [ ] No Pi from key-on for five minutes: no code (`0x4E`), slot 23's age at 0 or 1, reason `no_message`.
-       - [ ] `synthetic` messages: counted as not measured, never used.
-       - [ ] `measured` messages made up by the bench, with the gain at 0: `would` and `shortfall` as
+       - [x] `synthetic`, `stale`, `sensor_fault` and unknown states: never used.
+       - [x] `measured` messages made up by the bench, with the gain at 0 (nine ratios, 0.3 to 1.5, each
+             within 0.00004): `would` and `shortfall` as
              `FlowCorrection.multiplier` gives, and `0xFFFF1800` equal to Nissan's. The feed says
              `synthetic` without a sensor, so this needs a sender of its own.
        - [ ] The same with the gain at 1,024 and a simulated engine speed over 1,000 rpm, if the bench can
              give one. Without one only the refusal (`engine_slow`) can be seen.
-       - [ ] Messages stopped, frozen, out of range, and two stale ones on waking: back to Nissan's word.
+       - [x] Messages stopped, frozen, out of range, with a bad checksum, and two stale ones on waking:
+             never used, and steady ones are taken up again.
        - [ ] Restarts with and without messages, and key-off for longer than the ECM's shutdown.
-       - [ ] The main cycle keeps its time: `runs` goes up by about 49 a second, with and without messages.
+       - [x] The main cycle keeps its time: 48.8 a second, with and without messages, and no broadcast
+             came later than 10.6 ms.
+
+       Scripts and output: `~/canary-data/bench-ecu/w12-flow-v3-20270101/`. The ticks above are from the
+       faulty image, whose code is the same; the open ones need the fixed one.
      - **Design, 2027-01-01** (read from the program):
      - **Where it runs.** One word, `0x021A78` in the main-cycle table, starts `0x053B8C`. It will name
        our routine, which calls Nissan's first. Nissan's body runs on every second call (`0xFFFF2867`
